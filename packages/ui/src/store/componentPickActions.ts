@@ -15,11 +15,17 @@
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
-  resolveMateTarget, withinMagnitude, type AccessoryChoices, type AccessorySetId, type MateTarget, type Vec3,
+  resolveMateTarget, withinMagnitude, type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type MateTarget, type Vec3,
 } from '@pointercad/model';
 
 import type { PickerJumpTarget } from '../assembly/catalogSearch.js';
 import { rememberPlacedPart } from '../assembly/recentStandardParts.js';
+import { hasMechanicalMountSite, mountedMechanicalBatch, type MechanicalMountSite } from '../assembly/mechanicalBatchMount.js';
+import { mechanicalContactFor, mountedMechanicalDocument, supportsMechanicalMount, supportsStandardBearingMount, type MechanicalMountChoice } from '../assembly/mechanicalMount.js';
+import {
+  currentSideSeatFace, mountedSideSeatDocument, sideSeatGeometryForChoice, supportsSideSeat, type SideSeatRequest,
+} from '../assembly/sideSeatMount.js';
+import { resolveCurrentMateTarget } from '../assembly/mateCommands.js';
 import type { StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
 
@@ -30,17 +36,28 @@ export interface ComponentPickSlice {
    */
   readonly assemblyComponentPick: {
     readonly documentId: string;
-    readonly purpose: 'dimensionMoveReference' | 'dimensionMoveDirection' | 'placementPoint';
+    readonly purpose: 'dimensionMoveReference' | 'dimensionMoveDirection' | 'placementPoint' | 'placementMount';
     readonly candidates: readonly string[];
     readonly placement:
       | { readonly kind: 'standardPart'; readonly category: StandardPartCategory; readonly choiceKey: string; readonly lengthSource: string;
         readonly dimensionSeries: 'annexJA' | 'main'; readonly threadSeries: 'coarse' | 'fine';
+        readonly mountReversed?: boolean; readonly mountMultiple?: boolean;
         readonly accessory: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices } | undefined; readonly recent: PickerJumpTarget }
       | { readonly kind: 'catalogItem'; readonly familyId: string; readonly itemKey: string;
         readonly values: Readonly<Record<string, string>> | undefined;
+        readonly mountReversed?: boolean;
+        readonly mountMultiple?: boolean;
+        readonly mountSideDistance?: number;
+        readonly reviewMountSeat?: boolean;
         readonly accessory: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices } | undefined; readonly recent: PickerJumpTarget }
       | { readonly kind: 'partFile' }
       | null;
+    readonly mountSeat?: SideSeatRequest['seat'];
+    readonly mountEnd?: SideSeatRequest['end'];
+    readonly mountSideOrigin?: Vec3;
+    readonly mountAxis?: MateTarget;
+    readonly mountBatch?: readonly MechanicalMountSite[];
+    readonly mountDocument?: AssemblyDocument;
     readonly notice: 'notCandidate' | 'notDirection' | 'notPlaced' | null;
   } | null;
   /**
@@ -57,9 +74,26 @@ export interface ComponentPickSlice {
   readonly answerComponentPickPoint: (point: Vec3) => boolean;
   /** 頼みを閉じる(欄は変えない)。 */
   readonly cancelComponentPick: () => void;
+  readonly resetMechanicalMountAxis: () => void;
+  readonly removeMechanicalMountSite: (index: number) => void;
+  readonly confirmSideSeatMount: () => boolean;
+  readonly confirmMechanicalMountSeat: () => boolean;
+  readonly confirmMechanicalMountBatch: () => boolean;
 }
 
 type ComponentPick = NonNullable<ComponentPickSlice['assemblyComponentPick']>;
+type PickPart = Extract<ComponentPick['placement'], { readonly kind: 'catalogItem' | 'standardPart' }>;
+
+function reviewsMechanicalSeat(placement: ComponentPick['placement']): boolean {
+  return placement?.kind === 'catalogItem' && placement.familyId === 'cam-follower-stud-metric'
+    && placement.itemKey === 'D19' && placement.reviewMountSeat === true && placement.mountMultiple !== true && placement.mountSideDistance === undefined;
+}
+
+function mechanicalChoice(placement: PickPart): MechanicalMountChoice {
+  return placement.kind === 'standardPart' ? { standardBearing: placement.choiceKey }
+    : { familyId: placement.familyId, itemKey: placement.itemKey, values: placement.values };
+}
+
 type SetState = (patch: Partial<AppState>) => void;
 type Requester =
   | { readonly accepts: 'component'; readonly open: (state: AppState, pick: Omit<ComponentPick, 'notice'>) => boolean;
@@ -112,6 +146,19 @@ const REQUESTERS: Readonly<Record<ComponentPick['purpose'], Requester>> = {
       state.updateDimensionMoveDraft({ vector: [componentText(direction[0]), componentText(direction[1]), componentText(direction[2])] });
     },
   },
+  placementMount: {
+    accepts: 'faceOrEdge',
+    open: (state, { placement }) => {
+      if (!state.standardPartPickerOpen || placement === null || placement.kind === 'partFile') return false;
+      if (placement.kind === 'standardPart') {
+        return placement.category === 'deepGrooveBallBearing' && supportsStandardBearingMount(placement.choiceKey);
+      }
+      return placement.mountSideDistance === undefined
+        ? supportsMechanicalMount(placement.familyId, placement.itemKey)
+        : supportsSideSeat(placement.familyId, placement.itemKey);
+    },
+    deliver: () => undefined,
+  },
   placementPoint: {
     accepts: 'point',
     open: (state, pick) => pick.placement === null ? false
@@ -162,13 +209,20 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
     toggleComponentPick: (purpose, candidates, placement = null) => {
       const state = get();
       const requester = REQUESTERS[purpose];
-      const next = { documentId: state.activeDocumentId, purpose, candidates: [...candidates], placement };
-      const closing = activeComponentPick(state)?.purpose === purpose;
+      const mountingBatch = purpose === 'placementMount' && placement !== null && placement.kind !== 'partFile'
+        && placement.mountMultiple === true;
+      const mountingSide = purpose === 'placementMount' && placement?.kind === 'catalogItem' && placement.mountSideDistance !== undefined;
+      const next = { documentId: state.activeDocumentId, purpose, candidates: [...candidates], placement,
+        ...(mountingBatch ? { mountBatch: [] } : {}),
+        ...((mountingBatch || mountingSide || (purpose === 'placementMount' && reviewsMechanicalSeat(placement))) && state.assembly !== null ? { mountDocument: state.assembly } : {}) };
+      const active = activeComponentPick(state);
+      const closing = active?.purpose === purpose && (purpose !== 'placementMount' || ((active.mountBatch !== undefined) === mountingBatch
+          && (active.placement?.kind === 'catalogItem' && active.placement.mountSideDistance !== undefined) === mountingSide));
       const refused = (requester.accepts === 'component' && candidates.length === 0)
         || (requester.accepts === 'point' && placement === null) || !requester.open(state, next);
       const frameStroke = state.frameStroke;
       set({ assemblyComponentPick: closing || refused ? null : { ...next, notice: null },
-        ...(!closing && !refused && requester.accepts === 'point' && frameStroke?.active === true
+        ...(!closing && !refused && (requester.accepts === 'point' || purpose === 'placementMount') && frameStroke?.active === true
           ? { frameStroke: { ...frameStroke, active: false } } : {}) });
     },
     answerComponentPick: (componentId) => {
@@ -185,6 +239,72 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
       const pick = activeComponentPick(state);
       if (pick === null) return false;
       const requester = REQUESTERS[pick.purpose];
+      if (pick.purpose === 'placementMount') {
+        const { assembly, assemblyView: view, isComputing } = state;
+        if (assembly === null || view === null || isComputing || target?.kind !== 'subShape'
+          || (view.sourceDocument !== undefined && view.sourceDocument !== assembly)
+          || pick.placement === null || pick.placement.kind === 'partFile'
+          || (pick.mountBatch !== undefined && (view.sourceDocument !== assembly || pick.mountDocument !== assembly))) {
+          return refuse(pick, 'notPlaced');
+        }
+        if (pick.placement.kind === 'catalogItem' && pick.placement.mountSideDistance !== undefined) {
+          if (view.sourceDocument !== assembly || pick.mountDocument !== assembly
+            || !currentSideSeatFace(assembly, view, target)) return refuse(pick, 'notPlaced');
+          if (pick.mountSeat === undefined) {
+            set({ assemblyComponentPick: { ...pick, mountSeat: target, notice: null } });
+            return true;
+          }
+          const { familyId, itemKey, mountSideDistance } = pick.placement;
+          const geometry = sideSeatGeometryForChoice(assembly, view, {
+            familyId, itemKey, seat: pick.mountSeat, end: target, distance: mountSideDistance,
+          });
+          if (geometry === null) {
+            const waiting = { ...pick };
+            delete waiting.mountEnd;
+            delete waiting.mountSideOrigin;
+            return refuse(waiting, 'notPlaced');
+          }
+          set({ assemblyComponentPick: { ...pick, mountEnd: target, mountSideOrigin: geometry.origin, notice: null } });
+          return true;
+        }
+        if (pick.mountAxis === undefined) {
+          const resolved = resolveCurrentMateTarget(assembly, view, target);
+          if (!resolved.ok || resolved.target.kind !== 'cylinder' || resolved.target.axisOrigin === undefined) {
+            return refuse(pick, 'notPlaced');
+          }
+          set({ assemblyComponentPick: { ...pick, mountAxis: target, notice: null } });
+          return true;
+        }
+        const placement = pick.placement;
+        const next = mountedMechanicalDocument(assembly, view, {
+          ...mechanicalChoice(placement), ...(placement.accessory === undefined ? {} : { accessory: placement.accessory }),
+          axis: pick.mountAxis, seat: target, documentId: pick.documentId, reversed: placement.mountReversed === true,
+        });
+        if (reviewsMechanicalSeat(placement)) {
+          const waiting = { ...pick };
+          delete waiting.mountSeat;
+          if (next === null || view.sourceDocument !== assembly || pick.mountDocument !== assembly) {
+            return refuse(waiting, 'notPlaced');
+          }
+          set({ assemblyComponentPick: { ...waiting, mountSeat: target, notice: null } });
+          return true;
+        }
+        if (next === null) return refuse(pick, 'notPlaced');
+        if (pick.mountBatch !== undefined) {
+          const geometry = mechanicalContactFor(assembly, view, pick.mountAxis, target);
+          if (geometry === null) return refuse(pick, 'notPlaced');
+          const { mountAxis, ...queued } = pick;
+          const site: MechanicalMountSite = { axis: mountAxis, seat: target,
+            contact: geometry.point, direction: geometry.axis };
+          if (hasMechanicalMountSite(pick.mountBatch, site)) return refuse(pick, 'notPlaced');
+          set({ assemblyComponentPick: { ...queued, mountBatch: [...pick.mountBatch, site], notice: null } });
+          return true;
+        }
+        state.applyAssembly(next);
+        set({ standardPartPickerOpen: true, assemblyComponentPick: null });
+        rememberPlacedPart(placement.recent);
+        return true;
+      }
       const direction = requester.accepts !== 'faceOrEdge' || target === null ? null : targetDirection(state, target);
       if (requester.accepts !== 'faceOrEdge' || direction === null) return refuse(pick, 'notDirection');
       set({ assemblyComponentPick: null });
@@ -199,6 +319,71 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
       // 置く(文書を 1 回で変える)前に頼みを閉じ、置けなかった時だけ印を立てて開き直す。
       set({ assemblyComponentPick: null });
       return requester.deliver(get(), point, pick, set) || refuse(pick, 'notPlaced');
+    },
+    resetMechanicalMountAxis: () => {
+      const pick = activeComponentPick(get());
+      if (pick?.purpose !== 'placementMount' || pick.mountAxis === undefined) return;
+      const remaining = { ...pick, notice: null };
+      delete remaining.mountAxis;
+      delete remaining.mountSeat;
+      set({ assemblyComponentPick: remaining });
+    },
+    removeMechanicalMountSite: (index) => {
+      const pick = activeComponentPick(get());
+      if (pick?.mountBatch === undefined || pick.mountBatch[index] === undefined) return;
+      set({ assemblyComponentPick: { ...pick, mountBatch: pick.mountBatch.filter((_site, i) => i !== index), notice: null } });
+    },
+    confirmSideSeatMount: () => {
+      const state = get();
+      const pick = activeComponentPick(state);
+      const { assembly, assemblyView: view, isComputing } = state;
+      if (pick?.mountSeat === undefined || pick.mountEnd === undefined || pick.notice !== null
+        || pick.placement?.kind !== 'catalogItem' || pick.placement.mountSideDistance === undefined
+        || assembly === null || view === null || isComputing || view.sourceDocument !== assembly
+        || pick.mountDocument !== assembly) return false;
+      const { familyId, itemKey, values, recent, mountSideDistance } = pick.placement;
+      const next = mountedSideSeatDocument(assembly, view, { familyId, itemKey, values, documentId: pick.documentId,
+        seat: pick.mountSeat, end: pick.mountEnd, distance: mountSideDistance });
+      if (next === null) return refuse(pick, 'notPlaced');
+      state.applyAssembly(next);
+      set({ standardPartPickerOpen: true, assemblyComponentPick: null });
+      rememberPlacedPart(recent);
+      return true;
+    },
+    confirmMechanicalMountSeat: () => {
+      const state = get();
+      const pick = activeComponentPick(state);
+      const { assembly, assemblyView: view, isComputing } = state;
+      if (pick?.purpose !== 'placementMount' || pick.mountAxis === undefined || pick.mountSeat === undefined
+        || pick.notice !== null || pick.placement?.kind !== 'catalogItem' || !reviewsMechanicalSeat(pick.placement)
+        || assembly === null || view === null || isComputing || view.sourceDocument !== assembly
+        || pick.mountDocument !== assembly) return false;
+      const { placement } = pick;
+      const next = mountedMechanicalDocument(assembly, view, {
+        ...mechanicalChoice(placement), ...(placement.accessory === undefined ? {} : { accessory: placement.accessory }),
+        axis: pick.mountAxis, seat: pick.mountSeat, documentId: pick.documentId, reversed: placement.mountReversed === true,
+      });
+      if (next === null) return refuse(pick, 'notPlaced');
+      state.applyAssembly(next);
+      set({ standardPartPickerOpen: true, assemblyComponentPick: null });
+      rememberPlacedPart(placement.recent);
+      return true;
+    },
+    confirmMechanicalMountBatch: () => {
+      const state = get();
+      const pick = activeComponentPick(state);
+      const view = state.assemblyView;
+      const assembly = state.assembly;
+      if (pick?.mountBatch === undefined || pick.mountAxis !== undefined || pick.placement === null || pick.placement.kind === 'partFile'
+        || view === null || assembly === null || pick.mountDocument !== assembly || state.isComputing) return false;
+      const placement = pick.placement;
+      const next = mountedMechanicalBatch(assembly, view, { ...mechanicalChoice(placement), ...(placement.accessory === undefined ? {} : { accessory: placement.accessory }),
+        reversed: placement.mountReversed === true, documentId: pick.documentId }, pick.mountBatch);
+      if (next === null) return refuse(pick, 'notPlaced');
+      state.applyAssembly(next);
+      set({ standardPartPickerOpen: true, assemblyComponentPick: null });
+      rememberPlacedPart(placement.recent);
+      return true;
     },
     cancelComponentPick: () => { set({ assemblyComponentPick: null }); },
   };

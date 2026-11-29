@@ -19,6 +19,7 @@ import type { AppState } from '../store/appState.js';
 import { ExchangePanel, ExportPrintPreflight, selectedBodyFeatureIds } from './ExchangePanel.js';
 import type { ExchangeDeps, ExchangeExportOutcome, ExchangeExportRequest } from './exchangeFile.js';
 import type { FileGateway, SaveFileKind } from './fileGateway.js';
+import { SaveRecoveryCopyError } from './saveFailure.js';
 import type * as ImportedReactTypes from 'react';
 import type * as ImportedUseAppStoreTypes from '../store/useAppStore.js';
 
@@ -700,6 +701,24 @@ describe('書き出しパネルの実handlerとeffect寿命', () => {
       expect(panel.save).not.toHaveBeenCalled();
       expect(panel.finished).not.toHaveBeenCalled();
       expect(panel.abortAttemptRef.current).toBeNull();
+    } finally { panel.restore(); }
+  });
+
+  it('shows a confirmed recovery copy even after the panel attempt is cancelled', async () => {
+    const panel = pendingExportPanel();
+    try {
+      let rejectWrite!: (error: unknown) => void;
+      const pending = new Promise<boolean>((_resolve, reject) => { rejectWrite = reject; });
+      panel.save.mockImplementationOnce(() => pending);
+      panel.reply(STEP_FILE);
+      await flushExportReply();
+      expect(panel.save).toHaveBeenCalledTimes(1);
+      panel.abortAttemptRef.current?.();
+      rejectWrite(new SaveRecoveryCopyError([new Error('copy'), new Error('restore')]));
+      await flushExportReply();
+      expect(useAppStore.getState().fileMessage).toEqual({ key: 'file.saveRecoveryCopyRetained', failed: true });
+      expect(panel.failed).not.toHaveBeenCalled();
+      expect(panel.finished).not.toHaveBeenCalled();
     } finally { panel.restore(); }
   });
 

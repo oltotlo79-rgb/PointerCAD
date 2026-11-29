@@ -242,6 +242,8 @@ export function removeComponent(
   }
   return {
     ...document,
+    ...(document.manualOrthogonalJoints === undefined ? {} : { manualOrthogonalJoints: document.manualOrthogonalJoints.filter(({ through, inserted }) =>
+      !removedComponentIds.has(through.componentId) && !removedComponentIds.has(inserted.componentId)) }),
     ...(document.accessorySets === undefined ? {} : { accessorySets: prunedAccessorySets(document.accessorySets, removedComponentIds) }),
     components: document.components.filter((component) => !removedComponentIds.has(component.id)),
     mates: document.mates.filter(

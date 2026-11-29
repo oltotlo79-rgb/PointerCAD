@@ -1,4 +1,4 @@
-import { unwrapSaveRecoveryCopyReceipt } from '@pointercad/ui/save-errors';
+import { unwrapNativeFileFailure, unwrapSaveRecoveryCopyReceipt } from '@pointercad/ui/save-errors';
 import { t, type FileGateway } from '@pointercad/ui';
 import type { CamFormat, CamTool } from '@pointercad/ui/open-with';
 interface CamApi {
@@ -47,7 +47,7 @@ export function desktopCamGateway(api: unknown): Pick<FileGateway, 'saveExport' 
     async saveExport(name, format, bytes, control) {
       const result = await controlledDesktopExport(api, control,
         (requestId) => (requestId === undefined ? api.saveExport(name, format, bytes)
-          : api.saveExport(name, format, bytes, requestId)).then(unwrapSaveRecoveryCopyReceipt));
+          : api.saveExport(name, format, bytes, requestId)).then(unwrapSaveRecoveryCopyReceipt).then((reply) => unwrapNativeFileFailure(reply, 'save', t)));
       if (result === null) return null;
       if (typeof result !== 'object' || result === null || !('token' in result)
         || (result.token !== null && (typeof result.token !== 'string' || result.token.length === 0 || result.token.length > 100))) {

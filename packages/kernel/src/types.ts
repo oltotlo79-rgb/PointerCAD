@@ -1933,6 +1933,7 @@ export interface MeasureTargetSpec {
  */
 export interface MeasureRequest {
   readonly partId?: string;
+  readonly reportDiagnostics?: true;
   readonly targets: readonly MeasureTargetSpec[];
   readonly kind: 'distance' | 'massProperties';
 }
@@ -1971,7 +1972,9 @@ export type MeasureResult =
       readonly principalAxes: readonly [Vec3Tuple, Vec3Tuple, Vec3Tuple];
     }
   /** 測れなかった。`message` はそのまま画面に出す日本語(FR-504)。 */
-  | { readonly kind: 'failed'; readonly message: string };
+  | { readonly kind: 'failed'; readonly message: string;
+      readonly diagnostic?: 'missingBody' | 'missingSubShape' | 'needsTwo' | 'needsOne'
+        | 'distanceUnavailable' | 'massUnavailable' | 'internal' };
 
 // ---------------------------------------------------------------------------
 // 書き出しと読み込み(FR-802、FR-803)。
@@ -2168,8 +2171,8 @@ export type ShapeExportRequest =
     };
 
 /** 書き出した立体 1 つぶんの三角形(`format: 'mesh'`)。 */
-/** STEP, IGES and STL callers can opt into data-only failure replies over the Worker boundary. */
-export type ShapeExportDiagnosticRequest = Extract<ShapeExportRequest, { format: 'step' | 'iges' | 'stl' }> & {
+/** STEP, IGES, STL and mesh callers can opt into data-only failures over the Worker boundary. */
+export type ShapeExportDiagnosticRequest = Extract<ShapeExportRequest, { format: 'step' | 'iges' | 'stl' | 'mesh' | 'obj' | 'gltf' }> & {
   readonly reportDiagnostics: true;
 };
 

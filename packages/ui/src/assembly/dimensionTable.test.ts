@@ -37,6 +37,8 @@ describe('族の行の表', () => {
       ['アジャスターのめねじの呼び径', 12, 'mm'],
     ]);
     expect(part.rows.some((item) => item.key === 'holeCount')).toBe(false);
+    expect(part.rows.filter((item) => item.key.startsWith('footDrawing')).map((item) => [item.value, item.unit]))
+      .toEqual([[7, ''], [6, 'mm'], [4, ''], [7, 'mm'], [4.5, 'mm']]);
     expect(part.marks).toContainEqual({ kind: 'simplified', parts: ['取付け穴は作っていない', 'アジャスターのめねじ'] });
     expect(part.build()).not.toBeNull();
   });

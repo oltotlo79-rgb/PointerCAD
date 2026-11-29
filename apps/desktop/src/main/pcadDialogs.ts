@@ -3,11 +3,12 @@ import type { IpcMainInvokeEvent, OpenDialogOptions, SaveDialogOptions } from 'e
 import { closeSync, constants as fileSystemConstants, promises as fileSystem, unlinkSync } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { SAVE_RECOVERY_COPY_RECEIPT, SaveRecoveryCopyError } from '@pointercad/ui/save-errors';
+import { SAVE_RECOVERY_COPY_RECEIPT, SaveRecoveryCopyError, type NativeFileFailureReceipt } from '@pointercad/ui/save-errors';
 
 import { nativeFileFilter, isFileDialogKind, ARCHIVE_READ_CHUNK_BYTES, MAX_COMPRESSED_INPUT_BYTES, typedReadLimitOf, validArchiveReadRange,
   PCADA_EXTENSION, PCADD_EXTENSION, PCAD_EXTENSION as PCAD_DOTTED_EXTENSION, type NativeFileFilter as KindFilter } from '@pointercad/ui/file-contracts';
 
+import { enableNativeFileDiagnostics, nativeFileReply, NativeFileRejection } from './nativeFileRejection.js';
 import { validateAppSender } from './appSender.js';
 import { beginExportWrite, clearExportHandoff, registerExportHandoffIpc } from './exportHandoffIpc.js';
 
@@ -193,7 +194,7 @@ async function readBytesFrom(filePath: string): Promise<Uint8Array> {
     if (cause instanceof InputTooLargeError) {
       throw cause;
     }
-    throw new Error('ファイルを読めませんでした。', { cause });
+    throw new NativeFileRejection('ファイルを読めませんでした。', cause);
   }
 }
 
@@ -214,7 +215,7 @@ async function openForChunkedRead(filePath: string, allowRanges = false): Promis
   try {
     handle = await fileSystem.open(filePath, 'r');
   } catch (cause) {
-    throw new Error('ファイルを読めませんでした。', { cause });
+    throw new NativeFileRejection('ファイルを読めませんでした。', cause);
   }
   try {
     const metadata = await handle.stat();
@@ -225,7 +226,7 @@ async function openForChunkedRead(filePath: string, allowRanges = false): Promis
   } catch (cause) {
     await handle.close().catch(() => undefined);
     if (cause instanceof InputTooLargeError) throw cause;
-    throw new Error('ファイルを読めませんでした。', { cause });
+    throw new NativeFileRejection('ファイルを読めませんでした。', cause);
   }
 }
 
@@ -321,7 +322,7 @@ async function replaceWithTemporary(filePath: string, temporaryPath: string,
   } catch (cause) {
     if (cause instanceof SaveRecoveryCopyError) throw cause;
     if (cause instanceof ExportCancelledError || signal?.aborted) throw new ExportCancelledError('書き出しを取り消しました。');
-    throw new Error('ファイルを保存できませんでした。', { cause });
+    throw new NativeFileRejection('ファイルを保存できませんでした。', cause);
   } finally {
     await removeTemporaryFile(temporaryPath);
     // 復元不能時の正常なコピーは回収用に残す。後始末の失敗で保存を巻き戻さない。
@@ -721,7 +722,7 @@ async function beginSaveTransfer(event: IpcMainInvokeEvent, args: readonly unkno
   try {
     handle = await fileSystem.open(temporaryPath, 'wx');
   } catch (cause) {
-    throw new Error('ファイルを保存できませんでした。', { cause });
+    throw new NativeFileRejection('ファイルを保存できませんでした。', cause);
   }
   if (countBySender(saveTransfers.values(), senderId) >= MAX_SAVE_TRANSFERS_PER_SENDER) {
     // 窓の間に同じ画面の別の開始が上限まで埋めた。この一時ファイルだけを捨てる。
@@ -770,7 +771,7 @@ async function receiveSaveChunk(event: IpcMainInvokeEvent, args: readonly unknow
       }
     } catch (cause) {
       await abortSaveTransfer(id);
-      throw new Error('ファイルを保存できませんでした。', { cause });
+      throw new NativeFileRejection('ファイルを保存できませんでした。', cause);
     }
   } finally {
     transfer.busy = false;
@@ -804,11 +805,11 @@ async function commitSaveTransfer(event: IpcMainInvokeEvent, args: readonly unkn
 /** 保存の 4 本の口を登録する。どの口も、許可していない送り手には副作用より先に答える。 */
 function registerSaveTransferIpc(): void {
   ipcMain.handle(PCAD_SAVE_BEGIN_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
-    validateAppSender(event) ? beginSaveTransfer(event, args) : null);
+    validateAppSender(event) ? nativeFileReply(event, () => beginSaveTransfer(event, args)) : null);
   ipcMain.handle(PCAD_SAVE_CHUNK_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
-    validateAppSender(event) ? receiveSaveChunk(event, args) : false);
+    validateAppSender(event) ? nativeFileReply(event, () => receiveSaveChunk(event, args)) : false);
   ipcMain.handle(PCAD_SAVE_COMMIT_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
-    validateAppSender(event) ? commitSaveTransfer(event, args) : null);
+    validateAppSender(event) ? nativeFileReply(event, () => commitSaveTransfer(event, args)) : null);
   ipcMain.handle(PCAD_SAVE_ABORT_CHANNEL, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<void> => {
     if (!validateAppSender(event)) return;
     const [transferId] = args;
@@ -958,7 +959,7 @@ async function readOpenChunk(event: IpcMainInvokeEvent, args: readonly unknown[]
   } catch (cause) {
     await abortOpenRead(id);
     if (cause instanceof InputTooLargeError) throw cause;
-    throw new Error('ファイルを読めませんでした。', { cause });
+    throw new NativeFileRejection('ファイルを読めませんでした。', cause);
   } finally {
     read.busy = false;
   }
@@ -974,7 +975,7 @@ async function statThenClose(handle: FileHandle): Promise<{ readonly size: numbe
     const metadata = await handle.stat();
     return { size: metadata.size, modifiedAt: metadata.mtimeMs };
   } catch (cause) {
-    throw new Error('ファイルを読めませんでした。', { cause });
+    throw new NativeFileRejection('ファイルを読めませんでした。', cause);
   } finally {
     await handle.close().catch(() => undefined);
   }
@@ -1008,13 +1009,13 @@ async function finishOpenRead(event: IpcMainInvokeEvent, args: readonly unknown[
 /** 開く 5 本の口を登録する。どの口も、許可していない送り手には副作用より先に答える。 */
 function registerOpenReadIpc(): void {
   ipcMain.handle(PCAD_OPEN_BEGIN_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
-    validateAppSender(event) ? beginOpenRead(event, args) : null);
+    validateAppSender(event) ? nativeFileReply(event, () => beginOpenRead(event, args)) : null);
   ipcMain.handle(PCAD_OPEN_REREAD_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
-    validateAppSender(event) ? beginOpenReread(event, args) : null);
+    validateAppSender(event) ? nativeFileReply(event, () => beginOpenReread(event, args)) : null);
   ipcMain.handle(PCAD_OPEN_CHUNK_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
-    validateAppSender(event) ? readOpenChunk(event, args) : null);
+    validateAppSender(event) ? nativeFileReply(event, () => readOpenChunk(event, args)) : null);
   ipcMain.handle(PCAD_OPEN_FINISH_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
-    validateAppSender(event) ? finishOpenRead(event, args) : null);
+    validateAppSender(event) ? nativeFileReply(event, () => finishOpenRead(event, args)) : null);
   ipcMain.handle(PCAD_OPEN_ABORT_CHANNEL, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<void> => {
     if (!validateAppSender(event)) return;
     const [readId] = args;
@@ -1101,16 +1102,17 @@ export function registerPcadIpc(): void {
 
   registerSaveTransferIpc();
 
-  ipcMain.handle(PCAD_HAS_TARGET_CHANNEL, (event: IpcMainInvokeEvent): boolean => {
+  ipcMain.handle(PCAD_HAS_TARGET_CHANNEL, (event: IpcMainInvokeEvent, diagnostics: unknown): boolean => {
     if (!validateAppSender(event)) {
       return false;
     }
+    if (diagnostics === true) enableNativeFileDiagnostics(event);
     return lastPaths.has(event.sender.id);
   });
 
   ipcMain.handle(
     PCAD_OPEN_ANY_CHANNEL,
-    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<OpenedAnyFile | null> => {
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<OpenedAnyFile | null | NativeFileFailureReceipt> => {
       if (!validateAppSender(event)) {
         return null;
       }
@@ -1119,13 +1121,13 @@ export function registerPcadIpc(): void {
         throw new Error('読み込みの依頼の形が正しくありません。');
       }
       // `rememberPath` を呼ばない。ここで開いたものは上書き先にしない(§0.a-0.4)。
-      return openAnyDialog(windowOf(event), kinds);
+      return nativeFileReply(event, () => openAnyDialog(windowOf(event), kinds));
     },
   );
 
   ipcMain.handle(
     PCAD_SAVE_AS_CHANNEL,
-    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<boolean | typeof SAVE_RECOVERY_COPY_RECEIPT> => {
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<boolean | typeof SAVE_RECOVERY_COPY_RECEIPT | NativeFileFailureReceipt> => {
       if (!validateAppSender(event)) {
         return false;
       }
@@ -1144,7 +1146,7 @@ export function registerPcadIpc(): void {
       const attempt = beginExportWrite(event, requestId);
       if (attempt === null) return false;
       try {
-        return await saveAsDialog(windowOf(event), fileName, kind, bytes, attempt.signal);
+        return await nativeFileReply(event, () => saveAsDialog(windowOf(event), fileName, kind, bytes, attempt.signal));
       } catch (error) {
         if (error instanceof SaveRecoveryCopyError) return SAVE_RECOVERY_COPY_RECEIPT;
         throw error;

@@ -1,4 +1,4 @@
-import { unwrapSaveRecoveryCopyReceipt } from '@pointercad/ui/save-errors';
+import { FileTransferProtocolError, unwrapNativeFileFailure, unwrapSaveRecoveryCopyReceipt } from '@pointercad/ui/save-errors';
 import { MAX_COMPRESSED_INPUT_BYTES, validArchiveReadRange } from '@pointercad/ui/file-contracts';
 import { t, type FileGateway, type PickedFile, type PickedNativeSource } from '@pointercad/ui';
 import type { DrawingPrintOptions } from '@pointercad/ui/print-settings';
@@ -33,7 +33,7 @@ interface DesktopFileApi {
   sendPcadSaveChunk(transferId: string, index: number, bytes: Uint8Array, sha256: string): Promise<unknown>;
   commitPcadSave(transferId: string): Promise<unknown>;
   abortPcadSave(transferId: string): Promise<unknown>;
-  hasSaveTarget(): Promise<unknown>;
+  hasSaveTarget(diagnostics?: true): Promise<unknown>;
 }
 
 /**
@@ -119,6 +119,11 @@ function* savePieces(parts: readonly Uint8Array[], totalBytes: number, chunkByte
   }
 }
 
+function invalidFileTransfer(operation: string, detail: unknown): FileTransferProtocolError {
+  console.error('PointerCAD desktop file transfer', operation, detail);
+  return new FileTransferProtocolError(t('assembly.error.internal'));
+}
+
 /**
  * 「保存」の中身(順につなぐとファイルの全体になる部分の並び)を、本体が開始で答えた大きさに分けて順に送り、
  * 確定の答え(名前か null)を返す(案B、2026-11-13。1 回で送ると本体プロセスで全体の写しが 2 つ重なり、
@@ -128,18 +133,19 @@ function* savePieces(parts: readonly Uint8Array[], totalBytes: number, chunkByte
 async function savePcadInChunks(api: DesktopFileApi, suggestedName: string, parts: readonly Uint8Array[], saveAs: boolean,
   kind: 'part' | 'assembly' | 'drawing'): Promise<unknown> {
   const totalBytes = parts.reduce((total, part) => total + part.byteLength, 0);
-  const receipt: unknown = await api.beginPcadSave(suggestedName, saveAs, kind, totalBytes);
+  const receipt = unwrapNativeFileFailure(await api.beginPcadSave(suggestedName, saveAs, kind, totalBytes), 'save', t);
   if (receipt === null || receipt === undefined) return null;
-  if (!isSaveReceipt(receipt)) throw new Error(t('file.saveFailed'));
+  if (!isSaveReceipt(receipt)) throw invalidFileTransfer('begin save', typeof receipt);
   const { transferId, chunkBytes } = receipt;
   try {
     let index = 0;
     for (const piece of savePieces(parts, totalBytes, chunkBytes)) {
-      const accepted: unknown = await api.sendPcadSaveChunk(transferId, index, piece, await sha256Hex(piece));
+      const accepted = unwrapNativeFileFailure(
+        await api.sendPcadSaveChunk(transferId, index, piece, await sha256Hex(piece)), 'save', t);
       if (accepted !== true) throw new Error(t('file.saveFailed'));
       index += 1;
     }
-    return unwrapSaveRecoveryCopyReceipt(await api.commitPcadSave(transferId));
+    return unwrapNativeFileFailure(unwrapSaveRecoveryCopyReceipt(await api.commitPcadSave(transferId)), 'save', t);
   } catch (error) {
     await api.abortPcadSave(transferId).catch(() => undefined);
     throw error;
@@ -224,7 +230,7 @@ function isOpenReceipt(value: unknown): value is OpenReceipt {
  */
 async function readPcadInChunks(api: DesktopFileApi, receipt: OpenReceipt, signal?: AbortSignal): Promise<PickedFile> {
   const { bytes, answer } = await receiveOpenedPcad(api, receipt, signal);
-  if (typeof answer !== 'string') throw new Error(t('file.openFailed'));
+  if (typeof answer !== 'string') throw invalidFileTransfer('finish open', typeof answer);
   const saveTargetToken = answer;
   // bytes はこの「開く」のために作った全域の並びで、ほかに持ち主はいない(読込の Worker へ写さずに移してよい)。
   // 移した後に中身が要った時は、同じ候補の token で本体に読み直させる。
@@ -238,12 +244,15 @@ async function receiveOpenedPcad(api: DesktopFileApi, receipt: OpenReceipt, sign
     signal?.throwIfAborted();
     const bytes = new Uint8Array(size);
     for (let index = 0, offset = 0; offset < size; index += 1, offset += chunkBytes) {
-      const piece = toBytes(await api.readPcadOpenChunk(readId, index));
+      const reply = await api.readPcadOpenChunk(readId, index);
       signal?.throwIfAborted();
-      if (piece === null || piece.byteLength !== Math.min(chunkBytes, size - offset)) throw new Error(t('file.openFailed'));
+      const piece = toBytes(unwrapNativeFileFailure(reply, 'open', t));
+      if (piece === null || piece.byteLength !== Math.min(chunkBytes, size - offset)) {
+        throw invalidFileTransfer('read open chunk', piece?.byteLength);
+      }
       bytes.set(piece, offset);
     }
-    return { bytes, answer: await api.finishPcadOpen(readId) };
+    return { bytes, answer: unwrapNativeFileFailure(await api.finishPcadOpen(readId), 'open', t) };
   } catch (error) {
     await api.abortPcadOpen(readId).catch(() => undefined);
     throw openFailure(error);
@@ -270,11 +279,16 @@ async function beginPcadReceipt(api: DesktopFileApi, kind: Parameters<DesktopFil
   let receipt: unknown;
   try { receipt = allowRanges === true ? await api.beginPcadOpen(kind, true) : await api.beginPcadOpen(kind); }
   catch (error) { if (signal?.aborted) return null; throw openFailure(error); }
+  if (signal?.aborted) {
+    await abortMalformedReceipt(api, receipt);
+    return null;
+  }
+  receipt = unwrapNativeFileFailure(receipt, 'open', t);
   if (receipt === null || receipt === undefined) return null;
   if (signal?.aborted || !isOpenReceipt(receipt)) {
     await abortMalformedReceipt(api, receipt);
     if (signal?.aborted) return null;
-    throw new Error(t('file.openFailed'));
+    throw invalidFileTransfer('begin open', typeof receipt);
   }
   return receipt;
 }
@@ -295,15 +309,17 @@ function desktopNativeSource(api: DesktopFileApi, receipt: OpenReceipt, signal: 
     source: { size, async read(offset, length) {
       signal.throwIfAborted();
       if (closed !== undefined || !validArchiveReadRange(size, offset, length)) throw new Error(t('file.openFailed'));
-      const bytes = toBytes(await api.readPcadOpenChunk(readId, next++, offset, length));
+      const reply = await api.readPcadOpenChunk(readId, next++, offset, length);
       signal.throwIfAborted();
+      const bytes = toBytes(unwrapNativeFileFailure(reply, 'open', t));
       if (bytes === null || bytes.byteLength !== length) throw new Error(t('file.error.corrupted'));
       return bytes;
     } },
     async complete() {
       signal.throwIfAborted();
-      const token: unknown = await api.finishPcadOpen(readId);
+      const reply = await api.finishPcadOpen(readId);
       signal.throwIfAborted();
+      const token = unwrapNativeFileFailure(reply, 'open', t);
       if (typeof token !== 'string') throw new Error(t('file.openFailed'));
       signal.removeEventListener('abort', cancel);
       closed = Promise.resolve();
@@ -320,7 +336,7 @@ function desktopNativeSource(api: DesktopFileApi, receipt: OpenReceipt, signal: 
 async function rereadPcad(api: DesktopFileApi, token: string): Promise<Uint8Array> {
   let receipt: unknown;
   try {
-    receipt = await api.rereadPcadOpen(token);
+    receipt = unwrapNativeFileFailure(await api.rereadPcadOpen(token), 'open', t);
   } catch (error) {
     throw openFailure(error);
   }
@@ -409,7 +425,7 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
   let targetStateVersion = 0;
   const initialTargetStateVersion = targetStateVersion;
 
-  void api.hasSaveTarget().then(
+  void api.hasSaveTarget(true).then(
     (value: unknown) => {
       if (targetStateVersion === initialTargetStateVersion && typeof value === 'boolean') {
         hasTarget = value;
@@ -431,7 +447,7 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
       return null;
     }
     if (typeof result !== 'string') {
-      throw new Error(t('file.saveFailed'));
+      throw invalidFileTransfer('commit save', typeof result);
     }
     hasTarget = true;
     return result;
@@ -497,7 +513,7 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
     async openParameterCsv() {
       let result: unknown;
       try {
-        result = await api.openFile(['csv']);
+        result = unwrapNativeFileFailure(await api.openFile(['csv']), 'open', t);
       } catch (error) {
         const key = readFailureMessageKey(error);
         if (key !== null) throw new Error(t(key), { cause: error });
@@ -517,7 +533,7 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
     async openFile(kinds) {
       let result: unknown;
       try {
-        result = await api.openFile(kinds);
+        result = unwrapNativeFileFailure(await api.openFile(kinds), 'open', t);
       } catch (error) {
         const key = readFailureMessageKey(error);
         if (key !== null) throw new Error(t(key), { cause: error });
@@ -528,12 +544,12 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
         return null;
       }
       if (!isOpenedTypedShape(result)) {
-        throw new Error(t('file.openFailed'));
+        throw invalidFileTransfer('open exchange file', typeof result);
       }
       const bytes = toBytes(result.bytes);
       const kind = matchKind(kinds, result.kind);
       if (bytes === null || kind === null) {
-        throw new Error(t('file.openFailed'));
+        throw invalidFileTransfer('open exchange file payload', kind);
       }
       // `hasTarget` を触らない。ここで開いたものは部品の上書き先にならない(§0.a-0.4)。
       return { kind, fileName: result.name, bytes };
@@ -542,7 +558,7 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
     async saveFileAs(fileName, kind, bytes, control): Promise<boolean> {
       const result: unknown = await controlledDesktopExport(api, control,
         (requestId) => (requestId === undefined ? api.saveFileAs(fileName, kind, bytes)
-          : api.saveFileAs(fileName, kind, bytes, requestId)).then(unwrapSaveRecoveryCopyReceipt));
+          : api.saveFileAs(fileName, kind, bytes, requestId)).then(unwrapSaveRecoveryCopyReceipt).then((reply) => unwrapNativeFileFailure(reply, 'save', t)));
       if (result === true) {
         return true;
       }
@@ -550,7 +566,7 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
         // 取り消された。
         return false;
       }
-      throw new Error(t('file.saveFailed'));
+      throw invalidFileTransfer('save exchange file', typeof result);
     },
   };
 }

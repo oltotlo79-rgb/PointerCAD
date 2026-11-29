@@ -103,7 +103,7 @@ describe('部材の一括の書き換え', () => {
       mates: [{ id: 'mate-1', name: '一致', kind: 'coincident', a: face, b: other, flipped: false, suppressed: false }] }, ['a', 'b']);
     useAppStore.setState({ assemblyReplacementRunner: { resolve: () => Promise.resolve([]) } });
     expect(await startMemberBulkEdit({ length: '800' })).toEqual({ kind: 'preview', count: 2 });
-    expect(useAppStore.getState().assemblyReplacementPreview?.prepared.plan.unmatchedCount).toBe(1);
+    expect(useAppStore.getState().assemblyReplacementPreview?.prepared?.plan.unmatchedCount).toBe(1);
     expect(lengths()).toEqual(['500', '500']);
     confirmReplacementPreview();
     expect(lengths()).toEqual(['800', '800']);

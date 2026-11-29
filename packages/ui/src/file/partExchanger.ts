@@ -184,7 +184,8 @@ export function createPartExchanger(deps: PartExchangerDeps): ExchangeKernel {
     ...(deps.supportsIges === undefined ? {} : { supportsIges: deps.supportsIges }),
     ...(deps.inspectImportedBrep === undefined ? {} : { inspectImportedBrep: deps.inspectImportedBrep }),
     async exportShapes(request: ExchangeExportRequest): Promise<ExchangeExportOutcome> {
-      const reportDiagnostics = request.format === 'step' || request.format === 'iges' || request.format === 'stl';
+      const reportDiagnostics = request.format === 'step' || request.format === 'iges' || request.format === 'stl'
+        || request.format === 'mesh' || request.format === 'obj' || request.format === 'gltf';
       let outcome: ShapeExportOutcome;
       try {
         const snapshot = deps.snapshot();
@@ -201,7 +202,10 @@ export function createPartExchanger(deps: PartExchangerDeps): ExchangeKernel {
           baseName: request.baseName,
         });
       } catch (error) {
-        if (!reportDiagnostics || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+        if (!reportDiagnostics || (error instanceof DOMException && error.name === 'AbortError')
+          || ((request.format === 'obj' || request.format === 'gltf') && error instanceof Error && error.name === 'AbortError')) {
+          throw error;
+        }
         throw new ExchangeExportError('', { code: 'internal' }, { cause: error });
       }
       return toExchangeExportOutcome(outcome);

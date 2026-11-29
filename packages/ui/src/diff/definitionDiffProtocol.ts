@@ -1,3 +1,4 @@
+import { isArchiveDocumentDiagnostic } from '../file/documentReadError.js';
 import { isObject as record } from '../valueGuards.js';
 import type { ReadPcadFileError, ReadPcadFileErrorCode } from '@pointercad/io';
 import type { DocumentDefinitionComparison, DocumentDefinitionChange, DocumentRelationship, DefinitionDifference } from '@pointercad/model';
@@ -19,10 +20,6 @@ const readErrorCodes = {
   unsupportedOldVersion: true, unsupportedNewVersion: true, versionMismatch: true,
   missingField: true, invalidField: true,
 } satisfies Record<ReadPcadFileErrorCode, true>;
-const archiveDiagnostics = {
-  embeddedDocument: true, partAttachmentInvalid: true, partAttachmentMissing: true,
-  partAttachmentDigestMissing: true, partAttachmentDigestMismatch: true,
-} satisfies Record<NonNullable<ReadPcadFileError['diagnostic']>, true>;
 
 export type DefinitionDiffFailure = { readonly code: keyof typeof failureCodes }
   | ({ readonly code: 'documentRead' } & Pick<ReadPcadFileError, 'diagnostic'> & { readonly reason: ReadPcadFileErrorCode });
@@ -34,7 +31,7 @@ function isDefinitionDiffFailure(value: unknown): value is DefinitionDiffFailure
   if (!Object.hasOwn(value, 'reason') || typeof value.reason !== 'string' || !Object.hasOwn(readErrorCodes, value.reason)) return false;
   if (fields.length === 2) return value.diagnostic === undefined;
   return fields.length === 3 && Object.hasOwn(value, 'diagnostic')
-    && typeof value.diagnostic === 'string' && Object.hasOwn(archiveDiagnostics, value.diagnostic);
+    && isArchiveDocumentDiagnostic(value.diagnostic);
 }
 
 export type DefinitionDiffReply = { readonly kind: 'inspected'; readonly name: string }

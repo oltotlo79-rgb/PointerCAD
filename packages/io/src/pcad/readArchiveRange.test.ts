@@ -2,7 +2,7 @@ import { randomFillSync } from 'node:crypto';
 import { createAssemblyDocument, createAssemblyDocumentBundle, createDrawingDocument, createEmptyPartDocument,
   embedDrawingSource, embedPart, EMPTY_PART_LIBRARY, emptyDrawingSourceLibrary, emptyEmbeddedPartAttachments,
   type DrawingSourceInput } from '@pointercad/model';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { ARCHIVE_READ_CHUNK_BYTES, ArchiveReadSourceError, type ArchiveReadSource } from './archiveReadSource.js';
 import { openArchiveSource, readArchive } from './readArchive.js';
@@ -89,6 +89,20 @@ describe('上限付きの範囲ソースからZIPを読む', () => {
       const expected = await readDrawingBundle(bytes);
       expect(expected.ok).toBe(true);
       await expect(readDrawingFromSource(sourceOf(bytes).source)).resolves.toEqual(expected);
+
+      const entries = unzipSync(bytes);
+      const sourceName = `source/${drawing.source.sourceRef}.json`;
+      expect(entries[sourceName]).toBeDefined();
+      for (const missing of [false, true]) {
+        if (missing) delete entries[sourceName];
+        else entries[sourceName] = strToU8('{');
+        const damaged = zipSync(entries);
+        const error = missing
+          ? { code: 'missingField', diagnostic: 'drawingSourceMissing', message: `ファイルの中身が壊れています(${sourceName} が見つかりません)。` }
+          : { code: 'invalidField', diagnostic: 'embeddedDocument', message: `抱き込んだ文書を読めませんでした(${sourceName})。` };
+        await expect(readDrawingBundle(damaged)).resolves.toEqual({ ok: false, error });
+        await expect(readDrawingFromSource(sourceOf(damaged).source)).resolves.toEqual({ ok: false, error });
+      }
     }
   });
 });

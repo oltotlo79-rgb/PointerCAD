@@ -11,8 +11,9 @@ import { parseFramePoints, type FrameLayoutState, type FrameUp } from './frameLa
  * 押した所: 部品の頂点に当たった時はその点('vertex')、当たらない時は `frameStrokeLevelPlane` の面と視線の交点('level'。
  * 3D の画面の `screenToPlanePoint` で求める。方眼に吸い付いた点は 'grid')。
  */
+/** Midpoint hits already carry the full world point of an existing linear member. */
 export type FrameStrokeHit =
-  | { readonly kind: 'vertex'; readonly point: Vec3 }
+  | { readonly kind: 'vertex' | 'midpoint'; readonly point: Vec3 }
   | { readonly kind: 'level' | 'grid'; readonly point: Vec3 };
 
 /** 打った点の列と、最初の点へ戻って閉じたか。 */
@@ -64,7 +65,7 @@ function lockedToAxis(previous: Vec3, point: Vec3): Vec3 {
 export function nextFrameStrokePoint(stroke: FrameStroke, hit: FrameStrokeHit, up: FrameUp, lockAxis: boolean): Vec3 {
   const axis = UP_AXIS[up];
   const previous = stroke.points.at(-1);
-  const point = hit.kind === 'vertex' ? hit.point : onLevel(hit.point, axis, previous?.[axis] ?? 0);
+  const point = hit.kind === 'level' || hit.kind === 'grid' ? onLevel(hit.point, axis, previous?.[axis] ?? 0) : hit.point;
   return rounded(lockAxis && previous !== undefined ? lockedToAxis(previous, point) : point);
 }
 

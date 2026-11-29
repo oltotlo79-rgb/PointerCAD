@@ -187,6 +187,7 @@ export interface KernelBridge {
     steps: readonly ResolvedSolidStep[],
     targets: readonly MeasureTarget[],
     kind: 'distance' | 'massProperties',
+    reportDiagnostics?: true,
   ): Promise<MeasureOutcome>;
   /**
    * 覚えてある形をファイルへ書き出す(FR-803、FR-804)。**測定と同じく

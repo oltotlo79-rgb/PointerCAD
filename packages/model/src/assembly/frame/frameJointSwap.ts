@@ -24,10 +24,38 @@ export function detachFrameJointRecord(document: AssemblyDocument, recordId: str
   return { ...removed, frameJoints: (removed.frameJoints ?? []).filter((candidate) => candidate.id !== recordId) };
 }
 
+function sameEntries<T>(before: readonly T[] | undefined, after: readonly T[] | undefined): boolean {
+  const oldEntries = before ?? [];
+  const newEntries = after ?? [];
+  return oldEntries.length === newEntries.length && oldEntries.every((entry, index) => entry === newEntries[index]);
+}
+
+/** Prepare a replacement only when all relations outside this fitting survive removal. */
+export function frameJointBracketReplacementBase(document: AssemblyDocument, recordId: string): AssemblyDocument | null {
+  const record = document.frameJoints?.find((candidate) => candidate.id === recordId);
+  if (record === undefined) return null;
+  const hardware = new Set([record.bracket.componentId, ...record.fastenerIds]);
+  if (record.members.some((member) => hardware.has(member.componentId))
+      || record.bracket.faces.some((face) => hardware.has(face.componentId))) return null;
+  if (document.components.some((component) => hardware.has(component.id) && (component.fixed || component.rigidGroupId !== undefined))
+      || document.contextReferences?.some((link) => hardware.has(link.targetComponentId) || hardware.has(link.sourceComponentId))
+      || document.frameJoints?.some((other) => other !== record && (hardware.has(other.bracket.componentId)
+        || other.fastenerIds.some((id) => hardware.has(id)) || other.members.some((member) => hardware.has(member.componentId))
+        || other.bracket.faces.some((face) => hardware.has(face.componentId))))) return null;
+
+  const detached = detachFrameJointRecord(document, record.id, true);
+  if (!sameEntries(document.components.filter((component) => !hardware.has(component.id)), detached.components)
+      || !sameEntries(document.mates, detached.mates) || !sameEntries(document.joints, detached.joints)
+      || !sameEntries(document.presentation, detached.presentation) || !sameEntries(document.boltedJoints, detached.boltedJoints)
+      || !sameEntries(document.accessorySets, detached.accessorySets)
+      || !sameEntries(document.jointOccurrenceConnections, detached.jointOccurrenceConnections)) return null;
+  return detached;
+}
+
 /** 入れ替えの結果。断る時は文書を変えずに理由(記録が無い・候補の計画が通らない)。 */
 type FrameJointSwapResult =
   | { readonly ok: true; readonly document: AssemblyDocument; readonly componentIds: readonly string[]; readonly record: FrameJointRecord }
-  | { readonly ok: false; readonly reason: 'noRecord' } | { readonly ok: false; readonly result: JointBracketChoice['result'] };
+  | { readonly ok: false; readonly reason: 'noRecord' | 'protectedRelations' } | { readonly ok: false; readonly result: JointBracketChoice['result'] };
 
 /**
  * 記録の板とつなぎ方を、選んだ候補へ替える(1 回の文書。元に戻す 1 回で戻る)。`inputs` の接続は記録の接続(`recordedFrameJoint`)、
@@ -38,7 +66,9 @@ FrameJointSwapResult {
   const records = document.frameJoints ?? [];
   const index = records.findIndex((candidate) => candidate.id === recordId);
   if (index < 0) return { ok: false, reason: 'noRecord' };
-  const applied = applyJointBracket(detachFrameJointRecord(document, recordId, true), inputs, choice);
+  const detached = frameJointBracketReplacementBase(document, recordId);
+  if (detached === null) return { ok: false, reason: 'protectedRelations' };
+  const applied = applyJointBracket(detached, inputs, choice);
   if (!applied.ok) return { ok: false, result: applied.result };
   const record: FrameJointRecord = { ...applied.record, id: recordId };
   const others = (applied.document.frameJoints ?? []).filter((candidate) => candidate.id !== applied.record.id);

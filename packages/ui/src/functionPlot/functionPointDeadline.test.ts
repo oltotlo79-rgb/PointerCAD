@@ -57,6 +57,14 @@ describe('点の計算が時間で止まったときは、範囲や候補の見�
     expect(result).toEqual({status:'failed',message:TIME_LIMIT});
   });
 
+  it('座標入力はWorkerの未定義関数の名前と位置を表示する',async()=>{
+    const input=curve();
+    const result=await searchFunctionPoints(input.document,1,input.parent,
+      {X:{source:'NoSuchFn(1)',angleUnit:'degree'},Y:null,Z:null},client,points,signal,()=>true);
+    expect(result).toEqual({status:'failed',
+      message:'X: 関数「NoSuchFn」を確認してください。係数はcoef("名前")で挿入します（1文字目）。'});
+  });
+
   it('候補の探索が計算量で止まったときは、これまでどおり範囲や精度の見直しを出す',async()=>{
     const input=curve();
     const result=await searchFunctionPoints(input.document,1,input.parent,{X:field,Y:null,Z:null},client,

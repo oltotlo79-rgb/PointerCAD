@@ -250,6 +250,7 @@ export {
 export {
   readAttributes,
   readThreeMf,
+  threeMfReadDiagnosticOf,
   THREE_MF_MAX_TRIANGLE_COUNT,
   THREE_MF_NO_FACE_MESSAGE,
   THREE_MF_READ_FAILED_MESSAGE,

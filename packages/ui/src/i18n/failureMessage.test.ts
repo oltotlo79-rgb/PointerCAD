@@ -133,6 +133,14 @@ describe('失敗の文の鍵と差し込む値から画面の文を作る(D4)', 
   });
 
   it.each([
+    ['partError.functionPoint.directionSource', '接線・法線の起点には、この線より前に作成した関数上の点を選んでください。'],
+    ['partError.functionPoint.directionSourceMoved', '起点が関数から移動しています。関数上の点を選び直してください。'],
+    ['partError.functionPoint.engineNotReady', '関数上の点の計算部を準備できません。再計算してください。'],
+    ['partError.functionPoint.parentUnavailable', '点が参照する関数を再計算できません。'],
+    ['partError.functionPoint.parentAfterPoint', '点より前に作成した関数を選んでください。'],
+    ['partError.functionPoint.parentAfterOperation', 'この操作より前に作成した関数を選んでください。'],
+    ['partError.functionPoint.knownCoordinateInvalid', '指定した座標の原式を再計算できません。'],
+    ['partError.functionPoint.directionLength', '接線・法線の長さは正の値を指定してください。'],
     ['partError.functionPoint.recomputeDeadline', '関数上の点の計算が時間内に終わりませんでした。もう一度計算してください。'],
     ['partError.functionPoint.recomputeIncomplete', '関数上の点を計算しきれませんでした。範囲と指定座標を確認してください。'],
     ['partError.functionPoint.recomputeUnconfirmed', '選択した関数上の点の追従を確認できません。候補を選び直してください。'],

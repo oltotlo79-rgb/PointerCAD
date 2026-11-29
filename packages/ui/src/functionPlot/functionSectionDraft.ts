@@ -1,9 +1,10 @@
 /** Coordinate sections retain the parent body and an editable coordinate expression. */
-import { expressionValueFromNumber as number, mathScalarExpression, multiplyExpression, type ExpressionValue } from '@pointercad/expression';
+import { expressionValueFromNumber as number, multiplyExpression, type ExpressionValue } from '@pointercad/expression';
 import type { MathWorkerClient } from '@pointercad/expression/math/client';
 import { addSketch, createSketchFor, FunctionPlotBounds, setActiveSketch, type FunctionPlotAxis, type MathGeometryOutcome, type PartDocument } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { prepareDocumentMathEnvironment, waitForMathEditorGeometry } from '../math/prepareDocumentMathEditor.js';
+import { readFunctionFormScalar } from '../math/mathScalarIssueText.js';
 import { commitPlaneSection } from '../sketch/projectionCommands.js';
 import { commitWorkPlane } from '../sketch/referenceCommands.js';
 import { evaluateFunctionPlotDraft, functionPlotDraft, FUNCTION_AXES, type FunctionScalarDraft } from './functionPlotDraft.js';
@@ -73,7 +74,7 @@ export async function prepareFunctionSection(document: PartDocument, documentVer
     ...(input.accepted?.mathDefinition ? { definition: input.accepted.mathDefinition } : {}) }, 5_000, signal);
   if (!current() || completion.status === 'cancelled') return { status: 'cancelled' };
   if (completion.status !== 'result') return { status: 'failed', message: t('math.workerFailed') };
-  const scalar = mathScalarExpression(completion.result);
+  const scalar = readFunctionFormScalar(completion.result, 'section');
   if (!scalar.ok) return { status: 'failed', message: scalar.message };
   const prepared = { ...environment.prepared, solids: environment.prepared.solids.map(feature => feature.id === parentId
     ? { ...parent, definition: evaluated.definition } : feature) };

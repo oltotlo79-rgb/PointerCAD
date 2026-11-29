@@ -4,6 +4,7 @@ import {
   type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Placement, type Vec3,
 } from '@pointercad/model';
 import { commitCatalogItemChoice } from '../assembly/catalogFamilyChoices.js';
+import { slottedPlacementHosts } from '../assembly/slottedPlacementPriority.js';
 import { frameMembersDocument, type FrameMembersPlacement, type FrameMembersRequest } from '../assembly/frameMembersPlacement.js';
 import { commitStandardPartChoice, type StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
@@ -81,7 +82,11 @@ function placeFrameMembersFor(get: () => AppState, set: (partial: Pick<AppState,
   request: FrameMembersRequest): FrameMembersPlacement {
   const state = get();
   if (!state.standardPartPickerOpen || state.assembly === null) return { ok: false, reason: 'unavailable', lineIndex: null };
-  const planned = frameMembersDocument(state.assembly, request);
+  if (request.retainPlacedSlottedMembers && (state.isComputing || state.assemblyView?.sourceDocument !== state.assembly)
+    && state.assembly.components.length > 0) return { ok: false, reason: 'unavailable', lineIndex: null };
+  const existing = request.retainPlacedSlottedMembers && state.assemblyView
+    ? slottedPlacementHosts(state.assembly, state.assemblyView.resolved.placements) : [];
+  const planned = frameMembersDocument(state.assembly, request, existing);
   if (!planned.ok) return planned;
   get().applyAssembly(planned.document);
   // 1 本ずつ置く時と同じく、置いた後も窓を残す(文書を入れると窓が閉じるため)。
@@ -100,7 +105,7 @@ export function createStandardPartPlacementActions(set: (patch: Partial<AppState
     },
     closeStandardPartPicker: () => {
       const state = get();
-      set({ standardPartPickerOpen: false, ...endComponentPickFor(state, ['placementPoint']) });
+      set({ standardPartPickerOpen: false, ...endComponentPickFor(state, ['placementPoint', 'placementMount']) });
     },
     placeStandardPart: (category, choiceKey, lengthSource, dimensionSeries, threadSeries, options) => {
       const selected = commitStandardPartChoice(category, choiceKey, lengthSource, dimensionSeries, threadSeries);

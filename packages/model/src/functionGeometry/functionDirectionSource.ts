@@ -2,7 +2,7 @@
 import type {PartDocument} from '../part/types.js';
 import {evaluatedDocumentMathValue} from '../part/evaluateDocumentMath.js';
 import type {FunctionPointReference} from './functionPointReference.js';
-import type { FailureText } from '../failureText.js';
+import { FailureTextError, type FailureText } from '../failureText.js';
 
 export function functionDirectionSource(document:PartDocument,reference:FunctionPointReference,ownerId:string,
   ownerSketch:{readonly id:string;readonly index:number}|undefined,invalid:ReadonlyMap<string,FailureText>):FunctionPointReference {
@@ -12,11 +12,11 @@ export function functionDirectionSource(document:PartDocument,reference:Function
   if(!sourceSketch||point?.kind!=='point'||point.id===ownerId||invalid.has(pointId)
     ||(ownerSketch?.id===sourceSketch.id&&index>=ownerSketch.index)||point.at.mode!=='relative'
     ||point.at.base.kind!=='functionPoint'||point.at.base.direction!==undefined){
-    throw new Error('接線・法線の起点には、この線より前に作成した関数上の点を選んでください。');
+    throw new FailureTextError({ key: 'partError.functionPoint.directionSource', parameters: {} });
   }
   for(const offset of [point.at.dx,point.at.dy,point.at.dz]){
     const value=evaluatedDocumentMathValue(document,offset);
-    if(value===null||value.value!==0)throw new Error('起点が関数から移動しています。関数上の点を選び直してください。');
+    if(value===null||value.value!==0)throw new FailureTextError({ key: 'partError.functionPoint.directionSourceMoved', parameters: {} });
   }
   return point.at.base;
 }

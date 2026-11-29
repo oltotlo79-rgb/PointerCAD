@@ -1,5 +1,5 @@
 /** Resolve each selected branch against the current parent before any sketch consumes it. */
-import {savePointCalculationInput,decodePointContinuationRequest} from '@pointercad/expression/math/contracts';
+import {savePointCalculationInput,decodePointContinuationRequest,MathInputProblem} from '@pointercad/expression/math/contracts';
 import type {ParameterAnalysis} from '../parameters/types.js';
 import {evaluatedDocumentMathValue,type DocumentMathContext} from '../part/evaluateDocumentMath.js';
 import type {PartDocument} from '../part/types.js';
@@ -10,6 +10,7 @@ import {functionPointRequest} from './functionPointRequest.js';
 import {resolveFunctionInputs} from './resolveFunctionInputs.js';
 import type {FunctionRecomputeContext} from './recomputeFunctionCurves.js';
 import {functionDirectionSource} from './functionDirectionSource.js';
+import { internalFunctionPlotFailure } from './functionPlotFailure.js';
 import { FailureTextError, plainText, type FailureText } from '../failureText.js';
 
 /** Shown on the point's owner when its calculation did not finish in time (not a wrong choice, range or accuracy). */
@@ -29,30 +30,30 @@ export async function recomputeFunctionPoints(document:PartDocument,analysis:Par
     if(invalidInputs.has(ownerId)) continue;
     if(points.has(key(reference,ownerId))) continue;
     try {
-      if(math===undefined || context?.points===undefined || analysis===undefined) throw new Error('関数上の点の計算部を準備できません。再計算してください。');
+      if(math===undefined || context?.points===undefined || analysis===undefined) throw new FailureTextError({ key: 'partError.functionPoint.engineNotReady', parameters: {} });
       const selected=functionDirectionSource(document,reference,ownerId,sketch,invalidInputs);
       const parent=selected.parent;
       const parentSketch=parent.kind==='curve'?document.sketches.find(item=>item.id===parent.sketchId):undefined;
       const source=parent.kind==='surface'?document.solids.find(item=>item.id===parent.featureId):parentSketch?.features.find(item=>item.id===parent.featureId);
       if(source===undefined || (source.kind!=='functionCurve' && source.kind!=='functionSurface')
         || (parent.kind==='surface')!==(source.kind==='functionSurface')
-        || (source.kind==='functionSurface' && source.suppressed) || invalidInputs.has(source.id)) throw new Error('点が参照する関数を再計算できません。');
+        || (source.kind==='functionSurface' && source.suppressed) || invalidInputs.has(source.id)) throw new FailureTextError({ key: 'partError.functionPoint.parentUnavailable', parameters: {} });
       if(sketch!==undefined && parentSketch?.id===sketch.id
-        && parentSketch.features.findIndex(item=>item.id===source.id)>=sketch.index) throw new Error('点より前に作成した関数を選んでください。');
+        && parentSketch.features.findIndex(item=>item.id===source.id)>=sketch.index) throw new FailureTextError({ key: 'partError.functionPoint.parentAfterPoint', parameters: {} });
       if(solidIndex!==undefined && parent.kind==='surface'
-        && document.solids.findIndex(item=>item.id===source.id)>=solidIndex) throw new Error('この操作より前に作成した関数を選んでください。');
+        && document.solids.findIndex(item=>item.id===source.id)>=solidIndex) throw new FailureTextError({ key: 'partError.functionPoint.parentAfterOperation', parameters: {} });
       const inputs=await resolveFunctionInputs(document,source.definition,analysis,current);
       if(inputs.status==='cancelled') return result(true);
       const known=selected.known.map(item=>{
         const value=evaluatedDocumentMathValue(document,item.value);
-        if(value===null || !Number.isFinite(value.value)) throw new Error('指定した座標の原式を再計算できません。');
+        if(value===null || !Number.isFinite(value.value)) throw new FailureTextError({ key: 'partError.functionPoint.knownCoordinateInvalid', parameters: {} });
         return {axis:item.axis,value:value.value};
       });
       const request=functionPointRequest(source.definition.formula,inputs.ranges,known,{coefficients:inputs.coefficients,
         identity:{...math.identity,editorId:'document-function-point',inputRevision:++inputRevision}});
       const saved=savePointCalculationInput(request);
       const length=reference.direction?evaluatedDocumentMathValue(document,reference.direction.length):undefined;
-      if(reference.direction&&(length===null||length===undefined||!Number.isFinite(length.value)||length.value<=0))throw new Error('接線・法線の長さは正の値を指定してください。');
+      if(reference.direction&&(length===null||length===undefined||!Number.isFinite(length.value)||length.value<=0))throw new FailureTextError({ key: 'partError.functionPoint.directionLength', parameters: {} });
       const direction=reference.direction&&length?{kind:reference.direction.kind,length:length.value,reverse:reference.direction.reverse}:undefined;
       const continuation=decodePointContinuationRequest({identity:request.identity,previous:selected.choice.input,current:saved,anchor:selected.choice.location,...(direction?{direction}:{})});
       const completion=await context.points.evaluate(continuation,5_000,math.signal);
@@ -72,7 +73,10 @@ export async function recomputeFunctionPoints(document:PartDocument,analysis:Par
       points.set(key(reference,ownerId),completion.result.endpoint?.point??completion.result.candidate.point);
     } catch(error) {
       if(!current()) return result(true);
-      invalidInputs.set(ownerId,error instanceof FailureTextError?error.text:plainText(error instanceof Error?error.message:'関数上の点を再計算できませんでした。'));
+      const reason = error instanceof FailureTextError ? error.text
+        : error instanceof MathInputProblem ? error.diagnostic ?? plainText(error.message)
+        : internalFunctionPlotFailure('point recompute', { ownerId, cause: error });
+      invalidInputs.set(ownerId, reason);
     }
   }
   return result(false);

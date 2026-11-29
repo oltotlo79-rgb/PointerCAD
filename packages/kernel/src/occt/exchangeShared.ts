@@ -97,6 +97,22 @@ export class ShapeImportError extends Error {
   }
 }
 
+type CafMeshImportDiagnostic = Extract<ShapeImportDiagnostic, { code: 'triangleLimit' }>
+  | { readonly code: 'unreadable' | 'noShape' };
+
+const cafMeshImportDiagnostics = new WeakMap<Error, CafMeshImportDiagnostic>();
+
+/** OBJ / glTF の直接呼出しは従来の Error を返し、読込境界が診断を取得する。 */
+export function cafMeshImportError(diagnostic: CafMeshImportDiagnostic, message: string): Error {
+  const error = new Error(message);
+  cafMeshImportDiagnostics.set(error, diagnostic);
+  return error;
+}
+
+export function cafMeshImportDiagnosticOf(error: unknown): CafMeshImportDiagnostic | undefined {
+  return error instanceof Error ? cafMeshImportDiagnostics.get(error) : undefined;
+}
+
 /** 読込境界で発生した予期しない例外に、元の原因を添える。 */
 export function withShapeImportDiagnostic<Result>(read: () => Result): Result {
   try {

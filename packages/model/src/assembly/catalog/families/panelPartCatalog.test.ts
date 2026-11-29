@@ -35,6 +35,10 @@ const FAMILIES = Object.values(panelPartCatalog)
 const MARK = '外形を包む形で、細部は作っていない';
 /** 可動の部品の行だけが続ける 2 つ目の簡略の印。 */
 const MOVABLE_MARK = '動く仕組みは作っていない';
+/** 図面の取付け穴を形に作っていないアクセサリの 6 行(panelPartCatalog.ts の ACCESSORY_BOX_HOLES)が続ける簡略の印。 */
+const HOLE_MARK = '図面の取付け穴は形に作っていない';
+const ACCESSORY_HOLE_ROWS = new Set(['folding-plate-240x27x40-resin-fe', 'folding-plate-240x32x40-resin-fe',
+  'folding-plate-240x38x40-resin-fe', 'single-saddle-49.5x20x32.5-al', 'double-saddle-65x20x31.5-al', 'double-saddle-55x15x22.2-al']);
 /** コネクタの族の行(はじめの章の表に系列の章の表を続ける)。 */
 const CONNECTOR_RECORDS = [...CONNECTOR_BOX_RECORDS, ...CONNECTOR_BOX_SERIES_RECORDS];
 /** キャップと足の部品の族の行(21 回目の表に足回りのロックの表を続ける)。 */
@@ -82,8 +86,10 @@ describe('資料 2 のパネル扉の部品・パネル用のフレーム・コ�
     for (const family of FAMILIES) {
       const marks = family === MOVABLE_PART_BOX_FAMILY ? [MARK, MOVABLE_MARK] : [MARK];
       for (const row of family.rows) {
+        // 取付け穴の印は簡略の印にだけ続き、呼びの注(形は簡略(…))は外形の印のまま。
+        const rowMarks = family === ACCESSORY_BOX_FAMILY && ACCESSORY_HOLE_ROWS.has(row.key) ? [...marks, HOLE_MARK] : marks;
         expect([row.standardLabel, row.verification, row.verified, row.simplified, row.evidence.reference], row.key)
-          .toEqual(['製造元の寸法に合わせた物', 'manufacturer-catalog', true, marks, '']);
+          .toEqual(['製造元の寸法に合わせた物', 'manufacturer-catalog', true, rowMarks, '']);
         expect(row.evidence.locator, row.key).toMatch(/^PDF [0-9]+ 頁 /u);
         expect(row.size, row.key).toContain('外形を包む形');
         expect(row.note, row.key).toContain(`形は簡略(${marks.join('・')})`);

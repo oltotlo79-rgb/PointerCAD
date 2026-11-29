@@ -13,6 +13,7 @@ import {
 
 import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
 import { withFrameAccessories, type FrameAccessoryRequest } from './frameMembersAccessory.js';
+import { seatOnPlacedSlottedMembers, type slottedPlacementHosts } from './slottedPlacementPriority.js';
 import { commitStandardPartChoice } from './standardPartPicker.js';
 
 /** 並べる部材: 族の行(欄の値。長さは線ごとに入れ替える)か、鋼材の行(選ぶ画面の呼びの鍵 `steel:<行の鍵>`)。 */
@@ -31,6 +32,7 @@ export interface FrameMembersRequest {
   readonly corners: FrameCornerRule;
   /** 突き当てで、通す部材を後の線の部材へ入れ替える角の番号(予告の角の並びの番号)。 */
   readonly swapThrough: readonly number[];
+  readonly retainPlacedSlottedMembers?: true;
   /** 並べた部材に付ける付属の組(A2。端は部材ごとに決める)。無ければ付けない。 */
   readonly accessory?: FrameAccessoryRequest;
 }
@@ -116,28 +118,38 @@ function steelMember(choice: Extract<FrameMemberChoice, { readonly kind: 'steel'
 
 type FramePlan = FrameMembersPlan;
 
-function resolvePlan(request: FrameMembersRequest): { readonly member: MemberKind; readonly plan: FramePlan } | Rejected {
+type PlacedHosts = ReturnType<typeof slottedPlacementHosts>;
+type SeatedEnds = ReturnType<typeof seatOnPlacedSlottedMembers>;
+
+function resolvePlan(request: FrameMembersRequest, existing: PlacedHosts):
+{ readonly member: MemberKind; readonly plan: FramePlan; readonly seated: SeatedEnds | null } | Rejected {
   const member = request.member.kind === 'steel' ? steelMember(request.member) : catalogMember(request.member);
   if ('ok' in member) return member;
   if (request.corners === 'miter' && !member.miter) return { ok: false, reason: 'miterUnsupported', lineIndex: null };
+  const line = request.lines[0];
+  const retain = request.retainPlacedSlottedMembers === true && request.lines.length === 1 && request.member.kind === 'catalogItem'
+    && request.member.familyId === 't-slot-frame-series' && request.corners === 'butt';
+  const seated = retain && line !== undefined
+    ? seatOnPlacedSlottedMembers(line, existing, request.startExtension, request.endExtension) : null;
   const plan = planFrameMembers(request.lines, { section: member.section, up: request.up, quarterTurns: request.quarterTurns,
-    startExtension: request.startExtension, endExtension: request.endExtension, corners: request.corners,
-    swapThrough: request.swapThrough });
-  return plan.ok ? { member, plan } : plan;
+    startExtension: seated?.startExtension ?? request.startExtension,
+    endExtension: seated?.endExtension ?? request.endExtension, corners: request.corners,
+    swapThrough: retain ? [] : request.swapThrough });
+  return plan.ok ? { member, plan, seated } : plan;
 }
 
 /** 並べる前の予告: 1 本ごとの長さ・端の伸び縮みと角の扱い(置かない)。作れない時は理由。 */
-export function frameMembersPreview(request: FrameMembersRequest): FramePlan | Rejected {
-  const resolved = resolvePlan(request);
+export function frameMembersPreview(request: FrameMembersRequest, existing: PlacedHosts = []): FramePlan | Rejected {
+  const resolved = resolvePlan(request, existing);
   return 'ok' in resolved ? resolved : resolved.plan;
 }
 
 /** 線の列から部材を並べた文書を作る。1 本でも作れなければ何も置かずに理由を返す。 */
-export function frameMembersDocument(assembly: AssemblyDocument, request: FrameMembersRequest):
+export function frameMembersDocument(assembly: AssemblyDocument, request: FrameMembersRequest, existing: PlacedHosts = []):
 { readonly ok: true; readonly document: AssemblyDocument; readonly componentIds: readonly string[] } | Rejected {
-  const resolved = resolvePlan(request);
+  const resolved = resolvePlan(request, existing);
   if ('ok' in resolved) return resolved;
-  const { member, plan } = resolved;
+  const { member, plan, seated } = resolved;
   let document = assembly;
   const componentIds: string[] = [];
   for (const planned of plan.members) {
@@ -151,7 +163,7 @@ export function frameMembersDocument(assembly: AssemblyDocument, request: FrameM
     document = addComponent(document, part.materialId === undefined ? component : { ...component, materialId: part.materialId });
     componentIds.push(component.id);
   }
-  const accessorized = request.accessory === undefined ? null : withFrameAccessories(document, request.lines, plan, componentIds, request.accessory);
+  const accessorized = request.accessory === undefined ? null : withFrameAccessories(document, request.lines, plan, componentIds, request.accessory, seated);
   if (accessorized !== null && !accessorized.ok) return { ok: false, reason: accessorized.reason, lineIndex: accessorized.lineIndex };
   return { ok: true, document: accessorized?.document ?? document, componentIds: [...componentIds, ...(accessorized?.accessoryIds ?? [])] };
 }

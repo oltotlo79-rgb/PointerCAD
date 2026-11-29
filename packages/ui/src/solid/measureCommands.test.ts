@@ -487,6 +487,19 @@ describe('測る 1 手(§2.10.2 の往復の切り分け)', () => {
     expect(!outcome.ok && outcome.reasonKey).toBe('measureError.failed');
   });
 
+  it('Workerが返した選び直しの理由を距離測定へ渡す', async () => {
+    const { measurer } = fakeMeasurer({ kind: 'failed', message: '旧理由', diagnostic: 'missingSubShape' });
+    expect(await runMeasure({ document: DOCUMENT, selection: ['extrude-1', 'extrude-2'], bodies: BODIES, measurer }))
+      .toEqual({ ok: false, reasonKey: 'measureError.missingSubShape' });
+  });
+
+  it('体積を表示したまま、質量特性の失敗理由を渡す', async () => {
+    const { measurer } = fakeMeasurer({ kind: 'failed', message: '旧理由', diagnostic: 'massUnavailable' });
+    expect(await runMeasure({ document: DOCUMENT, selection: ['extrude-1'], bodies: BODIES, measurer }))
+      .toMatchObject({ ok: true, measurement: { result: { kind: 'bodyVolume' } },
+        massProperties: null, massPropertiesErrorKey: 'measureError.massUnavailable' });
+  });
+
   it('質量特性が測れなくても、体積の測定そのものは断らない', async () => {
     const { measurer } = fakeMeasurer({ kind: 'failed', message: '測れませんでした' });
     const outcome = await runMeasure({

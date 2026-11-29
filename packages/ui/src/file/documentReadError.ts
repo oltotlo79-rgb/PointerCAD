@@ -35,11 +35,27 @@ const OPEN_ERROR_KEYS: Readonly<Record<ReadPcadFileErrorCode, MessageKey>> = {
 /** 文に差し込む値(差し込みの無い理由は持たない)。 */
 const ARCHIVE_DIAGNOSTIC_KEYS: Readonly<Record<NonNullable<ReadPcadFileError['diagnostic']>, MessageKey>> = {
   embeddedDocument: 'file.error.embeddedDocument',
+  drawingReadDirection: 'file.error.drawingReadDirection',
+  drawingReadDetailRadius: 'file.error.drawingReadDetailRadius',
+  drawingReadDetailScale: 'file.error.drawingReadDetailScale',
+  drawingReadTextHeight: 'file.error.drawingReadTextHeight',
+  drawingReadLineWidth: 'file.error.drawingReadLineWidth',
+  drawingReadNonFinite: 'file.error.drawingReadNonFinite',
+  drawingReadStockVersion: 'file.error.drawingReadStockVersion',
+  drawingReadParameterVersion: 'file.error.drawingReadParameterVersion',
+  drawingSourceMissing: 'file.error.drawingSourceMissing',
+  drawingSourceReference: 'file.error.drawingSourceReference',
+  drawingSourceFlatReference: 'file.error.drawingSourceFlatReference',
+  drawingSourceInternal: 'file.openFailed',
   partAttachmentInvalid: 'file.error.partAttachmentInvalid',
   partAttachmentMissing: 'file.error.partAttachmentMissing',
   partAttachmentDigestMissing: 'file.error.partAttachmentDigestMissing',
   partAttachmentDigestMismatch: 'file.error.partAttachmentDigestMismatch',
 };
+
+export function isArchiveDocumentDiagnostic(value: unknown): value is NonNullable<ReadPcadFileError['diagnostic']> {
+  return typeof value === 'string' && Object.hasOwn(ARCHIVE_DIAGNOSTIC_KEYS, value);
+}
 
 const OPEN_ERROR_PARAMETERS: Partial<Readonly<Record<ReadPcadFileErrorCode, Readonly<Record<string, string>>>>> = {
   subAssemblyDepth: { max: String(MAX_SUB_ASSEMBLY_DEPTH) },
@@ -68,7 +84,8 @@ export function openErrorMessage(error: ReadPcadFileErrorCode | ReadPcadFileErro
     console.error('PointerCAD document read', error);
   }
   const key = diagnostic === undefined ? OPEN_ERROR_KEYS[code] : ARCHIVE_DIAGNOSTIC_KEYS[diagnostic];
-  const parameters = OPEN_ERROR_PARAMETERS[code];
+  const drawingField = typeof error === 'string' ? undefined : error.drawingField;
+  const parameters = drawingField === undefined ? OPEN_ERROR_PARAMETERS[code] : { field: drawingField };
   return parameters === undefined ? { key } : { key, parameters };
 }
 

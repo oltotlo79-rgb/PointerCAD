@@ -20,6 +20,7 @@ import { frameSlotWidthOf } from '../frame/frameJoints.js';
 import { planMemberBulkEdit } from '../frame/memberBulkEdit.js';
 import { composePlacement, quaternionFromAxisAngle, type RigidPlacement } from '../placementMath.js';
 import { joinRigidGroup } from '../rigidGroups.js';
+import { miterEndsOf } from '../standard/profileMiter.js';
 import { withinMagnitude } from '../../numericTolerance.js';
 import type { AssemblyComponent, AssemblyDocument } from '../types.js';
 import type { CatalogItemHost } from './accessoryHost.js';
@@ -36,6 +37,13 @@ const ROUNDING = 1e6;
 const SMALL_FRAME_FAMILY = 't-slot-frame-small';
 const CAP_FAMILY = 't-slot-frame-cap';
 const SMALL_CAP_FAMILY = 't-slot-frame-cap-small';
+const PIPE_FRAME_CAP_FAMILY = 'pipe-frame-cap';
+
+const PIPE_FRAME_CAP_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['pipe-28-standard', ['p28-end-cap-q28x28x3-mix', 'p28-insert-cap-q28x28x3-mix', 'p28-end-cap-r29.4x3-mix']],
+  ['pipe-43-standard', ['p43-end-cap-q43x43x3-mix']],
+  ['pipe-53-standard', ['p53-end-cap-r55x5-al-dc']],
+]);
 
 type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: AccessoryRefusal };
 const refuse = <T>(reason: AccessoryRefusal): Result<T> => ({ ok: false, reason });
@@ -48,8 +56,10 @@ interface AccessoryPart { readonly family: CatalogFamily; readonly row: CatalogI
 /** フレームの端のキャップの候補(本体の断面に合う行)。合う行が 0 なら理由。 */
 export function frameCapCandidates(host: AccessoryPart, registry: CatalogRegistry): Result<readonly AccessoryCandidate[]> {
   const bounds = host.family.sectionBounds?.(host.row, host.values) ?? null;
+  if (host.family.stock !== 'linear' || bounds === null) return refuse('notFrame');
+  if (host.family.id === 'pipe-frame') return pipeFrameCapCandidates(host, registry);
   const slots = host.family.sectionSlots?.(host.row, host.values) ?? null;
-  if (host.family.stock !== 'linear' || bounds === null || slots === null || slots.length === 0) return refuse('notFrame');
+  if (slots === null || slots.length === 0) return refuse('notFrame');
   // 小形のキャップの行は溝の欄を持たず、外形が同じで溝の違うフレームがあるので、行の「合うフレームの行の鍵」(fitsFrameKeys)だけで照らす。
   const small = host.family.id === SMALL_FRAME_FAMILY;
   const slot = small ? null : frameSlotWidthOf(host.row);
@@ -75,6 +85,20 @@ export function frameCapCandidates(host: AccessoryPart, registry: CatalogRegistr
   });
   if (candidates.length > 0) return { ok: true, value: candidates };
   return refuse(small && !caps.rows.some((row) => row.fitsFrameKeys !== undefined) ? 'capLinkUnknown' : 'noMatchingCap');
+}
+
+function pipeFrameCapCandidates(host: AccessoryPart, registry: CatalogRegistry): Result<readonly AccessoryCandidate[]> {
+  const keys = PIPE_FRAME_CAP_KEYS.get(host.row.key);
+  if (keys === undefined || miterEndsOf(host.values).length > 0) return refuse('notFrame');
+
+  const caps = registry.loaded(PIPE_FRAME_CAP_FAMILY);
+  if (caps === undefined) return refuse('capsNotLoaded');
+  const candidates = caps.rows.flatMap((row): AccessoryCandidate[] => {
+    const thicknessMm = row.dims.height;
+    if (row.listed === false || !keys.includes(row.key) || thicknessMm === undefined || !Number.isFinite(thicknessMm) || thicknessMm <= 0) return [];
+    return [{ familyId: caps.id, itemKey: row.key, size: row.size, thicknessMm, quarterTurn: 0 }];
+  });
+  return candidates.length === 0 ? refuse('noMatchingCap') : { ok: true, value: candidates };
 }
 
 /** 置く物: 本体の新しい長さと局所の z のずれ、付属ごとの役目と、本体の局所の置き方。 */

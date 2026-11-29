@@ -1,3 +1,4 @@
+import { drawingViewFailure, type DrawingViewFailureText } from './drawingViewFailure.js';
 import type { CenterMark, DrawingDocument, DrawingLayoutFailureText, DrawingRenderElement, DrawingSource, DrawingView, Point2, Vector3 } from '@pointercad/drawing';
 import { applyBreak, breakDrawingCurve, checkedHatchArea, clipCurves, detailOutside, drawingViewBasis, hatchStyle, sectionBoundaryLoops, type ClipRegion } from '@pointercad/drawing';
 import { resolvePlaneSpec, type PlaneResolveContext, type PlaneSpec, type ResolvedPlane } from '../geometry/planeSpec.js';
@@ -34,6 +35,12 @@ export interface DrawingProjectionCurve {
 }
 
 export interface DrawingSourceResolution {
+  /** Derived from the current solved assembly, never copied into a drawing file. */
+  readonly frameDimensionGroups?: readonly {
+    readonly frameId: string;
+    readonly axis: Vector3;
+    readonly mountedIds: readonly string[];
+  }[];
   /** 派生した製造指示。PCADDには元部品と展開条件だけを保存する。 */
   readonly sheetFlat?: { readonly geometry: SheetFlatGeometry; readonly outline: SheetFlatOutline; readonly bends: readonly SheetFlatBendLine[] };
   readonly viewFrames?: ReadonlyMap<string, ConstructedDrawingView>;
@@ -142,7 +149,7 @@ export type ResolvedDrawing =
       readonly failures: DrawingProjectionResult['failures'];
       readonly cancelled: boolean;
     }
-  | { readonly ok: false; readonly message: string; readonly text?: DrawingLayoutFailureText };
+  | { readonly ok: false; readonly message: string; readonly text?: DrawingLayoutFailureText | DrawingViewFailureText };
 
 interface CachedProjection {
   readonly visible: readonly DrawingProjectionCurve[];
@@ -206,7 +213,7 @@ export async function resolveDrawingWithSource(
   document: DrawingDocument, kernel: DrawingResolveKernel, source: DrawingSourceResolution,
   options: DrawingResolutionOptions = {},
 ): Promise<ResolvedDrawing> {
-  if (source.bodyIds.length === 0) return { ok: false, message: '図にできるソリッドがありません。' };
+  if (source.bodyIds.length === 0) return drawingViewFailure('drawing.error.noSolid', '図にできるソリッドがありません。');
   const construction = resolveViewConstructions(document, source);
   if (!construction.ok) return construction;
   const viewFrames = construction.views;
@@ -216,13 +223,13 @@ export async function resolveDrawingWithSource(
     const frame = viewFrames.get(original.id);
     let view = frame?.view ?? original;
     if (drawingViewBasis({ normal: view.direction, xDir: view.xDir }) === null) {
-      return { ok: false, message: 'この向きでは図を作れません。' };
+      return drawingViewFailure('drawing.error.projectionDirection', 'この向きでは図を作れません。');
     }
     const auxiliary = options.auxiliary?.[view.id];
     if (auxiliary !== undefined) {
-      if (options.planeContext === undefined) return { ok: false, message: 'この面からは向きが決まりません。' };
+      if (options.planeContext === undefined) return drawingViewFailure('drawing.error.auxiliaryDirection', 'この面からは向きが決まりません。');
       const direction = resolveAuxiliaryDirection(auxiliary.plane, options.planeContext, auxiliary.originalViewV);
-      if (!direction.ok) return direction;
+      if (!direction.ok) return drawingViewFailure('drawing.error.auxiliaryDirection', direction.message);
       view = { ...view, direction: direction.direction.normal, xDir: direction.direction.xDir };
     }
     const spec = options.sections?.[view.id] ?? (view.section === undefined ? undefined : options.sections?.[view.section.cuttingLineId]);
@@ -231,12 +238,12 @@ export async function resolveDrawingWithSource(
     } else if (spec !== undefined) {
       const invalid = validateSectionSpec(spec);
       if (invalid !== null) return { ok: false, message: invalid };
-      if (options.planeContext === undefined) return { ok: false, message: '切断面の向きを決められません。' };
+      if (options.planeContext === undefined) return drawingViewFailure('drawing.error.sectionDirection', '切断面の向きを決められません。');
       const plane = resolvePlaneSpec(spec.plane, options.planeContext);
       if (!plane.ok) return { ok: false, message: plane.message };
       sections.set(view.id, { bodyIds: source.bodyIds, instances: source.instances, view: projectionRequest(view.id, view),
         plane: plane.plane, keepSide: spec.keepSide, kind: spec.kind, boundary: spec.boundary });
-    } else if (view.kind === 'section') return { ok: false, message: '切断面の位置を決められません。' };
+    } else if (view.kind === 'section') return drawingViewFailure('drawing.error.sectionPosition', '切断面の位置を決められません。');
     effectiveViews.push(view);
   }
   let cache = projectionCaches.get(kernel);
@@ -280,7 +287,7 @@ export async function resolveDrawingWithSource(
     const raw = cache.get(directionKey(view, document.source.contentHash, source.bodyIds, sections.get(view.id), source.instances));
     if (raw === undefined) continue;
     const scale = view.scale ?? document.sheet.scale;
-    if (!Number.isFinite(scale) || scale <= 0) return { ok: false, message: '図の縮尺を正しく指定してください。' };
+    if (!Number.isFinite(scale) || scale <= 0) return drawingViewFailure('drawing.error.projectionScale', '図の縮尺を正しく指定してください。');
     const frame = viewFrames.get(view.id);
     const center = projectedCenter(frame?.modelCenter ?? source.center, view);
     const clip = options.partial?.[view.id];
@@ -311,7 +318,7 @@ export async function resolveDrawingWithSource(
     const breakLines = breakSpec === undefined ? null : applyBreak([...visible, ...hidden, ...cutting].map((item) => item.curve), breakSpec);
     if (breakLines?.ok === false) return breakLines;
     if (breakLines?.ok === true && breakLines.breakLines.every((line) => line.points.length === 0)) {
-      return { ok: false, message: '破断区間が図の外にあります。区間を図の中へ移してください。' };
+      return drawingViewFailure('drawing.error.breakOutside', '破断区間が図の外にあります。区間を図の中へ移してください。');
     }
     const hatchCurves: ResolvedDrawingCurve[] = [];
     const cuttingAreas: NonNullable<ResolvedDrawingView['cuttingAreas']>[number][] = [];
@@ -319,12 +326,12 @@ export async function resolveDrawingWithSource(
     for (const area of raw.cuttingAreas ?? []) {
       const paperCurves = area.curves.map((curve) => transformCurve({ curve, provenance: {} }, center, view, scale).curve);
       const loops = sectionBoundaryLoops(paperCurves);
-      if (loops === null) return { ok: false, message: '切り口の輪郭を閉じられません。切断面の位置を確認してください。' };
+      if (loops === null) return drawingViewFailure('drawing.error.sectionOpenOutline', '切り口の輪郭を閉じられません。切断面の位置を確認してください。');
       cuttingAreas.push({ point: area.point, normal: area.normal, loops });
       const hatch = checkedHatchArea({ loops, ...hatchStyle(componentKeys.indexOf(JSON.stringify([area.bodyId, area.occurrenceId]))) });
-      if (!hatch.ok) return { ok: false, message: hatch.reason === 'budget'
-        ? 'ハッチングが細かすぎます。図の縮尺や切断面の位置を調整してください。'
-        : '切り口の座標を計算できません。切断面の位置を確認してください。' };
+      if (!hatch.ok) return hatch.reason === 'budget'
+        ? drawingViewFailure('drawing.error.sectionHatchBudget', 'ハッチングが細かすぎます。図の縮尺や切断面の位置を調整してください。')
+        : drawingViewFailure('drawing.error.sectionHatchCoordinates', '切り口の座標を計算できません。切断面の位置を確認してください。');
       // 先に閉じた切り口へハッチを入れ、その後で詳細/部分図の範囲に切る。
       const rawHatches = paperLinesToRaw(hatch.segments);
       hatchCurves.push(...broken(mapped(rawHatches)).map((item) => item.curve));

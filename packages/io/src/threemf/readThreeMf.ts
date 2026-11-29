@@ -18,8 +18,8 @@
  * 表示・測定・書き出しはできるが、穴あけ・面取り・ブーリアンの対象にはしない。
  *
  * **例外を外へ出さない**(NFR-RE-1)。`readPcadFile` と同じ流儀で、
- * 壊れたファイルも結果オブジェクト(`{ ok: false, reason }`)で断る。呼び出し側は
- * `reason` をそのまま画面へ出せる日本語として扱える(NFR-UX-5)。
+ * 壊れたファイルも結果オブジェクト(`{ ok: false, reason }`)で断る。
+ * 表示の翻訳には `threeMfReadDiagnosticOf` で理由の種別を取得できる。
  *
  * ---
  *
@@ -154,9 +154,37 @@ export interface ReadThreeMfOptions {
   readonly maximumMeshAllocationBytes?: number;
 }
 
-/** 断りを組み立てる(結果の形を 1 か所にする)。 */
-function fail(reason: string): ThreeMfReadResult {
-  return { ok: false, reason };
+export type ThreeMfReadDiagnostic =
+  | { readonly code: 'unreadable' | 'tooLarge' | 'noFace' }
+  | { readonly code: 'triangleLimit'; readonly count: number }
+  | { readonly code: 'internal'; readonly cause: unknown };
+
+type ThreeMfReadFailure = Extract<ThreeMfReadResult, { readonly ok: false }>;
+const readDiagnostics = new WeakMap<ThreeMfReadFailure, ThreeMfReadDiagnostic>();
+
+/** 従来の失敗結果に表示用の診断を対応づける。 */
+export function threeMfReadDiagnosticOf(failure: ThreeMfReadFailure): ThreeMfReadDiagnostic | undefined {
+  return readDiagnostics.get(failure);
+}
+
+function fail(diagnostic: ThreeMfReadDiagnostic): ThreeMfReadFailure {
+  let reason: string;
+  switch (diagnostic.code) {
+    case 'tooLarge':
+      reason = ARCHIVE_TOO_LARGE_MESSAGE;
+      break;
+    case 'noFace':
+      reason = THREE_MF_NO_FACE_MESSAGE;
+      break;
+    case 'triangleLimit':
+      reason = threeMfTooLargeMessage(diagnostic.count);
+      break;
+    default:
+      reason = THREE_MF_READ_FAILED_MESSAGE;
+  }
+  const failure: ThreeMfReadFailure = { ok: false, reason };
+  readDiagnostics.set(failure, diagnostic);
+  return failure;
 }
 
 /* ------------------------------------------------------------------ *
@@ -750,7 +778,7 @@ function countTriangleTags(xml: string): number {
  * ```ts
  * const result = readThreeMf(bytes);
  * if (!result.ok) {
- *   showMessage(result.reason); // そのまま画面へ出せる日本語
+ *   handleFailure(threeMfReadDiagnosticOf(result));
  *   return;
  * }
  * // result.meshes[i].positions / normals / indices はそのまま three.js へ渡せる(mm)
@@ -777,37 +805,34 @@ export function readThreeMf(
       shouldExtract: (name) => name === THREE_MF_MODEL_ENTRY,
     });
     if (!archive.ok) {
-      const reason =
-        archive.error.kind === 'compressedInput' ||
+      const tooLarge = archive.error.kind === 'compressedInput' ||
         archive.error.kind === 'entryCount' ||
         archive.error.kind === 'entryExpanded' ||
-        archive.error.kind === 'totalExpanded'
-          ? archive.error.reason
-          : THREE_MF_READ_FAILED_MESSAGE;
-      return fail(reason);
+        archive.error.kind === 'totalExpanded';
+      return fail({ code: tooLarge ? 'tooLarge' : 'unreadable' });
     }
     const modelEntry = archive.entries.get(THREE_MF_MODEL_ENTRY);
     if (modelEntry === undefined) {
-      return fail(THREE_MF_READ_FAILED_MESSAGE);
+      return fail({ code: 'unreadable' });
     }
     const xml = decodeUtf8(modelEntry);
     if (xml === null) {
-      return fail(THREE_MF_READ_FAILED_MESSAGE);
+      return fail({ code: 'unreadable' });
     }
 
     // 読む前の門(多すぎる)。上の注釈のとおり、畳む前に数えるほうが安全である。
     const roughTriangleCount = countTriangleTags(xml);
     if (roughTriangleCount > maximumTriangleCount) {
-      return fail(threeMfTooLargeMessage(roughTriangleCount));
+      return fail({ code: 'triangleLimit', count: roughTriangleCount });
     }
 
     const tags = scanTags(xml);
     if (tags === null) {
-      return fail(THREE_MF_READ_FAILED_MESSAGE);
+      return fail({ code: 'unreadable' });
     }
     const parsed = parseModel(tags);
     if (parsed === null) {
-      return fail(THREE_MF_READ_FAILED_MESSAGE);
+      return fail({ code: 'unreadable' });
     }
 
     const byId = new Map<string, RawObject>();
@@ -833,13 +858,13 @@ export function readThreeMf(
         const object = byId.get(item.objectId);
         if (object === undefined) {
           // 置いてある形の実体が無いファイルは、形が食い違っているので断る。
-          return fail(THREE_MF_READ_FAILED_MESSAGE);
+          return fail({ code: 'unreadable' });
         }
         plannedVertexCount += object.coordinates.length / 3;
         plannedTriangleCount += object.corners.length / 3;
         if (plannedTriangleCount > maximumTriangleCount) {
           // 同じ object の大量配置でも、配列を 1 本も確保する前に断る。
-          return fail(threeMfTooLargeMessage(plannedTriangleCount));
+          return fail({ code: 'triangleLimit', count: plannedTriangleCount });
         }
         plans.push({
           object,
@@ -850,28 +875,27 @@ export function readThreeMf(
     }
 
     if (plannedTriangleCount > maximumTriangleCount) {
-      return fail(threeMfTooLargeMessage(plannedTriangleCount));
+      return fail({ code: 'triangleLimit', count: plannedTriangleCount });
     }
     const plannedMeshBytes = meshAllocationByteLength(plannedVertexCount, plannedTriangleCount);
     if (plannedMeshBytes === null || plannedMeshBytes > maximumMeshAllocationBytes) {
-      return fail(ARCHIVE_TOO_LARGE_MESSAGE);
+      return fail({ code: 'tooLarge' });
     }
     if (plannedTriangleCount === 0) {
-      return fail(THREE_MF_NO_FACE_MESSAGE);
+      return fail({ code: 'noFace' });
     }
 
     const meshes: ThreeMfMesh[] = [];
     for (const plan of plans) {
       const mesh = buildMesh(plan.object, plan.transform, unitScale, plan.color);
       if (mesh === null) {
-        return fail(THREE_MF_READ_FAILED_MESSAGE);
+        return fail({ code: 'unreadable' });
       }
       meshes.push(mesh);
     }
     return { ok: true, meshes, unit: parsed.unit };
-  } catch {
-    // ここへ来るのは記憶が足りないときだけ(`Float32Array` の確保など)。
-    // **例外を外へ出さない**という約束を最後に守るための受け皿である。
-    return fail(THREE_MF_READ_FAILED_MESSAGE);
+  } catch (cause) {
+    // 配列の確保などで起きた例外も、呼び出し側には失敗結果で返す。
+    return fail({ code: 'internal', cause });
   }
 }

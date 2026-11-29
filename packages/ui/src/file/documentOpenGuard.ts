@@ -10,6 +10,7 @@
  * - 後から別の「開く」が始まった: 先の依頼は黙ってやめる。
  */
 
+import { NativeFileFailure, openFailureMessageKey } from './saveFailure.js';
 import type { MessageKey } from '../i18n/t.js';
 import { beginDocumentRequest, type DocumentRequest } from '../store/documentRequest.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -165,11 +166,23 @@ export async function readPickedForOpen<K extends PcadReadKind>(request: Documen
     }
     useAppStore.setState({ cancelDocumentOpen: cancel });
     const digest = kind !== 'assembly' && useAppStore.getState().tutorialCheckpointStorage !== null;
-    const read = await readPcadRangesInWorker(kind, picked.source, digest, { signal, isCurrent });
+    let readFailure: NativeFileFailure | undefined;
+    const source = { size: picked.source.size, async read(offset: number, length: number) {
+      try {
+        return await picked.source.read(offset, length);
+      } catch (error) {
+        if (error instanceof NativeFileFailure) readFailure = error;
+        throw error;
+      }
+    } };
+    const read = await readPcadRangesInWorker(kind, source, digest, { signal, isCurrent }).catch((error: unknown) => {
+      throw readFailure ?? error;
+    });
     if (signal.aborted || !isCurrent()) {
       if (request.status() === 'switched') reportStopped();
       return null;
     }
+    if (readFailure !== undefined) throw readFailure;
     if (!read.result.ok) return { ...read, saveTargetToken: null };
     const saveTargetToken = await picked.complete();
     if (signal.aborted || !isCurrent()) return null;
@@ -178,7 +191,7 @@ export async function readPickedForOpen<K extends PcadReadKind>(request: Documen
     if (request.status() === 'switched') reportStopped();
     else if (!signal.aborted && isCurrent()) {
       const corrupt = error instanceof PcadReadWorkerError && error.reason === 'range';
-      useAppStore.getState().setFileMessage({ key: corrupt ? 'file.error.corrupted' : 'file.openFailed', failed: true });
+      useAppStore.getState().setFileMessage({ key: corrupt ? 'file.error.corrupted' : openFailureMessageKey(error), failed: true });
     }
     return null;
   } finally {

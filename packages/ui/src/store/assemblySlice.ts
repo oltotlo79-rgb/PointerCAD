@@ -45,7 +45,7 @@ import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
 import type { AssemblyDragState, AssemblyDragOverlay, AssemblyDragNotice } from '../assembly/dragComponentActions.js';
 import type { AssemblyExplodeDraft } from '../assembly/explodeCommands.js';
 import type { AssemblyInterferenceRunner } from '../assembly/interferenceActions.js';
-import { interferencePairKey } from '../assembly/interferenceView.js';
+import { interferencePairKey, interferenceRootFailureKey } from '../assembly/interferenceView.js';
 import { t } from '../i18n/t.js';
 import type {
   AssemblyReplacementPreview,
@@ -346,17 +346,23 @@ function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: (
       return;
     }
     const first = result.pairs[0];
+    const failure = result.failure;
+    const errorKey = failure === null ? null : interferenceRootFailureKey(failure.code);
+    if (errorKey === 'assembly.error.internal') console.error('PointerCAD assembly interference', failure);
     set({ assemblyInterferenceResult: result,
       assemblyInterferenceSelectedKey: first === undefined ? null
         : interferencePairKey(first.aComponentId, first.bComponentId),
       assemblyInterferenceProgress: null, assemblyInterferenceRequestId: null,
       isCheckingAssemblyInterference: false,
-      assemblyInterferenceError: result.kind === 'failed' ? result.failure.message : null });
+      assemblyInterferenceError: errorKey === null ? null : t(errorKey) });
   }).catch((error: unknown) => {
-    if (get().assemblyInterferenceRequestId !== requestId) return;
+    const current = get();
+    if (current.assemblyInterferenceRequestId !== requestId) return;
+    const stillCurrent = inputsCurrent(current);
+    if (stillCurrent) console.error('PointerCAD assembly interference', error);
     set({ assemblyInterferenceProgress: null, assemblyInterferenceRequestId: null,
       isCheckingAssemblyInterference: false,
-      assemblyInterferenceError: error instanceof Error ? error.message : String(error) });
+      assemblyInterferenceError: t(stillCurrent ? 'assembly.error.internal' : 'assembly.interference.inputsChanged') });
   });
 }
 

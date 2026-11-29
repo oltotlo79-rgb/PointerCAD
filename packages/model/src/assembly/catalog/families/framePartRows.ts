@@ -502,6 +502,15 @@ export const FRAME_CAP_RECORDS: readonly FrameCapRecord[] = [
     thickness: 3, armWidth: 40, cornerRadius: 0, massG: 16.9, simplified: ['取付けの脚と穴', '角の形'] },
   { key: 's10-l90x90-a45', size: '端のキャップ 溝幅 10 L 形 90×90（腕 45）', slot: 10, shape: 'l', material: 'nylon', page: 243, width: 90, height: 90,
     thickness: 3, armWidth: 45, cornerRadius: 0, massG: 21.1, simplified: ['取付けの脚と穴', '角の形'] },
+  { key: 's10-angled45-30', size: '端のキャップ 斜め断面 45基準・30°（板のみ）', slot: 10, shape: 'angled', angleDegrees: 30, material: 'nylon', page: 243,
+    width: 45, height: 45, thickness: 3, armWidth: null, cornerRadius: 0, massG: 7.5, fitsFrameKeys: [],
+    simplified: ['取付けの脚と穴', '角の丸み', '断面への装着は未対応'] },
+  { key: 's10-angled45-45', size: '端のキャップ 斜め断面 45基準・45°（板のみ）', slot: 10, shape: 'angled', angleDegrees: 45, material: 'nylon', page: 243,
+    width: 45, height: 45, thickness: 3, armWidth: null, cornerRadius: 0, massG: 7.5, fitsFrameKeys: [],
+    simplified: ['取付けの脚と穴', '角の丸み', '断面への装着は未対応'] },
+  { key: 's10-angled45-60', size: '端のキャップ 斜め断面 45基準・60°（板のみ）', slot: 10, shape: 'angled', angleDegrees: 60, material: 'nylon', page: 243,
+    width: 45, height: 45, thickness: 3, armWidth: null, cornerRadius: 0, massG: 7.5, fitsFrameKeys: [],
+    simplified: ['取付けの脚と穴', '角の丸み', '断面への装着は未対応'] },
 ];
 
 export const FLAT_PLATE_RECORDS: readonly FlatPlateRecord[] = [

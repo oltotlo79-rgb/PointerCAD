@@ -8,7 +8,7 @@ import {
 } from '@pointercad/model';
 
 import { isRecord, isUnknownArray } from './guards.js';
-import { parseDrawing, serializeDrawing } from './drawingJson.js';
+import { parseDrawing, parseDrawingWithDiagnostic, serializeDrawing } from './drawingJson.js';
 import {
   PCAD_APP_NAME,
   PCAD_DRAWING_KIND,
@@ -261,6 +261,11 @@ describe('図面 document.json', () => {
     const text = serializeDrawing(populatedDrawing(), { savedAt: SAVED_AT })
       .replace('    "parameters": [', '    "unknownParameters": [');
     expect(parseDrawing(text)).toMatchObject({ ok: false, error: { code: 'invalidField' } });
+    const valid = serializeDrawing(populatedDrawing(), { savedAt: SAVED_AT }).trimEnd();
+    const malformed = valid.slice(0, -1) + ', "overflow": 1e999}';
+    const error = { code: 'invalidField', message: '図面に有限でない数値が含まれています。' };
+    expect(parseDrawing(malformed)).toEqual({ ok: false, error });
+    expect(parseDrawingWithDiagnostic(malformed)).toEqual({ ok: false, error: { ...error, diagnostic: 'drawingReadNonFinite' } });
   });
 
   it('未知の欄を読み直し・保存時にも保持する(P8-64)', () => {

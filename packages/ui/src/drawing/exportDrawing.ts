@@ -9,6 +9,7 @@ import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { displayDrawingDimension } from './dimensionDisplay.js';
 import { drawingFont } from './drawingFont.js';
+import { drawingDxfOutputFailure, drawingOutputFailure, drawingOutputFailureText, isDrawingOutputCancelled } from './drawingOutputFailure.js';
 import { drawingNoteFields } from './drawingNoteFields.js';
 import { displayDrawingAnnotations } from './annotationDisplay.js';
 import { rasterDrawing, type DrawingDpi } from './rasterDrawing.js';
@@ -36,37 +37,41 @@ export async function prepareDrawingOutput(): Promise<PreparedDrawingOutput | nu
     return latest.drawing === drawing && latest.drawingSourceResolution === source
       && latest.drawingSources === state.drawingSources && latest.drawingResolution === resolution && !latest.drawingBusy;
   };
-  if (await drawingFont.load() !== 'ready') throw new Error(t('drawing.error.fontFailed'));
-  if (!isCurrent()) return null;
+  const font = await drawingFont.load().catch((error: unknown) => {
+    if (!isCurrent()) return null;
+    throw error;
+  });
+  if (!isCurrent() || font === null) return null;
+  if (font !== 'ready') throw drawingOutputFailure('font');
   const dimensions = resolveDrawingDimensions(drawing, drawingDimensionContext(source));
   const displayContext = { viewFrames: source.viewFrames, resolveFields: drawingNoteFields(drawing, state.drawingSources) };
   const displays = dimensions.map((dimension) => displayDrawingDimension(drawing, dimension, drawingFont.outline, displayContext));
   if (displays.some((display, index) => display.unresolved && dimensions[index].status === 'resolved')) {
-    throw new Error(t('drawing.error.dimensionUnsupported'));
+    throw drawingOutputFailure('dimension');
   }
   const annotations = displayDrawingAnnotations(drawing, source, state.drawingSources, drawingFont.outline);
   const tables = displayDrawingTables(drawing, source, state.drawingSources, drawingFont.outline);
-  if (tables.unresolved.length > 0) throw new Error(t('drawing.table.unresolved'));
+  if (tables.unresolved.length > 0) throw drawingOutputFailure('table');
   const manufacturing = [...displayDrawingGdt(drawing, resolveDrawingGdt(drawing, drawingDimensionContext(source)), displays, drawingFont.outline),
     ...displayDrawingWelds(drawing, resolveDrawingWelds(drawing, drawingDimensionContext(source)), drawingFont.outline, state.drawingSources)];
   const unresolved = manufacturing.filter((item) => item.unresolved);
-  if (unresolved.length > 0) throw new Error(`${t('drawing.manufacturing.outputUnresolved')}\n${unresolved.map((item) => `${item.id}: ${item.messages.join(' ')}`).join('\n')}`);
+  if (unresolved.length > 0) throw drawingOutputFailure('manufacturing', unresolved.map((item) => `${item.id}: ${item.messages.join(' ')}`));
   const rendered = renderDrawing({ document: drawing, views: drawingProjectionRenderViews(resolution.projection.views),
     elements: [...displays.map((display) => display.element), ...annotations, ...tables.elements, ...manufacturing.map((item) => item.element)] }, { forPrint: true, outlineText: drawingFont.outline });
-  if (rendered.issues.length > 0) throw new Error(t(rendered.issues.some((issue) => issue.kind === 'font')
-    ? 'drawing.error.fontFailed' : 'drawing.error.outputFailed'));
+  if (rendered.issues.length > 0) throw drawingOutputFailure(rendered.issues.some((issue) => issue.kind === 'font') ? 'font' : 'render');
   return { drawing, render: rendered.document, isCurrent };
 }
 
-function exportFailureText(error: unknown): string {
+function exportFailureText(error: unknown, saving: boolean): string {
   if (hasSaveRecoveryCopy(error)) return t('file.saveRecoveryCopyRetained');
   if (error instanceof UnknownDrawingPaperError) return t('drawing.error.unsupportedPaper');
-  return error instanceof Error ? error.message : t('drawing.error.outputFailed');
+  if (saving) return error instanceof Error ? error.message : t('drawing.error.outputFailed');
+  return drawingOutputFailureText(error);
 }
 
 function encodeDrawingDxf(...input: Parameters<typeof writeDrawingDxf>): ReturnType<typeof writeDrawingDxf> {
   try { return writeDrawingDxf(...input); }
-  catch (error) { throw new Error(dxfFailureMessage(error), { cause: error }); }
+  catch (error) { throw drawingDxfOutputFailure(dxfFailureMessage(error), error); }
 }
 
 const exporting = new Set<string>();
@@ -78,6 +83,7 @@ export async function exportDrawing(options: { readonly format: DrawingOutputFor
     state.setDrawingMessage(t('drawing.error.noPrintDrawing')); return false;
   }
   exporting.add(drawing.id);
+  let saving = false;
   try {
     const prepared = await prepareDrawingOutput();
     if (prepared === null) return false;
@@ -94,24 +100,32 @@ export async function exportDrawing(options: { readonly format: DrawingOutputFor
         .replace('{outlines}', String(result.outlinedTextCount));
     } else if (options.format === 'pdf') {
       const result = toPdf(prepared.render, { title: drawing.sheet.titleBlock.title || drawing.name });
-      if (!result.ok) throw new Error(t('drawing.error.outputFailed'));
+      if (!result.ok) throw drawingOutputFailure('render');
       bytes = result.bytes;
     } else {
       const svg = toSvg(prepared.render);
-      if (svg === null) throw new Error(t('drawing.error.outputFailed'));
+      if (svg === null) throw drawingOutputFailure('render');
       if (options.format === 'svg') bytes = new TextEncoder().encode(svg);
       else {
-        const raster = await rasterDrawing(svg, prepared.render.widthMm, prepared.render.heightMm, options.format, options.dpi ?? 300);
-        if (!raster.ok) throw new Error(t(raster.reason === 'tooLarge' ? 'drawing.error.rasterTooLarge' : 'drawing.error.outputFailed'));
+        const raster = await rasterDrawing(svg, prepared.render.widthMm, prepared.render.heightMm, options.format, options.dpi ?? 300)
+          .catch((error: unknown) => {
+            if (!prepared.isCurrent()) return null;
+            throw error;
+          });
+        if (raster === null || !prepared.isCurrent()) return false;
+        if (!raster.ok) throw drawingOutputFailure(raster.reason === 'tooLarge' ? 'rasterLimit' : 'render');
         bytes = raster.bytes;
       }
     }
     if (!prepared.isCurrent()) return false;
+    saving = true;
     const saved = await saveFileAsThrough(state.fileGateway, `${drawing.name}.${options.format}`, options.format, bytes);
     if (saved && notice !== null && prepared.isCurrent()) state.setDrawingMessage(notice);
     return saved;
   } catch (error) {
-    if (useAppStore.getState().drawing === drawing) state.setDrawingMessage(exportFailureText(error));
+    if (!isDrawingOutputCancelled(error) && useAppStore.getState().drawing === drawing) {
+      state.setDrawingMessage(exportFailureText(error, saving));
+    }
     return false;
   } finally { exporting.delete(drawing.id); }
 }

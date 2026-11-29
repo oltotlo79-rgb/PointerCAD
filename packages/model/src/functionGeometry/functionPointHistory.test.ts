@@ -1,4 +1,4 @@
-import { plainText, plainTextValue } from '../failureText.js';
+import { plainText } from '../failureText.js';
 import {beforeAll,describe,expect,it} from 'vitest';
 import {expressionValueFromNumber as number} from '@pointercad/expression';
 import {
@@ -103,7 +103,11 @@ describe('関数上の点を親の現在値から解決する',()=>{
     const point=issue==='moved'?{...old.point,at:{...old.point.at,dx:number(1)}}:old.point;
     const features=issue==='later'?[old.curve,endpoint,point]:[old.curve,point,endpoint];
     const result=await calculate({...old.input,sketches:[{...sketch,features}]});
-    expect(result.invalidInputs.has(endpoint.id)).toBe(true);expect(result.resolve(base,endpoint.id)).toBeNull();
+    expect(result.invalidInputs.get(endpoint.id)).toEqual({
+      key: issue === 'moved' ? 'partError.functionPoint.directionSourceMoved' : 'partError.functionPoint.directionSource',
+      parameters: {},
+    });
+    expect(result.resolve(base,endpoint.id)).toBeNull();
   });
   it('1座標で特定した二次曲面の頂点を保存条件から親の現在係数へ追従させる',async()=>{
     const old=fixture(2),sketch=old.input.sketches[0];
@@ -167,14 +171,14 @@ describe('関数上の点を親の現在値から解決する',()=>{
   });
   it('同じスケッチで後ろの関数を参照できない',async()=>{
     const {input,curve,point}=fixture(),result=await calculate({...input,sketches:[{...input.sketches[0],features:[point,curve]}]});
-    expect(result.point).toBeNull();expect(plainTextValue(result.invalidInputs.get('chosen'))).toContain('前');
+    expect(result.point).toBeNull();expect(result.invalidInputs.get('chosen')).toEqual({ key: 'partError.functionPoint.parentAfterPoint', parameters: {} });
   });
   it('親の計算失敗時に過去の座標を残さない',async()=>{
     const result=await calculate(fixture().input,context,new Map([['curve','Invalid parent']]));
     expect(result.point).toBeNull();expect(result.invalidInputs.has('chosen')).toBe(true);
   });
   it('点用Workerのない場合も成功にせず、理由を付ける',async()=>{
-    const result=await calculate(fixture().input,{curves:context.curves});expect(result.point).toBeNull();expect(plainTextValue(result.invalidInputs.get('chosen'))).toContain('計算部');
+    const result=await calculate(fixture().input,{curves:context.curves});expect(result.point).toBeNull();expect(result.invalidInputs.get('chosen')).toEqual({ key: 'partError.functionPoint.engineNotReady', parameters: {} });
   });
   it('取消時にはこの世代の解決済み点も公開しない',async()=>{
     const result=await calculate(fixture().input,context,new Map(),()=>true);expect(result.cancelled).toBe(true);expect(result.point).toBeNull();
@@ -233,7 +237,7 @@ describe('関数上の点を親の現在値から解決する',()=>{
     const future:FunctionPointReference={...reference,parent:{kind:'surface',featureId:parent.id}};
     const box={...createPrimitiveFeature(input,'box',{kind:'coordinate',value:{mode:'relative',base:future,dx:number(0),dy:number(0),dz:number(0)}}),id:'solid-owner'};
     const result=await calculate({...input,solids:[box,parent]});
-    expect(plainTextValue(result.invalidInputs.get(box.id))).toContain('前');
+    expect(result.invalidInputs.get(box.id)).toEqual({ key: 'partError.functionPoint.parentAfterOperation', parameters: {} });
     expect(result.resolve(future,box.id)).toBeNull();
   });
 });

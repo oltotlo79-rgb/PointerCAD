@@ -48,6 +48,29 @@ describe('組立の定義比較', () => {
   });
 });
 
+
+it('reports added, removed and changed manual orthogonal joints and ignores an empty legacy list', () => {
+  const before = withParts(2);
+  const [through, inserted] = before.components;
+  const joint = {
+    through: { componentId: through.id, end: 'end' as const, setback: 8 },
+    inserted: { componentId: inserted.id, end: 'start' as const, setback: 12 },
+  };
+  const added: AssemblyDocument = { ...before, manualOrthogonalJoints: [joint] };
+  const modified: AssemblyDocument = { ...before, manualOrthogonalJoints: [
+    { ...joint, inserted: { ...joint.inserted, setback: 16 } },
+  ] };
+  const options = { relationship: 'versions' as const, beforeLibrary: library(), afterLibrary: library() };
+  for (const [left, right] of [[before, added], [added, modified], [modified, before]]) {
+    const { changes } = compareAssemblyDocuments(left, right, options);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ group: 'assembly-document', status: 'changed' });
+    expect(changes[0].differences.length).toBeGreaterThan(0);
+    expect(changes[0].differences.every(item => item.path[0] === 'manualOrthogonalJoints')).toBe(true);
+  }
+  expect(compareAssemblyDocuments(before, { ...before, manualOrthogonalJoints: [] }, options).changes).toEqual([]);
+});
+
 describe('EX12 gear coupling document definitions', () => {
   const options = { relationship: 'versions' as const, beforeLibrary: library(), afterLibrary: library() };
   function fixture() {

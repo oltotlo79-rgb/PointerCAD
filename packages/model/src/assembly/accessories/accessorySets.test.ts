@@ -43,6 +43,33 @@ describe('付属の組: フレームの端のキャップ', () => {
       .toEqual([['s6-20x20', 3, 0], ['s6-20x20-lock', 3, 0]]);
   });
 
+  it.each([
+    ['s10-50x100-light-h8.5', 's10-50x100-light', 's10-100x50-m10'],
+    ['s10-100x100-light-h8.5', 's10-100x100-light', 's10-100x100-m10'],
+  ])('端面M10用を専用の支持材%sだけに提示する', (matched, ordinary, cap) => {
+    const keys = (frame: string): readonly string[] => {
+      const { document, id } = placed('t-slot-frame-s10', frame, '1000');
+      const options = accessoryCandidates(document, id, 'frame-end-caps', registry);
+      if (!options.ok) throw new Error(options.reason);
+      return options.value.map((item) => item.itemKey);
+    };
+    expect(registry.loaded('t-slot-frame-s10')?.rows.map((row) => row.key)).toEqual(expect.arrayContaining([matched, ordinary]));
+    expect(keys(matched)).toContain(cap);
+    expect(keys(ordinary)).not.toContain(cap);
+  });
+
+  it.each(['s10-90x90', 's10-90x90-htype', 's10-90x90-light'])(
+    'keeps the plain 90 mm cap and excludes the dedicated M12 cap from %s',
+    (item) => {
+      const { document, id } = placed('t-slot-frame-s10', item, '1000');
+      const result = accessoryCandidates(document, id, 'frame-end-caps', registry);
+      if (!result.ok) throw new Error(result.reason);
+      const keys = result.value.map(({ itemKey }) => itemKey);
+      expect(keys).toContain('s10-90x90');
+      expect(keys).not.toContain('s10-90x90-m12');
+    },
+  );
+
   it('L 形のフレームには腕の幅の同じ L 形のキャップだけを向きを変えずに候補にし、長方形のフレームには L 形のキャップを出さない', () => {
     // フレームの行の鍵は、L 形の端のキャップの行と同じ書き方(族が違うので重ならない)。
     const cases = [['t-slot-frame-s6', 's6-l40x40-a20', 's6-l40x40-a20'], ['t-slot-frame-s8', 's8-l60x60-a30', 's8-l60x60-a30'],

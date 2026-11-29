@@ -15,6 +15,7 @@ import {
   DEFAULT_LINEAR_DEFLECTION,
   makeSketchChamfer,
   makeSketchFillet,
+  cafMeshImportDiagnosticOf,
   ShapeImportError,
   type WorkerKernelApi,
   type ShapeExportReply,
@@ -282,7 +283,8 @@ async function readShapeExport(options: ShapeExportOptions, read: () => Promise<
     const reply = await read();
     return options.signal?.aborted ? { kind: 'cancelled' } : toShapeExportOutcome(reply, options);
   } catch (error) {
-    if (options.signal?.aborted || (options.format === 'iges' && error instanceof Error && error.name === 'AbortError')) {
+    if (options.signal?.aborted || ((options.format === 'iges' || ((options.format === 'mesh' || options.format === 'obj' || options.format === 'gltf') && options.reportDiagnostics === true))
+      && error instanceof Error && error.name === 'AbortError')) {
       return { kind: 'cancelled' };
     }
     if (!usesShapeExportDiagnostics(options)) return { kind: 'failed', message: toFailureMessage(error) };
@@ -294,12 +296,18 @@ async function readShapeExport(options: ShapeExportOptions, read: () => Promise<
 }
 
 /** 直呼出しの診断と、旧 Worker の文言付き拒否を公開結果へつなぐ。 */
-function toShapeImportFailure(format: ShapeImportOptions['format'], error: unknown): ShapeImportOutcome {
-  if ((format === 'step' || format === 'iges' || format === 'stl') && error instanceof Error && error.name === 'AbortError') {
+function toShapeImportFailure(format: ShapeImportOptions['format'], error: unknown, direct = false): ShapeImportOutcome {
+  if (error instanceof Error && error.name === 'AbortError') {
     return { kind: 'cancelled' };
   }
   if (error instanceof ShapeImportError) {
     return { kind: 'failed', message: error.message, diagnostic: error.diagnostic };
+  }
+  if (direct && (format === 'obj' || format === 'gltf')) {
+    const diagnostic = cafMeshImportDiagnosticOf(error);
+    if (diagnostic !== undefined) return { kind: 'failed', message: toFailureMessage(error), diagnostic };
+    console.error('PointerCAD exchange', format.toUpperCase(), error);
+    return { kind: 'failed', message: '', diagnostic: { code: 'internal', detail: '' } };
   }
   return { kind: 'failed', message: toFailureMessage(error) };
 }
@@ -1941,11 +1949,12 @@ function createBridgeExchangeOperations(transport: BridgeTransport, ledger: Brid
   'measure' | 'exportShapes' | 'supportsIges' | 'importShape' | 'inspectImportedBrep' | 'inspectPrintability'> {
   const { health, restart, callbackScope } = transport;
   return {
-    async measure(steps, targets, kind): Promise<MeasureOutcome> {
-      const request = toMeasureRequest(steps, targets, kind);
+    async measure(steps, targets, kind, reportDiagnostics): Promise<MeasureOutcome> {
+      const request = toMeasureRequest(steps, targets, kind, reportDiagnostics);
       if (request === null) {
         // 鍵が引けない対象があるので、Worker を起こさずここで断る。
-        return { kind: 'failed', message: MEASURE_MISSING_SHAPE_MESSAGE };
+        return { kind: 'failed', message: MEASURE_MISSING_SHAPE_MESSAGE,
+          ...(reportDiagnostics === true ? { diagnostic: 'missingBody' } : {}) };
       }
       // 前の依頼の途中で Worker が壊れていたら、今回の依頼を出す前に作り直す。
       if (health.broken && !transport.disposed) {
@@ -2416,11 +2425,12 @@ export function createDirectKernelBridge(api: KernelApi): KernelBridge & Drawing
       return toSolidOutcome(selected, await api.readCachedBodies(selected.map(step => ({ id: step.featureId, key: step.key }))));
     },
 
-    async measure(steps, targets, kind): Promise<MeasureOutcome> {
-      const request = toMeasureRequest(steps, targets, kind);
+    async measure(steps, targets, kind, reportDiagnostics): Promise<MeasureOutcome> {
+      const request = toMeasureRequest(steps, targets, kind, reportDiagnostics);
       if (request === null) {
         // 鍵が引けない対象があるので、カーネルを呼ばずここで断る。
-        return { kind: 'failed', message: MEASURE_MISSING_SHAPE_MESSAGE };
+        return { kind: 'failed', message: MEASURE_MISSING_SHAPE_MESSAGE,
+          ...(reportDiagnostics === true ? { diagnostic: 'missingBody' } : {}) };
       }
       const result = await api.measure(request);
       return toMeasureOutcome(result);
@@ -2444,7 +2454,7 @@ export function createDirectKernelBridge(api: KernelApi): KernelBridge & Drawing
       try {
         return toShapeImportOutcome(await api.importShape(toShapeImportRequest(options)));
       } catch (error) {
-        return toShapeImportFailure(options.format, error);
+        return toShapeImportFailure(options.format, error, true);
       }
     },
 

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
-import { interferenceRows } from './interferenceView.js';
+import { emptyInterferenceMessageKey, interferenceRows } from './interferenceView.js';
 
 function withCount(key: 'assembly.interference.ignored' | 'assembly.interference.failures', count: number): string {
   return t(key).replace('{count}', String(count));
@@ -20,6 +20,7 @@ export function AssemblyInterferencePanel(): React.JSX.Element | null {
   const rows = useMemo(() => result === null ? []
     : interferenceRows(result, (id) => names.get(id) ?? id), [result, names]);
   if (document === null || !open) return null;
+  const emptyKey = result === null || checking ? null : emptyInterferenceMessageKey(result);
   const ignored = result?.skips.filter((skip) => skip.reason === 'ignored').length ?? 0;
 
   return (
@@ -40,10 +41,7 @@ export function AssemblyInterferencePanel(): React.JSX.Element | null {
         </div>
       ) : null}
       {error === null ? null : <p className="pcad-panel__error" role="alert">{error}</p>}
-      {!checking && result !== null && rows.length === 0 ? (
-        <p className="pcad-interference__empty">{t(result.cancelled
-          ? 'assembly.interference.cancelled' : 'assembly.interference.none')}</p>
-      ) : null}
+      {emptyKey === null ? null : <p className="pcad-interference__empty">{t(emptyKey)}</p>}
       <div className="pcad-interference__rows">
         {rows.map((row) => (
           <button title={t('controlGuide.button.interferencePair')} type="button" className="pcad-interference__row" key={row.key}

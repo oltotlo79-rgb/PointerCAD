@@ -28,6 +28,7 @@ import type { AxisSpec } from '../geometry/planeSpec.js';
 import type { SubShapeRef } from '../geometry/subShapeRef.js';
 import type { Parameter } from '../parameters/types.js';
 import type { BoltedJointRecord as TypeBoltedJointRecord } from './fastening/boltedJointEdit.js';
+import type { ManualOrthogonalJoint } from './frame/manualOrthogonalJoint.js';
 import type { FrameJointRecord } from './frame/frameJointRecord.js';
 import type { AccessorySetRecord } from './accessories/accessoryRecord.js';
 import type { BeamAnalysisInputs as TypeBeamAnalysisInputs } from '../analysis/beamInputs.js';
@@ -237,6 +238,10 @@ export type MateKind =
   | 'tangent';
 
 /** 合致 1 本(FR-603、FR-604、FR-609)。 */
+/** Assembly documents carrying an explicit concentric orientation require this format. */
+export const ORIENTED_MATE_SCHEMA_VERSION = 25;
+export const ORIENTED_PLANE_MATE_SCHEMA_VERSION = 26;
+
 export interface Mate {
   /** `mate-<n>`。番号は再利用しない。 */
   readonly id: string;
@@ -252,6 +257,8 @@ export interface Mate {
   readonly value?: ExpressionValue;
   /** 向きを裏返す(面合致の「同じ向き」/「向かい合わせ」)。 */
   readonly flipped: boolean;
+  /** Base direction of a concentric or plane-coincidence pair. Flip toggles this sign; omission keeps the legacy branch. */
+  readonly alignmentSign?: 1 | -1;
   /** 抑制(FR-503 と同じ流儀)。真なら式を出さない。 */
   readonly suppressed: boolean;
 }
@@ -388,6 +395,7 @@ export interface BomSettings {
 export const MECHANISM_COUPLING_KINDS = ['gear'] as const;
 
 export interface AssemblyDocument {
+  readonly manualOrthogonalJoints?: readonly ManualOrthogonalJoint[];
   /** Nested joint ownership; IO codec/version integration is required before public saving. */
   readonly jointOccurrenceConnections?: readonly JointOccurrenceConnection[];
   /** Flat bolted joints' recorded inputs for editing: picks, user choices, generated part ids. */

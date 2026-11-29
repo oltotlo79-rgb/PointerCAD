@@ -259,7 +259,13 @@ export function PointerCadApp(): React.JSX.Element {
      */
     const detachMeasure = attachPartMeasure(
       createPartMeasurer({
-        measure: (steps, targets, kind) => bridge.measure(steps, targets, kind),
+        measure: async (steps, targets, kind) => {
+          try { return await bridge.measure(steps, targets, kind, true); }
+          catch (error) {
+            console.error('PointerCAD measurement transport', kind, error);
+            return { kind: 'failed', message: '', diagnostic: 'internal' };
+          }
+        },
         offsets,
         projections,
         subShapes,

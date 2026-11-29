@@ -48,6 +48,11 @@ const values = (length: number): Readonly<Record<string, string>> => ({ length: 
 const FOOT_BASE_RECESS_CASES = [
   { key: 'foot-59x25x12-h2-d9-stainless-130g', label: 'ステンレス', material: 'stainless', mass: 130, width: 59, depth: 25, thickness: 12,
     through: 9, diameter: 14, recess: 8.5, centers: [[-15, 0], [15, 0]], massInName: true },
+  // 鋼の 2 行は、資料に記されたアジャスターのめねじの呼びを呼びに添える(framePartCatalog.ts の FOOT_BASE_COUNTERBORES)。
+  { key: 'foot-59x25x12-h2-d9-steel-130g', label: '鋼', material: 'steel', mass: 130, width: 59, depth: 25, thickness: 12,
+    through: 9, diameter: 14, recess: 8.5, centers: [[-15, 0], [15, 0]], massInName: true, adjusterThread: 12 },
+  { key: 'foot-59x25x12-h2-d9-steel-137g', label: '鋼', material: 'steel', mass: 137, width: 59, depth: 25, thickness: 12,
+    through: 9, diameter: 14, recess: 8.5, centers: [[-15, 0], [15, 0]], massInName: true, adjusterThread: 8 },
   { key: 'foot-78x38x16-h2-d14-stainless', label: 'ステンレス', material: 'stainless', mass: 330, width: 78, depth: 38, thickness: 16,
     through: 14, diameter: 20, recess: 12.5, centers: [[-20, 0], [20, 0]], massInName: false },
   { key: 'foot-78x38x16-h2-d14-steel', label: '鋼', material: 'steel', mass: 328, width: 78, depth: 38, thickness: 16,
@@ -93,7 +98,8 @@ describe('資料 1 のフレームの部品の 9 族', () => {
       if (seat === undefined) return [record];
       const { diameter, recess, width, depth, thickness, through, label, centers } = seat;
       const labelPrefix = `フットベース ${width}×${depth}×${thickness}（取付け穴 ${centers.length}・φ${through}・${label}）`;
-      return [record, { key: `${record.key}-cb${diameter}x${recess}`, size: `${labelPrefix}（座ぐり φ${diameter}・深さ ${recess}）` }];
+      const thread = 'adjusterThread' in seat ? `（アジャスターのめねじ M${seat.adjusterThread}）` : '';
+      return [record, { key: `${record.key}-cb${diameter}x${recess}`, size: `${labelPrefix}（座ぐり φ${diameter}・深さ ${recess}）${thread}` }];
     });
     const recordsById = {
       [T_SLOT_NUT_BAR_FAMILY.id]: T_SLOT_NUT_BAR_RECORDS,
@@ -109,6 +115,33 @@ describe('資料 1 のフレームの部品の 9 族', () => {
     expect(FAMILIES.map((family) => family.id).sort()).toEqual(Object.keys(recordsById).sort());
     for (const family of FAMILIES) {
       expect(family.rows.map((row) => [row.key, row.size]), family.id).toEqual(recordsById[family.id].map((record) => [record.key, record.size]));
+    }
+  });
+
+  it('builds the three angled caps as distinct standalone plates and offers no automatic attachment', () => {
+    const capFamily = FRAME_CAP_FAMILY;
+    const cases = [
+      { angle: 30, projectedSideX: 33.75, projectedSideY: 41.99, apexX: -8.235571585 },
+      { angle: 45, projectedSideX: 38.41, projectedSideY: 38.41, apexX: 0 },
+      { angle: 60, projectedSideX: 41.99, projectedSideY: 33.75, apexX: 8.235571585 },
+    ] as const;
+    for (const { angle, projectedSideX, projectedSideY, apexX } of cases) {
+      const row = rowOf(capFamily, `s10-angled45-${angle}`);
+      const profile = frameCapProfile({ shape: 'angled', width: 45, height: 45, thickness: 3, armWidth: NaN,
+        cornerRadius: 0, angleDegrees: angle });
+      if (profile === null) throw new Error(row.key);
+      expect(profile.segments.map((segment) => segment.kind)).toEqual(Array(6).fill('line'));
+      const bottom = profile.segments[0];
+      const slope = profile.segments[3];
+      if (bottom === undefined || slope === undefined) throw new Error(row.key);
+      expect([bottom.from, bottom.to]).toEqual([[-22.5, -22.5], [22.5, -22.5]]);
+      expect(slope.to[0]).toBeCloseTo(apexX, 8);
+      expect(22.5 + (slope.from[0] + slope.to[0]) / 2).toBeCloseTo(projectedSideX, 2);
+      expect(22.5 + (slope.from[1] + slope.to[1]) / 2).toBeCloseTo(projectedSideY, 2);
+      expect(capFamily.build(row, {})?.solids[0]).toMatchObject({ kind: 'extrude', distance: { value: 3 } });
+      expect(capFamily.nominalVolume(row, {})).toBeCloseTo(profile.areaMm2 * 3, 9);
+      expect(capFamily.nominalMassG?.(row, {})).toBe(7.5);
+      expect(row.fitsFrameKeys).toEqual([]);
     }
   });
 
@@ -299,7 +332,9 @@ describe('資料 1 の部品の読み直しで足した 4 族(平板の L・T・
     for (const record of [...ADJUSTER_RECORDS, ...EXTRA_ADJUSTER_RECORDS]) {
       if (record.padDiameter === undefined) continue;
       const row = rowOf(ADJUSTER_FAMILY, record.key);
+      // おねじの呼び径は、ねじの長さの後に、形と同じ findMetricThread(record.thread) の径で持つ。
       const dims = { padDiameter: record.padDiameter, padThickness: record.padThickness, threadLength: record.threadLength,
+        nominalDiameter: findMetricThread(record.thread)?.diameter,
         ...(record.hexHeight === undefined ? {} : { hexHeight: record.hexHeight }), massG: record.massG };
       expect([row.key, row.size, Object.entries(row.dims)], record.key).toEqual([record.key, record.size, Object.entries(dims)]);
       const radius = (findMetricThread(record.thread)?.diameter ?? NaN) / 2;
@@ -348,13 +383,13 @@ describe('1 個のナットの形の拡張(穴の位置・ボールとストッ�
     }
   });
 
-  it('穴が中央で止めねじもボールも無い行は、今までの形の欄だけを持つ(今の 50 行の欄と同じ並び)', () => {
+  it('穴が中央で止めねじもボールも無い行は、今までの形の欄とねじ穴の呼び径だけを持つ(今の 50 行の欄の後に呼び径)', () => {
     const plain = T_SLOT_NUT_RECORDS.filter((record) => record.holeOffset === undefined && record.setScrewThread === undefined
       && record.slotPartHeightUnknown === undefined);
     expect(plain.length).toBeGreaterThanOrEqual(50);
     for (const record of plain) {
       expect(Object.keys(rowOf(T_SLOT_NUT_FAMILY, record.key).dims), record.key)
-        .toEqual(['slot', 'headWidth', 'neckWidth', 'neckHeight', 'totalHeight', 'length', 'massG']);
+        .toEqual(['slot', 'headWidth', 'neckWidth', 'neckHeight', 'totalHeight', 'length', 'massG', 'nominalDiameter']);
     }
   });
 

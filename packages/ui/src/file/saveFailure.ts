@@ -29,6 +29,44 @@ export function hasSaveRecoveryCopy(error: unknown): boolean {
   return error instanceof SaveRecoveryCopyError;
 }
 
-export function saveFailureMessageKey(error: unknown): 'file.saveFailed' | 'file.saveRecoveryCopyRetained' {
+/** A trusted native bridge returned an impossible reply. */
+export class FileTransferProtocolError extends Error {}
+
+export interface NativeFileFailureReceipt {
+  readonly kind: 'nativeFileFailure';
+  readonly reason: 'permission' | 'io' | 'internal';
+}
+
+type NativeFileFailureKey = 'file.error.permissionDenied' | 'file.openFailed' | 'file.saveFailed' | 'assembly.error.internal';
+
+export class NativeFileFailure extends Error {
+  constructor(readonly key: NativeFileFailureKey, message: string) {
+    super(message);
+  }
+}
+
+export function unwrapNativeFileFailure(
+  value: unknown,
+  operation: 'open' | 'save',
+  messageOf: (key: NativeFileFailureKey) => string,
+): unknown {
+  if (typeof value !== 'object' || value === null || !('kind' in value) || value.kind !== 'nativeFileFailure'
+    || !('reason' in value)) return value;
+  const reason = value.reason;
+  if (reason !== 'permission' && reason !== 'io' && reason !== 'internal') return value;
+  const key = reason === 'permission' ? 'file.error.permissionDenied' : reason === 'internal' ? 'assembly.error.internal'
+    : operation === 'open' ? 'file.openFailed' : 'file.saveFailed';
+  throw new NativeFileFailure(key, messageOf(key));
+}
+
+export function openFailureMessageKey(error: unknown): NativeFileFailureKey {
+  if (error instanceof NativeFileFailure) return error.key;
+  return error instanceof FileTransferProtocolError ? 'assembly.error.internal' : 'file.openFailed';
+}
+
+export function saveFailureMessageKey(error: unknown):
+  NativeFileFailureKey | 'file.saveRecoveryCopyRetained' {
+  if (error instanceof NativeFileFailure) return error.key;
+  if (error instanceof FileTransferProtocolError) return 'assembly.error.internal';
   return hasSaveRecoveryCopy(error) ? 'file.saveRecoveryCopyRetained' : 'file.saveFailed';
 }

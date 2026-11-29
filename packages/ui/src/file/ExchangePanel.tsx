@@ -482,7 +482,10 @@ function useExportCommands(
     } };
     activeAttempt.current = attemptState;
     if (abortAttemptRef !== undefined) abortAttemptRef.current = attemptState.cancel;
-    const control = { signal: controller.signal, isCurrent: (): boolean => {
+    let recoveryCopyRetained = false;
+    const control = { signal: controller.signal,
+      onRecoveryCopyRetained: (): void => { recoveryCopyRetained = true; },
+      isCurrent: (): boolean => {
       const latest = useAppStore.getState();
       return activeAttempt.current === attemptState && !controller.signal.aborted
         && latest.exportHandoffAttempt === attempt && documentRequest.isCurrent()
@@ -508,7 +511,10 @@ function useExportCommands(
             });
     void started.then(
       (outcome) => {
-        if (!control.isCurrent()) return;
+        if (!control.isCurrent()) {
+          if (recoveryCopyRetained) useAppStore.getState().setFileMessage({ key: 'file.saveRecoveryCopyRetained', failed: true });
+          return;
+        }
         activeAttempt.current = null;
         activeCurrentCheck.current = null;
         if (abortAttemptRef?.current === attemptState.cancel) abortAttemptRef.current = null;

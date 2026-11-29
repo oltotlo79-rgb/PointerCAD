@@ -148,7 +148,7 @@ export { makeRib, type RibInput } from './occt/makeRib.js';
 export { makeShell } from './occt/makeShell.js';
 export { makeBlendSurface } from './occt/makeBlendSurface.js';
 export { BlendSurfaceError } from './occt/blendBoundary.js';
-export { ShapeImportError } from './occt/exchangeShared.js';
+export { cafMeshImportDiagnosticOf, ShapeImportError } from './occt/exchangeShared.js';
 export type { KernelStepFailureCode } from './occt/kernelStepError.js';
 export type { HoleFailureCode } from './occt/holeFailure.js';
 export type { EdgeTreatmentFailureCode } from './occt/edgeTreatmentFailure.js';

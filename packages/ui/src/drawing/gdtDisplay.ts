@@ -1,3 +1,5 @@
+import { drawingManufacturingIssueText } from './manufacturingIssueText.js';
+import { t } from '../i18n/t.js';
 import { gdtDatumGeometry, gdtFrameGeometry, type DrawingDocument, type DrawingRenderCurve, type DrawingRenderElement,
   type InkBounds, type Point2 } from '@pointercad/drawing';
 import { gdtFrameDisplayRows, type DrawingGdtResolution, type ResolvedGdtFeature } from '@pointercad/model';
@@ -49,8 +51,8 @@ export function displayDrawingGdt(document: DrawingDocument, resolution: Drawing
       ? gdtDatumGeometry({ label: entry.item.label, position: item.position, target: current.target, targetDirection: current.direction, height: item.height, measure })
       : rows === null ? null : gdtFrameGeometry({ rows, position: item.position, height: item.height, measure, target: current.target,
         targetDirection: item.feature.kind === 'axis' || item.feature.kind === 'medianPlane' ? current.direction : undefined });
-    const messages = resolved.issues.map((issue) => issue.message);
-    if (geometry === null && messages.length === 0) messages.push('指示線または記号を配置できません。寸法線と枠の位置を確認してください。');
+    const messages = resolved.issues.map(drawingManufacturingIssueText);
+    if (geometry === null && messages.length === 0) messages.push(t('drawing.gdt.issue.displayPlacement'));
     const fallback: InkBounds = { left: item.position[0], bottom: item.position[1], right: item.position[0] + 16, top: item.position[1] + 7 };
     return { id: item.id, bounds: geometry?.bounds ?? fallback, unresolved: geometry === null, messages,
       element: { ownerId: item.id, layerId: item.layerId, style: geometry === null ? { color: '#b91c1c' } : item.style,

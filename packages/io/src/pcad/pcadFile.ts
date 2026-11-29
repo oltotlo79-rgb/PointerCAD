@@ -81,7 +81,7 @@ import {
   type ReadAssemblyDocumentResult,
 } from './assemblyJson.js';
 import { parseDocument, serializeDocument, type ParseErrorCode } from './documentJson.js';
-import { parseDrawing, serializeDrawing } from './drawingJson.js';
+import { parseDrawingWithDiagnostic, serializeDrawing } from './drawingJson.js';
 import { readDiagnosticMessage, type ArchiveDocumentDiagnostic } from './readDiagnostics.js';
 import {
   PCAD_TEMPLATE_KIND,
@@ -861,6 +861,7 @@ export interface ReadPcadFileError {
   readonly code: ReadPcadFileErrorCode;
   readonly message: string;
   readonly diagnostic?: ArchiveDocumentDiagnostic;
+  readonly drawingField?: string;
 }
 
 export type ReadPcadFileResult =
@@ -1869,47 +1870,46 @@ export function readPcaddEntries(entries: ReadonlyMap<string, Uint8Array>): Read
   }
   const documentText = decodeUtf8(documentBytes);
   if (documentText === null) return fail('notZip', NOT_ZIP_MESSAGE);
-  const drawing = parseDrawing(documentText);
+  const drawing = parseDrawingWithDiagnostic(documentText);
   if (!drawing.ok) return { ok: false, error: drawing.error };
 
   const sourceEntry = `${PCAD_SOURCE_ENTRY_PREFIX}${drawing.document.source.sourceRef}${PCAD_SOURCE_ENTRY_SUFFIX}`;
   const sourceBytes = findEntry(entries, sourceEntry);
   if (sourceBytes === null) {
-    return fail(
-      'missingField',
-      `ファイルの中身が壊れています(${sourceEntry} が見つかりません)。`,
-    );
+    return { ok: false, error: { code: 'missingField', diagnostic: 'drawingSourceMissing',
+      message: readDiagnosticMessage('missingField', sourceEntry) } };
   }
   const sourceText = decodeUtf8(sourceBytes);
   if (sourceText === null) return fail('notZip', NOT_ZIP_MESSAGE);
-  const source: DrawingSourceInput | null = drawing.document.source.sourceKind === 'part'
-    ? (() => {
-        const parsed = parseDocument(sourceText);
-        if (!parsed.ok) return null;
-        const flat = drawing.document.source.flatSheet;
-        if (flat !== undefined && sheetFlatReferenceIssue(parsed.document, flat) !== null) return null;
-        return { sourceKind: 'part' as const, document: parsed.document, ...(flat === undefined ? {} : { flatSheet: flat }) };
-      })()
-    : (() => {
-        const parsed = readAssemblyDocument(sourceText);
-        return parsed.ok ? { sourceKind: 'assembly' as const, document: parsed.document } : null;
-      })();
-  if (source === null) {
-    return fail(
-      'invalidField',
-      `抱き込んだ文書を読めませんでした(${sourceEntry})。`,
-    );
-  }
+  const source = readPcaddSource(drawing.document, sourceText, sourceEntry);
+  if (!source.ok) return source;
   const thumbnail = findEntry(entries, PCAD_THUMBNAIL_ENTRY);
   return thumbnail === null
-    ? { ok: true, document: drawing.document, source, savedAt: drawing.savedAt }
+    ? { ok: true, document: drawing.document, source: source.value, savedAt: drawing.savedAt }
     : {
         ok: true,
         document: drawing.document,
-        source,
+        source: source.value,
         savedAt: drawing.savedAt,
         thumbnailPng: thumbnail,
       };
+}
+
+function readPcaddSource(document: DrawingDocument, text: string, entry: string):
+  { readonly ok: true; readonly value: DrawingSourceInput } | Extract<ReadPcaddFileResult, { readonly ok: false }> {
+  const message = readDiagnosticMessage('embeddedDocument', entry);
+  if (document.source.sourceKind === 'part') {
+    const parsed = parseDocument(text);
+    if (!parsed.ok) return { ok: false, error: { code: 'invalidField', diagnostic: 'embeddedDocument', message } };
+    const flat = document.source.flatSheet;
+    if (flat !== undefined && sheetFlatReferenceIssue(parsed.document, flat) !== null) {
+      return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceFlatReference', message } };
+    }
+    return { ok: true, value: { sourceKind: 'part', document: parsed.document, ...(flat === undefined ? {} : { flatSheet: flat }) } };
+  }
+  const parsed = readAssemblyDocument(text);
+  if (!parsed.ok) return { ok: false, error: { code: 'invalidField', diagnostic: 'embeddedDocument', message } };
+  return { ok: true, value: { sourceKind: 'assembly', document: parsed.document } };
 }
 
 

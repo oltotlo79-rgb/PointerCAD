@@ -1,5 +1,33 @@
 /** 干渉解析の結果を表示専用の一覧へ写す純関数。 */
-import type { AssemblyInterferencePair, AssemblyInterferenceReport } from '@pointercad/model';
+import type { AssemblyInterferencePair, AssemblyInterferenceReport, AssemblyInterferenceResult } from '@pointercad/model';
+
+import type { MessageKey } from '../i18n/t.js';
+
+type InterferenceRootCode = NonNullable<AssemblyInterferenceResult['failure']>['code'];
+
+const ROOT_FAILURE_KEYS: Readonly<Record<InterferenceRootCode, MessageKey>> = {
+  invalidRequest: 'assembly.interference.invalidRequest',
+  noComponents: 'assembly.interference.noComponents',
+  workerBroken: 'partError.sketchKernel.workerBroken',
+  kernelUnavailable: 'assembly.error.internal',
+  callbackFailed: 'assembly.error.internal',
+  cleanupFailed: 'assembly.error.internal',
+  unexpectedFailure: 'assembly.error.internal',
+  rpcFailed: 'assembly.error.internal',
+};
+
+export function interferenceRootFailureKey(code: InterferenceRootCode): MessageKey {
+  return ROOT_FAILURE_KEYS[code];
+}
+
+/** Empty successful, incomplete and cancelled results have different meanings. */
+export function emptyInterferenceMessageKey(result: AssemblyInterferenceResult): MessageKey | null {
+  if (result.pairs.length > 0) return null;
+  if (result.cancelled) return 'assembly.interference.cancelled';
+  if (result.kind === 'failed') return null;
+  return result.failures.length > 0 || result.pendingPairCount > 0
+    ? 'assembly.interference.incomplete' : 'assembly.interference.none';
+}
 
 export interface InterferenceRow {
   readonly key: string;

@@ -92,6 +92,7 @@ describe('幾何公差の作成・編集・寸法線への関連付け', () => {
   it('重複基準名・負の公差・不正な形体は履歴も紙面位置も変えない', () => {
     commitDrawingDatum(datumInput); const before = document(), history = state().drawingUndoStack;
     expect(commitDrawingDatum(datumInput)).toBe(false);
+    expect(state().drawingMessage).toBe('データム名は重複しない英大文字1文字で指定してください。');
     expect(commitDrawingGdtFrame({ ...frameInput, segments: [{ ...segment, tolerance: { ...segment.tolerance, expression: { source: '-1', value: 1, display: '1' } } }] })).toBe(false);
     expect(commitDrawingGdtFrame({ ...frameInput, feature: axis })).toBe(false);
     expect(document()).toBe(before); expect(state().drawingUndoStack).toBe(history);

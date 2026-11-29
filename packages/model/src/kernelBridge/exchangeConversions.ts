@@ -72,16 +72,25 @@ export function toShapeExportRequest(
         ...meshQualityOf(options),
       };
     case 'obj':
+      return {
+        format: 'obj',
+        ...diagnosticMode,
+        partId: options.partId,
+        bodies: items,
+        baseName: options.baseName,
+        ...meshQualityOf(options),
+      };
     case 'gltf':
       return {
-        format: options.format,
+        format: 'gltf',
+        ...diagnosticMode,
         partId: options.partId,
         bodies: items,
         baseName: options.baseName,
         ...meshQualityOf(options),
       };
     case 'mesh':
-      return { format: 'mesh', partId: options.partId, bodies: items, ...meshQualityOf(options) };
+      return { format: 'mesh', partId: options.partId, bodies: items, ...diagnosticMode, ...meshQualityOf(options) };
   }
 }
 
@@ -147,7 +156,8 @@ export function toShapeExportOutcome(
 
 export function usesShapeExportDiagnostics(options: ShapeExportOptions): boolean {
   return options.reportDiagnostics === true
-    && (options.format === 'step' || options.format === 'iges' || options.format === 'stl');
+    && (options.format === 'step' || options.format === 'iges' || options.format === 'stl'
+      || options.format === 'mesh' || options.format === 'obj' || options.format === 'gltf');
 }
 
 export function unexpectedShapeExportFailure(options: ShapeExportOptions, cause: unknown): ShapeExportOutcome {

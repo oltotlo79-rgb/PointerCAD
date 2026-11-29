@@ -1,3 +1,4 @@
+import { expressionValueFromNumber } from '@pointercad/expression';
 import { withBeamAnalysisInputs, type BeamAnalysisInputs } from '@pointercad/model/beam-analysis';
 import { beamCadFixture } from '@pointercad/model/testing/analysis-fixtures';
 import {
@@ -701,6 +702,64 @@ describe('版 7 → 版 8 の移行(P7 §0.a-0.2)', () => {
     const result = expectOk(readAssemblyDocument(text));
     expect(result.document.schemaVersion).toBe(PCAD_SCHEMA_VERSION);
     expect(result.document.bom).toEqual(DEFAULT_BOM_SETTINGS);
+  });
+});
+
+describe('explicit concentric orientation in assembly documents', () => {
+  it('preserves a signed orientation and both targets; retains omission and rejects invalid or older writes', () => {
+    const base = richAssembly();
+    const oriented: Mate = {
+      ...base.mates[0], kind: 'concentric', alignmentSign: -1,
+      a: { kind: 'origin', componentId: 'component-1', element: 'z' },
+      b: { kind: 'origin', componentId: 'component-2', element: 'z' },
+    };
+    const current = { ...base, schemaVersion: 25, mates: [oriented] };
+    const text = writeAssemblyDocument(current, { savedAt: SAVED_AT });
+    expect(expectOk(readAssemblyDocument(text)).document.mates).toEqual([oriented]);
+
+    const legacy = writeAssemblyDocument(base, { savedAt: SAVED_AT });
+    expect(legacy).not.toContain('"alignmentSign"');
+    expect(expectOk(readAssemblyDocument(legacy)).document.mates).toEqual(base.mates);
+    expect(() => writeAssemblyDocument({ ...current, schemaVersion: 24 }, { savedAt: SAVED_AT })).toThrow(RangeError);
+    for (const invalid of [0, '1', null]) {
+      expect(expectError(readAssemblyDocument(rawFile({ schema: 25, document: {
+        ...current, mates: [{ ...oriented, alignmentSign: invalid }],
+      } }))).message).toContain('alignmentSign');
+    }
+    expect(expectError(readAssemblyDocument(rawFile({ schema: 24, document: { ...current, schemaVersion: 24 } }))).code)
+      .toBe('notPcad');
+    const wrongKind = { ...current, mates: [{ ...oriented, kind: 'parallel' }] };
+    expect(expectError(readAssemblyDocument(rawFile({ schema: 25, document: wrongKind }))).message)
+      .toContain('alignmentSign');
+  });
+});
+
+describe('oriented plane coincidence in assembly documents', () => {
+  it('preserves the planar seat, signed offset and oriented support through the assembly format', () => {
+    const base = richAssembly();
+    const seat: Mate = {
+      ...base.mates[0], kind: 'coincident', alignmentSign: 1, value: expressionValueFromNumber(0),
+      a: { kind: 'origin', componentId: 'component-1', element: 'xy' },
+      b: { kind: 'origin', componentId: 'component-2', element: 'xy' },
+    };
+    const end: Mate = {
+      ...seat, id: 'mate-2', alignmentSign: -1, value: expressionValueFromNumber(-25),
+      a: { kind: 'origin', componentId: 'component-1', element: 'yz' },
+      b: { kind: 'origin', componentId: 'component-2', element: 'yz' },
+    };
+    const document = { ...base, schemaVersion: 26, mates: [seat, end] };
+    expect(roundTrip(document).mates).toEqual([seat, end]);
+    const malformed = { ...document, mates: [{ ...seat, a: { ...seat.a, element: 'origin' } }] };
+    expect(expectError(readAssemblyDocument(rawFile({ schema: 26, document: malformed }))).message)
+      .toContain('alignmentSign');
+    const legacy = { ...base, schemaVersion: 25 };
+    expect(expectOk(readAssemblyDocument(writeAssemblyDocument(legacy, { savedAt: SAVED_AT }))).document.schemaVersion)
+      .toBe(25);
+    const upgraded = SCHEMA_MIGRATIONS[25]?.({ schema: 25, document: legacy });
+    expect(upgraded).toEqual({ schema: 26, document: { ...legacy, schemaVersion: 26 } });
+    expect(() => writeAssemblyDocument({ ...document, schemaVersion: 25 }, { savedAt: SAVED_AT })).toThrow(RangeError);
+    expect(expectError(readAssemblyDocument(rawFile({ schema: 25, document: { ...document, schemaVersion: 25 } }))).code)
+      .toBe('notPcad');
   });
 });
 

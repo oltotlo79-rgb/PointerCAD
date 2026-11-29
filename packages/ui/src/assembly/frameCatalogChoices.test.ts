@@ -97,23 +97,38 @@ describe('資料 1 の部品の族(ナットの素材・ナット・丸ナット
     }
   });
 
-  it('checks the exact cap simplifications and the documented N4040 lock bolt only', async () => {
+  // PDF 244 gives the N4040 lock bolt M5x16. The other 10 lock caps carry the bolt read for them
+  // (framePartCatalog.ts FRAME_CAP_LOCK_BOLTS), listed here in row order.
+  const LOCK_BOLTS = [['s6-20x20-lock', 3, 8], ['s6-40x20-lock', 3, 8], ['s8-30x30-lock', 4, 12], ['s8-50x50-lock', 4, 12],
+    ['s8-60x30-lock', 4, 12], ['s10-40x40-lock', 5, 16], ['s10-45x45-lock', 6, 18], ['s10-50x50-lock', 6, 18], ['s10-60x45-lock', 6, 18],
+    ['s10-80x40-lock', 5, 16], ['s10-90x45-lock', 6, 18]] as const;
+
+  it('checks the exact cap simplifications and the documented lock bolts of the 11 lock caps', async () => {
     await PRODUCT_CATALOG_REGISTRY.ensure(['t-slot-frame-cap']);
     const family = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-frame-cap');
     if (family === undefined) throw new Error('t-slot-frame-cap is not loaded');
+    const angledKeys = ['s10-angled45-30', 's10-angled45-45', 's10-angled45-60'];
+    const actualAngledKeys: string[] = [];
     const boltDimensions: (readonly [string, number | undefined, number | undefined])[] = [];
     for (const row of family.rows) {
       // SF201-1 PDF 148 gives 4-R2 for 50x50. PDF 244 gives the N4040 lock bolt M5x16.
       const expected = ['取付けの脚と穴'];
-      if (row.key !== 's8-50x50') expected.push('角の形');
-      if (row.key === 's10-40x40-lock') expected.push('付属のロックボルト');
+      if (angledKeys.includes(row.key)) {
+        actualAngledKeys.push(row.key);
+        expected.push('角の丸み', '断面への装着は未対応');
+        expect(row.fitsFrameKeys, row.key).toEqual([]);
+      } else if (row.key !== 's8-50x50') {
+        expected.push('角の形');
+      }
+      if (LOCK_BOLTS.some(([key]) => key === row.key)) expected.push('付属のロックボルト');
       expect(row.simplified, row.key).toEqual(expected);
       const { capLockBoltDiameter, capLockBoltLength } = row.dims;
       if (capLockBoltDiameter !== undefined || capLockBoltLength !== undefined) {
         boltDimensions.push([row.key, capLockBoltDiameter, capLockBoltLength]);
       }
     }
-    expect(boltDimensions).toEqual([['s10-40x40-lock', 5, 16]]);
+    expect(actualAngledKeys).toEqual(angledKeys);
+    expect(boltDimensions).toEqual(LOCK_BOLTS);
   });
 });
 
@@ -262,6 +277,10 @@ describe('資料 2 のパネル扉の部品・パネル用のフレーム・コ�
     ['cap-foot-box', 'catalog.frame.capFootBox.hint', [ENVELOPE]],
     ['movable-part-box', 'catalog.frame.movableBox.hint', [ENVELOPE, '動く仕組みは作っていない']],
     ['accessory-box', 'catalog.frame.accessoryBox.hint', [ENVELOPE]]] as const;
+  // 図面の取付け穴を形に作っていない accessory-box の 6 行(panelPartCatalog.ts の ACCESSORY_BOX_HOLES)は、印をもう 1 つ添える。
+  const HOLE_MARK = '図面の取付け穴は形に作っていない';
+  const ACCESSORY_HOLE_ROWS = new Set(['folding-plate-240x27x40-resin-fe', 'folding-plate-240x32x40-resin-fe',
+    'folding-plate-240x38x40-resin-fe', 'single-saddle-49.5x20x32.5-al', 'double-saddle-65x20x31.5-al', 'double-saddle-55x15x22.2-al']);
 
   it('6 族はアルミフレームの分類でキャスターの族の前に並び、説明は族ごとの 1 行、行の名前は呼びに「外形を包む形で、細部は作っていない」の印を添える', async () => {
     await PRODUCT_CATALOG_REGISTRY.ensure(ENVELOPES.map(([id]) => id));
@@ -273,7 +292,8 @@ describe('資料 2 のパネル扉の部品・パネル用のフレーム・コ�
       expect(t(hint)).not.toBe(hint);
       expect(t(familyKindKey(family.kindKey))).not.toBe(family.kindKey);
       for (const row of family.rows) {
-        expect(catalogRowLabel(family, row), row.key).toBe(`${row.size}（簡略: ${marks.join('・')}）`);
+        const rowMarks = id === 'accessory-box' && ACCESSORY_HOLE_ROWS.has(row.key) ? [...marks, HOLE_MARK] : marks;
+        expect(catalogRowLabel(family, row), row.key).toBe(`${row.size}（簡略: ${rowMarks.join('・')}）`);
       }
     }
   });

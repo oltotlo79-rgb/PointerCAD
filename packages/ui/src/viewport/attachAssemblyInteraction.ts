@@ -172,6 +172,7 @@ export function pickAssemblyMateTarget(
  */
 function subShapePickKind(state: ReturnType<typeof useAppStore.getState>): Exclude<SelectionKind, 'body'> {
   // フレームの辺を選ぶ途中(J-01 包み 4b)は、選ぶ種類の設定によらず辺を選ぶ。
+  if (activeComponentPick(state)?.purpose === 'placementMount') return 'face';
   if (state.frameEdgePick !== null) return 'edge';
   // フレームの溝に締結する途中(J-02 P6b)は、穴の内側の面を選ぶ。
   if (state.assemblyFrameSlotDraft !== null) return 'face';
@@ -252,11 +253,15 @@ function assemblyPlacementHitAt(state: MateInputState, scene: AssemblyPickScene,
   stroke: Parameters<typeof frameStrokeHitAt>[3]): ReturnType<typeof frameStrokeHitAt> {
   const { assembly, assemblyView } = state;
   if (assembly === null || assemblyView === null) return null;
-  const snapVertex = state.snapEnabled && state.snapKinds.includes('endpoint')
-    && assemblyView.sourceDocument === assembly && scene.assemblyDisplayInvalidated?.() !== true;
+  const snapCurrentGeometry = state.snapEnabled && assemblyView.sourceDocument === assembly
+    && scene.assemblyDisplayInvalidated?.() !== true;
+  const snapVertex = snapCurrentGeometry && state.snapKinds.includes('endpoint');
+  const snapMidpoint = snapCurrentGeometry && state.frameStroke?.active === true && stroke === state.frameStroke
+    && state.snapKinds.includes('midpoint');
   return frameStrokeHitAt({ components: assembly.components, placements: assemblyView.resolved.placements,
-    partKeys: assemblyView.resolved.partKeys, bodies: assemblyView.bodies }, scene, at, stroke,
-  snapVertex ? vertexSnapRadiusPixels(state.displaySettings) : null, placementGridSnap(state));
+    partKeys: assemblyView.resolved.partKeys, bodies: assemblyView.bodies,
+    ...(snapMidpoint ? { midpointSnap: { document: assembly, radiusPixels: pointSnapRadiusPixels(state.displaySettings) } } : {}) },
+  scene, at, stroke, snapVertex ? vertexSnapRadiusPixels(state.displaySettings) : null, placementGridSnap(state));
 }
 
 /** 一筆書きは軸に縛った後の点、点指定配置は部品の原点を置く点に既存の吸着の印を出す。 */
@@ -268,7 +273,7 @@ function placementSnapIndicator(state: MateInputState, scene: AssemblyPickScene,
   if (hit === null || hit.kind === 'level') return null;
   const point = stroke === null ? hit.point : nextFrameStrokePoint(stroke, hit, stroke.up, lockAxis);
   const screen = scene.worldToScreen(point);
-  return screen === null ? null : { screen, kind: hit.kind === 'vertex' ? 'endpoint' : 'grid', elementId: null };
+  return screen === null ? null : { screen, kind: hit.kind === 'vertex' ? 'endpoint' : hit.kind, elementId: null };
 }
 
 /**
@@ -926,7 +931,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     if (event.key === 'Escape' && gesture.captured !== null) {
       event.preventDefault(); event.stopImmediatePropagation(); cancelDrag(); return;
     }
-    if (event.key === 'Escape' && componentPickAccepts(state) === 'point') {
+    if (event.key === 'Escape' && (componentPickAccepts(state) === 'point' || activeComponentPick(state)?.purpose === 'placementMount')) {
       event.preventDefault(); event.stopImmediatePropagation(); state.cancelComponentPick(); return;
     }
     // 一筆書きの点を打っている間の Backspace・Esc も、ここで受ける(frameStrokeKey)。

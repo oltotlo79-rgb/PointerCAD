@@ -50,6 +50,7 @@ const DrawingTree = deferredShell(async () => ({ default: (await import('../draw
 const DrawingViewport = deferredShell(async () => ({ default: (await import('../drawing/DrawingWorkspace.js')).DrawingViewport }));
 const StrengthPropertyPanel = deferredShell(async () => ({ default: (await import('../strength/StrengthPropertyPanel.js')).StrengthPropertyPanel }));
 const AssemblyTree = deferredShell(async () => ({ default: (await import('./AssemblyTree.js')).AssemblyTree }));
+const ManualOrthogonalJointPanel = deferredShell(async () => ({ default: (await import('../assembly/ManualOrthogonalJointPanel.js')).ManualOrthogonalJointPanel }));
 const AssemblyPropertyPanel = deferredShell(async () => ({ default: (await import('../assembly/AssemblyPropertyPanel.js')).AssemblyPropertyPanel }));
 const AssemblyOverlays = deferredShell(async () => ({ default: (await import('./AssemblyOverlays.js')).AssemblyOverlays }), true);
 
@@ -361,7 +362,7 @@ export function AppShell(): React.JSX.Element {
         ) : documentKind === 'drawing' ? (
           <DrawingPropertyPanel />
         ) : documentKind === 'assembly' ? (
-          <AssemblyPropertyPanel />
+          <><AssemblyPropertyPanel /><ManualOrthogonalJointPanel /></>
         ) : (
           <PropertyPanel />
         )}

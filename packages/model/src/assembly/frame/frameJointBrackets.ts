@@ -4,7 +4,7 @@
  *
  * - L・T: 端で当たる部材(当てる部材)の側の面と、当たられる部材の面がなす内側の角に、L 形のブラケット(寝た脚 a・立つ脚 b)を置く。
  *   内側の角は、当たられる面の上で当てる部材の面の外へ、ブラケットの脚が乗る余りがある所だけ。脚の向きは 2 つ(a を当たられる面に、
- *   または a を当てる部材の面に)。幅は両方の面に収まり、面の中央に置く。
+ *   または a を当てる部材の面に)。幅は両方の面に収まること。中央を優先し、確認済みの偏心穴の行だけ横に調整できる。
  * - 突き合わせ: 同じ直線の 2 本の、同じ向きの外の面に、平板のブラケットを接続の点の中央に置く。
  * - 板の行の溝幅(record.slot)は、穴の当たる面の溝の呼び(線の nominalWidth → 行の slotWidth)と同じ物だけ。片脚に穴の無い行は候補にしない。
  * - ボルトの呼びの既定: 板の穴の径が通し穴の径の表(CLEARANCE_EVIDENCE、1〜3 級)の範囲に入る呼びがちょうど 1 つで、その溝幅・入れ方・材質の
@@ -40,6 +40,13 @@ const FRAME_JOINTS_SCHEMA_VERSION = 23;
 /** ブラケットの族の id(族の表は遅れて読み込むので、族の定義を静的に読まない)。 */
 const ANGLE_FAMILY_ID = 't-slot-angle-bracket';
 const PLATE_FAMILY_ID = 't-slot-flat-plate';
+const VERIFIED_OFFSET_ANGLE_KEYS = new Set([
+  's6-20x20x50-t3-h4-aluminum',
+  's8-30x30x50-t5-h3-aluminum',
+  's8-30x30x60-t5-h4-aluminum',
+  's10-40x40x70-t5-h4-aluminum-67g-a20',
+  's10-40x40x70-t5-h4-aluminum-67g-a22.5',
+]);
 
 type Face = FrameJointFace;
 const FACES: readonly Face[] = ['top', 'left', 'bottom', 'right'];
@@ -138,7 +145,7 @@ function contactOf(joint: FrameJoint, members: ReadonlyMap<string, PlacedFrameMe
 
 // ---- 候補 ----
 
-type JointBracketRejection ='noRoom' | 'tooWide' | 'noGroove' | 'slotMismatch' | 'slotUnknown' | 'nominalNeeded' | 'badBasis';
+type JointBracketRejection ='noRoom' | 'tooWide' | 'noGroove' | 'slotMismatch' | 'slotUnknown' | 'nominalNeeded' | 'badBasis' | 'ambiguousOffset';
 
 /** 板の 1 つの置き方(族・行の鍵・向き・どの面に乗るか・置く配置)。 */
 interface JointBracketPlacement {
@@ -149,6 +156,7 @@ interface JointBracketPlacement {
   readonly faces: readonly { readonly componentId: string; readonly face: Face }[];
   readonly placement: RigidPlacement;
   readonly holes: readonly LocalHole[];
+  readonly offset?: true;
 }
 
 /** 部品の座標の通し穴(合わせ面の上の点・板の中へ向く軸・径・長さ)。 */
@@ -240,22 +248,60 @@ function innerCorners(contact: ButtingContact): readonly InnerCorner[] {
   });
 }
 
-/** L 形のブラケットを内側の角に置く配置(脚が乗らない・幅が収まらない時は理由)。 */
-function angleOnCorner(record: AngleBracketRecord, contact: ButtingContact, corner: InnerCorner, aOnBase: boolean):
-JointBracketPlacement | JointBracketRejection {
+interface AngleTravel {
+  readonly axis: Vec3;
+  readonly min: number;
+  readonly max: number;
+  readonly slot: number;
+}
+
+function angleFrames(bracket: JointBracketPlacement, frames: readonly FrameSlotCandidate[], slot: number): readonly FrameSlotCandidate[] {
+  return frames.flatMap((frame) => {
+    const face = bracket.faces.find((candidate) => candidate.componentId === frame.componentId);
+    if (face === undefined) return [];
+    const lines = frame.lines.filter((line) => line.face === face.face
+      && (line.nominalWidth === undefined ? frame.slotWidth : line.nominalWidth) === slot);
+    return lines.length === 0 ? [] : [{ ...frame, lines }];
+  });
+}
+
+function offsetAnglePlacements(bracket: JointBracketPlacement, travel: AngleTravel, frames: readonly FrameSlotCandidate[]): JointBracketPlacement[] {
+  if (!VERIFIED_OFFSET_ANGLE_KEYS.has(bracket.key)) return [];
+  const eligible = angleFrames(bracket, frames, travel.slot);
+  const offsets: number[] = [];
+  for (const hole of bracket.holes) {
+    const face = bracket.faces[hole.into[1] === 1 ? 0 : 1];
+    const frame = eligible.find((candidate) => candidate.componentId === face?.componentId);
+    const holePosition = dotVec3(bracket.placement.position, travel.axis) + hole.origin[2];
+    for (const line of frame?.lines ?? []) {
+      if (!withinMagnitude(1 - Math.abs(dotVec3(line.across, travel.axis)), AXIS_TOLERANCE)) continue;
+      const offset = dotVec3(line.start, travel.axis) - holePosition;
+      if (offset < travel.min || offset > travel.max || withinMagnitude(offset, LENGTH_TOLERANCE_MM)
+        || offsets.some((existing) => withinMagnitude(existing - offset, LENGTH_TOLERANCE_MM))) continue;
+      offsets.push(offset);
+    }
+  }
+  return offsets.map((offset): JointBracketPlacement => ({ ...bracket, offset: true, placement: { ...bracket.placement,
+    position: addVec3(bracket.placement.position, scaleVec3(travel.axis, offset)) } }));
+}
+
+function angleOnCorner(record: AngleBracketRecord, contact: ButtingContact, corner: InnerCorner, aOnBase: boolean,
+  frames: readonly FrameSlotCandidate[]): readonly JointBracketPlacement[] {
   const legOnBase = aOnBase ? record.legA : record.legB, legOnButting = aOnBase ? record.legB : record.legA;
-  if (legOnBase > corner.room + LENGTH_TOLERANCE_MM || legOnButting > lengthOf(contact.butting) + LENGTH_TOLERANCE_MM) return 'noRoom';
+  if (legOnBase > corner.room + LENGTH_TOLERANCE_MM || legOnButting > lengthOf(contact.butting) + LENGTH_TOLERANCE_MM) return [];
   const x = aOnBase ? corner.alongBase : corner.alongButting, y = aOnBase ? corner.alongButting : corner.alongBase, z = crossVec3(x, y);
   const center = dotVec3(corner.corner, z), half = record.width / 2;
   const [buttingLow, buttingHigh] = faceRange(contact.butting, corner.face, z), [baseLow, baseHigh] = faceRange(contact.base, contact.baseFace, z);
-  if (center - half < Math.max(buttingLow, baseLow) - LENGTH_TOLERANCE_MM || center + half > Math.min(buttingHigh, baseHigh) + LENGTH_TOLERANCE_MM) {
-    return 'tooWide';
-  }
+  const travel = { axis: z, min: Math.max(buttingLow, baseLow) - (center - half) - LENGTH_TOLERANCE_MM,
+    max: Math.min(buttingHigh, baseHigh) - (center + half) + LENGTH_TOLERANCE_MM, slot: record.slot };
+  if (travel.min > travel.max) return [];
   const placement = placementFromBasis(subVec3(corner.corner, scaleVec3(z, half)), x, y, z);
-  if (placement === null) return 'badBasis';
+  if (placement === null) return [];
   const faces = [{ componentId: contact.base.componentId, face: contact.baseFace }, { componentId: contact.butting.componentId, face: corner.face }];
-  return { familyId: ANGLE_FAMILY_ID, key: record.key, orientation: aOnBase ? 'aOnBase' : 'aOnButting', faces: aOnBase ? faces : [...faces].reverse(),
-    placement, holes: angleHoles(record) };
+  const bracket: JointBracketPlacement = { familyId: ANGLE_FAMILY_ID, key: record.key, orientation: aOnBase ? 'aOnBase' : 'aOnButting',
+    faces: aOnBase ? faces : [...faces].reverse(), placement, holes: angleHoles(record) };
+  const centered = travel.min <= 0 && travel.max >= 0 ? [bracket] : [];
+  return [...centered, ...offsetAnglePlacements(bracket, travel, frames)];
 }
 
 /** 突き合わせの 2 本の同じ向きの外の面に、平板を接続の点の中央に置く配置。 */
@@ -283,7 +329,7 @@ function buttContact(joint: FrameJoint, members: ReadonlyMap<string, PlacedFrame
 
 /** 置き方の候補(溝の呼びの合わない物・寸法の合わない物は理由つき)。 */
 function placementsOf(inputs: JointBracketInputs): readonly { readonly slot: number; readonly holeDiameter: number;
-  readonly bracket: JointBracketPlacement | JointBracketRejection; readonly key: string; readonly familyId: string }[] {
+  readonly brackets: readonly JointBracketPlacement[] }[] {
   const { joint, members, records } = inputs;
   if (joint.kind === 'L' || joint.kind === 'T') {
     const contact = contactOf(joint, members);
@@ -291,14 +337,15 @@ function placementsOf(inputs: JointBracketInputs): readonly { readonly slot: num
     const usable = records.angles.filter((record) => record.alongA.length > 0 && record.acrossA.length > 0 && record.alongB.length > 0
       && record.acrossB.length > 0);
     return innerCorners(contact).flatMap((corner) => usable.flatMap((record) => [true, false].map((aOnBase) =>
-      ({ slot: record.slot, holeDiameter: record.holeDiameter, key: record.key, familyId: ANGLE_FAMILY_ID,
-        bracket: angleOnCorner(record, contact, corner, aOnBase) }))));
+      ({ slot: record.slot, holeDiameter: record.holeDiameter, brackets: angleOnCorner(record, contact, corner, aOnBase, inputs.frames) }))));
   }
   if (joint.kind === 'butt') {
     const contact = buttContact(joint, members);
     if (contact === null) return [];
-    return FACES.flatMap((face) => records.plates.map((record) => ({ slot: record.slot, holeDiameter: record.holeDiameter, key: record.key,
-      familyId: PLATE_FAMILY_ID, bracket: plateOnButt(record, contact, face) })));
+    return FACES.flatMap((face) => records.plates.flatMap((record) => {
+      const bracket = plateOnButt(record, contact, face);
+      return typeof bracket === 'string' ? [] : [{ slot: record.slot, holeDiameter: record.holeDiameter, brackets: [bracket] }];
+    }));
   }
   return [];
 }
@@ -335,7 +382,10 @@ function planPlacement(document: AssemblyDocument, inputs: JointBracketInputs, b
   const component = bracketComponent(document, family, bracket);
   const holes = component === null ? null : holeSelections(component, bracket, inputs.partRevisions);
   if (component === null || holes === null) return { component: null, result: { ok: false, failures: [] } };
-  return { component, result: planFrameSlotHoles(addComponent(document, component), { holes, frames: inputs.frames,
+  const angle = bracket.familyId === ANGLE_FAMILY_ID ? inputs.records.angles.find((record) => record.key === bracket.key) : undefined;
+  if (bracket.familyId === ANGLE_FAMILY_ID && angle === undefined) return { component, result: { ok: false, failures: [] } };
+  const frames = angle === undefined ? inputs.frames : angleFrames(bracket, inputs.frames, angle.slot);
+  return { component, result: planFrameSlotHoles(addComponent(document, component), { holes, frames,
     choices: { nominal, nutEntry: inputs.choices.nutEntry, nutMaterial: inputs.choices.nutMaterial },
     nutFamily: inputs.nutFamily, nutRecords: inputs.nutRecords, partRevisions: inputs.partRevisions }) };
 }
@@ -346,13 +396,22 @@ function planPlacement(document: AssemblyDocument, inputs: JointBracketInputs, b
  */
 export function jointBracketChoices(document: AssemblyDocument, inputs: JointBracketInputs): readonly JointBracketChoice[] {
   const choices = placementsOf(inputs).flatMap((item): JointBracketChoice[] => {
-    if (typeof item.bracket === 'string') return [];
-    const bracket = item.bracket;
+    const [bracket, ...alternatives] = item.brackets;
+    if (bracket === undefined) return [];
     const groove = bracket.faces.map((face) => grooveRejection(inputs.frames, face.componentId, face.face, item.slot)).find((reason) => reason !== null);
     const nominal = inputs.choices.nominal ?? defaultJointBoltNominal(item.holeDiameter, item.slot, inputs.choices, inputs.nutRecords);
     if (groove !== undefined && groove !== null) return [{ bracket, nominal, result: { ok: false, reason: groove } }];
     if (nominal === null) return [{ bracket, nominal, result: { ok: false, reason: 'nominalNeeded' } }];
-    return [{ bracket, nominal, result: planPlacement(document, inputs, bracket, nominal).result }];
+    const first = planPlacement(document, inputs, bracket, nominal).result;
+    if (first.ok && bracket.offset !== true) return [{ bracket, nominal, result: first }];
+    let fitting: JointBracketChoice | undefined = first.ok ? { bracket, nominal, result: first } : undefined;
+    for (const alternative of alternatives) {
+      const result = planPlacement(document, inputs, alternative, nominal).result;
+      if (!result.ok) continue;
+      if (fitting !== undefined) return [{ bracket, nominal, result: { ok: false, reason: 'ambiguousOffset' } }];
+      fitting = { bracket: alternative, nominal, result };
+    }
+    return [fitting ?? { bracket, nominal, result: first }];
   });
   const size = (choice: JointBracketChoice): number => {
     const angle = inputs.records.angles.find((record) => record.key === choice.bracket.key && choice.bracket.familyId === ANGLE_FAMILY_ID);
@@ -371,7 +430,7 @@ export function applyJointBracket(document: AssemblyDocument, inputs: JointBrack
 { readonly ok: true; readonly document: AssemblyDocument; readonly componentIds: readonly string[]; readonly record: FrameJointRecord }
 | { readonly ok: false; readonly result: JointBracketChoice['result'] } {
   const kind = inputs.joint.kind;
-  if (choice.nominal === null || (kind !== 'L' && kind !== 'T' && kind !== 'butt')) return { ok: false, result: choice.result };
+  if (!choice.result.ok || choice.nominal === null || (kind !== 'L' && kind !== 'T' && kind !== 'butt')) return { ok: false, result: choice.result };
   const { component, result: planned } = planPlacement(document, inputs, choice.bracket, choice.nominal);
   if (component === null || !planned.ok) return { ok: false, result: planned };
   const fastened = applyFrameSlotFastening(addComponent(document, component), planned.entries);

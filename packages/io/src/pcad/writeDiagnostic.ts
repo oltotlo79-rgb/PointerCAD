@@ -21,6 +21,9 @@ const REQUIRED_VERSION = {
   thicken: 24,
   sheetConvert: 24,
   surfaceOffset: 24,
+  orientedMate: 25,
+  orientedPlaneMate: 26,
+  manualOrthogonalJoints: 27,
 } as const;
 
 export type PcadVersionField = keyof typeof REQUIRED_VERSION;

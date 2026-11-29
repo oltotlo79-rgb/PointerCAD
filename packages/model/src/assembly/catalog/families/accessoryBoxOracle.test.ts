@@ -7,6 +7,9 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { PRODUCT_CATALOG_REGISTRY } from '../registry.js';
+import { buildCatalogItemPart, createCatalogItemSource } from '../source.js';
+import { ACCESSORY_BOX_FAMILY, boxFamily } from './panelPartCatalog.js';
 import { ACCESSORY_BOX_RECORDS } from './accessoryBoxRows.js';
 
 type Cells = Readonly<Record<string, string>>;
@@ -67,6 +70,42 @@ function massOf(text: string | undefined): number | null {
 }
 
 describe('アクセサリの製品の行と照らす側の読み', () => {
+  it('二読で一致した図面の取付け寸法は6つの既存行だけに出し、保存・形状・キットの質量を区別する', async () => {
+    const id = 'accessory-box';
+    await PRODUCT_CATALOG_REGISTRY.ensure([id]);
+    const family = ACCESSORY_BOX_FAMILY;
+    const original = boxFamily(id, family.kindKey, family.diagram, ACCESSORY_BOX_RECORDS);
+    const expected = new Map<string, readonly (number | undefined)[]>([
+      ['folding-plate-240x27x40-resin-fe', [6.2, 12, undefined]],
+      ['folding-plate-240x32x40-resin-fe', [6.2, 12, undefined]],
+      ['folding-plate-240x38x40-resin-fe', [6.2, 12, undefined]],
+      ['single-saddle-49.5x20x32.5-al', [4.5, undefined, undefined]],
+      ['double-saddle-65x20x31.5-al', [4.5, 2, 50]],
+      ['double-saddle-55x15x22.2-al', [4.5, 2, 40]],
+    ]);
+    expect(family.rows.map((row) => row.key)).toEqual(original.rows.map((row) => row.key));
+    expect(family.rows.filter((row) => row.dims.holeDiameter !== undefined)).toHaveLength(expected.size);
+    for (const row of family.rows) {
+      const baseline = original.rows.find((candidate) => candidate.key === row.key);
+      if (baseline === undefined) throw new Error(`元のアクセサリの行がない: ${row.key}`);
+      const dims = expected.get(row.key);
+      if (dims === undefined) {
+        expect(row, row.key).toEqual(baseline);
+        continue;
+      }
+      expect([row.dims.holeDiameter, row.dims.holeCount, row.dims.holePitch], row.key).toEqual(dims);
+      const saved = {
+        kind: 'standardPart', catalog: 'catalogItem', size: baseline.size, options: { family: id, item: baseline.key },
+        catalogRevision: 'accessory-box-2026-11-r1', generatorRevision: 'panel-part-1',
+      } as const;
+      expect(createCatalogItemSource(family, row), row.key).toEqual(saved);
+      expect(buildCatalogItemPart(saved), row.key).toEqual(original.build(baseline, {}));
+      expect([family.nominalVolume(row, {}), family.nominalMassG?.(row, {}), row.materialLabel, row.densityMaterialId], row.key)
+        .toEqual([original.nominalVolume(baseline, {}), null, baseline.materialLabel, baseline.densityMaterialId]);
+      expect(row.simplified, row.key).toContain('図面の取付け穴は形に作っていない');
+    }
+  });
+
   it('製品の行と fixture は同じ鍵の並びで、型番の形の文字を持たず、部品の種類は一般の呼び(製品の行の呼びの頭)', () => {
     expect(FIXTURE.map((row) => row.key)).toEqual(ACCESSORY_BOX_RECORDS.map((record) => record.key));
     for (const row of FIXTURE) expect(JSON.stringify(row.cells), row.key).not.toMatch(/[A-Z]{2,4}[0-9]{0,3}-[0-9A-Z]{2,}/u);

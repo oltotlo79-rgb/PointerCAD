@@ -1,5 +1,6 @@
 /** カーネルの干渉解析をストアへ接続し、2部品選択の隙間を表示する。 */
 import type { AssemblyInterferenceInput, InterferenceKernelBridge, LengthUnit } from '@pointercad/model';
+import type { MessageKey } from '../i18n/t.js';
 import type { AppState } from '../store/appState.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { MeasurementState } from '../viewport/createMeasureLayer.js';
@@ -78,14 +79,18 @@ export function attachAssemblyInterference(bridge: Pick<InterferenceKernelBridge
       if (owns()) useAppStore.setState({ assemblyGapRequestId: null, measureErrorKey: 'measureError.gapTimeout' });
     }, MEASURE_TIMEOUT_MS);
     inFlight = { inputs, timer };
-    void runner.measureGap(interferenceInputOf(inputs, requestId), inputs.pair[0], inputs.pair[1], inputs.unit)
+    let failureKey: MessageKey = MEASURE_FAILED_MESSAGE_KEY;
+    void runner.measureGap(interferenceInputOf(inputs, requestId), inputs.pair[0], inputs.pair[1], inputs.unit,
+      (reason) => { failureKey = reason; })
       .then((measurement) => {
         if (!owns()) return;
         lastGap = measurement;
         useAppStore.setState({ assemblyGapRequestId: null, measurement, massProperties: null,
-          measureErrorKey: measurement === null ? MEASURE_FAILED_MESSAGE_KEY : null });
-      }, () => {
-        if (owns()) useAppStore.setState({ assemblyGapRequestId: null, measureErrorKey: MEASURE_FAILED_MESSAGE_KEY });
+          measureErrorKey: measurement === null ? failureKey : null });
+      }, (error: unknown) => {
+        if (!owns()) return;
+        console.error('PointerCAD assembly gap', error);
+        useAppStore.setState({ assemblyGapRequestId: null, measureErrorKey: 'assembly.error.internal' });
       })
       .finally(() => {
         clearTimeout(timer);

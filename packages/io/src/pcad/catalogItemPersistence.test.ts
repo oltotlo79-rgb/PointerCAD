@@ -168,6 +168,42 @@ it('40角の通常キャップとロック式を旧来の呼び・鍵・並び�
   }
 });
 
+
+it('径の違う樹脂管を選んで配置し、JSONとZIPから中空の管と切断長さを復元する', async () => {
+  const id = 'resin-pipe';
+  await PRODUCT_CATALOG_REGISTRY.ensure([id]);
+  const family = PRODUCT_CATALOG_REGISTRY.loaded(id);
+  if (family === undefined) throw new Error('樹脂管の族がない');
+  const cases = [['pvc-38x31', 38, 0.518, '塩ビ'], ['pc-34x31', 34, 0.190, 'ポリカーボネート']] as const;
+  const values = { length: '250+350' };
+  const sources = cases.map(([key, outside, unitMass, material]) => {
+    const row = family.rows.find((candidate) => candidate.key === key);
+    if (row === undefined) throw new Error(`樹脂管の行がない: ${key}`);
+    expect(row.dims, key).toEqual({ outerDiameter: outside, innerDiameter: 31, unitMassKgPerM: unitMass });
+    expect([row.materialLabel, row.densityMaterialId], key).toEqual([material, undefined]);
+    expect(family.nominalVolume(row, values), key).toBeCloseTo(Math.PI * (outside ** 2 - 31 ** 2) / 4 * 600, 8);
+    expect(family.nominalMassG?.(row, values), key).toBeCloseTo(unitMass * 600, 8);
+    for (const length of ['100', '4000']) expect(family.build(row, { length }), key).not.toBeNull();
+    for (const length of ['99', '4001']) {
+      expect(family.build(row, { length }), key).toBeNull();
+      expect(standardPartRejection(createCatalogItemSource(family, row, { length })), key).not.toBeNull();
+    }
+    return createCatalogItemSource(family, row, values);
+  });
+  const placed = assemblyOf(sources, '樹脂管の保存');
+  for (const reopened of await reopenBoth(placed)) {
+    const saved = reopened.components.map((component) => component.source);
+    expect(saved).toEqual(sources);
+    for (const source of saved) {
+      if (source.kind !== 'standardPart') throw new Error('保存した樹脂管が規格部品でない');
+      expect(standardPartRejection(source)).toBeNull();
+      const part = buildStandardPartFromSource(source);
+      expect(part?.name).toBe(`${source.size}×250+350`);
+      expect(part?.solids.map((feature) => feature.kind)).toEqual(['extrude', 'extrude', 'boolean']);
+    }
+  }
+});
+
 // 2026-11-18: 出どころの表記から発行元の名前と URL を外した移行で、鋼材 19 品目（SS400 の平鋼 5・丸鋼 5・等辺山形鋼 3・溝形鋼 3・H 形鋼 3）の
 // 出どころの欄が変わった（平鋼・丸鋼は productStandard から会社名を外し、山形・溝形・H 形は evidence の鍵（会社名の物）を一般名の
 // rolledSections・wideFlange に替えた）。この 2 欄だけの変更である事を、旧値へ戻して旧 SHA-256 と一致させて確かめた。利用者の決定 14:3x。

@@ -128,13 +128,15 @@ export function placeSubAssemblyBundle(
 export interface PreparedReplacement {
   readonly plan: ReplacementPlan;
   readonly requiresConfirmation: boolean;
+  readonly catalogBatchCount?: number;
+  readonly endCapLengthChange?: { readonly before: number; readonly after: number };
 }
 
-export interface AssemblyReplacementPreview {
-  readonly documentId: string;
-  readonly prepared: PreparedReplacement;
-  readonly library: PartLibrary;
-}
+export type AssemblyReplacementPreview = { readonly documentId: string; readonly library: PartLibrary } & (
+  | { readonly prepared: PreparedReplacement; readonly refusal?: never }
+  | { readonly prepared: null; readonly refusal: { readonly before: AssemblyDocument; readonly componentId: string;
+      readonly key: 'assembly.replace.catalogBatchUnavailable' | 'assembly.replace.endCapUnavailable' } }
+);
 
 /** カーネルを所有する入口が差し出す、新しい部品を予告用に一度だけ計算する口。 */
 export interface AssemblyReplacementRunner {

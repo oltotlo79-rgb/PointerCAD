@@ -82,6 +82,7 @@ export interface MeasureSlice {
   readonly setMeasurement: (
     measurement: NamedMeasurementState | null,
     massProperties?: MassPropertiesResult | null,
+    massPropertiesErrorKey?: MessageKey,
   ) => void;
   /**
    * 測った値と進行中の要求を消す(FR-1102。Esc で消す)。
@@ -139,9 +140,9 @@ export const createMeasureSlice: StateCreator<
     const state = get();
     if (state.strengthSession !== null) set({ strengthSession: calculateStrengthSession(state.strengthSession, state.assembly?.parameters ?? state.document.parameters) });
   },
-  setMeasurement: (measurement, massProperties = null) => {
+  setMeasurement: (measurement, massProperties = null, massPropertiesErrorKey) => {
     // 測った値を出したら、前の断りは用済み(NFR-UX-5「押したら必ず何かが起きる」)。
-    set({ measurement, massProperties, measureErrorKey: null, measurementRequest: null });
+    set({ measurement, massProperties, measureErrorKey: massPropertiesErrorKey ?? null, measurementRequest: null });
   },
   clearMeasurement: () => {
     const state = get();
@@ -184,7 +185,7 @@ export const createMeasureSlice: StateCreator<
       if (outcome.ok) {
         after.setMeasurement({ ...outcome.measurement,
           text: formatMeasure(outcome.measurement.result, after.displaySettings.lengthUnit),
-        }, outcome.massProperties);
+        }, outcome.massProperties, outcome.massPropertiesErrorKey);
         return;
       }
       set({ measurementRequest: null, measureErrorKey: outcome.reasonKey });

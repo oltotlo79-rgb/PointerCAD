@@ -1,6 +1,13 @@
+import { readPcadaFile, writePcadaFile } from '@pointercad/io';
+import { expressionValueFromNumber } from '@pointercad/expression';
+import { resetTestStore } from '../store/testing/createTestStore.js';
+import { useAppStore } from '../store/useAppStore.js';
+import { confirmReplacementPreview, startReplaceFromAssemblyTool } from './replaceActions.js';
+import { chooseFileForReplacementPreview } from './ReplacementPopover.js';
 import {
   EMPTY_PART_LIBRARY,
   addComponent,
+  applyAccessorySet,
   createAssemblyDocument,
   createAssemblyDocumentBundle,
   createComponentFor,
@@ -10,6 +17,11 @@ import {
   type EmbeddedPartAttachments,
   type PartLibrary,
   type MateTarget,
+  PRODUCT_CATALOG_REGISTRY,
+  buildStandardPartFromSource,
+  createCatalogItemSource,
+  joinRigidGroup,
+  resolveAssembly,
 } from '@pointercad/model';
 import { describe, expect, it } from 'vitest';
 
@@ -288,4 +300,162 @@ describe('部品置換の予告と確定', () => {
     expect(confirmComponentReplacement(prepared).components[0].source)
       .toEqual({ kind: 'part', partRef: 'new' });
   });
+});
+
+
+it('正規の両端取付を再読し、下端だけを既存の差し替えで交換する', async () => {
+  resetTestStore();
+  const registry = PRODUCT_CATALOG_REGISTRY;
+  await registry.ensure(['pipe-frame', 'pipe-frame-cap', 't-slot-caster']);
+  const frame = registry.loaded('pipe-frame'), caps = registry.loaded('pipe-frame-cap');
+  const frameRow = frame?.rows.find(row => row.key === 'pipe-28-standard');
+  const capRow = caps?.rows.find(row => row.key === 'p28-insert-cap-q28x28x3-mix');
+  if (frame === undefined || caps === undefined || frameRow === undefined || capRow === undefined) throw new Error('missing rows');
+  const cover = capRow.dims.height;
+  const length = 240;
+  const frameSource = createCatalogItemSource(frame, frameRow, { length: '2 * 120' });
+  let bare = createAssemblyDocument('脚端');
+  bare = addComponent(bare, createComponentFor(bare, frameSource, { placement: {
+    position: [expressionValueFromNumber(0), expressionValueFromNumber(0), expressionValueFromNumber(length)],
+    rotation: [1, 0, 0, 0],
+  } }));
+  bare = addComponent(bare, createComponentFor(bare, frameSource, { placement: {
+    position: [expressionValueFromNumber(80), expressionValueFromNumber(0), expressionValueFromNumber(length)],
+    rotation: [1, 0, 0, 0],
+  } }));
+  const host = bare.components[0];
+  const attached = applyAccessorySet(bare, host.id, 'frame-end-caps', {
+    itemKey: capRow.key, ends: 'both', endReference: 'member',
+  });
+  if (!attached.ok) throw new Error(attached.reason);
+  const [upper, lower] = attached.value.componentIds;
+  const originalMate = replacementDocument('origin').mates[0];
+  const fixture: AssemblyDocument = { ...attached.value.document, mates: [{ ...originalMate,
+    a: { kind: 'origin', componentId: host.id, element: 'xy' },
+    b: { kind: 'origin', componentId: bare.components[1].id, element: 'xy' },
+  }] };
+  const firstRead = await readPcadaFile(await writePcadaFile(fixture, { savedAt: '2026-11-27T00:00:00Z' }));
+  if (!firstRead.ok) throw new Error('could not reopen attached caps');
+  const before = firstRead.document;
+  const state = useAppStore.getState();
+  const openForReplacement = (document: AssemblyDocument): void => {
+    state.openAssembly(document);
+    const resolved = resolveAssembly(document, { standardPart: buildStandardPartFromSource });
+    useAppStore.setState({ assemblyView: { sourceDocument: document, resolved, bodies: new Map(), appearances: new Map(),
+      diagnosis: null, mateTargetErrors: new Map() }, isComputing: false });
+    state.setSelection([lower]);
+  };
+  const duplicated = { ...fixture, accessorySets: fixture.accessorySets?.map(record => ({
+    ...record, accessories: record.accessories.map(accessory => ({ ...accessory, componentId: lower })),
+  })) };
+  const oldRead = await readPcadaFile(await writePcadaFile(duplicated));
+  if (!oldRead.ok) throw new Error('legacy duplicate cap record must remain readable');
+  expect(oldRead.document.accessorySets?.[0].accessories.map(entry => entry.componentId)).toEqual([lower, lower]);
+  openForReplacement(oldRead.document);
+  await startReplaceFromAssemblyTool();
+  expect(useAppStore.getState().assemblyReplacementPreview?.refusal?.key).toBe('assembly.replace.endCapUnavailable');
+  confirmReplacementPreview();
+  expect(useAppStore.getState().assembly).toBe(oldRead.document);
+  let fileChoices = 0;
+  await chooseFileForReplacementPreview((): Promise<void> => {
+    fileChoices += 1;
+    return Promise.resolve();
+  });
+  expect(fileChoices).toBe(1);
+  expect(useAppStore.getState().assembly).toBe(oldRead.document);
+  openForReplacement(before);
+  await startReplaceFromAssemblyTool();
+  expect(useAppStore.getState().assembly).toBe(before);
+  expect(useAppStore.getState().assemblyReplacementPreview?.prepared?.endCapLengthChange).toEqual({
+    before: length, after: length + cover,
+  });
+  confirmReplacementPreview();
+  const after = useAppStore.getState().assembly;
+  if (after === null) throw new Error('missing result');
+  expect(after.components[1]).toBe(before.components[1]);
+  expect(after.components.find(component => component.id === upper)).toEqual(before.components.find(component => component.id === upper));
+  expect(after.components[0]).toMatchObject({ id: host.id, source: { options: { length: `(2 * 120) + ${cover}` } },
+    placement: host.placement });
+  expect(after.components.find(component => component.id === lower)).toMatchObject({
+    rigidGroupId: after.components[0].rigidGroupId, source: { options: { family: 't-slot-caster' } },
+  });
+  expect(after.mates).toBe(before.mates);
+  expect(after.accessorySets).toEqual([{ ...before.accessorySets?.[0], accessories: [{ componentId: upper, role: 'startCap' }],
+    choices: { itemKey: capRow.key, ends: 'start', endReference: 'member' } }]);
+  state.undoAssembly(); expect(useAppStore.getState().assembly).toEqual(before);
+  state.redoAssembly(); expect(useAppStore.getState().assembly).toEqual(after);
+  const reopened = await readPcadaFile(await writePcadaFile(after, { savedAt: '2026-11-27T00:00:00Z' }));
+  if (!reopened.ok) throw new Error('could not reopen');
+  expect(reopened.document.components).toEqual(after.components);
+  expect(reopened.document.accessorySets).toEqual(after.accessorySets);
+  expect(reopened.document.mates).toEqual(before.mates);
+});
+
+it('同じ規格キーだけをまとめて置換し、別仕様・姿勢・取付参照と履歴を保つ', async () => {
+  resetTestStore();
+  const registry = PRODUCT_CATALOG_REGISTRY;
+  await registry.ensure(['connector-box', 'pipe-frame']);
+  const holders = registry.loaded('connector-box'), frame = registry.loaded('pipe-frame');
+  const standard = holders?.rows.find(row => row.key === 'pipe-holder-55x37.4x30-al-fe-68g');
+  const conductive = holders?.rows.find(row => row.key === 'pipe-holder-55x37.4x30-al-fe-69g');
+  const frameRow = frame?.rows.find(row => row.key === 'pipe-28-standard');
+  if (holders === undefined || frame === undefined || standard === undefined || conductive === undefined || frameRow === undefined) {
+    throw new Error('missing catalog rows');
+  }
+  const frameSource = createCatalogItemSource(frame, frameRow, { length: '500' });
+  const original = createCatalogItemSource(holders, standard);
+  const target = createCatalogItemSource(holders, conductive);
+  let before = createAssemblyDocument('取付済みの部品');
+  before = addComponent(before, createComponentFor(before, original));
+  const reversed = createComponentFor(before, original, { placement: {
+    position: [expressionValueFromNumber(120), expressionValueFromNumber(24), expressionValueFromNumber(50)],
+    rotation: [0, 0, 1, 0],
+  } });
+  before = addComponent(before, { ...reversed, name: '反転した部品' });
+  for (const source of [target, frameSource, frameSource]) before = addComponent(before, createComponentFor(before, source));
+  before = joinRigidGroup(before, [before.components[0].id, before.components[3].id]);
+  before = joinRigidGroup(before, [before.components[1].id, before.components[4].id]);
+  const mate = replacementDocument('face').mates[0];
+  before = { ...before, mates: [{ ...mate, b: { ...mate.b, componentId: before.components[3].id } }] };
+  const state = useAppStore.getState();
+  state.openAssembly(before);
+  useAppStore.setState({ isComputing: false });
+  state.setSelection([before.components[0].id]);
+  await startReplaceFromAssemblyTool();
+  expect(useAppStore.getState().assembly).toBe(before);
+  expect(useAppStore.getState().assemblyReplacementPreview?.prepared?.catalogBatchCount).toBe(2);
+  confirmReplacementPreview();
+  const after = useAppStore.getState().assembly;
+  if (after === null) throw new Error('missing replacement');
+  expect(after.components.map(component => component.source)).toEqual([target, target, target, frameSource, frameSource]);
+  expect(after.components.map(component => component.placement)).toEqual(before.components.map(component => component.placement));
+  expect(after.components.map(component => component.rigidGroupId)).toEqual(before.components.map(component => component.rigidGroupId));
+  expect(after.components[1].name).toBe('反転した部品');
+  expect(after.components[2]).toBe(before.components[2]);
+  expect(after.mates).toBe(before.mates);
+  state.undoAssembly(); expect(useAppStore.getState().assembly).toEqual(before);
+  state.redoAssembly(); expect(useAppStore.getState().assembly).toEqual(after);
+  const reopened = await readPcadaFile(await writePcadaFile(after, { savedAt: '2026-11-27T00:00:00Z' }));
+  if (!reopened.ok) throw new Error('could not reopen replacement');
+  expect(reopened.document.components).toEqual(after.components);
+  expect(reopened.document.mates).toEqual(before.mates);
+
+  const incompatible = { ...before, components: before.components.map((component, index) => index === 1
+    ? { ...component, source: { ...original, generatorRevision: 'unrelated' } } : component) };
+  state.openAssembly(incompatible);
+  useAppStore.setState({ isComputing: false });
+  state.setSelection([before.components[0].id]);
+  await startReplaceFromAssemblyTool();
+  expect(useAppStore.getState().assembly).toBe(incompatible);
+  expect(useAppStore.getState().assemblyReplacementPreview?.refusal?.key).toBe('assembly.replace.catalogBatchUnavailable');
+  confirmReplacementPreview();
+  expect(useAppStore.getState().assembly).toBe(incompatible);
+  let fileChoices = 0;
+  await chooseFileForReplacementPreview((): Promise<void> => {
+    fileChoices += 1;
+    return Promise.resolve();
+  });
+  expect(fileChoices).toBe(1);
+  expect(useAppStore.getState().assemblyReplacementPreview).toBeNull();
+  expect(useAppStore.getState().assembly).toBe(incompatible);
 });

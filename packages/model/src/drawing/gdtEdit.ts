@@ -1,3 +1,4 @@
+import { manufacturingIssue } from './manufacturingIssue.js';
 import type { DatumDefinition, DrawingDocument, GeometricToleranceFrame, Point2 } from '@pointercad/drawing';
 import { nextSerialId } from '../sketch/createSketchDocument.js';
 import type { DimensionResolveContext } from './dimensionTarget.js';
@@ -14,21 +15,21 @@ export function nextDatumLabel(document: DrawingDocument): string | null {
 export function putDrawingDatum(document: DrawingDocument, candidate: Omit<DatumDefinition, 'id'>, context: DimensionResolveContext,
   expected?: DatumDefinition): DrawingGdtEditResult {
   if (expected !== undefined && document.datums.find((item) => item.id === expected.id) !== expected)
-    return { ok: false, issues: [{ code: 'target', message: '編集対象が変わりました。データムを選び直してください。' }] };
+    return { ok: false, issues: [manufacturingIssue('target', 'drawing.gdt.issue.datumChanged')] };
   const id = expected?.id ?? nextSerialId(drawingManufacturingIds(document), 'datum-'), datum = { ...candidate, id };
   const next = { ...document, datums: expected === undefined ? [...document.datums, datum] : document.datums.map((item) => item === expected ? datum : item) };
   const result = resolveDrawingGdt(next, context).datums.find((item) => item.datum.id === id);
-  if (result === undefined || result.issues.length > 0) return { ok: false, issues: result?.issues ?? [{ code: 'target', message: 'データムを解決できません。' }] };
+  if (result === undefined || result.issues.length > 0) return { ok: false, issues: result?.issues ?? [manufacturingIssue('target', 'drawing.gdt.issue.datumUnavailable')] };
   return { ok: true, id, document: expected !== undefined && JSON.stringify(expected) === JSON.stringify(datum) ? document : next };
 }
 export function putDrawingGdtFrame(document: DrawingDocument, candidate: Omit<GeometricToleranceFrame, 'id'>, context: DimensionResolveContext,
   expected?: GeometricToleranceFrame): DrawingGdtEditResult {
   if (expected !== undefined && document.gdtFrames.find((item) => item.id === expected.id) !== expected)
-    return { ok: false, issues: [{ code: 'target', message: '編集対象が変わりました。公差枠を選び直してください。' }] };
+    return { ok: false, issues: [manufacturingIssue('target', 'drawing.gdt.issue.frameChanged')] };
   const id = expected?.id ?? nextSerialId(drawingManufacturingIds(document), 'gdt-'), frame = { ...candidate, id };
   const next = { ...document, gdtFrames: expected === undefined ? [...document.gdtFrames, frame] : document.gdtFrames.map((item) => item === expected ? frame : item) };
   const result = resolveDrawingGdt(next, context).frames.find((item) => item.frame.id === id);
-  if (result === undefined || result.issues.length > 0) return { ok: false, issues: result?.issues ?? [{ code: 'target', message: '公差枠を解決できません。' }] };
+  if (result === undefined || result.issues.length > 0) return { ok: false, issues: result?.issues ?? [manufacturingIssue('target', 'drawing.gdt.issue.frameUnavailable')] };
   return { ok: true, id, document: expected !== undefined && JSON.stringify(expected) === JSON.stringify(frame) ? document : next };
 }
 export function moveDrawingManufacturing(document: DrawingDocument, ids: ReadonlySet<string>, offset: Point2): DrawingDocument {

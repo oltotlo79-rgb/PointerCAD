@@ -30,6 +30,7 @@ const ASSEMBLY_FIELDS = {
   jointOccurrenceConnections: 'document',
   frameJoints: 'document',
   accessorySets: 'document',
+  manualOrthogonalJoints: 'document',
 } satisfies Record<keyof AssemblyDocument, DefinitionGroup>;
 const DRAWING_FIELDS = {
   id: 'document', name: 'document', schemaVersion: 'document', source: 'document', sheet: 'document',
@@ -47,7 +48,7 @@ function recordEntries(document: object, fields: Readonly<Record<string, Definit
   for (const [field, group] of Object.entries(fields)) {
     const optionalRelations = field === 'mechanismCouplings' || field === 'camCouplings' || field === 'contextReferences'
       || field === 'jointOccurrenceConnections' || field === 'boltedJoints' || field === 'frameJoints' || field === 'accessorySets'
-      || field === 'crossLevelGearCouplings' || field === 'crossLevelCamCouplings';
+      || field === 'manualOrthogonalJoints' || field === 'crossLevelGearCouplings' || field === 'crossLevelCamCouplings';
     const value = optionalRelations ? data[field] ?? [] : data[field];
     if (group === 'document' || !Array.isArray(value)) { own[field] = value; continue; }
     const items: readonly unknown[] = value;

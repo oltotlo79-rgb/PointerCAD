@@ -801,6 +801,11 @@
       "reason": "electron project filename rule"
     },
     {
+      "file": "electron-frame-foot-counterbore.spec.ts",
+      "category": "electron",
+      "reason": "desktop native save and process cold reopen of catalog foot plates and frame sections"
+    },
+    {
       "file": "electron-frame-slot-fastening.spec.ts",
       "category": "electron",
       "reason": "electron project filename rule"

@@ -35,13 +35,16 @@ export function startDrawingDimension(requested: SuggestedDimensionKind | null =
 export function pickDrawingTarget(target: DimensionTarget, append = false): boolean {
   const state = useAppStore.getState();
   if (state.drawing === null || state.drawingBusy) return false;
+  const inside = state.drawingEditor?.kind === 'dimension' && state.drawingEditor.seriesKind === 'inside';
   if (state.drawingTool === 'dimensionSeries') {
     const source = state.drawingSourceResolution;
-    if (source === null || resolveDimensionTarget(target, state.drawing, drawingDimensionContext(source))?.kind !== 'point') {
-      state.setDrawingMessage(t('drawing.series.pick')); return false;
+    const resolved = source !== null && resolveDimensionTarget(target, state.drawing, drawingDimensionContext(source));
+    const eligibleFrame = target.kind === 'subShape' && source?.frameDimensionGroups?.some((group) => group.frameId === target.componentId);
+    if (!resolved || (inside ? !eligibleFrame : resolved.kind !== 'point')) {
+      state.setDrawingMessage(t(inside ? 'drawing.series.insidePick' : 'drawing.series.pick')); return false;
     }
   }
-  const prior = append ? state.drawingTargets : [];
+  const prior = append && !inside ? state.drawingTargets : [];
   if (prior.some((item) => item.viewId !== target.viewId)) {
     state.setDrawingMessage(t('drawing.error.dimensionUnsupported'));
     return false;

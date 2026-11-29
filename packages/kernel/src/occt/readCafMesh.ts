@@ -13,6 +13,7 @@ import {
   MESH_MAX_TRIANGLE_COUNT,
   MESH_NO_SHAPE_MESSAGE,
   MESH_READ_FAILED_MESSAGE,
+  cafMeshImportError,
   computeVertexNormals,
   computeVolume,
   meshTooLargeMessage,
@@ -334,13 +335,13 @@ export function readCafMesh(
       // `SetDocument` は呼ばない(実測。文書なしで読める)。
       if (!reader.Perform(fileArgument, range)) {
         // 壊れたファイルでも例外は飛ばず false が返る(冒頭の実測)。
-        throw new Error(MESH_READ_FAILED_MESSAGE);
+        throw cafMeshImportError({ code: 'unreadable' }, MESH_READ_FAILED_MESSAGE);
       }
 
       const shape = keep(reader.SingleShape());
       if (shape.IsNull()) {
         // 面の無い OBJ は Perform が true を返して空の形になる(冒頭の実測)。
-        throw new Error(MESH_NO_SHAPE_MESSAGE);
+        throw cafMeshImportError({ code: 'noShape' }, MESH_NO_SHAPE_MESSAGE);
       }
 
       const sources = collectFaceMeshes(oc, shape, keep);
@@ -351,14 +352,14 @@ export function readCafMesh(
         totalTriangles += source.triangleCount;
       }
       if (totalTriangles === 0) {
-        throw new Error(MESH_NO_SHAPE_MESSAGE);
+        throw cafMeshImportError({ code: 'noShape' }, MESH_NO_SHAPE_MESSAGE);
       }
       if (totalTriangles > MESH_MAX_TRIANGLE_COUNT) {
         // **数え方:** OBJ にも glTF にも「三角形の数」を安く読める頭が無い(STL の
         // ような固定長の頭が無く、OBJ は面の行を、glTF は accessor を全部見ないと
         // 数えられない)。だから**読んでから、JS の配列を確保する前に**数える。
         // ここまでで確保されているのは OCCT 側の三角形分割だけで、控えが必ず返す。
-        throw new Error(meshTooLargeMessage(totalTriangles));
+        throw cafMeshImportError({ code: 'triangleLimit', count: totalTriangles, limit: MESH_MAX_TRIANGLE_COUNT }, meshTooLargeMessage(totalTriangles));
       }
 
       const positions = new Float32Array(totalNodes * 3);

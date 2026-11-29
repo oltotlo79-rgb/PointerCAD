@@ -1,3 +1,4 @@
+import { drawingManufacturingIssueText } from './manufacturingIssueText.js';
 import { weldGeometry, type DrawingDocument, type DrawingRenderElement, type InkBounds } from '@pointercad/drawing';
 import {
   linkedWeldIssues, resolveLinkedWeld, weldDisplaySides,
@@ -62,8 +63,8 @@ export function displayDrawingWelds(document: DrawingDocument, resolution: reado
     const sides = weldDisplaySides(resolved);
     const geometry = sides === null || resolved.feature === null ? null : weldGeometry({ ...symbol, sides,
       target: resolved.feature.paperPoint, measure: (text, height) => outline(text, height).metrics });
-    const messages = resolved.issues.map((issue) => issue.message);
-    if (geometry === null && messages.length === 0) messages.push('記号・文字・矢を配置できません。文字高と紙上位置を確認してください。');
+    const messages = resolved.issues.map(drawingManufacturingIssueText);
+    if (geometry === null && messages.length === 0) messages.push(t('drawing.weld.issue.displayPlacement'));
     const fallback: InkBounds = { left: symbol.position[0], bottom: symbol.position[1], right: symbol.position[0] + 16, top: symbol.position[1] + 7 };
     const symbolBounds = geometry?.bounds ?? fallback;
     const unresolved = geometry === null || resolved.issues.some((issue) => issue.code === 'linkedWeld');

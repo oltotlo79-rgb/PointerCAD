@@ -164,6 +164,26 @@ function pipingRowLabel(diagram: LoadedFamily['diagram'], row: FamilyRow): strin
   }
 }
 
+function pipeHolderTypeLabel(familyId: string | undefined, itemKey: string | undefined): string | null {
+  if (familyId !== 'connector-box') return null;
+  switch (itemKey) {
+    case 'pipe-holder-55x37.4x30-al-fe-68g': return t('assembly.catalogVariant.pipeHolderStandard');
+    case 'pipe-holder-55x37.4x30-al-fe-69g': return t('assembly.catalogVariant.pipeHolderConductive');
+    default: return null;
+  }
+}
+
+function labelWithVariant(label: string, variant: string | null): string {
+  return variant === null ? label : `${label} — ${variant}`;
+}
+
+/** 保存済みの族と行の鍵から、配置時と同じ種類の表示を作る。 */
+export function catalogSourceLabel(source: StandardPartSource): string {
+  const label = `${source.catalog} ${source.size}`;
+  if (source.catalog !== 'catalogItem') return label;
+  return labelWithVariant(label, pipeHolderTypeLabel(source.options.family, source.options.item));
+}
+
 /** 呼びの一覧に出す 1 行の文字(族の線図の種類ごとの形。製造元の型番は出さない)。 */
 export function catalogRowLabel(family: LoadedFamily, row: FamilyRow,
   registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): string {
@@ -217,7 +237,7 @@ export function catalogRowLabel(family: LoadedFamily, row: FamilyRow,
   if (family.diagram === 'nut') {
     return fill(t('catalog.mechanical.row.nut'), { size: row.size, height: dims.heightMax, across: dims.acrossFlats });
   }
-  return row.size;
+  return labelWithVariant(row.size, pipeHolderTypeLabel(family.id, row.key));
 }
 
 export interface CatalogItemCommit {

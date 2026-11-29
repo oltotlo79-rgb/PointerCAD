@@ -2,6 +2,7 @@ import { activeAssemblyDocument } from '../store/documentKind.js';
 import { readDocumentBundle, type ReadDocumentBundleResult } from '@pointercad/io';
 import {
   buildStandardPartFromSource,
+  ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement,
   embedPart,
   placedPartName,
   PRODUCT_CATALOG_REGISTRY,
@@ -23,6 +24,7 @@ import { openErrorMessage } from '../file/partFile.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { boltedJointRebuildNotice, componentsUsingPart } from './boltedJointRebuild.js';
 import { cancelMate } from './mateActions.js';
+import { ensureEndCapCasterInputs, isReplaceablePipeCap, planEndCapCasterReplacement } from './endCapCasterReplacement.js';
 import { sharedPartOccurrenceCount as countPartOccurrences } from './partOccurrenceCount.js';
 import {
   confirmComponentReplacement,
@@ -196,15 +198,60 @@ export async function startReplaceSelectedComponent(
   }
 }
 
+/** Reuse the replacement confirmation with an atomic catalogue and frame change. */
+export async function startReplaceFromAssemblyTool(): Promise<void> {
+  const before = useAppStore.getState();
+  const { assembly, assemblyLibrary: library, activeDocumentId: documentId, assemblyView: view } = before;
+  const [capId] = before.selection;
+  const cap = assembly === null ? undefined : findComponent(assembly, capId);
+  const variant = cap !== undefined && hasCatalogVariantReplacement(cap);
+  if (cap === undefined || (!variant && !isReplaceablePipeCap(cap))) return startReplaceSelectedComponent();
+  if (assembly === null || before.isComputing || before.assemblyReplacementBusy
+    || before.assemblyReplacementPreview !== null || before.selection.length !== 1) return;
+
+  cancelMate();
+  useAppStore.getState().setSelection([capId]);
+  const requestId = crypto.randomUUID();
+  useAppStore.setState({ assemblyReplacementBusy: true, assemblyReplacementRequestId: requestId });
+  const isCurrent = (): boolean => currentRequest(requestId, documentId, assembly, library)
+    && useAppStore.getState().assemblyView === view && useAppStore.getState().selection[0] === capId
+    && useAppStore.getState().selection.length === 1 && !useAppStore.getState().isComputing;
+  const showRefusal = (): void => useAppStore.setState({ assemblyReplacementPreview: { documentId, library, prepared: null,
+    refusal: { before: assembly, componentId: capId,
+      key: variant ? 'assembly.replace.catalogBatchUnavailable' : 'assembly.replace.endCapUnavailable' } } });
+  try {
+    await (variant ? ensureCatalogVariantReplacementInputs() : ensureEndCapCasterInputs());
+    if (!isCurrent()) return;
+    if (variant) {
+      const change = planCatalogVariantReplacement(assembly, capId);
+      if (change === null) showRefusal();
+      else useAppStore.setState({ assemblyReplacementPreview: { documentId, library, prepared: {
+        plan: change.replacement, requiresConfirmation: true, catalogBatchCount: change.changedCount,
+      } } });
+      return;
+    }
+    const change = view === null ? null : planEndCapCasterReplacement(assembly, view, capId);
+    if (change === null) showRefusal();
+    else useAppStore.setState({ assemblyReplacementPreview: { documentId, library, prepared: {
+      plan: change.replacement, requiresConfirmation: true,
+      endCapLengthChange: { before: change.previousLength, after: change.nextLength },
+    } } });
+  } catch {
+    if (isCurrent()) showRefusal();
+  } finally {
+    finishRequest(requestId);
+  }
+}
+
 export function confirmReplacementPreview(): void {
   const state = useAppStore.getState();
   const preview = state.assemblyReplacementPreview;
-  if (preview === null || state.activeDocumentId !== preview.documentId
+  if (preview === null || preview.prepared === null || state.activeDocumentId !== preview.documentId
     || state.assembly !== preview.prepared.plan.before) return;
   const componentId = preview.prepared.plan.componentId;
   state.applyAssembly(confirmComponentReplacement(preview.prepared), preview.library);
   useAppStore.getState().setSelection([componentId]);
-  noticeBoltedJointRebuild([componentId]);
+  if (preview.prepared.catalogBatchCount === undefined) noticeBoltedJointRebuild([componentId]);
 }
 
 export function cancelReplacementPreview(): void {

@@ -9,7 +9,7 @@
  *   古い部品を消して新しい物を足す 1 回の文書(記録の id は保つ)。今の板の候補に「今」の印を付ける(選ぶまで確定を押せないのは同じ)。
  */
 import {
-  applyJointBracket, classifyFrameJoints, detachFrameJointRecord, frameSlotCandidates, jointBracketChoices, placedFrameMembers,
+  applyJointBracket, classifyFrameJoints, frameJointBracketReplacementBase, frameSlotCandidates, jointBracketChoices, placedFrameMembers,
   recordedFrameJoint, splitCrossJoints, swapFrameJointBracket,
   type AssemblyDocument, type FrameJoint, type FrameJointRecord, type JointBracketChoice, type JointBracketChoices, type JointBracketInputs,
   type JointBracketRecords, type PartLibrary,
@@ -80,8 +80,8 @@ function recordChoiceKey(document: AssemblyDocument, record: FrameJointRecord): 
 }
 
 /** 候補を作る文書(入れ替えの時は、記録の板・ナット・ボルトを消した文書)。 */
-function candidateDocument(document: AssemblyDocument, draft: FrameJointBracketDraft): AssemblyDocument {
-  return draft.swapRecordId === null ? document : detachFrameJointRecord(document, draft.swapRecordId, true);
+function candidateDocument(document: AssemblyDocument, draft: FrameJointBracketDraft): AssemblyDocument | null {
+  return draft.swapRecordId === null ? document : frameJointBracketReplacementBase(document, draft.swapRecordId);
 }
 
 /** 今の組立の、締結できる形の接続(L・T・突き合わせ。十字は T 2 つ)。 */
@@ -109,7 +109,7 @@ function jointBracketShapeKey(choice: JointBracketChoice, joint: FrameJoint): st
 }
 
 export type FrameJointBracketPreview =
-  | { readonly kind: 'issue'; readonly issue: 'loading' | 'stale' | 'noJoints' }
+  | { readonly kind: 'issue'; readonly issue: 'loading' | 'stale' | 'noJoints' | 'protectedRelations' }
   | { readonly kind: 'plan'; readonly rows: readonly FrameJointBracketRow[]; readonly groups: readonly FrameJointBracketGroupRow[] };
 
 /**
@@ -184,6 +184,7 @@ export function previewFrameJointBrackets(document: AssemblyDocument, view: Asse
   const record = draft.swapRecordId === null ? undefined : document.frameJoints?.find((candidate) => candidate.id === draft.swapRecordId);
   if (draft.swapRecordId !== null && record === undefined) return { kind: 'issue', issue: 'noJoints' };
   const base = candidateDocument(document, draft);
+  if (base === null) return { kind: 'issue', issue: 'protectedRelations' };
   const joints = bracketJoints(base, view).filter((joint) => draft.jointIds.includes(joint.id));
   if (joints.length === 0) return { kind: 'issue', issue: 'noJoints' };
   const currentKey = record === undefined ? null : recordChoiceKey(document, record);
@@ -208,6 +209,7 @@ function commitSwap(document: AssemblyDocument, view: AssemblyView, library: Par
   const row = preview.kind === 'plan' ? preview.rows[0] : undefined;
   if (draft.swapRecordId === null || row === undefined) return { ok: false, preview };
   const base = candidateDocument(document, draft);
+  if (base === null) return { ok: false, preview: { kind: 'issue', issue: 'protectedRelations' } };
   const inputs = inputsFor(base, view, library, data, row.joint, draft.choices);
   const choice = jointBracketChoices(base, inputs).find((candidate) => jointBracketChoiceKey(candidate) === row.selectedKey);
   const swapped = choice === undefined ? null : swapFrameJointBracket(document, draft.swapRecordId, inputs, choice);

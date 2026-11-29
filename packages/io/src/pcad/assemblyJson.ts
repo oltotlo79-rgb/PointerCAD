@@ -1,8 +1,11 @@
+import { ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from '@pointercad/model';
 import { pcadVersionError } from './writeDiagnostic.js';
 import { parseFailure as fail } from './codedFailure.js';
 import { canonicalSteelOptions, readComponentSource } from './codecs/componentSource.js';
 import { readJointOccurrenceConnections, serializeJointOccurrenceConnections } from './codecs/jointOccurrenceConnections.js';
 import { readBoltedJointRecords, serializeBoltedJointRecords } from './codecs/boltedJointRecords.js';
+import { MANUAL_ORTHOGONAL_JOINT_SCHEMA } from '@pointercad/model';
+import { readManualOrthogonalJoints } from './codecs/manualOrthogonalJoints.js';
 import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, serializeFrameJointRecords } from './codecs/frameJointRecords.js';
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
 /**
@@ -236,7 +239,20 @@ function serializeComponent(component: AssemblyComponent): AssemblyComponent {
  * 合致 1 本(FR-603、FR-609)。距離・角度は種類によって使わないので、
  * **持たないものは欄ごと書かない**(`AssemblyComponent.appearance` と同じ扱い)。
  */
+function orientedMateVersion(mate: Mate): number {
+  return mate.kind === 'coincident' ? ORIENTED_PLANE_MATE_SCHEMA_VERSION : ORIENTED_MATE_SCHEMA_VERSION;
+}
+
+function isPlaneTarget(target: MateTarget): boolean {
+  return target.kind === 'origin' ? target.element === 'xy' || target.element === 'xz' || target.element === 'yz'
+    : target.ref.fingerprint.kind === 'face' && target.ref.fingerprint.surfaceKind === 'plane';
+}
+
 function serializeMate(mate: Mate): Mate {
+  if (mate.alignmentSign !== undefined
+    && ((mate.kind !== 'concentric' && !(mate.kind === 'coincident' && isPlaneTarget(mate.a) && isPlaneTarget(mate.b))) || (mate.alignmentSign !== 1 && mate.alignmentSign !== -1))) {
+    throw new RangeError('Invalid persisted mate orientation');
+  }
   return {
     id: mate.id,
     name: mate.name,
@@ -245,6 +261,7 @@ function serializeMate(mate: Mate): Mate {
     b: serializeMateTarget(mate.b),
     ...(mate.value === undefined ? {} : { value: serializeExpression(mate.value) }),
     flipped: mate.flipped,
+    ...(mate.alignmentSign === undefined ? {} : { alignmentSign: mate.alignmentSign }),
     suppressed: mate.suppressed,
   };
 }
@@ -349,7 +366,22 @@ function serializeBomSettings(bom: BomSettings): BomSettings {
 /** アセンブリ文書を決まった順で組み立てる。 */
 function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocument {
   assertFrameJointsVersion(document);
+  if (document.manualOrthogonalJoints?.length) {
+    if (document.schemaVersion < MANUAL_ORTHOGONAL_JOINT_SCHEMA) {
+      throw pcadVersionError('manualOrthogonalJoints', document, 'Manual orthogonal joints require schema version 27');
+    }
+    if (readManualOrthogonalJoints(document.manualOrthogonalJoints, document.components) === null) {
+      throw new Error('Invalid manual orthogonal joint records');
+    }
+  }
   assertAccessorySetsVersion(document);
+  if (document.mates.some((mate) => mate.alignmentSign !== undefined && mate.kind === 'coincident' && document.schemaVersion < ORIENTED_PLANE_MATE_SCHEMA_VERSION)) {
+    throw pcadVersionError('orientedPlaneMate', document, 'Persisted plane orientation requires document schema 26');
+  }
+  if (document.schemaVersion < ORIENTED_MATE_SCHEMA_VERSION && document.mates.some((mate) => mate.alignmentSign !== undefined)) {
+    throw pcadVersionError('orientedMate', document,
+      'The explicit mate orientation requires a newer document schema');
+  }
   if (document.jointOccurrenceConnections !== undefined && document.schemaVersion < 21) {
     throw pcadVersionError('jointOccurrence', document,
       'Persisted joint occurrence provenance requires document schema 21');
@@ -373,6 +405,7 @@ function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocu
       boltedJoints: serializeBoltedJointRecords(document.boltedJoints, document.components),
     }),
     // フレームどうしの接続の記録(E-07)。空の時は書かない(記録を使わないファイルの形を変えない)。
+    ...(document.manualOrthogonalJoints?.length ? { manualOrthogonalJoints: document.manualOrthogonalJoints } : {}),
     ...(document.frameJoints === undefined || document.frameJoints.length === 0 ? {} : {
       frameJoints: serializeFrameJointRecords(document.frameJoints),
     }),
@@ -720,6 +753,11 @@ function readMate(value: unknown, path: string): Checked<Mate> {
   if (!mateValue.ok) {
     return mateValue;
   }
+  const alignmentSign = record.value['alignmentSign'];
+  if (alignmentSign !== undefined
+    && ((kind.value !== 'concentric' && !(kind.value === 'coincident' && isPlaneTarget(a.value) && isPlaneTarget(b.value))) || (alignmentSign !== 1 && alignmentSign !== -1))) {
+    return fieldProblem(joinPath(path, 'alignmentSign'), 'type');
+  }
   const flipped = readBoolean(record.value, 'flipped', path);
   if (!flipped.ok) {
     return flipped;
@@ -738,6 +776,7 @@ function readMate(value: unknown, path: string): Checked<Mate> {
       b: b.value,
       ...(mateValue.value === null ? {} : { value: mateValue.value }),
       flipped: flipped.value,
+      ...(alignmentSign === undefined ? {} : { alignmentSign }),
       suppressed: suppressed.value,
     },
   };
@@ -1181,6 +1220,11 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
       ? readBoltedJointRecords(record.value['boltedJoints'], components.value, joinPath(path, 'boltedJoints'))
       : { ok: true, value: undefined };
   if (!boltedJoints.ok) return boltedJoints;
+  const manual = Object.hasOwn(record.value, 'manualOrthogonalJoints')
+    ? readManualOrthogonalJoints(record.value['manualOrthogonalJoints'], components.value) : undefined;
+  if (manual === null || (manual !== undefined && schemaVersion.value < MANUAL_ORTHOGONAL_JOINT_SCHEMA)) {
+    return { ok: false, problem: { reason: 'type', path: joinPath(path, 'manualOrthogonalJoints') } };
+  }
   const frameJoints = Object.hasOwn(record.value, 'frameJoints')
     ? readFrameJointRecords(record.value['frameJoints'], joinPath(path, 'frameJoints')) : undefined;
   if (frameJoints !== undefined && !frameJoints.ok) return frameJoints;
@@ -1234,6 +1278,7 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
       schemaVersion: schemaVersion.value,
       ...(occurrenceConnections.value === undefined ? {} : { jointOccurrenceConnections: occurrenceConnections.value }),
       ...(boltedJoints.value === undefined ? {} : { boltedJoints: boltedJoints.value }),
+      ...(manual === undefined ? {} : { manualOrthogonalJoints: manual }),
       ...(frameJoints === undefined ? {} : { frameJoints: frameJoints.value }),
       ...(accessorySets === undefined ? {} : { accessorySets: accessorySets.value }),
       ...(beamAnalysisInputs.value === undefined ? {} : { beamAnalysisInputs: beamAnalysisInputs.value }),
@@ -1469,6 +1514,9 @@ function readEnvelope(
       `ファイルの版の記録が食い違っています(封筒 ${String(schema)} / 文書 ${String(decoded.value.schemaVersion)})。`,
     );
   }
+  if (decoded.value.mates.some((mate) => mate.alignmentSign !== undefined && schema < orientedMateVersion(mate))) {
+    return fail('notPcad', '同心拘束の向きの記録を読むには保存形式の版25が必要です。');
+  }
   const partFiles = readList(raw, 'partFiles', '', readPartFile);
   if (!partFiles.ok) {
     return failField(partFiles.problem);
@@ -1558,6 +1606,10 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
       'unsupportedNewVersion',
       `このファイルは新しい版の PointerCAD で保存されています(版 ${String(schema.value)})。アプリを更新してください。`,
     );
+  }
+  const body = raw['document'];
+  if (schema.value < MANUAL_ORTHOGONAL_JOINT_SCHEMA && isRecord(body) && Object.hasOwn(body, 'manualOrthogonalJoints')) {
+    return fail('notPcad', 'Manual orthogonal joints require schema version 27');
   }
   if (schema.value < 23 && hasFrameJointsField(raw['document'])) {
     return fail('notPcad', 'フレームの接続の記録を読むには保存形式の版23が必要です。');

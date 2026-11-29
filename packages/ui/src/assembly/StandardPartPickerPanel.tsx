@@ -8,6 +8,9 @@ import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/t.js';
 import { CatalogFamilyPicker } from './CatalogFamilyPicker.js';
 import { StandardAccessoryFields } from './AccessoryFields.js';
+import { MechanicalBatchMountControl } from './MechanicalBatchMountControl.js';
+import { supportsStandardBearingMount } from './mechanicalMount.js';
+import { activeComponentPick, type ComponentPickSlice } from '../store/componentPickActions.js';
 import { PlacePointButton, standardPartPlacement } from './PlacePointButton.js';
 import { pickedAccessory, standardAccessoryOptionsFor } from './accessoryChoice.js';
 import { DimensionFigure } from './DimensionFigure.js';
@@ -339,6 +342,57 @@ function renderSteelStockList(show: boolean, stock: ReturnType<typeof buildSteel
 }
 
 /** Non-modal picker that keeps the last choice so Enter can place repeated parts. */
+function renderStandardSizeField(choices: StandardPartFields['choices'], choice: StandardPartFields['choice'],
+  steel: StandardPartFields['steel'], setChoiceKey: StandardPartFields['setChoiceKey'], setError: StandardPartFields['setError']): React.JSX.Element {
+  const repeatedSizes = new Set(choices.filter((item, index) =>
+    choices.findIndex((other) => other.size === item.size) !== index).map((item) => item.size));
+  return <label className="pcad-field">
+    <span className="pcad-field__label">{t('assembly.standardPart.size')}</span>
+    <select title={t('assembly.guide.standardSize')} className="pcad-field__input" value={choice.key}
+      onChange={(event) => {
+        if (choices.some((item) => item.key === event.currentTarget.value)) {
+          setChoiceKey(event.currentTarget.value); setError(null);
+        }
+      }}>
+      {choices.map((item) => (
+        <option key={item.key} value={item.key}>
+          {item.size}
+          {item.steelProduct !== undefined && repeatedSizes.has(item.size) ? ` / ${t(STEEL_CONDITION_LABELS[item.steelProduct.condition])}` : ''}
+          {item.verified ? '' : ` ${t('assembly.standardPart.unverifiedShort')}`}
+        </option>
+      ))}
+    </select>
+    {steel?.catalog !== 'steelPipe' ? null : <span className="pcad-popover__hint">
+      {t('assembly.steel.pipeDimensions')
+        .replace('{diameter}', String(steel.dimensions?.outsideDiameter))
+        .replace('{thickness}', String(steel.dimensions?.wallThickness))}
+    </span>}
+  </label>;
+}
+
+function renderStandardMountFields(mount: ComponentPickSlice['assemblyComponentPick'], reversed: boolean,
+  setReversed: (reversed: boolean) => void, beginMount: (multiple: boolean) => void): React.JSX.Element {
+  return <>
+    <label><input type="checkbox" checked={reversed} title={t('assembly.mechanicalMount.reverse')}
+      onChange={(event) => { setReversed(event.currentTarget.checked); }} />
+    {t('assembly.mechanicalMount.reverse')}</label>
+    <button type="button" className="pcad-button" aria-pressed={mount !== null && mount.mountBatch === undefined} title={t('assembly.mechanicalMount.axis')}
+      onClick={() => { beginMount(false); }}>{t('assembly.mechanicalMount.label')}</button>
+    <button type="button" className="pcad-button" aria-pressed={mount?.mountBatch !== undefined} title={t('assembly.mechanicalMount.batchAxis')}
+      onClick={() => { beginMount(true); }}>{t('assembly.mechanicalMount.batchLabel')}</button>
+    {mount === null ? null : <p className="pcad-popover__hint">{t('assembly.mechanicalMount.batchGeometry')}</p>}
+    <MechanicalBatchMountControl />
+    {mount === null || mount.mountBatch !== undefined ? null : <p className="pcad-popover__hint" aria-live="polite">
+      {mount.notice === 'notPlaced' ? t('assembly.mechanicalMount.invalid') : null}
+      {t(mount.mountAxis === undefined ? 'assembly.mechanicalMount.axis' : 'assembly.mechanicalMount.seat')}
+    </p>}
+    {mount?.mountBatch === undefined && mount?.mountAxis !== undefined
+      ? <button type="button" className="pcad-button" title={t('assembly.mechanicalMount.axisAgain')} onClick={() => {
+        useAppStore.getState().resetMechanicalMountAxis();
+      }}>{t('assembly.mechanicalMount.axisAgain')}</button> : null}
+  </>;
+}
+
 export function StandardPartPicker(): React.JSX.Element | null {
   const open = useAppStore((state) => state.standardPartPickerOpen);
   const assembly = useAppStore((state) => state.assembly);
@@ -351,6 +405,11 @@ export function StandardPartPicker(): React.JSX.Element | null {
   const [threadSeries, setThreadSeries] = useState<ThreadSeries>(
     DEFAULT_STANDARD_PART_PICKER.threadSeries,
   );
+  const [mountReversed, setMountReversed] = useState(false);
+  const mount = useAppStore((state) => {
+    const pick = activeComponentPick(state);
+    return pick?.purpose === 'placementMount' && pick.placement?.kind === 'standardPart' ? pick : null;
+  });
   const [bendEnabled, setBendEnabled] = useState(false);
   const [bendSources, setBendSources] = useState<SteelBendSources>(DEFAULT_STEEL_BEND_SOURCES);
   const [bendPlacementError, setBendPlacementError] = useState(false);
@@ -429,36 +488,23 @@ export function StandardPartPicker(): React.JSX.Element | null {
   if (choice === undefined) return null;
   const dimensionGroups = isSteel ? steelPartDimensionGroups(choices) : null;
   const dimensionGroup = dimensionGroups?.groups.find((group) => group.choices.some((item) => item.key === choice.key));
-  const repeatedSizes = new Set(choices.filter((item, index) =>
-    choices.findIndex((other) => other.size === item.size) !== index).map((item) => item.size));
-  const sizeField = <label className="pcad-field">
-    <span className="pcad-field__label">{t('assembly.standardPart.size')}</span>
-    <select title={t('assembly.guide.standardSize')} className="pcad-field__input" value={choice.key}
-      onChange={(event) => {
-        if (choices.some((item) => item.key === event.currentTarget.value)) {
-          setChoiceKey(event.currentTarget.value); setError(null);
-        }
-      }}>
-      {choices.map((item) => (
-        <option key={item.key} value={item.key}>
-          {item.size}
-          {item.steelProduct !== undefined && repeatedSizes.has(item.size) ? ` / ${t(STEEL_CONDITION_LABELS[item.steelProduct.condition])}` : ''}
-          {item.verified ? '' : ` ${t('assembly.standardPart.unverifiedShort')}`}
-        </option>
-      ))}
-    </select>
-    {steel?.catalog !== 'steelPipe' ? null : <span className="pcad-popover__hint">
-      {t('assembly.steel.pipeDimensions')
-        .replace('{diameter}', String(steel.dimensions?.outsideDiameter))
-        .replace('{thickness}', String(steel.dimensions?.wallThickness))}
-    </span>}
-  </label>;
+  const sizeField = renderStandardSizeField(choices, choice, steel, setChoiceKey, setError);
 
   const bending = isSteel && steel !== undefined && bendEnabled;
   const bend = bending ? buildSteelBendChoice(steel, bendSources) : null;
   // A new editable part file from the same source as 置く; existing placements are never converted.
   const editing = isSteel && steel !== undefined && editable && !bending;
+  const eligibleMount = category === 'deepGrooveBallBearing' && supportsStandardBearingMount(choice.key);
+  const beginMount = (mountMultiple: boolean): void => {
+    if (!eligibleMount) return;
+    const built = standardPartPlacement(category, choice.key, lengthSource, dimensionSeries, threadSeries,
+      { material: steelMaterial, shape: activeShape ?? null });
+    if (built.ok && built.value.kind === 'standardPart') {
+      useAppStore.getState().toggleComponentPick('placementMount', [], { ...built.value, mountReversed, mountMultiple });
+    }
+  };
   const submit = (): void => {
+    if (useAppStore.getState().assemblyComponentPick?.purpose === 'placementMount') return;
     if (bending) {
       if (bend?.ok !== true) return;
       if (!editable) { setBendPlacementError(!beginSteelBendPlacement(bend)); return; }
@@ -528,6 +574,7 @@ export function StandardPartPicker(): React.JSX.Element | null {
       <p className="pcad-popover__hint">{t('assembly.standardPart.hint')}</p>
       <PlacePointButton onError={setError} placement={bending || editing ? null : () => standardPartPlacement(category, choice.key, lengthSource,
         dimensionSeries, threadSeries, { material: steelMaterial, shape: activeShape ?? null })} />
+      {eligibleMount ? renderStandardMountFields(mount, mountReversed, setMountReversed, beginMount) : null}
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button pcad-button--action"
           disabled={bending && bend?.ok !== true}

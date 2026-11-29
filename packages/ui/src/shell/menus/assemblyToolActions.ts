@@ -3,7 +3,7 @@ import type { AppState } from '../../store/appState.js';
 import { useAppStore } from '../../store/useAppStore.js';
 import type { EditToolReadiness } from '../../sketch/editCommands.js';
 import { cancelMate, jointKindReadiness, mateKindReadiness, startJoint, startMate } from '../../assembly/mateActions.js';
-import { startPlaceSubAssembly, startReplaceSelectedComponent } from '../../assembly/replaceActions.js';
+import { startPlaceSubAssembly, startReplaceFromAssemblyTool } from '../../assembly/replaceActions.js';
 import { startCreatePart, startPlaceComponent, toggleSelectedFixed } from '../../assembly/placeComponentActions.js';
 import { selectedWeldId } from '../../assembly/filletWeldDraft.js';
 import { selectedCircularWeldId } from '../../store/circularWeldActions.js';
@@ -155,7 +155,7 @@ export function chooseAssemblyBuild(id: AssemblyMenuActionId): void {
   else if (id === 'createPart') startCreatePart();
   else if (id === 'placeStandardPart') state.openStandardPartPicker();
   else if (id === 'placeSubAssembly') void startPlaceSubAssembly();
-  else if (id === 'replacePart') void startReplaceSelectedComponent();
+  else if (id === 'replacePart') void startReplaceFromAssemblyTool();
   else if (id === 'boltedJoint') {
     // cancelMate は選択も消すので、締結した部品を選んで開く「直す」のために、その前の選択を渡す。
     const selection = state.selection;

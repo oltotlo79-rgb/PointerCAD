@@ -9,6 +9,7 @@ import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '@pointercad/mode
 import { useRef, useState, type RefObject } from 'react';
 
 import { t } from '../i18n/t.js';
+import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
@@ -25,11 +26,15 @@ import { DimensionFigure } from './DimensionFigure.js';
 import { familyFigurePart } from './dimensionTable.js';
 import { FrameMemberTools } from './FrameMemberTools.js';
 import { FramePanelDetails } from './FramePanelDetails.js';
-import { pickerFormProps } from './pickerFormHandlers.js';
+import { cancelPickerPlacementPoint, pickerFormProps } from './pickerFormHandlers.js';
 import { PickerSearch } from './PickerSearch.js';
 import { rememberPlacedPart } from './recentStandardParts.js';
 import { FRAME_PANEL_FAMILIES } from './framePanelActions.js';
 import { catalogItemPlacement, PlacePointButton } from './PlacePointButton.js';
+import { MechanicalBatchMountControl } from './MechanicalBatchMountControl.js';
+import { sideSeatDistance, supportsFixedSideSeat, supportsSideSeat } from './sideSeatMount.js';
+import { supportsMechanicalMount } from './mechanicalMount.js';
+import { activeComponentPick } from '../store/componentPickActions.js';
 
 type LoadedFamily = NonNullable<ReturnType<CatalogRegistry['loaded']>>;
 
@@ -78,6 +83,14 @@ React.JSX.Element {
   const [error, setError] = useState<'unknownChoice' | 'invalidOption' | null>(null);
   const composing = useRef(false);
   const compositionKey = useRef(false);
+  const [sideDistanceText, setSideDistanceText] = useState('');
+  const sideDistance = sideSeatDistance(sideDistanceText);
+  const [mountReversed, setMountReversed] = useState(false);
+  const [reviewMountSeat, setReviewMountSeat] = useState(false);
+  const mount = useAppStore((state) => {
+    const pick = activeComponentPick(state);
+    return pick?.purpose === 'placementMount' ? pick : null;
+  });
   const entry = entries.find((candidate) => candidate.id === familyId) ?? entries[0];
   const family = entry === undefined ? undefined : PRODUCT_CATALOG_REGISTRY.loaded(entry.id);
   const materials = family === undefined ? [] : familyMaterials(family);
@@ -88,6 +101,7 @@ React.JSX.Element {
   const hintKey = family === undefined ? null : familyHintKey(family);
   const accessory = familyAccessoryProps(family, row, values);
   const submit = (): void => {
+    if (useAppStore.getState().assemblyComponentPick?.purpose === 'placementMount') return;
     if (family === undefined || row === undefined) { setError('unknownChoice'); return; }
     const placed = useAppStore.getState().placeCatalogItem(family.id, row.key, values, pickedAccessory(accessory.options));
     // 置けた物を最近使った物に覚える(材質の欄を出さない族は材質を持たない。K-07b)。
@@ -95,12 +109,27 @@ React.JSX.Element {
       material: materials.length >= 2 ? activeMaterial ?? '' : '', itemKey: row.key, values } });
     setError(placed ? null : family.options.length > 0 ? 'invalidOption' : 'unknownChoice');
   };
+  const isD19 = family?.id === 'cam-follower-stud-metric' && row?.key === 'D19';
+  const beginMount = (mountMultiple: boolean, mountSideDistance?: number): void => {
+    if (family === undefined || row === undefined) return;
+    useAppStore.getState().toggleComponentPick('placementMount', [], {
+      kind: 'catalogItem', familyId: family.id, itemKey: row.key, values, accessory: pickedAccessory(accessory.options), mountReversed, mountMultiple,
+      ...(isD19 && reviewMountSeat && !mountMultiple ? { reviewMountSeat: true } : {}),
+      ...(mountSideDistance === undefined ? {} : { mountSideDistance }),
+      recent: { kind: 'family', group, start: { familyId: family.id,
+        material: materials.length >= 2 ? activeMaterial ?? '' : '', itemKey: row.key, values } },
+    });
+  };
+  const sideMount = mount?.placement?.kind === 'catalogItem' && mount.placement.mountSideDistance !== undefined ? mount : null;
   const choose = (setter: (value: string) => void, value: string): void => { setter(value); setItemKey(''); setError(null); };
   return (
     <form className="pcad-popover pcad-popover--standard-part" role="dialog"
       aria-label={t('assembly.standardPart.title')} {...pickerFormProps({ composing, compositionKey }, submit)}>
       <DraggableWindowTitle className="pcad-popover__title">{t('assembly.standardPart.title')}</DraggableWindowTitle>
-      <PickerSearch onPick={onJump} />
+      <PickerSearch onPick={(target) => {
+        cancelPickerPlacementPoint();
+        onJump(target);
+      }} />
       <CatalogLoadStatus state={catalogState} />
       <div className="pcad-popover__fields">
         <label className="pcad-field">
@@ -158,6 +187,56 @@ React.JSX.Element {
       <PlacePointButton placement={family === undefined || row === undefined ? null : () => catalogItemPlacement(family.id, row.key, values,
         pickedAccessory(accessory.options), { kind: 'family', group, start: { familyId: family.id,
           material: materials.length >= 2 ? activeMaterial ?? '' : '', itemKey: row.key, values } })} />
+      {family === undefined || row === undefined || !supportsMechanicalMount(family.id, row.key) ? null : <>
+        <label><input type="checkbox" checked={mountReversed} title={t('assembly.mechanicalMount.reverse')}
+          onChange={(event) => { setMountReversed(event.currentTarget.checked); }} />
+        {t('assembly.mechanicalMount.reverse')}</label>
+        {isD19 ? <label><input type="checkbox" checked={reviewMountSeat} title={t('assembly.mechanicalMount.reviewSeat')}
+          onChange={(event) => { setReviewMountSeat(event.currentTarget.checked); }} />
+          {t('assembly.mechanicalMount.reviewSeat')}</label> : null}
+        <button type="button" className="pcad-button" aria-pressed={mount !== null && mount.mountBatch === undefined} title={t('assembly.mechanicalMount.axis')}
+          onClick={() => { beginMount(false); }}>{t('assembly.mechanicalMount.label')}</button>
+        <button type="button" className="pcad-button" aria-pressed={mount?.mountBatch !== undefined} title={t('assembly.mechanicalMount.batchAxis')}
+          onClick={() => { beginMount(true); }}>{t('assembly.mechanicalMount.batchLabel')}</button>
+        {mount === null ? null : <p className="pcad-popover__hint">{t('assembly.mechanicalMount.batchGeometry')}</p>}
+        <MechanicalBatchMountControl />
+        {mount === null || mount.mountBatch !== undefined ? null : <p className="pcad-popover__hint" aria-live="polite">
+          {mount.notice === 'notPlaced' ? t('assembly.mechanicalMount.invalid') : null}
+          {mount.mountSeat === undefined ? t(mount.mountAxis === undefined ? 'assembly.mechanicalMount.axis' : 'assembly.mechanicalMount.seat') : null}
+        </p>}
+        {mount?.mountBatch === undefined && mount?.mountAxis !== undefined
+          ? <button type="button" className="pcad-button" title={t('assembly.mechanicalMount.axisAgain')} onClick={() => {
+            useAppStore.getState().resetMechanicalMountAxis();
+          }}>{t('assembly.mechanicalMount.axisAgain')}</button> : null}
+        {mount?.mountBatch === undefined && mount?.mountSeat !== undefined && mount.mountAxis !== undefined
+          ? <button type="button" className="pcad-button" disabled={mount.notice !== null} title={t('assembly.sideSeat.confirm')}
+            onClick={() => { useAppStore.getState().confirmMechanicalMountSeat(); }}>
+            {t('assembly.sideSeat.confirm')}
+          </button> : null}
+      </>}
+      {family === undefined || row === undefined || !supportsSideSeat(family.id, row.key) ? null : <>
+        <label className="pcad-field">
+          <span className="pcad-field__label">{t('assembly.sideSeat.distance')}</span>
+          <input className="pcad-field__input" inputMode="decimal" value={sideDistanceText} title={t('assembly.sideSeat.distance')}
+            onChange={(event) => { setSideDistanceText(event.currentTarget.value); }} />
+        </label>
+        <button type="button" className="pcad-button" disabled={sideDistance === null} aria-pressed={sideMount !== null} title={t('assembly.sideSeat.start')}
+          onClick={() => { if (sideDistance !== null) beginMount(false, sideDistance); }}>{t('assembly.sideSeat.start')}</button>
+        {sideMount === null ? null : <>
+          <p className="pcad-popover__hint" aria-live="polite">
+            {sideMount.notice === 'notPlaced' ? t('assembly.sideSeat.invalid') :
+              sideMount.mountSideOrigin !== undefined
+                ? t(supportsFixedSideSeat(family.id, row.key) ? 'assembly.sideSeat.fixedPreview' : 'assembly.sideSeat.preview')
+                  .replace('{position}', sideMount.mountSideOrigin.map((mm) => displayNumber(mm).text).join(', '))
+                : t(sideMount.mountSeat === undefined ? 'assembly.sideSeat.seat' : 'assembly.sideSeat.end')}
+          </p>
+          <button type="button" className="pcad-button"
+            disabled={sideMount.mountSideOrigin === undefined || sideMount.notice !== null} title={t('assembly.sideSeat.confirm')}
+            onClick={() => { useAppStore.getState().confirmSideSeatMount(); }}>{t('assembly.sideSeat.confirm')}</button>
+          <button type="button" className="pcad-button"
+            onClick={() => { useAppStore.getState().cancelComponentPick(); }} title={t('assembly.sideSeat.cancel')}>{t('assembly.sideSeat.cancel')}</button>
+        </>}
+      </>}
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button pcad-button--action" disabled={row === undefined}
           title={t('catalog.mechanical.placeGuide')}>{t('assembly.standardPart.place')}</button>

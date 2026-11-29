@@ -11,7 +11,7 @@ import { useAppStore } from '../store/useAppStore.js';
 export function cancelPickerPlacementPoint(): void {
   const state = useAppStore.getState();
   const pick = state.assemblyComponentPick;
-  if (pick?.purpose === 'placementPoint' && pick.placement?.kind !== 'partFile') state.cancelComponentPick();
+  if (pick?.purpose === 'placementMount' || (pick?.purpose === 'placementPoint' && pick.placement?.kind !== 'partFile')) state.cancelComponentPick();
 }
 
 export interface PickerComposition {

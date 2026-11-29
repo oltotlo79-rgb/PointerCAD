@@ -1,3 +1,5 @@
+import type { FailureText } from '../failureText.js';
+import { manufacturingIssue, type DrawingManufacturingIssueKey } from './manufacturingIssue.js';
 import { withinMagnitude } from '../numericTolerance.js';
 import type { DatumDefinition, DatumReference, DrawingDocument, GdtFrameSegment, GdtDisplayRow, GdtToken, GeometricToleranceFrame,
   MaterialRequirement, ToleranceCharacteristic, ToleranceZone } from '@pointercad/drawing';
@@ -43,6 +45,7 @@ export function defaultGdtToleranceZone(characteristic: ToleranceCharacteristic,
 export interface GdtIssue {
   readonly code: 'target' | 'characteristic' | 'zone' | 'value' | 'unit' | 'material' | 'datum' | 'label' | 'placement' | 'basicDimension' | 'sizeDimension' | 'segments';
   readonly message: string;
+  readonly diagnostic?: FailureText;
   readonly segmentIndex?: number;
 }
 export interface ResolvedDatum {
@@ -73,9 +76,9 @@ export function resolveDrawingGdt(document: DrawingDocument, context: DimensionR
   const attachmentIssues = (item: DatumDefinition | GeometricToleranceFrame): readonly GdtIssue[] => {
     const needsSize = item.feature.kind === 'axis' || item.feature.kind === 'medianPlane';
     if (!needsSize) return item.sizeDimensionId === undefined ? []
-      : [{ code: 'sizeDimension', message: '面や線の指示にはサイズ寸法を関連付けません。' }];
+      : [manufacturingIssue('sizeDimension', 'drawing.gdt.issue.unexpectedSize')];
     return compatibleGdtSizeDimensions(item.feature, document, context, dimensions).some((entry) => entry.dimension.id === item.sizeDimensionId) ? []
-      : [{ code: 'sizeDimension', message: '同じ軸の直径寸法、または同じ二面の幅寸法を作成して関連付けてください。' }];
+      : [manufacturingIssue('sizeDimension', 'drawing.gdt.issue.sizeRequired')];
   };
   const datums = resolveDrawingDatums(document.datums, document, context).map((entry) => ({ ...entry,
     issues: [...entry.issues, ...attachmentIssues(entry.datum)] }));
@@ -84,12 +87,10 @@ export function resolveDrawingGdt(document: DrawingDocument, context: DimensionR
     const basicIssues: GdtIssue[] = [];
     frame.segments.forEach((segment, segmentIndex) => {
       const linked = segment.basicDimensionIds.map((id) => dimensions.find((item) => item.dimension.id === id));
-      if (linked.some((item) => item?.status !== 'resolved')) basicIssues.push({ code: 'basicDimension', segmentIndex,
-        message: '参照する理論的に正確な寸法の対象が未解決です。寸法の対象を修復してください。' });
+      if (linked.some((item) => item?.status !== 'resolved')) basicIssues.push(manufacturingIssue('basicDimension', 'drawing.gdt.issue.unresolvedBasic', { segmentIndex }));
       // B0021の11/18.11。傾きの指定を、公差の幅だけを持つ枠で代用しない。
       if (segment.characteristic === 'angularity' && !linked.some((item) => item?.status === 'resolved' && item.dimension.kind === 'angle'
-        && item.dimension.basic === true)) basicIssues.push({ code: 'basicDimension', segmentIndex,
-        message: '傾斜度には、姿勢を定義する理論的に正確な角度寸法を記入して参照してください。' });
+        && item.dimension.basic === true)) basicIssues.push(manufacturingIssue('basicDimension', 'drawing.gdt.issue.angleBasicRequired', { segmentIndex }));
     });
     return { ...entry, issues: [...entry.issues, ...attachmentIssues(frame), ...basicIssues] };
   });
@@ -118,17 +119,17 @@ function hasAngleParameter(source: string, document: DrawingDocument): boolean {
 function placementIssues(item: Pick<DatumDefinition, 'height' | 'position' | 'layerId'>, document: DrawingDocument): GdtIssue[] {
   return !Number.isFinite(item.height) || item.height < 1 || item.height > 100 || !item.position.every(Number.isFinite)
     || !document.layers.some((layer) => layer.id === item.layerId)
-    ? [{ code: 'placement', message: '文字高を1〜100mmとし、用紙上の位置とレイヤーを指定してください。' }] : [];
+    ? [manufacturingIssue('placement', 'drawing.gdt.issue.placement')] : [];
 }
 
 export function resolveDrawingDatums(datums: readonly DatumDefinition[], document: DrawingDocument, context: DimensionResolveContext): readonly ResolvedDatum[] {
   return datums.map((datum) => {
     const feature = resolveGdtFeature(datum.feature, document, context), issues = placementIssues(datum, document);
     if (datum.id.trim() === '' || !/^[A-Z]$/.test(datum.label) || datums.some((other) => other !== datum && (other.label === datum.label || other.id === datum.id))) {
-      issues.push({ code: 'label', message: 'データム名は重複しない英大文字1文字で指定してください。' });
+      issues.push(manufacturingIssue('label', 'drawing.gdt.issue.uniqueLabel'));
     }
     if (feature === null || !['plane', 'line', 'axis', 'medianPlane'].includes(feature.kind)) {
-      issues.push({ code: 'target', message: '基準にする平面・直線・軸・中心平面が見つかりません。対象を選び直してください。' });
+      issues.push(manufacturingIssue('target', 'drawing.gdt.issue.datumTarget'));
     }
     return { datum, feature, issues };
   });
@@ -150,49 +151,50 @@ export function resolveGdtFrame(frame: GeometricToleranceFrame, document: Drawin
   datums: readonly ResolvedDatum[]): ResolvedGdtFrame {
   const feature = resolveGdtFeature(frame.feature, document, context), issues = placementIssues(frame, document);
   const segments: ResolvedFrameSegment[] = [];
-  if (feature === null) issues.push({ code: 'target', message: '公差の対象が見つかりません。面・線・軸を選び直してください。' });
-  if (frame.segments.length < 1 || frame.segments.length > 8) issues.push({ code: 'segments', message: '公差枠は1〜8段で指定してください。' });
+  if (feature === null) issues.push(manufacturingIssue('target', 'drawing.gdt.issue.frameTarget'));
+  if (frame.segments.length < 1 || frame.segments.length > 8) issues.push(manufacturingIssue('segments', 'drawing.gdt.issue.segmentCount'));
   frame.segments.slice(0, 8).forEach((segment, segmentIndex) => {
-    const issue = (code: GdtIssue['code'], message: string): void => { issues.push({ code, message, segmentIndex }); };
+    const issue = (code: GdtIssue['code'], issueKey: DrawingManufacturingIssueKey): void => {
+      issues.push(manufacturingIssue(code, issueKey, { segmentIndex }));
+    };
     const rule: GdtRule | undefined = GDT_RULES[segment.characteristic];
-    if (rule === undefined) { issue('characteristic', '幾何公差の種類を選んでください。'); return; }
-    if (feature !== null && !rule.kinds.includes(feature.kind)) issue('characteristic', 'この公差の種類は選んだ形体に指定できません。');
-    if (!rule.zones.includes(segment.zone) || (feature !== null && !zoneMatches(segment, feature))) issue('zone', '選んだ形体と公差の種類に合う公差域を指定してください。');
-    if (segment.material === 'maximum' && (!rule.maximum || feature?.sizeFeature !== true)) issue('material', '最大実体公差は適用できる軸または中心平面に指定してください。');
+    if (rule === undefined) { issue('characteristic', 'drawing.gdt.issue.chooseCharacteristic'); return; }
+    if (feature !== null && !rule.kinds.includes(feature.kind)) issue('characteristic', 'drawing.gdt.issue.featureCharacteristic');
+    if (!rule.zones.includes(segment.zone) || (feature !== null && !zoneMatches(segment, feature))) issue('zone', 'drawing.gdt.issue.zone');
+    if (segment.material === 'maximum' && (!rule.maximum || feature?.sizeFeature !== true)) issue('material', 'drawing.gdt.issue.materialFeature');
     if (segment.datums.length > 3 || (rule.datums === 'none' && segment.datums.length !== 0)
-      || (rule.datums === 'required' && segment.datums.length === 0)) issue('datum', rule.datums === 'none'
-        ? 'この形状公差にはデータムを指定しません。' : '必要な基準を、第1〜第3データムの順に指定してください。');
+      || (rule.datums === 'required' && segment.datums.length === 0)) issue('datum', rule.datums === 'none' ? 'drawing.gdt.issue.datumForbidden' : 'drawing.gdt.issue.datumRequired');
     const seen = new Set<string>();
     const resolvedDatums = segment.datums.slice(0, 3).map((reference) => {
       const members = datumMembers(reference);
-      if (reference.kind === 'common' && members.length !== 2) issue('datum', '共通データムには2つの基準を指定してください。');
+      if (reference.kind === 'common' && members.length !== 2) issue('datum', 'drawing.gdt.issue.commonCount');
       const group = members.flatMap((member) => {
         const candidates = datums.filter((entry) => entry.datum.id === member.datumId);
-        if (seen.has(member.datumId)) issue('datum', '同じデータムを同一段で重複して指定できません。');
+        if (seen.has(member.datumId)) issue('datum', 'drawing.gdt.issue.duplicateDatum');
         seen.add(member.datumId);
-        if (candidates.length !== 1 || candidates[0].issues.length !== 0) { issue('datum', '参照するデータムが未解決です。基準を選び直してください。'); return []; }
+        if (candidates.length !== 1 || candidates[0].issues.length !== 0) { issue('datum', 'drawing.gdt.issue.unresolvedDatum'); return []; }
         const datum = candidates[0];
-        if (feature?.shapeKeys.some((key) => datum.feature?.shapeKeys.includes(key)) === true) issue('datum', '公差対象そのものを基準に指定できません。');
-        if (member.material === 'maximum' && datum.feature?.sizeFeature !== true) issue('material', 'データムの最大実体指定にはサイズ形体を選んでください。');
+        if (feature?.shapeKeys.some((key) => datum.feature?.shapeKeys.includes(key)) === true) issue('datum', 'drawing.gdt.issue.targetAsDatum');
+        if (member.material === 'maximum' && datum.feature?.sizeFeature !== true) issue('material', 'drawing.gdt.issue.materialDatum');
         return [{ datum, material: member.material }];
       });
       if (reference.kind === 'common' && group.length === 2 && !sameNominalDatum(group[0].datum.feature, group[1].datum.feature))
-        issue('datum', '共通データムには、公称形状で同じ軸または同じ平面となる2つの基準を指定してください。');
+        issue('datum', 'drawing.gdt.issue.commonGeometry');
       return group;
     });
     if ((segment.characteristic === 'coaxiality' || segment.characteristic === 'circularRunout' || segment.characteristic === 'totalRunout')
-      && !resolvedDatums.some((group) => group.some((entry) => entry.datum.feature?.kind === 'axis'))) issue('datum', 'この公差には基準となる軸が必要です。');
+      && !resolvedDatums.some((group) => group.some((entry) => entry.datum.feature?.kind === 'axis'))) issue('datum', 'drawing.gdt.issue.axisRequired');
     if (new Set(segment.basicDimensionIds).size !== segment.basicDimensionIds.length || segment.basicDimensionIds.some((id) => {
       const dimension = document.dimensions.find((entry) => entry.id === id);
       return dimension?.basic !== true || dimension.reference || dimension.tolerance !== undefined || dimension.fit !== undefined;
-    })) issue('basicDimension', '参照する理論的に正確な寸法が見つからないか、寸法公差と併用されています。');
+    })) issue('basicDimension', 'drawing.gdt.issue.invalidBasic');
     const expression = segment.tolerance.expression.source;
     if (hasAngleParameter(expression, document))
-      issue('unit', '幾何公差の値に角度のパラメータは使えません。長さを指定してください。');
+      issue('unit', 'drawing.gdt.issue.angleUnit');
     const evaluated = evaluateExpression(parseDisplayInput(expression, segment.tolerance.unit), analyzeParameters(document.parameters, [expression]));
     const valueMm = evaluated.ok ? evaluated.value.value : NaN;
     if (!Number.isFinite(valueMm) || valueMm < 0 || (valueMm === 0 && segment.material !== 'maximum'))
-      issue('value', '公差は正の長さで指定してください。最大実体公差を指定した場合は0も使えます。');
+      issue('value', 'drawing.gdt.issue.positiveValue');
     segments.push({ segment, valueMm, datums: resolvedDatums });
   });
   return { frame, feature, segments, issues };

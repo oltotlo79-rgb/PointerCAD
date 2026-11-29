@@ -9,6 +9,7 @@ import { t } from '../i18n/t.js';
 import { DrawingCreationError } from './drawingCreationError.js';
 import type { DrawingPartRecomputer } from './attachDrawing.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
+import { frameDimensionGroups } from './insideDimensionSeries.js';
 
 export interface PreparedAssemblyDrawing {
   readonly result: DrawingSourceResolution;
@@ -76,6 +77,7 @@ export async function prepareAssemblyDrawingSource(source: Extract<DrawingSource
   const center = drawingSourceCenter(dimensionInstances);
   if (center === null) throw new DrawingCreationError('drawing.error.noSolid');
   return { owners, result: { dimensionInstances, center,
+    frameDimensionGroups: frameDimensionGroups(source.document, resolved.resolved),
     bodyIds: [...new Set(dimensionInstances.map((instance) => instance.bodyId))],
     instances: dimensionInstances.map((instance) => ({ bodyId: instance.bodyId, occurrenceId: instance.componentId ?? '', placement: instance.placement })),
     steelStockList: buildSteelStockList(source.document, library.assemblies, library.parts),

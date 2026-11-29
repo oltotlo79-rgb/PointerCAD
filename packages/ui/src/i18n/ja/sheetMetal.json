@@ -74,6 +74,8 @@
   "sheetMetal.flatDxf": "展開DXF",
   "sheetMetal.flatStep": "展開STEP",
   "sheetMetal.foldedStep": "折曲げSTEP",
+  "sheetMetal.exportCancelled": "板金の書き出しを中止しました。",
+  "sheetMetal.exportNoFoldedShape": "書き出す板金の折曲げ形状がありません。",
   "sheetMetal.exported": "板金を書き出しました。",
   "sheetMetal.exportFailed": "板金を書き出せませんでした。形状と保存先を確認してください。",
   "sheetMetal.createFlatDrawing": "展開から図面を作成",

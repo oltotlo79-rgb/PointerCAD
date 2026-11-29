@@ -1,8 +1,11 @@
-import { saveFileAsThrough, type ExportSaveControl, type FileGateway, type SaveFileKind } from './fileGateway.js';
+import { saveFileAsThrough, type ExportSaveControl as GatewayExportSaveControl, type FileGateway, type SaveFileKind } from './fileGateway.js';
 import { isCamFormat, type ExportHandoff } from './openWith.js';
 export interface SavedExchangeFile { readonly saved: boolean; readonly handoff?: ExportHandoff; }
 
-export type { ExportSaveControl } from './fileGateway.js';
+export interface ExportSaveControl extends GatewayExportSaveControl {
+  /** A physical backup can remain even after this export attempt is no longer current. */
+  readonly onRecoveryCopyRetained?: () => void;
+}
 
 export function mayStartExportSave(control?: ExportSaveControl): boolean {
   return control === undefined || (!control.signal.aborted && control.isCurrent());

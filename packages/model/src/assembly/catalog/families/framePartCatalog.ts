@@ -7,6 +7,7 @@
  * **質量は形から計算せず、資料の値**(棒材は単位質量 × 長さ、ほかは 1 個の質量)。形は `profiles/framePartShapes.ts` と
  * 今ある汎用の T 溝用ナットの形(`profiles/frameParts.ts`)。
  */
+import { findMetricThread } from '../../../thread/metricThread.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildProfileSection } from '../../standard/profileExtrusion.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -117,7 +118,8 @@ export interface FrameCapRecord {
   readonly size: string;
   readonly slot: number;
   /** 長方形・L 形・1 つの角が大きな R の形(14f。左上の角だけが円弧)。 */
-  readonly shape: 'rect' | 'l' | 'r';
+  readonly shape: 'rect' | 'l' | 'r' | 'angled';
+  readonly angleDegrees?: 30 | 45 | 60;
   readonly material: 'nylon';
   readonly page: number;
   readonly width: number;
@@ -356,8 +358,10 @@ function nutDimensions(row: CatalogItemRow): SlotNutDimensions | null {
  * slotPartHeightUnknown = 1(溝に入る所の高さが資料に無い行。totalHeight − neckHeight を深さとボルトの長さに使わない)。今の中央の行は鍵を持たない。
  */
 function nutDims(record: TSlotNutRecord): Readonly<Record<string, number>> {
+  const thread = findMetricThread(record.thread);
   return { slot: record.slot, headWidth: record.headWidth, neckWidth: record.neckWidth, neckHeight: record.neckHeight,
     totalHeight: record.totalHeight, length: record.length, massG: record.massG,
+    ...(thread === undefined ? {} : { nominalDiameter: thread.diameter }),
     ...(record.holeOffset === undefined ? {} : { holeOffset: record.holeOffset }),
     ...(record.setScrewOffset === undefined ? {} : { setScrewOffset: record.setScrewOffset }),
     ...(record.slotPartHeightUnknown === true ? { slotPartHeightUnknown: 1 } : {}) };
@@ -415,18 +419,46 @@ const capRecord = recordLookup(CAP_RECORDS);
 function capDimensions(row: CatalogItemRow): FrameCapDimensions | null {
   const record = capRecord(row);
   return record === undefined ? null : { shape: record.shape, width: record.width, height: record.height, thickness: record.thickness,
-    armWidth: record.armWidth ?? NaN, cornerRadius: record.cornerRadius, ...(record.largeRadius === undefined ? {} : { largeRadius: record.largeRadius }) };
+    armWidth: record.armWidth ?? NaN, cornerRadius: record.cornerRadius, ...(record.largeRadius === undefined ? {} : { largeRadius: record.largeRadius }),
+    ...(record.angleDegrees === undefined ? {} : { angleDegrees: record.angleDegrees }) };
 }
 
+/** 付属ねじの呼び。板の穴・取付け脚・組部品の形には使わない。 */
+const FRAME_CAP_LOCK_BOLTS = new Map<string, readonly [diameter: number, length: number]>([
+  ['s6-20x20-lock', [3, 8]],
+  ['s6-40x20-lock', [3, 8]],
+  ['s8-30x30-lock', [4, 12]],
+  ['s8-60x30-lock', [4, 12]],
+  ['s8-50x50-lock', [4, 12]],
+  ['s10-40x40-lock', [5, 16]],
+  ['s10-45x45-lock', [6, 18]],
+  ['s10-50x50-lock', [6, 18]],
+  ['s10-60x45-lock', [6, 18]],
+  ['s10-80x40-lock', [5, 16]],
+  ['s10-90x45-lock', [6, 18]],
+]);
+
+// Explicit fits verified in the catalog. These references are independent of how cap geometry is generated.
+const VERIFIED_CAP_FRAME_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['s6-60x40', ['s6-40x60-t2s3']],
+  ['s10-60x45-lock', ['s10-45x60-t1s1']],
+  ['s10-100x50-m10', ['s10-50x100-light-h8.5']],
+  ['s10-100x100-m10', ['s10-100x100-light-h8.5']],
+  // The dedicated M12 support section is not currently registered.
+  ['s10-90x90-m12', []],
+]);
+
 function frameCapRow(record: FrameCapRecord): CatalogItemRow {
-  const lock = record.key === 's10-40x40-lock';
-  const details = lock ? { ...record, simplified: [...record.simplified, '付属のロックボルト'] } : record;
+  const fitsFrameKeys = record.fitsFrameKeys ?? VERIFIED_CAP_FRAME_KEYS.get(record.key);
+  const lockBolt = FRAME_CAP_LOCK_BOLTS.get(record.key);
+  const details = lockBolt === undefined ? record : { ...record, simplified: [...record.simplified, '付属のロックボルト'] };
   return {
-    ...baseRow(details, { slot: record.slot, width: record.width, height: record.height,
+    ...baseRow(details, { slot: record.slot, ...(record.angleDegrees === undefined ? { width: record.width, height: record.height } : {}),
       thickness: record.thickness, ...(record.armWidth === null ? {} : { armWidth: record.armWidth }),
-      ...(record.largeRadius === undefined ? { cornerRadius: record.cornerRadius } : { largeRadius: record.largeRadius }),
-      ...(lock ? { capLockBoltDiameter: 5, capLockBoltLength: 16 } : {}), massG: record.massG }, '資料の 1 個の値'),
-    ...(record.fitsFrameKeys === undefined ? {} : { fitsFrameKeys: record.fitsFrameKeys }),
+      ...(record.angleDegrees === undefined
+        ? (record.largeRadius === undefined ? { cornerRadius: record.cornerRadius } : { largeRadius: record.largeRadius }) : {}),
+      ...(lockBolt === undefined ? {} : { capLockBoltDiameter: lockBolt[0], capLockBoltLength: lockBolt[1] }), massG: record.massG }, '資料の 1 個の値'),
+    ...(fitsFrameKeys === undefined ? {} : { fitsFrameKeys }),
   };
 }
 
@@ -591,8 +623,12 @@ export const ANGLE_BRACKET_CATALOG_FAMILY: CatalogFamily = {
  * ベースの板の族の行: 穴の決まった板の後に、ボス付きの板(取付け穴は作らず印。統括の決定 2026-11-18 13:4x の (1))、その後に 39 回目の
  * 2 本の読みで外形・穴の並び・材質・質量が揃った長方形の板(extraFootBaseRows.ts。穴の位置の鎖を道具が読み解いて照らした)。
  */
-const FOOT_BASE_COUNTERBORES = new Map<string, NonNullable<FootBaseDimensions['counterbore']>>([
+type DocumentedFootBaseCounterbore = NonNullable<FootBaseDimensions['counterbore']>
+  & Pick<FootBaseRecord, 'adjusterThreadDiameter'>;
+const FOOT_BASE_COUNTERBORES = new Map<string, DocumentedFootBaseCounterbore>([
   ['foot-59x25x12-h2-d9-stainless-130g', { diameter: 14, depth: 8.5 }],
+  ['foot-59x25x12-h2-d9-steel-130g', { diameter: 14, depth: 8.5, adjusterThreadDiameter: 12 }],
+  ['foot-59x25x12-h2-d9-steel-137g', { diameter: 14, depth: 8.5, adjusterThreadDiameter: 8 }],
   ['foot-78x38x16-h2-d14-steel', { diameter: 20, depth: 12.5 }],
   ['foot-78x38x16-h2-d14-stainless', { diameter: 20, depth: 12.5 }],
   ['foot-79x75x16-h4-d9-steel-723g', { diameter: 14, depth: 8.5 }],
@@ -603,11 +639,14 @@ const FOOT_BASE_ROWS: readonly FootBaseRecord[] = [
     const counterbore = FOOT_BASE_COUNTERBORES.get(record.key);
     if (counterbore === undefined) return [record];
     const name = record.size.replace(/（質量 [0-9.]+ g）$/u, '');
+    const { adjusterThreadDiameter, ...cut } = counterbore;
+    const thread = adjusterThreadDiameter === undefined ? '' : `（アジャスターのめねじ M${adjusterThreadDiameter}）`;
     const detailed = {
       ...record,
-      key: `${record.key}-cb${counterbore.diameter}x${counterbore.depth}`,
-      size: `${name}（座ぐり φ${counterbore.diameter}・深さ ${counterbore.depth}）`,
-      counterbore,
+      key: `${record.key}-cb${cut.diameter}x${cut.depth}`,
+      size: `${name}（座ぐり φ${cut.diameter}・深さ ${cut.depth}）${thread}`,
+      counterbore: cut,
+      ...(adjusterThreadDiameter === undefined ? {} : { adjusterThreadDiameter }),
       massG: null,
       simplified: ['アジャスターのめねじ'],
     };
@@ -629,13 +668,18 @@ function footBaseDrillingDimensions(record: FootBaseRecord): Readonly<Record<str
   const boss = bosses?.length === 1 ? bosses[0] : undefined;
   if (boss === undefined) {
     const diameter = holes[0]?.[2];
-    const uniformDiameter = diameter !== undefined && EXTRA_FOOT_BASE_RECORDS.includes(record)
+    const uniformDiameter = diameter !== undefined && (record.counterbore !== undefined || EXTRA_FOOT_BASE_RECORDS.includes(record))
       && holes.every(([, , bore]) => bore === diameter);
-    return { holeCount: holes.length, ...(uniformDiameter ? { holeDiameter: diameter } : {}) };
+    return { holeCount: holes.length, ...(uniformDiameter ? { holeDiameter: diameter } : {}),
+      ...(record.counterbore === undefined || adjusterThreadDiameter === undefined ? {} : { adjusterThreadDiameter }) };
   }
   return { bossDiameter: boss.diameter, bossHeight: boss.top - boss.bottom,
     footBaseBossBelowPlate: 0 - boss.bottom, footBaseBossAbovePlate: boss.top - record.thickness,
     bossCenterX: boss.x, bossCenterY: boss.y,
+    ...(record.key !== 'base-75x75x10-boss25-aluminum' ? {} : {
+      footDrawingOuterHoleCount: 7, footDrawingOuterHoleDiameter: 6,
+      footDrawingInnerHoleCount: 4, footDrawingInnerHoleDiameter: 7, footDrawingCornerRadius: 4.5,
+    }),
     ...(adjusterThreadDiameter === undefined ? {} : { adjusterThreadDiameter }),
     ...(holes.length === 0 ? {} : { holeCount: holes.length }) };
 }
@@ -684,7 +728,9 @@ function adjusterPadDims(record: AdjusterRecord): Readonly<Record<string, number
 }
 
 function adjusterRow(record: AdjusterRecord): CatalogItemRow {
+  const thread = findMetricThread(record.thread);
   return baseRow(record, { ...adjusterPadDims(record), padThickness: record.padThickness, threadLength: record.threadLength,
+    ...(thread === undefined ? {} : { nominalDiameter: thread.diameter }),
     ...(record.hexHeight === undefined ? {} : { hexHeight: record.hexHeight }), massG: record.massG }, '資料の 1 個の値');
 }
 

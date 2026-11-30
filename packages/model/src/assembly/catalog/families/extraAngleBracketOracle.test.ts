@@ -113,7 +113,7 @@ describe('資料 1 の平らな L 形のアングルブラケットの立つ脚�
   });
 
   it('付属品・突起だけが違う本体の行は、もとの行と同じ形(脚・高さは 2 本目の読みの全体の記入と合う)で、質量は資料の値、印を 1 つ足す', () => {
-    expect(VARIANT_RECORDS.length).toBe(4);
+    expect(VARIANT_RECORDS.length).toBe(7);
     for (const record of VARIANT_RECORDS) {
       const row = FIXTURE.find((item) => item.key === record.key);
       const base = ANGLE_BRACKET_RECORDS.find((item) => item.key === row?.baseKey);

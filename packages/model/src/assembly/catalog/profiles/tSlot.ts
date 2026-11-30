@@ -4,7 +4,7 @@
  * nx = 1 なら H = W + (ny − 1)·p で、正方形は ny = 1)。溝のある面の各升に、口(幅 w・深さ s〔肩の厚さ〕)と、その下の台形の部屋(上の幅 wi・深さ d)を
  * 切り欠く(溝は列の間隔 p で面の中心に揃える)。溝の無い面(ふさいだ面)は直線の面。
  * 部屋の両側は 45°(底の幅 b = wi − 2d)で、これは簡略形状の決まり(規格や製造元の値ではない)。角の升の幅は e2 = W − (nx − 1)·p(nx = 1 なら W)、
- * 芯の幅は c = e2 − 2(s + d)。中心の穴(径 h)は各升の中心に nx × ny 個。四隅の穴(径・外の面からの位置)は持つ行だけ。
+ * 芯の幅は c = e2 − 2(s + d)。中心の穴(径 h)は各升の中心に nx × ny 個(穴を置く升を選んだ寸法は、選んだ升だけ)。四隅の穴(径・外の面からの位置)は持つ行だけ。
  * 四隅の中空・中心の穴の周りの切り欠き・長方形の中央の仕切りは作らない(中実。製造元の実物より重くなる。質量を単位質量で出す族はそれを使う)。
  * 溝は外へ開くので外の輪の切り欠きで、穴だけが内の輪になる。輪は鋼材の断面と同じ線分・円弧の形(押し出しは profileExtrusion.ts)。
  */
@@ -41,6 +41,8 @@ export interface TSlotDimensions {
   readonly slotsAcross?: number;
   /** 溝のある面(上・下は長さ W の面、左・右は長さ H の面)。無い時は 4 面とも溝がある。 */
   readonly openFaces?: { readonly top: boolean; readonly bottom: boolean; readonly left: boolean; readonly right: boolean };
+  /** 中心の穴を置く升([列〔左から 0〕, 段〔上から 0〕])。無い時は全部の升(nx × ny 個)。 */
+  readonly centerHoleCells?: readonly (readonly [number, number])[];
 }
 
 type Point = SteelProfilePoint;
@@ -146,10 +148,18 @@ function circleLoop(x: number, y: number, diameter: number): readonly SteelProfi
   ];
 }
 
+/** 升(列 column・上からの段 row)に中心の穴を置くか(穴を置く升を選んでいない寸法は全部の升)。 */
+function hasCenterHole(dims: TSlotDimensions, column: number, row: number): boolean {
+  return dims.centerHoleCells?.some(([cellColumn, cellRow]) => cellColumn === column && cellRow === row) ?? true;
+}
+
 function holeLoops(dims: TSlotDimensions): readonly (readonly SteelProfileSegment[])[] {
   const xs = columnCenters(dims);
-  // 中心の穴の径が 0 の断面(芯つきの形など、中心の穴の無い断面)は、升の中心の穴を作らない。
-  const centers = dims.centerHole > 0 ? rowCenters(dims).flatMap((y) => xs.map((x) => circleLoop(x, y, dims.centerHole))) : [];
+  const ys = rowCenters(dims);
+  // 中心の穴の径が 0 の断面(芯つきの形など、中心の穴の無い断面)は、升の中心の穴を作らない。穴を置く升を選んだ断面は、
+  // 全部の升の時と同じ並び(段は下から上、段の中は左から右)のまま、選んだ升だけを残す。ys は下の段から並ぶので、上からの段は末尾からの番号。
+  const centers = dims.centerHole > 0 ? ys.flatMap((y, index) => xs.flatMap((x, column) => (hasCenterHole(dims, column, ys.length - 1 - index)
+    ? [circleLoop(x, y, dims.centerHole)] : []))) : [];
   if (dims.cornerHoleDiameter <= 0) return centers;
   const x = dims.width / 2 - dims.cornerHoleInset;
   const y = dims.height / 2 - dims.cornerHoleInset;
@@ -180,8 +190,17 @@ function circleClear(center: Point, radius: number, outer: readonly SteelProfile
     : arcDistance(center, segment)) > radius);
 }
 
-/** 形が成り立つか(寸法が正〔中心の穴の径だけは 0 = 穴なしも可〕、升の数が整数、口 < 部屋、部屋の底 > 0、斜めの肉 > 0、部屋が肩の内に収まる、角の丸みが部屋に届かない、
- * 隣の部屋・隣の穴が重ならない、中心の穴 < 芯、四隅の穴が外の輪に掛からない)。角の升の幅 e2 = W − (nx − 1)·p で、nx = 1 なら外形 W。 */
+/** 穴を置く升の指定が成り立つか(指定が無ければ成り立つ。指定は 1 つ以上で、どれも格子の中の整数の組、重なりが無く、中心の穴の径が正)。 */
+function holeCellsValid(dims: TSlotDimensions, columns: number, rows: number): boolean {
+  const cells = dims.centerHoleCells;
+  if (cells === undefined) return true;
+  const inside = cells.every(([column, row]) => Number.isInteger(column) && Number.isInteger(row) && column >= 0 && column < columns
+    && row >= 0 && row < rows);
+  return dims.centerHole > 0 && cells.length > 0 && inside && new Set(cells.map(([column, row]) => row * columns + column)).size === cells.length;
+}
+
+/** 形が成り立つか(寸法が正〔中心の穴の径だけは 0 = 穴なしも可〕、升の数が整数、穴を置く升の指定、口 < 部屋、部屋の底 > 0、斜めの肉 > 0、部屋が肩の内に収まる、
+ * 角の丸みが部屋に届かない、隣の部屋・隣の穴が重ならない、中心の穴 < 芯、四隅の穴が外の輪に掛からない)。角の升の幅 e2 = W − (nx − 1)·p で、nx = 1 なら外形 W。 */
 function dimensionsValid(dims: TSlotDimensions): boolean {
   const { width: a, height, slotPitch: p, slotOpening: w, shoulder: s, slotInnerWidth: wi, slotDepth: d, centerHole: h,
     cornerRadius: r, cornerHoleDiameter: dc, cornerHoleInset: inset } = dims;
@@ -190,6 +209,7 @@ function dimensionsValid(dims: TSlotDimensions): boolean {
   if (![a, height, p, w, s, wi, d, r].every((value) => Number.isFinite(value) && value > 0) || !(Number.isFinite(h) && h >= 0)) return false;
   if (!Number.isInteger(columns) || columns < 1) return false;
   if (!Number.isFinite(dc) || dc < 0 || !Number.isFinite(inset) || inset < 0 || height < a || Number.isNaN(slotRows(dims))) return false;
+  if (!holeCellsValid(dims, columns, slotRows(dims))) return false;
   const cell = a - (columns - 1) * p;
   const core = cell - 2 * (s + d);
   const bottom = wi - 2 * d;

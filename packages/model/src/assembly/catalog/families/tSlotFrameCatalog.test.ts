@@ -234,6 +234,36 @@ describe('資料 1 の溝つきフレームの 3 族', () => {
     expect(boreArcs).toEqual(item.holeArcs);
   });
 
+  it.each([
+    { key: 's8-60x90', size: [60, 90], slotCount: 10, unitMass: 3.12, holeCenters: [[-15, -30], [15, -30], [-15, 30], [15, 30]] },
+    { key: 's8-60x120', size: [60, 120], slotCount: 12, unitMass: 4.12, holeCenters: [[-15, -45], [15, -45], [-15, 45], [15, 45]] },
+  ] as const)('中心の穴を上の段と下の段の升だけに持つ行は、その 4 升の中心と四隅に穴を作り、保存した行から組め、質量は単位質量 × 長さ($key)',
+    async (item) => {
+      const registry = PRODUCT_CATALOG_REGISTRY;
+      await registry.ensure(['t-slot-frame-s8']);
+      const family = registry.loaded('t-slot-frame-s8');
+      const row = family?.rows.find((entry) => entry.key === item.key);
+      if (family === undefined || row === undefined) throw new Error(item.key);
+      const selected = values(500);
+      const [width, height] = item.size;
+      expect(family.sectionBounds?.(row, selected)).toEqual({ minX: -width / 2, minY: -height / 2, maxX: width / 2, maxY: height / 2 });
+      expect(family.sectionSlots?.(row, selected)).toHaveLength(item.slotCount);
+      const source = structuredClone(createCatalogItemSource(family, row, selected));
+      expect(source.options).toEqual({ family: 't-slot-frame-s8', item: item.key, length: '500' });
+      expect([source.catalogRevision, source.generatorRevision]).toEqual(['t-slot-frame-s8-2026-11-r1', 't-slot-2']);
+      expect(catalogItemRejection(source, registry)).toBeNull();
+      expect(catalogItemNominalMass(source, registry)).toBeCloseTo(item.unitMass * 500, 9);
+      const part = buildCatalogItemPart(source, registry);
+      // 中心の穴 4 と四隅の穴 4 の、押し出しと引き算。
+      expect(part?.solids.map((feature) => feature.kind)).toEqual(['extrude', ...Array.from({ length: 8 }, () => ['extrude', 'boolean']).flat()]);
+      // 穴の円の始まりの円弧(外の角の丸み R2 の円弧は半径で外す)。中心の穴(段は下から上、段の中は左から右)の後に四隅を右上から反時計回り。
+      const boreArcs = part?.sketches[0]?.features.flatMap((feature) => feature.kind === 'arc' && feature.center.mode === 'absolute'
+        && feature.radius.value > 2 && feature.startAngle.value === 0
+        ? [[feature.center.x.value, feature.center.y.value, feature.radius.value]] : []);
+      const [cx, cy] = [width / 2 - 3.4, height / 2 - 3.4];
+      expect(boreArcs).toEqual([...item.holeCenters.map(([x, y]) => [x, y, 3.4]), [cx, cy, 2.1], [-cx, cy, 2.1], [-cx, -cy, 2.1], [cx, -cy, 2.1]]);
+    });
+
   it('20×40 の左溝だけを、部材の向きに合わせ世界座標へ移す', () => {
     const family = FAMILIES.s6;
     const row = family.rows.find((item) => item.key === 's6-20x40-tl');

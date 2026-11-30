@@ -1,9 +1,11 @@
 /**
  * 接合チェック(E-09。設計 wip/e07-e09-design.md §3・§5.3)の画面の純関数。店の今の文書と表示(配置・ボディ)から model の判定の入力を作り、
  * 判定して、一覧の行・要約の数・3D の印を作る。計算は kernel を使わない(部品の箱は、表示のボディの形の外接箱を配置で写す)。
+ * 部材は、アルミフレームの族の部材と、規格の鋼材の直線の部材(N-27)。接続を留める操作(板・溝用のナット・ボルト)は族の部材どうしの
+ * 接続だけに使える(frameJointBracketDraft.ts が族の部材から接続を作る)ので、行にその印を持たせる。
  */
 import {
-  applyPlacementToPoint, checkFrameJoints, classifyFrameJoints, placedFrameMembers, slotFastenerParts,
+  applyPlacementToPoint, checkFrameJoints, classifyFrameJoints, placedFrameMembers, placedSteelMembers, slotFastenerParts,
   type AssemblyDocument, type FrameJoint, type FrameJointCheckResult, type FrameJointFastening, type FrameJointKind, type PartBox, type SolidBody,
   type Vec3,
 } from '@pointercad/model';
@@ -28,6 +30,8 @@ export interface FrameJointCheckView {
   readonly elapsedMs: number;
   /** 自動の確かめを止めた後に、文書か表示が変わった(結果は古い。手で起動すると調べ直す)。 */
   readonly stale: boolean;
+  /** 調べた部材のうち、アルミフレームの族の部材の id(鋼材の部材は入れない)。 */
+  readonly frameMemberIds: ReadonlySet<string>;
 }
 
 /** 自動の確かめを止めたか(上限を超えた、または時間を超えた。手で起動した結果は止めない)。 */
@@ -73,18 +77,23 @@ ReadonlyMap<string, PartBox> {
 }
 
 /**
- * 今の文書と表示で判定する。上限を先に見て、超える時(手で起動していない時)は、接続を作らずに理由だけを返す。
- * `now` は時間の計り(ms)。
+ * 今の文書と表示で判定する。部材は族の部材と鋼材の部材(N-27)。上限を先に見て、超える時(手で起動していない時)は、接続を作らずに
+ * 理由だけを返す。`now` は時間の計り(ms)。
  */
 export function runFrameJointCheck(document: AssemblyDocument, view: AssemblyView, forced: boolean, now: () => number): FrameJointCheckView {
   const started = now();
   const placements = view.resolved.placements;
-  const members = placedFrameMembers(document, placements);
+  const frames = placedFrameMembers(document, placements);
+  const steel = placedSteelMembers(document, placements);
+  const members = [...frames, ...steel];
   const limits = checkFrameJoints({ document, members, joints: [], fasteners: [], partBoxes: new Map(), force: forced });
+  // 鋼材の部材は、ほかの 2 本をつなぐ部品にもなる(部品の箱に残し、つなぐ部品の候補にする。統括の決定 2026-12-01)。箱から外すのは族の部材だけ。
   const result = !limits.ok ? limits : checkFrameJoints({ document, members, joints: classifyFrameJoints(members),
     fasteners: slotFastenerParts(document, placements),
-    partBoxes: assemblyPartBoxes(document, view, new Set(members.map((member) => member.componentId))), force: forced });
-  return { sourceDocument: document, sourceView: view, result, forced, elapsedMs: now() - started, stale: false };
+    partBoxes: assemblyPartBoxes(document, view, new Set(frames.map((member) => member.componentId))), force: forced,
+    connectingMemberIds: new Set(steel.map((member) => member.componentId)) });
+  return { sourceDocument: document, sourceView: view, result, forced, elapsedMs: now() - started, stale: false,
+    frameMemberIds: new Set(frames.map((member) => member.componentId)) };
 }
 
 /** 一覧の行(留めていない・片側だけの接続)。 */
@@ -95,6 +104,8 @@ interface FrameJointCheckRow {
   readonly fastening: Extract<FrameJointFastening, 'none' | 'oneSided'>;
   readonly memberIds: readonly string[];
   readonly names: readonly string[];
+  /** 接続の部材が全部、族の部材か(板・溝用のナット・ボルトで留める操作を出せるか。鋼材の部材を含む接続は出さない)。 */
+  readonly framesOnly: boolean;
 }
 
 /** 一覧の行。留めていない接続を先に、片側だけを後に、同じ中は接続の id の順。 */
@@ -104,7 +115,8 @@ export function frameJointCheckRows(view: FrameJointCheckView, nameOf: (componen
     const fastening = status.fastening;
     if (fastening !== 'none' && fastening !== 'oneSided') return [];
     const memberIds = status.joint.members.map((member) => member.componentId);
-    return [{ key: status.joint.id, joint: status.joint, kind: status.joint.kind, fastening, memberIds, names: memberIds.map(nameOf) }];
+    return [{ key: status.joint.id, joint: status.joint, kind: status.joint.kind, fastening, memberIds, names: memberIds.map(nameOf),
+      framesOnly: memberIds.every((id) => view.frameMemberIds.has(id)) }];
   });
   const order = (row: FrameJointCheckRow): number => (row.fastening === 'none' ? 0 : 1);
   return [...rows].sort((left, right) => order(left) - order(right) || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));

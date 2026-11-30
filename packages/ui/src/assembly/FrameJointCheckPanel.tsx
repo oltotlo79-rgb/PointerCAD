@@ -13,7 +13,7 @@ import {
   type FrameJointBrokenRow, type FrameJointCheckView,
 } from './frameJointCheckView.js';
 
-/** 締結部品の自動判別(E-07)で留められる形(十字は T 2 つに分けて留める)。 */
+/** 締結部品の自動判別(E-07)で留められる形(十字は T 2 つに分けて留める)。部材が全部、族の部材の接続だけ(鋼材の部材を含む接続は出さない)。 */
 const FASTENABLE: ReadonlySet<FrameJointKind> = new Set<FrameJointKind>(['L', 'T', 'cross', 'butt']);
 
 /** 文の {名前} を数で埋める。 */
@@ -93,7 +93,7 @@ export function FrameJointCheckPanel(): React.JSX.Element | null {
               <span>{`${t(`assembly.jointCheck.kind.${row.kind}`)}: ${row.names.join(' × ')}`}</span>
               <strong>{t(`assembly.jointCheck.fastening.${row.fastening}`)}</strong>
             </button>
-            {FASTENABLE.has(row.kind) ? (
+            {FASTENABLE.has(row.kind) && row.framesOnly ? (
               <button type="button" className="pcad-button" title={t('assembly.jointCheck.fastenTooltip')} data-testid="joint-check-fasten"
                 onClick={() => { useAppStore.getState().beginJointBracket(splitCrossJoints([row.joint]).map((joint) => joint.id)); }}>
                 {t('assembly.jointCheck.fasten')}</button>

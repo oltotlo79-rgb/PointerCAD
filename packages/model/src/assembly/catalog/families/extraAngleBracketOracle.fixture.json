@@ -72,6 +72,36 @@
    "mass": "44g",
    "baseKey": "s8-51x51x20-t9-h2-rib-aluminum",
    "mark": "摩擦シート(付属品。形は作っていない)"
+  },
+  {
+   "key": "s8-51x51x20-t9-h2-rib-aluminum-antirot",
+   "page": "121",
+   "slotHeading": "-",
+   "dimensions": "横: 51(寝た脚先端面〜立つ脚外面) / 縦: 51(寝た脚下面〜立つ脚上端面)",
+   "material": "アルミ押出材（アルマイト表面処理、直角面機械加工仕上げ）",
+   "mass": "45g",
+   "baseKey": "s8-51x51x20-t9-h2-rib-aluminum",
+   "mark": "回り止めの突起(寸法の意味が決まらないので形は作っていない)"
+  },
+  {
+   "key": "s8-80x80x20-t14-h2-rib-aluminum-antirot",
+   "page": "121",
+   "slotHeading": "-",
+   "dimensions": "横: 80(寝た脚先端面〜立つ脚外面) / 縦: 80(寝た脚下面〜立つ脚上端面)",
+   "material": "アルミ押出材（アルマイト表面処理、直角面機械加工仕上げ）",
+   "mass": "104g",
+   "baseKey": "s8-80x80x20-t14-h2-rib-aluminum",
+   "mark": "回り止めの突起(寸法の意味が決まらないので形は作っていない)"
+  },
+  {
+   "key": "s6-51x51x14-t9-h2-rib-aluminum-antirot",
+   "page": "55",
+   "slotHeading": "-",
+   "dimensions": "横: 51(寝た脚先端面〜立つ脚外面) / 縦: 51(寝た脚下面〜立つ脚上端面)",
+   "material": "アルミ押出材（アルマイト表面処理、直角面機械加工仕上げ）",
+   "mass": "32g",
+   "baseKey": "s6-51x51x14-t9-h2-rib-aluminum",
+   "mark": "回り止めの突起(寸法の意味が決まらないので形は作っていない)"
   }
  ]
 }

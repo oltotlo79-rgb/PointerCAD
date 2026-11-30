@@ -74,6 +74,23 @@ function splitOutsideParens(text: string): readonly string[] {
   return [...parts, current.trim()].filter((part) => part !== '');
 }
 
+/**
+ * 穴の記入の中心の穴の語の括弧「穴の升=段1列1・段1列2・…」(段は上から・列は左から 1 始まり。中心の穴を一部の升だけに持つ断面で、
+ * 3・4 本目の独立の読みが一致した升を道具が書き足した物)を、製品の行の [列, 段](0 始まり)にする。括弧の無い語は undefined(全部の升)。
+ * 升の数が記入の穴の数と違う時は読み解けない。
+ */
+function holeCellsOf(token: string, holeCount: number): readonly (readonly [number, number])[] | undefined {
+  const listed = /\(穴の升=([^)]*)\)/u.exec(token)?.[1];
+  if (listed === undefined) return undefined;
+  const cells = listed.split('・').map((cell): readonly [number, number] => {
+    const match = /^段([0-9]+)列([0-9]+)$/u.exec(cell);
+    if (match === null) throw new Error(`穴の升の記入 ${cell} を読み解けない`);
+    return [Number(match[2]) - 1, Number(match[1]) - 1];
+  });
+  if (cells.length !== holeCount) throw new Error(`穴の升の数 ${cells.length} が穴の数 ${holeCount} と違う`);
+  return cells;
+}
+
 /** 2 つの印字が、粗い方の桁に丸めて同じか(5.271 と 5.27)。 */
 function samePrinted(first: string, second: string): boolean {
   const places = Math.min(...[first, second].map((text) => text.split('.')[1]?.length ?? 0));
@@ -108,6 +125,7 @@ function readTSlot(cells: readonly string[]): Omit<TSlotCatalogRecord, 'size' | 
   const inset = /^\(([0-9.]+)\)=参考/u.exec(insetText);
   const box = /^([0-9.]+)kg\/m Ix=([0-9.]+)e4 Iy=([0-9.]+)e4 Zx=([0-9.]+)e3 Zy=([0-9.]+)e3$/u.exec(boxText);
   if (faces === null || center === undefined || radius === null || box === null) throw new Error(`2 回目の読みの行 ${key} を読み解けない`);
+  const holeCells = holeCellsOf(center.input, Number(center[2]));
   const counts = faces.slice(1, 5).map(Number);
   const onTable = tablePage !== '';
   // 表に行があっても単位質量だけは頁の箱の値を使う断面(統括の決定。下の検査で、表の質量が外れ、箱の質量が断面積 × 2.70 に合う事を確かめる)。
@@ -122,7 +140,7 @@ function readTSlot(cells: readonly string[]): Omit<TSlotCatalogRecord, 'size' | 
     slotsAcross: Math.max(counts[0] ?? 0, counts[1] ?? 0) || Number(center[2]) / Math.max(counts[2] ?? 0, counts[3] ?? 0),
     faces: ['t', 'b', 'l', 'r'].filter((_, index) => (counts[index] ?? 0) > 0).join(''), slotOpening: Number(opening), shoulder: Number(shoulder),
     slotInnerWidth: Number(inner), slotDepth: depthMeaning === '外の面から' ? Number(depth) - Number(shoulder) : Number(depth),
-    centerHole: Number(center[1]),
+    centerHole: Number(center[1]), ...(holeCells === undefined ? {} : { centerHoleCells: holeCells }),
     cornerRadius: Number(radius[1]), cornerHoleDiameter: corner === undefined || noCorner ? 0 : Number(corner[1]),
     cornerHoleInset: corner === undefined || noCorner ? 0 : Number(inset?.[1] ?? NaN),
     areaMm2: onTable ? Number(area) : null, unitMassKgPerM: Number(onTable && !boxMass ? mass : box[1]), ixCm4: property(ix, box[2]),
@@ -301,6 +319,22 @@ describe('資料 1 のフレームの製品の行と 2 回目の独立の読み�
     }
     // 印を持つ溝つきの行は、この一覧の行だけ。
     expect(T_SLOT_CATALOG_RECORDS.filter((record) => record.simplified !== undefined).map((record) => record.key)).toEqual([...NO_CORNER_HOLES]);
+  });
+
+  it('中心の穴を一部の升だけに持つ行は 60×90・60×120 の 2 行だけで、2 本目の穴の記入の括弧に穴の升があり、升の数は穴の数、升は格子の中で重ならない', () => {
+    const rows = new Map(READING.tSlot.map((cells) => [cells[0] ?? '', cells]));
+    const selected = T_SLOT_CATALOG_RECORDS.filter((record) => record.centerHoleCells !== undefined);
+    expect(selected.map((record) => record.key)).toEqual(['s8-60x90', 's8-60x120']);
+    for (const record of selected) {
+      const holesText = rows.get(record.key)?.[11] ?? '';
+      const holeCount = Number(/^(?:中心)?φ[0-9.]+×([0-9]+)\(穴の升=[^)]*\)/u.exec(holesText)?.[1] ?? NaN);
+      const rowCount = (record.height - record.width) / record.slotPitch + record.slotsAcross;
+      const cells = record.centerHoleCells ?? [];
+      expect([cells.length, cells.length < record.slotsAcross * rowCount], record.key).toEqual([holeCount, true]);
+      expect(cells.every(([column, row]) => Number.isInteger(column) && Number.isInteger(row) && column >= 0 && column < record.slotsAcross
+        && row >= 0 && row < rowCount), record.key).toBe(true);
+      expect(new Set(cells.map(([column, row]) => `${column}:${row}`)).size, record.key).toBe(cells.length);
+    }
   });
 
   it('単独 H の行: 穴は升の数だけで間が溝の間と同じ、溝と穴に外の面からの寸法線が無く、表の行は断面積 × 2.70 が単位質量に合い、箱の行は断面積が記入なし', () => {

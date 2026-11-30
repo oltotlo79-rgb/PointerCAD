@@ -4,7 +4,7 @@ import {
   type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Placement, type Vec3,
 } from '@pointercad/model';
 import { commitCatalogItemChoice } from '../assembly/catalogFamilyChoices.js';
-import { slottedPlacementHosts, steelFlatBarPlacementHosts } from '../assembly/slottedPlacementPriority.js';
+import { slottedPlacementHosts, steelPlacementHosts } from '../assembly/slottedPlacementPriority.js';
 import { frameMembersDocument, type FrameMembersPlacement, type FrameMembersRequest } from '../assembly/frameMembersPlacement.js';
 import { commitStandardPartChoice, type StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
@@ -88,7 +88,7 @@ function placeFrameMembersFor(get: () => AppState, set: (partial: Pick<AppState,
   if (request.retainPlacedSlottedMembers && (state.isComputing || state.assemblyView?.sourceDocument !== state.assembly)
     && state.assembly.components.length > 0) return { ok: false, reason: 'unavailable', lineIndex: null };
   const existing = request.retainPlacedSlottedMembers && state.assemblyView
-    ? (request.member.kind === 'steel' ? steelFlatBarPlacementHosts : slottedPlacementHosts)(
+    ? (request.member.kind === 'steel' ? steelPlacementHosts : slottedPlacementHosts)(
       state.assembly, state.assemblyView.resolved.placements) : [];
   const planned = frameMembersDocument(state.assembly, request, existing);
   if (!planned.ok) return planned;

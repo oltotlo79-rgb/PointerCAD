@@ -42,6 +42,11 @@ export interface TSlotCatalogRecord {
   readonly slotInnerWidth: number;
   readonly slotDepth: number;
   readonly centerHole: number;
+  /**
+   * 中心の穴を一部の升だけに持つ断面の、穴を置く升([列〔左から 0〕, 段〔上から 0〕])。無い時は全部の升。
+   * 升の格子・穴の径は上の欄のまま(穴の位置は升の中心)。
+   */
+  readonly centerHoleCells?: readonly (readonly [number, number])[];
   /** 呼び径の輪郭が内空につながる2穴。間隔は slotPitch。輪郭の寸法がそろうまでは押し出しに含めない。 */
   readonly connectedAxialHoles?: true;
   readonly cornerRadius: number;
@@ -159,15 +164,22 @@ function rowOf(record: TSlotCatalogRecord): CatalogItemRow {
   };
 }
 
-function dimensionsOf(row: CatalogItemRow): TSlotDimensions {
+/** 穴を置く升の並び。 */
+type HoleCells = NonNullable<TSlotCatalogRecord['centerHoleCells']>;
+/** 行の鍵 → 穴を置く升(中心の穴を一部の升だけに持つ行だけ。dims は数だけなので、外周の指定と同じく行の表から引く)。 */
+type HoleCellsByKey = ReadonlyMap<string, HoleCells>;
+
+function dimensionsOf(row: CatalogItemRow, holeCells: HoleCellsByKey): TSlotDimensions {
   const dims = row.dims;
   const open = (key: string): boolean => dims[key] === 1;
+  const cells = holeCells.get(row.key);
   return { width: dims.width ?? NaN, height: dims.height ?? NaN, slotPitch: dims.slotPitch ?? NaN, slotsAcross: dims.slotsAcross ?? NaN,
     openFaces: { top: open('slotTop'), bottom: open('slotBottom'), left: open('slotLeft'), right: open('slotRight') },
     slotOpening: dims.slotOpening ?? NaN, shoulder: dims.shoulder ?? NaN, slotInnerWidth: dims.slotInnerWidth ?? NaN,
     slotDepth: dims.slotDepth ?? NaN, centerHole: dims.connectedAxialHoles === 1 ? 0 : dims.centerHole ?? NaN,
     cornerRadius: dims.cornerRadius ?? NaN,
-    cornerHoleDiameter: dims.cornerHoleDiameter ?? NaN, cornerHoleInset: dims.cornerHoleInset ?? NaN };
+    cornerHoleDiameter: dims.cornerHoleDiameter ?? NaN, cornerHoleInset: dims.cornerHoleInset ?? NaN,
+    ...(cells === undefined ? {} : { centerHoleCells: cells }) };
 }
 
 function frameName(row: CatalogItemRow, values: Readonly<Record<string, string>>): string {
@@ -181,19 +193,19 @@ interface SectionOf {
   readonly slots: (row: CatalogItemRow) => ReturnType<typeof tSlotSlots>;
 }
 
-function sectionOf(outlines: ReadonlyMap<string, SlottedOutline>): SectionOf {
+function sectionOf(outlines: ReadonlyMap<string, SlottedOutline>, holeCells: HoleCellsByKey): SectionOf {
   return {
     profile: (row) => {
       const outline = outlines.get(row.key);
-      return outline === undefined ? tSlotProfile(dimensionsOf(row)) : slottedOutlineProfile(outline);
+      return outline === undefined ? tSlotProfile(dimensionsOf(row, holeCells)) : slottedOutlineProfile(outline);
     },
     bounds: (row) => {
       const outline = outlines.get(row.key);
-      return outline === undefined ? tSlotSectionBounds(dimensionsOf(row)) : slottedOutlineBounds(outline);
+      return outline === undefined ? tSlotSectionBounds(dimensionsOf(row, holeCells)) : slottedOutlineBounds(outline);
     },
     slots: (row) => {
       const outline = outlines.get(row.key);
-      return outline === undefined ? tSlotSlots(dimensionsOf(row)) : slottedOutlineSlots(outline);
+      return outline === undefined ? tSlotSlots(dimensionsOf(row, holeCells)) : slottedOutlineSlots(outline);
     },
   };
 }
@@ -243,8 +255,11 @@ function familyOf(slot: (typeof SLOTS)[number], rows: readonly CatalogItemRow[],
 
 /** 行の表から溝幅ごとの 3 族を作る(長方形の格子の行の後に、外周の指定を持つ行)。 */
 function tSlotCatalogFamilies(records: readonly TSlotCatalogRecord[]): Readonly<Record<'s6' | 's8' | 's10', CatalogFamily>> {
-  const section = sectionOf(new Map(records.flatMap((record): (readonly [string, SlottedOutline])[] =>
-    (record.outline === undefined ? [] : [[record.key, slottedOf(record, record.outline)]]))));
+  const outlines = new Map(records.flatMap((record): (readonly [string, SlottedOutline])[] =>
+    (record.outline === undefined ? [] : [[record.key, slottedOf(record, record.outline)]])));
+  const holeCells: HoleCellsByKey = new Map(records.flatMap((record): (readonly [string, HoleCells])[] =>
+    (record.centerHoleCells === undefined ? [] : [[record.key, record.centerHoleCells]])));
+  const section = sectionOf(outlines, holeCells);
   const [s6, s8, s10] = SLOTS.map((slot) => familyOf(slot, records.filter((record) => record.slot === slot).map(rowOf), section));
   if (s6 === undefined || s8 === undefined || s10 === undefined) throw new Error('溝幅の族が 3 つそろわない');
   return { s6, s8, s10 };

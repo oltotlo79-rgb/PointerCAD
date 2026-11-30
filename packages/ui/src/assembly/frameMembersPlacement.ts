@@ -32,6 +32,7 @@ export interface FrameMembersRequest {
   readonly corners: FrameCornerRule;
   /** 突き当てで、通す部材を後の線の部材へ入れ替える角の番号(予告の角の並びの番号)。 */
   readonly swapThrough: readonly number[];
+  /** 一筆書きの突き当てで、端を先に置いた材の面に座らせる(族は溝つきフレームの族どうし、鋼材は外形を持つ直線の鋼材どうしで、相手の断面の直線の辺に当たる時だけ。N-28)。 */
   readonly retainPlacedSlottedMembers?: true;
   /** 並べた部材に付ける付属の組(A2。端は部材ごとに決める)。無ければ付けない。 */
   readonly accessory?: FrameAccessoryRequest;
@@ -65,7 +66,6 @@ interface MemberKind {
   readonly section: SectionBounds;
   /** 留めの欄(始点・終点)を持つ部材か(アルミフレームの族)。 */
   readonly miter: boolean;
-  readonly steelFlatBarSeat?: true;
   readonly partFor: (lengthMm: number, startMiter: MiterEnd, endMiter: MiterEnd) => PlacedPart | null;
 }
 
@@ -106,9 +106,7 @@ function steelMember(choice: Extract<FrameMemberChoice, { readonly kind: 'steel'
   if (row === undefined) return { ok: false, reason: 'unknownChoice', lineIndex: null };
   const section = steelSectionBounds(row);
   if (section === null) return { ok: false, reason: 'notLinear', lineIndex: null };
-  return { section, miter: true,
-    ...(row.catalog === 'flatBar' && row.geometry !== 'profileSection' ? { steelFlatBarSeat: true as const } : {}),
-    partFor: (lengthMm, startMiter, endMiter) => {
+  return { section, miter: true, partFor: (lengthMm, startMiter, endMiter) => {
     const committed = commitStandardPartChoice('structuralSection', choice.choiceKey, String(lengthMm));
     if (!committed.ok) return null;
     if (startMiter === null && endMiter === null || committed.value.source.kind !== 'standardPart') return committed.value;
@@ -129,9 +127,11 @@ function resolvePlan(request: FrameMembersRequest, existing: PlacedHosts):
   if ('ok' in member) return member;
   if (request.corners === 'miter' && !member.miter) return { ok: false, reason: 'miterUnsupported', lineIndex: null };
   const retain = request.retainPlacedSlottedMembers === true && request.corners === 'butt'
-    && (request.member.kind === 'steel' ? member.steelFlatBarSeat === true : request.member.familyId === 't-slot-frame-series');
+    && (request.member.kind === 'steel' || request.member.familyId === 't-slot-frame-series');
+  // 新しい材の断面と向き(鋼材の相手の直線の辺に当たる範囲を測る。N-28)。
+  const incoming = { section: member.section, up: request.up, quarterTurns: request.quarterTurns };
   const existingSeats = retain ? request.lines.map(line => {
-    const seating = seatOnPlacedSlottedMembers(line, existing, 0, 0);
+    const seating = seatOnPlacedSlottedMembers(line, existing, 0, 0, incoming);
     return { ...(seating.startSeated ? { start: -seating.startExtension } : {}),
       ...(seating.endSeated ? { end: -seating.endExtension } : {}) };
   }) : undefined;

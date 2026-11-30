@@ -2,10 +2,11 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { choice, expectPreviewLengths, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { twoBoxAssemblyFile } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, twoBoxAssemblyFile } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome } from './boltedJointTestSupport.js';
+import { fieldByMessageKey } from './fieldByLabel.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
-import { openSaveFlowFile } from './saveResponsivenessFlow.js';
+import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { uiMessage, uiMessagePattern } from './uiMessages.js';
 
 /*
@@ -39,6 +40,33 @@ export async function topCorners(layout: Locator): Promise<{ readonly a: Point; 
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   expect([x1 - x0, y1 - y0]).toEqual([20, 20]);
   return { a: [x0, y0, z], d: [x0, y1, z], c: [x1, y1, z] };
+}
+
+/** 組む → 規格部品の窓を開き、種類を鋼材にする(窓と欄の名前はリソースの文。aluminumFrameCatalogFlow.ts の openFramePicker と同じ開き方)。 */
+async function openSteelPicker(page: Page): Promise<Locator> {
+  await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+  const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
+  await expect(dialog).toBeVisible();
+  await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('structuralSection');
+  await expect(choice(dialog, 'assembly', 'assembly.steel.material')).toBeVisible();
+  return dialog;
+}
+
+/** 規格部品の窓の鋼材切断リスト(閉じていれば開く)。 */
+async function steelStock(page: Page, dialog: Locator): Promise<Locator> {
+  const stock = dialog.locator('details').filter({
+    has: page.locator('summary', { hasText: uiMessagePattern('assembly', 'assembly.steel.stockList') }),
+  });
+  if (await stock.getAttribute('open') === null) await stock.locator('summary').click();
+  return stock;
+}
+
+/** 鋼材切断リストの呼び寸法と元の長さの列(行は部品の順。表は置いた後の組み直しで描き直されるので、行の数を待ってから読む)。 */
+async function expectSteelStock(page: Page, dialog: Locator, size: string, lengths: readonly string[]): Promise<void> {
+  const stock = await steelStock(page, dialog);
+  await expect(stock.locator('tbody tr')).toHaveCount(lengths.length);
+  await expect(stock.locator('tbody tr td:nth-child(2)')).toHaveText(lengths.map(() => size));
+  await expect(stock.locator('tbody tr td:nth-child(3)')).toHaveText([...lengths]);
 }
 
 export function registerFrameStrokeTests(test: typeof base,
@@ -104,6 +132,66 @@ export function registerFrameStrokeTests(test: typeof base,
         await page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.history.undo'), exact: true }).click();
         await waitForRecompute(page, undo);
         await expect(componentRows(page)).toHaveCount(2);
+        expect(errors).toEqual([]);
+      });
+
+    /*
+     * N-28: 先に置いた山形鋼 SS400 L 50×50×6(長さ 120。原点に回さずに置くので軸は z = 0〜120、外形は局所 0〜50 × 0〜50)の外形の中心の線
+     * (25, 25, z)の z = 40 から +X へ 100 の線を、一筆書きの点の欄に入れる(欄を直すと店の点の列も直す。FrameLayoutDetails.tsx:75-82・:106)。
+     * 角の扱いは初めの値の突き当てなので先に置いた材を読み(FrameLayoutDetails.tsx:225-231)、新しい山形の始点の側を相手の外形の幅の半分 25 だけ
+     * 縮める(手で解いた値): 予告は 1 本・長さ 75・始点の側 -25(frameLayoutInput.ts:192-193 の行、:139 の符号)。鋼材切断リストは
+     * 部品の順に 120・75(StandardPartPickerPanel.tsx:314-316)。
+     */
+    test('N-28 先に置いた山形鋼の側面へ一筆書きの山形の端が座って長さ 75 になり、元に戻す・やり直す・保存と開き直しで同じ',
+      async ({ page }, info: TestInfo) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const app = appForPage(page);
+        await startAssembly(page, app);
+        const angle = 'L 50×50×6';
+        const dialog = await openSteelPicker(page);
+        await choice(dialog, 'assembly', 'assembly.steel.material').selectOption('SS400');
+        await choice(dialog, 'assembly', 'assembly.steel.shape').selectOption('equalAngle');
+        await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption(`steel:SS400:equalAngle:${angle}`);
+        await fieldByMessageKey(page, dialog, 'assembly', 'assembly.standardPart.length',
+          { fieldSelector: 'label.pcad-field', controlSelector: 'input' }).fill('120');
+        let token = await beginRecompute(page);
+        await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.place'), exact: true }).click();
+        await waitForRecompute(page, token);
+        await expect(componentRows(page)).toHaveCount(1);
+
+        const layout = frameLayout(page, dialog);
+        await layout.locator('summary').click();
+        await choice(layout, 'catalog', 'catalog.frameLayout.source').selectOption('stroke');
+        await layout.getByRole('textbox', { name: uiMessage('catalog', 'catalog.frameLayout.points'), exact: true })
+          .fill(['25 25 40', '125 25 40'].join('\n'));
+        await expect(layout.locator('tbody tr')).toHaveCount(1);
+        await expectPreviewLengths(layout, ['75']);
+        await expect(layout.locator('tbody tr td:nth-child(3)')).toHaveText(['-25']);
+        token = await beginRecompute(page);
+        await layout.getByRole('button', { name: uiMessage('catalog', 'catalog.frameLayout.place'), exact: true }).click();
+        await waitForRecompute(page, token);
+        await expect(layout.getByText(uiMessage('catalog', 'catalog.frameLayout.placed').replace('{count}', '1'), { exact: true }))
+          .toBeVisible();
+        await expect(componentRows(page)).toHaveCount(2);
+        await expectSteelStock(page, dialog, angle, ['120', '75']);
+        await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+
+        // 元に戻す 1 回で並べた 1 本だけが消え、やり直すで戻る。
+        token = await beginRecompute(page);
+        await page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.history.undo'), exact: true }).click();
+        await waitForRecompute(page, token);
+        await expect(componentRows(page)).toHaveCount(1);
+        token = await beginRecompute(page);
+        await page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.history.redo'), exact: true }).click();
+        await waitForRecompute(page, token);
+        await expect(componentRows(page)).toHaveCount(2);
+
+        const savedPath = info.outputPath('steel-angle-seat.pcada');
+        await saveFlowFile(page, savedPath, app);
+        await openSaveFlowFile(page, savedPath, app);
+        await expect(componentRows(page)).toHaveCount(2);
+        await expectSteelStock(page, await openSteelPicker(page), angle, ['120', '75']);
         expect(errors).toEqual([]);
       });
   });

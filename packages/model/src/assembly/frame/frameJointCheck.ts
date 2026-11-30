@@ -1,9 +1,12 @@
 /**
  * 接合チェック(E-09。設計 wip/e07-e09-design.md §3・§5.3): 部材どうしの接続(frameJoints)ごとに、留めたかを判定する純関数。
  *
+ * 部材は、アルミフレームの族の部材と鋼材の部材(N-27。steelMembers.ts)のどちらでもよい。鋼材の部材は、ほかの 2 本をつなぐ部品(ブラケット・
+ * 間に挟む部品)にもなる(`connectingMemberIds`。族の部材だけの組立の判定は、鋼材をつなぎに使っていても変わらない)。
  * 留めた(部品どうしのつながり):
  * - 記録: 締結の記録(`boltedJoints` の first・second の部品)と、手で選んだ締結・溶接(`jointOccurrenceConnections` の bolt・weld の、
- *   2 つの道の先頭の部品)。2 本が直接つながるか、2 本の両方に記録でつながる部材でない部品(ブラケット)がある時。
+ *   2 つの道の先頭の部品。円のすみ肉溶接もここに記録を残す)と、組立の直のすみ肉溶接のビード(`filletWeld` の部品の溶接した
+ *   2 部品。N-27)。2 本が直接つながるか、2 本の両方に記録でつながる部材でない部品(ブラケット)がある時。
  * - 溝の締結(記録の無いフレームの溝への締結): ナットが部材の溝の中にあり、ボルトの軸がナットのめねじの軸と同じ直線で、ボルトの頭と
  *   ナットの間の軸の上の中点が、部材でない部品(ブラケット)の箱の中にある時、ブラケットと部材がつながる。
  * - 剛体のまとまり(`rigidGroupId` が同じ): 別の印で数える。合致は数えない(位置を決めるだけで留めていない)。
@@ -12,6 +15,7 @@
 import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '../catalog/registry.js';
 import { applyPlacementToDirection, applyPlacementToPoint, type RigidPlacement } from '../placementMath.js';
 import type { AssemblyDocument } from '../types.js';
+import { filletWeldSegmentOptions } from '../welding/filletWeldPart.js';
 import { withinMagnitude } from '../../numericTolerance.js';
 import { dotVec3, lengthVec3, scaleVec3, subVec3, type Vec3 } from '../../sketch/vec3.js';
 import { frameJointRecordStatus, splitCrossJoints, type FrameJoint, type FrameJointRecordStatus, type PlacedFrameMember } from './frameJoints.js';
@@ -52,6 +56,11 @@ interface FrameJointCheckInput {
   readonly partBoxes: ReadonlyMap<string, PartBox>;
   /** 手で起動した時は上限を超えても調べる。 */
   readonly force?: boolean;
+  /**
+   * 部材でも在り、ほかの 2 本をつなぐ部品(ブラケット・間に挟む部品)にもなる部材の id(鋼材の部材。統括の決定 2026-12-01)。ここに無い部材
+   * (族の部材)は今までどおりつなぐ部品にしない。無ければ空(族の部材だけの組立と同じ判定)。
+   */
+  readonly connectingMemberIds?: ReadonlySet<string>;
 }
 
 /** 接続の留め方: 記録・溝の締結・剛体のまとまり・片側だけ(十字の 2 組のうち 1 組だけ)・留めていない。 */
@@ -116,14 +125,30 @@ function addLink(links: Links, a: string, b: string, kind: LinkKind): void {
 }
 
 /**
- * 記録のつながり: 締結の記録の 2 つの部品、手で選んだ締結・溶接の 2 つの道の先頭の部品。締結部品の自動判別の記録は、状態がそのまま
- * (部材・板・ナット・ボルトが全部あり、記録の接続が今もある)で、板・ナット・ボルトを抑制していない物だけを数え、そうでない記録を返す。
+ * 組立の直のすみ肉溶接のビードが結ぶ 2 部品(N-27。ビードの保存の欄 weldParts。溶接の窓が置くビードは組立の直の部品どうしを結ぶ。
+ * applyFilletWeld.ts)。抑制したビードと、溶接の記録が読めないビード(filletWeldSegmentOptions が null。円のすみ肉溶接の
+ * ビードを含む。円は `jointOccurrenceConnections` の溶接の記録で数える)は数えない。隠したビードは、あるので数える。
+ */
+function addWeldBeadLinks(document: AssemblyDocument, links: Links): void {
+  for (const component of document.components) {
+    const source = component.source;
+    if (component.suppressed || source.kind !== 'standardPart' || source.catalog !== 'filletWeld') continue;
+    const weld = filletWeldSegmentOptions(source.options);
+    if (weld !== null) addLink(links, weld.parts[0], weld.parts[1], 'recorded');
+  }
+}
+
+/**
+ * 記録のつながり: 締結の記録の 2 つの部品、手で選んだ締結・溶接の 2 つの道の先頭の部品、組立の直のすみ肉溶接のビードの 2 部品。
+ * 締結部品の自動判別の記録は、状態がそのまま(部材・板・ナット・ボルトが全部あり、記録の接続が今もある)で、板・ナット・ボルトを
+ * 抑制していない物だけを数え、そうでない記録を返す。
  */
 function addRecordedLinks(document: AssemblyDocument, joints: readonly FrameJoint[], links: Links): readonly BrokenFrameJointRecord[] {
   for (const record of document.boltedJoints ?? []) addLink(links, record.first.componentId, record.second.componentId, 'recorded');
   for (const connection of document.jointOccurrenceConnections ?? []) {
     addLink(links, connection.firstPath[0], connection.secondPath[0], 'recorded');
   }
+  addWeldBeadLinks(document, links);
   const bracketable = splitCrossJoints(joints);
   const active = new Set(document.components.filter((component) => !component.suppressed).map((component) => component.id));
   const broken: BrokenFrameJointRecord[] = [];
@@ -232,7 +257,10 @@ export function checkFrameJoints(input: FrameJointCheckInput): FrameJointCheckRe
   if (input.force !== true && input.document.components.length > COMPONENT_LIMIT) {
     return { ok: false, reason: 'tooManyComponents', count: input.document.components.length, limit: COMPONENT_LIMIT };
   }
-  const memberIds = new Set(input.members.map((member) => member.componentId));
+  // つなぐ部品(溝の締結のブラケット・間に挟む部品)にしない部材。つなぐ部品にもなる部材(鋼材)は入れない: 2 本 A・B の接続では、A・B 以外の
+  // 鋼材がつなぐ部品に残る(A・B 自身は、自分へのつながりを持たないので間に挟まらない)。
+  const connecting = input.connectingMemberIds ?? new Set<string>();
+  const memberIds = new Set(input.members.map((member) => member.componentId).filter((id) => !connecting.has(id)));
   const links: Links = new Map();
   const brokenRecords = addRecordedLinks(input.document, input.joints, links);
   addSlotLinks(input, memberIds, links);

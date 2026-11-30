@@ -14,7 +14,7 @@ import {
   withPickedEdges, type FrameLayoutState,
   type FrameLayoutView, type FrameUp,
 } from './frameLayoutInput.js';
-import { slottedPlacementHosts, steelFlatBarPlacementHosts } from './slottedPlacementPriority.js';
+import { slottedPlacementHosts, steelPlacementHosts } from './slottedPlacementPriority.js';
 import { frameMemberMiterSupported, type FrameMemberChoice } from './frameMembersPlacement.js';
 import { framePointsOrNull, frameStrokeFromLayout, withStrokePoints } from './frameStroke.js';
 import { AccessoryFields } from './AccessoryFields.js';
@@ -227,7 +227,7 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
   const waiting = readsExisting && assembly !== null && assembly.components.length > 0
     && (computing || placementView?.sourceDocument !== assembly);
   const current = readsExisting && assembly !== null && placementView?.sourceDocument === assembly
-    ? (member.kind === 'steel' ? steelFlatBarPlacementHosts : slottedPlacementHosts)(
+    ? (member.kind === 'steel' ? steelPlacementHosts : slottedPlacementHosts)(
       assembly, placementView.resolved.placements) : [];
   const view = frameLayoutView(state, member, current);
   // 点・閉じる・角の扱いを変えると角の並びが変わるので、入れ替えは初めに戻す。辺から以外に替えたら辺を選ぶ途中をやめ、

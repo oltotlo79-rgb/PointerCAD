@@ -413,7 +413,7 @@
   "assembly.jointCheck.rebuildTooltip": "記録の接続に、板・ナット・ボルトを置き直します（候補を選びます）。",
   "assembly.jointCheck.detach": "記録を外す",
   "assembly.jointCheck.detachTooltip": "置いた部品はそのまま残し、接続の記録だけを消します。",
-  "assembly.jointCheck.tooltip": "フレームどうしの接続のうち、留めていない所と片側だけ留めた所を一覧にし、3D に印を出します。",
+  "assembly.jointCheck.tooltip": "部材どうしの接続のうち、留めていない所と片側だけ留めた所を一覧にし、3D に印を出します。",
   "assembly.jointCheck.title": "接合チェック",
   "assembly.jointCheck.close": "閉じる",
   "assembly.jointCheck.closeTooltip": "接合チェックの一覧と 3D の印を閉じます。",

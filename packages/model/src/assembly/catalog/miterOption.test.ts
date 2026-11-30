@@ -14,6 +14,7 @@ import { withName } from '../standard/partPrimitives.js';
 import { buildSteelStockList } from '../standard/steelStockList.js';
 import type { AssemblyComponent } from '../types.js';
 import { ALUMINUM_SECTION_FAMILIES } from './families/aluminumSections.js';
+import { T_SLOT_CATALOG_RECORDS } from './families/frameCatalogRows.js';
 import { T_SLOT_OUTLINE_RECORDS } from './families/frameOutlineRows.js';
 import { T_SLOT_FRAME_FAMILY } from './families/tSlotFrame.js';
 import { T_SLOT_CATALOG_FAMILIES } from './families/tSlotFrameCatalog.js';
@@ -40,8 +41,11 @@ function aluminumSectionOfRow(familyId: string, row: CatalogItemRow): AluminumSe
   return { kind, height: value('height'), width: value('width'), thickness: value('thickness') };
 }
 
-/** 行の寸法を T スロットの寸法にする(系列・資料の族の dims の鍵。面の溝は 1 の時だけ開く)。 */
-function rowDimensions(row: CatalogItemRow): TSlotDimensions {
+/**
+ * 行の寸法を T スロットの寸法にする(系列・資料の族の dims の鍵。面の溝は 1 の時だけ開く)。中心の穴を一部の升だけに持つ資料の族の行は、
+ * 行の表の穴を置く升(cells。dims は数だけなので行の表から渡す)。
+ */
+function rowDimensions(row: CatalogItemRow, cells?: TSlotDimensions['centerHoleCells']): TSlotDimensions {
   const dims = row.dims;
   const face = (key: string): boolean => (dims[key] ?? 1) === 1;
   const hasFaces = ['slotTop', 'slotBottom', 'slotLeft', 'slotRight'].some((key) => dims[key] !== undefined);
@@ -51,8 +55,13 @@ function rowDimensions(row: CatalogItemRow): TSlotDimensions {
     // 図 45 頁の軸穴は右の内空に連結し、この断面の簡略形では独立した円を抜かない。
     slotDepth: dims.slotDepth ?? NaN, centerHole: row.key === 's6-20x40-tl' ? 0 : dims.centerHole ?? NaN,
     cornerRadius: dims.cornerRadius ?? NaN,
-    cornerHoleDiameter: dims.cornerHoleDiameter ?? 0, cornerHoleInset: dims.cornerHoleInset ?? 0 };
+    cornerHoleDiameter: dims.cornerHoleDiameter ?? 0, cornerHoleInset: dims.cornerHoleInset ?? 0,
+    ...(cells === undefined ? {} : { centerHoleCells: cells }) };
 }
+
+/** 資料の族の行のうち、中心の穴を一部の升だけに持つ行の穴を置く升(行の表 frameCatalogRows.ts の欄)。 */
+const HOLE_CELLS = new Map(T_SLOT_CATALOG_RECORDS.flatMap((record): readonly (readonly [string, NonNullable<TSlotDimensions['centerHoleCells']>])[] =>
+  (record.centerHoleCells === undefined ? [] : [[record.key, record.centerHoleCells]])));
 
 /**
  * 資料の族のうち外周の指定を持つ行(1 つの角の大きな丸みなど。frameOutlineRows.ts)の断面の入力。この行の断面は長方形の格子の台本ではなく
@@ -78,12 +87,15 @@ describe('留めの欄を使わない部品は欄を足す前と同じ', () => {
   it('今の行の全部で、形の台本の結果は押し出しのまま、台本の体積は面積 × 長さ、質量は単位質量 × 長さ、保存の欄は留めの鍵を持たない', () => {
     let rows = 0;
     let outlineRows = 0;
+    let cellRows = 0;
     for (const family of ROW_FAMILIES) {
       for (const row of family.rows) {
-        // 外周の指定を持つ行(資料の族だけ)は外周の台本、ほかは長方形の格子の台本の断面。
+        // 外周の指定を持つ行(資料の族だけ)は外周の台本、ほかは長方形の格子の台本の断面(穴を置く升を選んだ行は、その升を渡す)。
         const outline = family === T_SLOT_FRAME_SERIES_FAMILY ? undefined : OUTLINES.get(row.key);
+        const cells = family === T_SLOT_FRAME_SERIES_FAMILY ? undefined : HOLE_CELLS.get(row.key);
         if (outline !== undefined) outlineRows += 1;
-        const profile = outline === undefined ? tSlotProfile(rowDimensions(row)) : slottedOutlineProfile(outline);
+        if (cells !== undefined) cellRows += 1;
+        const profile = outline === undefined ? tSlotProfile(rowDimensions(row, cells)) : slottedOutlineProfile(outline);
         if (profile === null) throw new Error(`profile ${row.key}`);
         const source = createCatalogItemSource(family, row, { length: '750' });
         expect(Object.keys(source.options)).toEqual(['family', 'item', 'length']);
@@ -96,8 +108,9 @@ describe('留めの欄を使わない部品は欄を足す前と同じ', () => {
     }
     expect(rows).toBe(T_SLOT_FRAME_SERIES_FAMILY.rows.length + Object.values(T_SLOT_CATALOG_FAMILIES)
       .reduce((sum, family) => sum + family.rows.length, 0));
-    // 外周の指定を持つ行は、全部が資料の族に入っていて、外周の台本の断面で確かめた。
+    // 外周の指定を持つ行は、全部が資料の族に入っていて、外周の台本の断面で確かめた。穴を置く升を選んだ行も全部、その升の断面で確かめた。
     expect([outlineRows, OUTLINES.size > 0]).toEqual([T_SLOT_OUTLINE_RECORDS.length, true]);
+    expect([cellRows, HOLE_CELLS.size > 0]).toEqual([HOLE_CELLS.size, true]);
     // アルミの形材の 5 族(J-01 包み 6 で欄を足した)も、今の行の全部で前と同じ。
     let sectionRows = 0;
     for (const family of SECTION_FAMILIES) {

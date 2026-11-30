@@ -5,7 +5,8 @@
  * - 途中に当たる相手の部材(部材が接続の 'side' の時。T・十字・交差): 相手の外形の箱を部材の軸へ写した範囲の両端 2 つ。面は接続の面。
  * - 溝に入れたナット: めねじの軸の上の点が部材の溝の中(溝の口の幅・深さの内)にある時、その点を軸へ写した位置。面は溝の面。
  * - 位置は 0.1 mm に丸める。端(0 と長さ)の位置は出さない(切断の長さで足りる)。同じ面の同じ位置は 1 つにまとめる。
- * 部材と接続は frameJoints.ts の `placedFrameMembers`・`classifyFrameJoints`、ナットは frameJointCheck.ts の `slotFastenerParts` から渡す。
+ * 部材と接続は frameJoints.ts の `placedFrameMembers`(族の部材)と steelMembers.ts の `placedSteelMembers`(鋼材の部材。N-29。溝が無いので
+ * ナットの位置は出ない)・`classifyFrameJoints`、ナットは frameJointCheck.ts の `slotFastenerParts` から渡す(部材の種類は見ない)。
  */
 import { withinMagnitude } from '../../numericTolerance.js';
 import { dotVec3, lengthVec3, scaleVec3, subVec3, type Vec3 } from '../../sketch/vec3.js';

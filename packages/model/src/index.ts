@@ -1249,6 +1249,8 @@ export {
 export {
   classifyFrameJoints, placedFrameMembers, recordedFrameJoint, splitCrossJoints, type FrameJoint, type FrameJointKind,
 } from './assembly/frame/frameJoints.js';
+/** 置いた規格の鋼材の直線の部材(N-27。接合チェックが族の部材と並べて調べる)。 */
+export { placedSteelMembers } from './assembly/frame/steelMembers.js';
 export { detachFrameJointRecord, frameJointBracketReplacementBase, swapFrameJointBracket } from './assembly/frame/frameJointSwap.js';
 export { planMemberStretch, type MemberStretchDirection, type MemberStretchPlan } from './assembly/frame/memberStretch.js';
 /**

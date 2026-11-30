@@ -1,6 +1,6 @@
 /**
- * T スロットの断面の簡略形状の、升の格子(上下の面に溝が 2 つ以上)と溝の無い面(ふさいだ面)の検査。
- * 任意の欄(slotsAcross・openFaces)を持たない寸法は、前と同じ輪を作る事(今の 2 つの族の形が変わらない事)も確かめる。
+ * T スロットの断面の簡略形状の、升の格子(上下の面に溝が 2 つ以上)と溝の無い面(ふさいだ面)と、穴を置く升を選んだ寸法の検査。
+ * 任意の欄(slotsAcross・openFaces・centerHoleCells)を持たない寸法は、前と同じ輪を作る事(今の族の形が変わらない事)も確かめる。
  */
 import { describe, expect, it } from 'vitest';
 
@@ -178,6 +178,37 @@ describe('T スロットの断面の升の格子とふさいだ面', () => {
       expect(tSlotProfile({ ...dims(40, 80, 20, { slotsAcross: 2 }), centerHole })).toBeNull();
       expect(tSlotSectionBounds({ ...dims(40, 80, 20, { slotsAcross: 2 }), centerHole })).toBeNull();
     }
+  });
+
+  it('穴を置く升を選んだ寸法は、選んだ升の中心だけに穴を持ち(並びは全部の升の時と同じ)、全部の升を選ぶと選ばない時と同じ輪になる', () => {
+    // 60×120 の 4 面溝(升 30、2 列 × 4 段)の、上の段と下の段の升だけ。
+    const base: TSlotDimensions = { ...dims(60, 120, 30, { slotsAcross: 2 }), slotOpening: 8, shoulder: 2, slotInnerWidth: 16.5, slotDepth: 7,
+      centerHole: 6.8, cornerRadius: 2 };
+    const value: TSlotDimensions = { ...base, centerHoleCells: [[0, 0], [1, 0], [0, 3], [1, 3]] };
+    const profile = tSlotProfile(value);
+    if (profile === null) throw new Error('profile refused');
+    const centers = profile.holes.map((hole) => (hole[0]?.kind === 'arc' ? [hole[0].center[0], hole[0].center[1]] : []));
+    expect(centers).toEqual([[-15, -45], [15, -45], [-15, 45], [15, 45]]);
+    expect(slotsPerFace(value)).toEqual({ top: 2, bottom: 2, left: 4, right: 4 });
+    expect(profile.areaMm2).toBeCloseTo(formulaArea(value, 12, 4), 9);
+    expectSimpleLoops(value);
+    expect(tSlotSectionBounds(value)).toEqual({ minX: -30, minY: -60, maxX: 30, maxY: 60 });
+    // 選んだ升の書く順は輪の並びを変えない。全部の升を選ぶと、選ばない時と同じ輪。
+    expect(tSlotProfile({ ...base, centerHoleCells: [[1, 3], [0, 3], [1, 0], [0, 0]] })).toEqual(profile);
+    const all = Array.from({ length: 4 }, (_, row) => [[0, row], [1, row]] as const).flat();
+    expect(tSlotProfile({ ...base, centerHoleCells: all })).toEqual(tSlotProfile(base));
+  });
+
+  it('穴を置く升の指定が成り立たない寸法(空・格子の外・整数でない・重なる・中心の穴の径 0)は作らない', () => {
+    const base = dims(40, 80, 20, { slotsAcross: 2 });
+    expect(tSlotProfile({ ...base, centerHoleCells: [[0, 0], [1, 3]] })?.holes).toHaveLength(2);
+    const bads: readonly NonNullable<TSlotDimensions['centerHoleCells']>[] = [[], [[2, 0]], [[0, 4]], [[-1, 0]], [[0, -1]], [[0.5, 0]],
+      [[0, 0], [0, 0]]];
+    for (const cells of bads) {
+      expect(tSlotProfile({ ...base, centerHoleCells: cells })).toBeNull();
+      expect(tSlotSectionBounds({ ...base, centerHoleCells: cells })).toBeNull();
+    }
+    expect(tSlotProfile({ ...base, centerHole: 0, centerHoleCells: [[0, 0]] })).toBeNull();
   });
 
   it('格子で成り立たない組(升の数が整数でない・0・小数、隣の部屋が重なる、隣の穴が重なる、角の升に部屋が収まらない)は作らない', () => {

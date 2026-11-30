@@ -5,9 +5,12 @@
  */
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
+import { PRODUCT_CATALOG_REGISTRY } from '../registry.js';
+import { catalogItemRejection, createCatalogItemSource } from '../source.js';
 import { CAP_FOOT_BOX_RECORDS } from './capFootBoxRows.js';
+import { CAP_FOOT_BOX_FAMILY } from './panelPartCatalog.js';
 
 type Cells = Readonly<Record<string, string>>;
 interface FixtureRow { readonly key: string; readonly cells: Cells }
@@ -43,8 +46,11 @@ function directions(text: string | undefined): ReadonlyMap<string, readonly numb
 const sorted = (values: readonly number[]): readonly number[] => [...values].sort((a, b) => a - b);
 // 密度の表の金属の語に、密度の無い材料の語(樹脂・ゴム)を足す(この語を含む行は、部位ごとに材料の違う行と同じく密度を持たない)。
 // 「スチール」は鋼として読む(46c 回目の床の止め具の記入。行の表の道具と同じ。統括 2026-11-22 07:05)。
+// JIS の鋼の記号(SPHC・SPCC など。パイプのスタンドの記入「SPHC、ABS樹脂ほか」)も鋼として読む(アクセサリの照らす側の検査
+// accessoryBoxOracle.test.ts と、行の表の道具の JIS_STEEL と同じ語)。
 const MATERIAL_WORDS: readonly (readonly [string, string])[] = [['アルミ', 'aluminum'], ['ステンレス', 'stainless'], ['鉄', 'steel'], ['鋼', 'steel'],
-  ['スチール', 'steel'], ['樹脂', 'resin'], ['PA', 'resin'], ['PP', 'resin'], ['ナイロン', 'resin'], ['ABS', 'resin'], ['ゴム', 'rubber']];
+  ['スチール', 'steel'], ['SPHC', 'steel'], ['SPCC', 'steel'], ['SS400', 'steel'], ['SECC', 'steel'], ['SAPH', 'steel'],
+  ['樹脂', 'resin'], ['PA', 'resin'], ['PP', 'resin'], ['ナイロン', 'resin'], ['ABS', 'resin'], ['ゴム', 'rubber']];
 const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鉄', resin: '樹脂', rubber: 'ゴム' };
 
 function materialsOf(text: string | undefined): readonly string[] {
@@ -83,6 +89,28 @@ describe('キャップと足の部品の製品の行と照らす側の読み', (
       expect(record.material === 'mixed' ? record.materialText : record.material, record.key)
         .toBe(record.material === 'mixed' ? materials.map((material) => LABELS[material]).join('・') : materials[0]);
       expect([record.massG, record.page], record.key).toEqual([massOf(cells['質量_g']), Number(cells['PDF頁'])]);
+    }
+  });
+});
+
+/** 読みの材質に JIS の鋼の記号がある行(読み 2 本で一致した記入「SPHC、ABS樹脂ほか」など。2026-12-01 の直しの前は材質が「樹脂」だけだった)。 */
+const STEEL_SYMBOL_KEYS = ['pipe-stand-103.5x103.5x104-resin', 'pipe-stand-103.5x37x104-resin', 'pipe-stand-170x103.5x104-resin',
+  'pipe-stand-170x37x104-resin', 'pipe-stand-112x112x106-resin'];
+
+describe('鋼の記号を含む材質の行(パイプのスタンド)', () => {
+  beforeAll(async () => { await PRODUCT_CATALOG_REGISTRY.ensure([CAP_FOOT_BOX_FAMILY.id]); });
+
+  it('材質は「鉄・樹脂」で密度を持たず、質量は資料の 1 個の値のまま。鍵は前のままで、前の呼びの保存も読める', () => {
+    expect(FIXTURE.filter((row) => /SPHC|SPCC/u.test(row.cells['材質'] ?? '')).map((row) => row.key)).toEqual(STEEL_SYMBOL_KEYS);
+    for (const key of STEEL_SYMBOL_KEYS) {
+      const record = CAP_FOOT_BOX_RECORDS.find((candidate) => candidate.key === key);
+      const row = CAP_FOOT_BOX_FAMILY.rows.find((candidate) => candidate.key === key);
+      if (record === undefined || row === undefined) throw new Error(`行 ${key} が無い`);
+      expect([record.material, record.materialText, row.materialLabel, row.densityMaterialId], key).toEqual(['mixed', '鉄・樹脂', '鉄・樹脂', undefined]);
+      expect(CAP_FOOT_BOX_FAMILY.nominalMassG?.(row, {}) ?? null, key).toBe(massOf(FIXTURE.find((entry) => entry.key === key)?.cells['質量_g']));
+      const former = row.size.replace('（外形を包む形・鉄・樹脂）', '（外形を包む形・樹脂）');
+      expect([row.size === former, row.formerSizes], key).toEqual([false, [former]]);
+      expect(catalogItemRejection({ ...createCatalogItemSource(CAP_FOOT_BOX_FAMILY, row), size: former }), key).toBeNull();
     }
   });
 });

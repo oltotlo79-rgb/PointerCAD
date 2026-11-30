@@ -60,7 +60,7 @@ describe('光源・方眼・各層の作成と破棄の登録', () => {
     expect(labels).toEqual(['sky light', 'key light', 'grid material', 'grid geometry', 'axis geometry', 'solidLayer',
       'interferenceLayer', 'jointCheckLayer', 'stretchPreviewLayer', 'holeHintLayer', 'frameStrokeLayer', 'analysisFieldLayer',
       'analysisModeLayer', 'canvasLayer', 'sketchLayer', 'referenceLayer',
-      'trackingLayer', 'constraintLayer', 'inferenceLayer', 'measureLayer', 'cylinderBasisLayer',
+      'trackingLayer', 'constraintLayer', 'inferenceLayer', 'measureLayer', 'assemblyDimensionLayer', 'cylinderBasisLayer',
       'planar basis origin', 'planar basis x', 'planar basis y']);
     // 配置した部品の層は Scene 側が作って台帳へ入れる。呼ぶ位置は立体の層の直後。
     expect(assemblyAfter).toEqual(['solidLayer']);
@@ -69,7 +69,7 @@ describe('光源・方眼・各層の作成と破棄の登録', () => {
       layers.holeHintLayer.group, layers.frameStrokeLayer.group, layers.analysisFieldLayer.group,
       layers.analysisModeLayer.group, layers.canvasLayer.group, layers.sketchLayer.group, layers.referenceLayer.group,
       layers.trackingLayer.group, layers.constraintLayer.group, layers.inferenceLayer.group, layers.measureLayer.group,
-      layers.cylinderBasisLayer.group, ...layers.planarBasisLayers.map(layer => layer.group)];
+      layers.assemblyDimensionLayer.group, layers.cylinderBasisLayer.group, ...layers.planarBasisLayers.map(layer => layer.group)];
     expect(scene.children).toHaveLength(expected.length);
     expected.forEach((object, index) => { expect(scene.children[index]).toBe(object); });
     expect(layers.gridGroup.children).toHaveLength(2);
@@ -103,7 +103,8 @@ describe('光源・方眼・各層の作成と破棄の登録', () => {
     expect(registered).toEqual(['environment', 'reference repair preview', 'solid layer', 'assembly layer',
       'interference layer', 'joint check layer', 'stretch preview layer', 'hole hint layer', 'frame stroke layer',
       'analysis field layer', 'analysis mode layer', 'canvas images and textures', 'sketch layer',
-      'reference layer', 'tracking layer', 'constraint layer', 'inference layer', 'measure layer', 'cylinder basis layer',
+      'reference layer', 'tracking layer', 'constraint layer', 'inference layer', 'measure layer', 'assembly dimension layer',
+      'cylinder basis layer',
       'planar basis layer 0', 'planar basis layer 1', 'planar basis layer 2', 'grid geometry', 'axis geometry',
       'grid material', 'sky light', 'key light', 'renderer']);
     // 登録の後に差し替わった形は、この登録の相手ではない(元の主関数と同じ)。

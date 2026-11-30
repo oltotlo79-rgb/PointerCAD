@@ -5,6 +5,7 @@ import { canonicalSteelOptions, readComponentSource } from './codecs/componentSo
 import { readJointOccurrenceConnections, serializeJointOccurrenceConnections } from './codecs/jointOccurrenceConnections.js';
 import { readBoltedJointRecords, serializeBoltedJointRecords } from './codecs/boltedJointRecords.js';
 import { MANUAL_ORTHOGONAL_JOINT_SCHEMA } from '@pointercad/model';
+import { ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, type AssemblyDimension } from '@pointercad/model';
 import { readManualOrthogonalJoints } from './codecs/manualOrthogonalJoints.js';
 import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, serializeFrameJointRecords } from './codecs/frameJointRecords.js';
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
@@ -363,6 +364,35 @@ function serializeBomSettings(bom: BomSettings): BomSettings {
   };
 }
 
+/** 3D の寸法記入 1 つ(N-30)。値は書かない(開くたびに指した 2 つから計算し直す)。 */
+function serializeAssemblyDimension(dimension: AssemblyDimension): AssemblyDimension {
+  return {
+    id: dimension.id,
+    name: dimension.name,
+    kind: dimension.kind,
+    a: serializeMateTarget(dimension.a),
+    b: serializeMateTarget(dimension.b),
+    leader: [dimension.leader[0], dimension.leader[1], dimension.leader[2]],
+  };
+}
+
+/**
+ * 記入を持つ文書は版 28 以上でなければ書かない(使ったファイルだけが版 28 を名乗る)。壊れた記入(id の空・重なり、知らない種類、
+ * 有限でない置き場所)も書かない(読み手が断るファイルを作らない)。指す部品が文書に無い記入は書く(外れた記入として残す)。
+ */
+function assertAssemblyDimensions(document: AssemblyDocument): void {
+  const dimensions = document.assemblyDimensions ?? [];
+  if (dimensions.length === 0) return;
+  if (document.schemaVersion < ASSEMBLY_DIMENSIONS_SCHEMA) {
+    throw pcadVersionError('assemblyDimensions', document, 'Assembly dimensions require schema version 28');
+  }
+  const ids = new Set(dimensions.map(({ id }) => id));
+  if (ids.size !== dimensions.length || dimensions.some((dimension) => dimension.id === ''
+    || !ASSEMBLY_DIMENSION_KINDS.includes(dimension.kind) || !dimension.leader.every((value) => Number.isFinite(value)))) {
+    throw new Error('Invalid assembly dimension records');
+  }
+}
+
 /** アセンブリ文書を決まった順で組み立てる。 */
 function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocument {
   assertFrameJointsVersion(document);
@@ -375,6 +405,7 @@ function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocu
     }
   }
   assertAccessorySetsVersion(document);
+  assertAssemblyDimensions(document);
   if (document.mates.some((mate) => mate.alignmentSign !== undefined && mate.kind === 'coincident' && document.schemaVersion < ORIENTED_PLANE_MATE_SCHEMA_VERSION)) {
     throw pcadVersionError('orientedPlaneMate', document, 'Persisted plane orientation requires document schema 26');
   }
@@ -412,6 +443,10 @@ function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocu
     // 付属の組の記録。空の時は書かない(記録を使わないファイルの形を変えない)。
     ...(document.accessorySets === undefined || document.accessorySets.length === 0 ? {} : {
       accessorySets: serializeAccessorySetRecords(document.accessorySets),
+    }),
+    // 3D の寸法記入(N-30)。空の時は書かない(記入を使わないファイルの形とバイトを変えない)。
+    ...(document.assemblyDimensions === undefined || document.assemblyDimensions.length === 0 ? {} : {
+      assemblyDimensions: document.assemblyDimensions.map(serializeAssemblyDimension),
     }),
     components: document.components.map(serializeComponent),
     mates: document.mates.map(serializeMate),
@@ -1181,6 +1216,48 @@ function readContextReference(value: unknown, path: string): Checked<ContextRefe
     ...(plane === null ? {} : { plane: plane.value }) } };
 }
 
+/** 記入の札の置き場所(3 つとも有限の数)。 */
+function readLeader(source: Record<string, unknown>, key: string, parentPath: string): Checked<readonly [number, number, number]> {
+  const found = readValue(source, key, parentPath);
+  if (!found.ok) return found;
+  const path = joinPath(parentPath, key);
+  if (!isUnknownArray(found.value) || found.value.length !== 3) return fieldProblem(path, 'type');
+  const [x, y, z] = found.value;
+  if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(z)) return fieldProblem(path, 'type');
+  return { ok: true, value: [x, y, z] };
+}
+
+/** 3D の寸法記入 1 つ(N-30)。指す部品が文書に無くても読む(外れた記入として残し、画面が外れた事を示す)。 */
+function readAssemblyDimension(value: unknown, path: string): Checked<AssemblyDimension> {
+  const record = checkRecord(value, path);
+  if (!record.ok) return record;
+  const id = readString(record.value, 'id', path);
+  if (!id.ok) return id;
+  if (id.value === '') return fieldProblem(joinPath(path, 'id'), 'type');
+  const name = readString(record.value, 'name', path);
+  if (!name.ok) return name;
+  const kind = readLiteral(record.value, 'kind', path, ASSEMBLY_DIMENSION_KINDS);
+  if (!kind.ok) return kind;
+  const a = readMateTarget(record.value, 'a', path);
+  if (!a.ok) return a;
+  const b = readMateTarget(record.value, 'b', path);
+  if (!b.ok) return b;
+  const leader = readLeader(record.value, 'leader', path);
+  if (!leader.ok) return leader;
+  return { ok: true, value: { id: id.value, name: name.value, kind: kind.value, a: a.value, b: b.value, leader: leader.value } };
+}
+
+/** 記入の一覧。欄が無ければ undefined。版 28 より前の文書が欄を持つ時と、id が重なる時は断る。 */
+function readAssemblyDimensions(source: Record<string, unknown>, schemaVersion: number,
+  path: string): Checked<readonly AssemblyDimension[]> | undefined {
+  if (!Object.hasOwn(source, 'assemblyDimensions')) return undefined;
+  const fieldPath = joinPath(path, 'assemblyDimensions');
+  if (schemaVersion < ASSEMBLY_DIMENSIONS_SCHEMA) return fieldProblem(fieldPath, 'type');
+  const list = readList(source, 'assemblyDimensions', path, readAssemblyDimension);
+  if (!list.ok) return list;
+  return findDuplicateId(list.value.map(({ id }) => id)) === null ? list : fieldProblem(fieldPath, 'type');
+}
+
 function readAssemblyDocumentBody(value: unknown, path: string): Checked<AssemblyDocument> {
   const record = checkRecord(value, path);
   if (!record.ok) {
@@ -1231,6 +1308,8 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
   const accessorySets = Object.hasOwn(record.value, 'accessorySets')
     ? readAccessorySetRecords(record.value['accessorySets'], joinPath(path, 'accessorySets')) : undefined;
   if (accessorySets !== undefined && !accessorySets.ok) return accessorySets;
+  const assemblyDimensions = readAssemblyDimensions(record.value, schemaVersion.value, path);
+  if (assemblyDimensions !== undefined && !assemblyDimensions.ok) return assemblyDimensions;
   const mechanismCouplings: Checked<readonly MechanismGearCoupling[] | undefined> =
     record.value['mechanismCouplings'] === undefined ? { ok: true, value: undefined }
       : readList(record.value, 'mechanismCouplings', path, readMechanismCoupling);
@@ -1281,6 +1360,7 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
       ...(manual === undefined ? {} : { manualOrthogonalJoints: manual }),
       ...(frameJoints === undefined ? {} : { frameJoints: frameJoints.value }),
       ...(accessorySets === undefined ? {} : { accessorySets: accessorySets.value }),
+      ...(assemblyDimensions === undefined ? {} : { assemblyDimensions: assemblyDimensions.value }),
       ...(beamAnalysisInputs.value === undefined ? {} : { beamAnalysisInputs: beamAnalysisInputs.value }),
       components: components.value,
       mates: mates.value,
@@ -1610,6 +1690,9 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
   const body = raw['document'];
   if (schema.value < MANUAL_ORTHOGONAL_JOINT_SCHEMA && isRecord(body) && Object.hasOwn(body, 'manualOrthogonalJoints')) {
     return fail('notPcad', 'Manual orthogonal joints require schema version 27');
+  }
+  if (schema.value < ASSEMBLY_DIMENSIONS_SCHEMA && isRecord(body) && Object.hasOwn(body, 'assemblyDimensions')) {
+    return fail('notPcad', '3D の寸法記入を読むには保存形式の版28が必要です。');
   }
   if (schema.value < 23 && hasFrameJointsField(raw['document'])) {
     return fail('notPcad', 'フレームの接続の記録を読むには保存形式の版23が必要です。');

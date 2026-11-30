@@ -9,6 +9,7 @@ import { addSelectedOriginTarget, cancelMate, commitJointDraft, commitMateDraft,
   jointDraftCheck, jointFailureText, mateDraftCheck, mateFailureText, mateKindChoices, mateKindReadiness, removeDraftTarget,
   startJoint, startMate, toggleDraftFlipped, updateJointRangeSource, updateMateSource } from './mateActions.js';
 import { mateKindNeedsValue } from './mateCommands.js';
+import { commitDimensionDraft, dimensionDraftCheck } from './assemblyDimensionActions.js';
 import { focusFirstTextField } from './popoverFocus.js';
 
 export function MatePopover(): React.JSX.Element | null {
@@ -46,6 +47,7 @@ export function MatePopover(): React.JSX.Element | null {
     ? draft.editingMateId === null ? 'assembly.mate.title' : 'assembly.mate.edit'
     : 'assembly.joint.title';
   const componentSelected = state.selection.filter((id) => state.assembly?.components.some((c) => c.id === id && !c.suppressed)).length === 1;
+  const dimension = dimensionDraftCheck(state);
   // 対象を選ぶモデルブラウザは左にあるため、入力は右へ寄せて互いの操作面を重ねない。
   return (
     <div ref={panel} tabIndex={-1} className="pcad-popover pcad-popover--numeric" role="dialog"
@@ -161,6 +163,14 @@ export function MatePopover(): React.JSX.Element | null {
             ? draft.editingMateId === null ? 'assembly.mate.commit' : 'assembly.mate.update'
             : 'assembly.joint.commit')}
         </button>
+        {dimension === null ? null : (
+          // 3D の寸法記入(N-30)。違う部品の頂点 2 つか、平行な平らな面 2 枚の時だけ押せる。押すと記入を 1 つ足して窓を閉じる。
+          <button type="button" className="pcad-button" aria-disabled={!dimension.ok}
+            title={dimension.ok ? t('measure.dimension3d.keepHint') : t(dimension.reasonKey)}
+            onClick={() => { commitDimensionDraft(); }}>
+            {t('measure.dimension3d.keep')}
+          </button>
+        )}
         <button type="button" className="pcad-button" title={t('assembly.guide.cancelMate')} onClick={cancelMate}>{t('assembly.mate.cancel')}</button>
       </div>
     </div>

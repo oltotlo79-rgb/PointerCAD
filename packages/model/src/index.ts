@@ -1113,6 +1113,9 @@ export type {
   StandardCatalogId,
 } from './assembly/types.js';
 export { MECHANISM_COUPLING_KINDS, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from './assembly/types.js';
+/** 3D の寸法記入(N-30)の保存の形と、記入を使った組立の文書が名乗る版。 */
+export type { AssemblyDimension } from './assembly/types.js';
+export { ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA } from './assembly/types.js';
 export * from './assembly/joints/mechanismCoupling.js';
 export * from './assembly/joints/camFollower.js';
 export * from './assembly/joints/camCouplingDocument.js';

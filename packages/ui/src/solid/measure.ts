@@ -679,6 +679,39 @@ function bodyOf(resolved: readonly ResolvedTarget[]): MeasureBody | null {
   return null;
 }
 
+/**
+ * 距離の値と、画面に線を引く 2 点(世界座標)。測る道具と組立の 3D の寸法記入(N-30)が同じ芯で測る
+ * (測り方を 2 か所に書かない)。
+ */
+export interface DistanceSpan {
+  readonly value: number;
+  readonly segment: readonly [Vec3, Vec3];
+}
+
+/** 2 点間の距離 `|b − a|`(芯。測る道具の「2 点の距離」と組立の頂点 2 つの記入が使う)。 */
+export function pointPairDistance(first: Vec3, second: Vec3): DistanceSpan {
+  const gap = subtract(second, first);
+  return { value: norm(gap), segment: [first, second] };
+}
+
+/**
+ * 平行な平面どうしの距離 `|(b − a)·n̂|`(芯。測る道具の「平行な 2 面の距離」と組立の平行な 2 面の記入が使う)。
+ * `normal` は 1 枚目の長さ 1 の法線。平行でなければ null。線は 1 枚目の点から法線ぶん進んだ点まで
+ * (2 枚目の点を結ぶと斜めの線になり、測り方が距離と食い違って見えるため)。
+ */
+export function parallelPlaneDistance(first: Vec3, normal: Vec3, second: Vec3, other: Vec3): DistanceSpan | null {
+  if (!isParallel(normal, other)) {
+    return null;
+  }
+  const signed = dot(subtract(second, first), normal);
+  const to: Vec3 = [
+    first[0] + normal[0] * signed,
+    first[1] + normal[1] * signed,
+    first[2] + normal[2] * signed,
+  ];
+  return { value: Math.abs(signed), segment: [first, to] };
+}
+
 /** 2 点間の距離。 */
 function pointDistance(resolved: readonly ResolvedTarget[]): LocalMeasureResult | null {
   const first = vertexOf(resolved, 0);
@@ -686,8 +719,7 @@ function pointDistance(resolved: readonly ResolvedTarget[]): LocalMeasureResult 
   if (first === null || second === null) {
     return null;
   }
-  const gap = subtract(second.position, first.position);
-  return localResult('pointDistance', norm(gap), [first.position, second.position]);
+  return localResult('pointDistance', pointPairDistance(first.position, second.position).value, [first.position, second.position]);
 }
 
 /**
@@ -713,10 +745,7 @@ function pointFaceDistance(resolved: readonly ResolvedTarget[]): LocalMeasureRes
   return localResult('pointFaceDistance', Math.abs(signed), [vertex.position, foot]);
 }
 
-/**
- * 平行な平面どうしの距離。1 枚目の重心から法線ぶん進んだ点までを線にする
- * (2 枚目の重心を結ぶと斜めの線になり、測り方が距離と食い違って見えるため)。
- */
+/** 平行な平面どうしの距離。1 枚目の重心から法線ぶん進んだ点までを線にする(芯は `parallelPlaneDistance`)。 */
 function faceDistance(resolved: readonly ResolvedTarget[]): LocalMeasureResult | null {
   const first = faceOf(resolved, 0);
   const second = faceOf(resolved, 1);
@@ -725,16 +754,8 @@ function faceDistance(resolved: readonly ResolvedTarget[]): LocalMeasureResult |
   }
   const normal = planeNormalOf(first);
   const other = planeNormalOf(second);
-  if (normal === null || other === null || !isParallel(normal, other)) {
-    return null;
-  }
-  const signed = dot(subtract(second.centroid, first.centroid), normal);
-  const to: Vec3 = [
-    first.centroid[0] + normal[0] * signed,
-    first.centroid[1] + normal[1] * signed,
-    first.centroid[2] + normal[2] * signed,
-  ];
-  return localResult('faceDistance', Math.abs(signed), [first.centroid, to]);
+  const span = normal === null || other === null ? null : parallelPlaneDistance(first.centroid, normal, second.centroid, other);
+  return span === null ? null : localResult('faceDistance', span.value, span.segment);
 }
 
 /** 2 平面のなす角(度)。 */

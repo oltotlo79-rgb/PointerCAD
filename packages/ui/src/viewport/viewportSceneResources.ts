@@ -21,6 +21,7 @@ import { createJointCheckLayer } from './createJointCheckLayer.js';
 import { createStretchPreviewLayer } from './createStretchPreviewLayer.js';
 import { createHoleHintLayer } from './createHoleHintLayer.js';
 import { createMeasureLayer } from './createMeasureLayer.js';
+import { createAssemblyDimensionLayer } from './createAssemblyDimensionLayer.js';
 import { createReferenceLayer } from './createReferenceLayer.js';
 import { createSketchLayer } from './createSketchLayer.js';
 import { createSolidLayer } from './createSolidLayer.js';
@@ -189,6 +190,9 @@ export function createSceneLayers(scene: THREE.Scene, acquired: SceneAcquire, cr
   // 測定の結果(FR-1102)。線・弧・端の丸・値の札を、他の重ね描きより手前に出す。
   const measureLayer = acquired('measureLayer', createMeasureLayer());
   scene.add(measureLayer.group);
+  // 組立の 3D の寸法記入(N-30)。測定と同じ描き方(層を記入の数だけ使い回す)で、測定の層の直後に出す。断面では切らない。
+  const assemblyDimensionLayer = acquired('assemblyDimensionLayer', createAssemblyDimensionLayer());
+  scene.add(assemblyDimensionLayer.group);
   const cylinderBasisLayer = acquired('cylinderBasisLayer', createMeasureLayer());
   cylinderBasisLayer.group.name = 'cylinder-basis-guide';
   scene.add(cylinderBasisLayer.group);
@@ -202,7 +206,7 @@ export function createSceneLayers(scene: THREE.Scene, acquired: SceneAcquire, cr
 
   return { skyLight, keyLight, lineMaterial, gridGroup, grid, axisLines, solidLayer, assemblyLayer, interferenceLayer, jointCheckLayer, stretchPreviewLayer, holeHintLayer,
     analysisFieldLayer, analysisModeLayer, canvasLayer, sketchLayer, referenceLayer, trackingLayer, constraintLayer,
-    inferenceLayer, measureLayer, cylinderBasisLayer, planarBasisLayers, frameStrokeLayer };
+    inferenceLayer, measureLayer, assemblyDimensionLayer, cylinderBasisLayer, planarBasisLayers, frameStrokeLayer };
 }
 
 /** 完成した Scene の層と描画資源の破棄を登録する(登録順がそのまま破棄の順)。 */
@@ -237,6 +241,7 @@ export function registerSceneLayerCleanup(
   ownedCleanup.register('constraint layer', () => { layers.constraintLayer.dispose(); });
   ownedCleanup.register('inference layer', () => { layers.inferenceLayer.dispose(); });
   ownedCleanup.register('measure layer', () => { layers.measureLayer.dispose(); });
+  ownedCleanup.register('assembly dimension layer', () => { layers.assemblyDimensionLayer.dispose(); });
   ownedCleanup.register('cylinder basis layer', () => { layers.cylinderBasisLayer.dispose(); });
   for (const [index, layer] of layers.planarBasisLayers.entries()) {
     ownedCleanup.register(`planar basis layer ${index}`, () => { layer.dispose(); });
@@ -266,6 +271,7 @@ export function applySceneThemeColors(layers: ViewportSceneLayers, colors: Theme
   layers.constraintLayer.setThemeColors(colors);
   layers.inferenceLayer.setThemeColors(colors);
   layers.measureLayer.setThemeColors(colors);
+  layers.assemblyDimensionLayer.setThemeColors(colors);
   layers.cylinderBasisLayer.setThemeColors(colors);
   for (const layer of layers.planarBasisLayers) layer.setThemeColors(colors);
 }
@@ -300,6 +306,7 @@ export function updateLabelScreenScale(layers: ViewportSceneLayers, orbit: Orbit
   layers.referenceLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
   // 測定の値の札も同じ大きさ(約 13px)にそろえる。
   layers.measureLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
+  layers.assemblyDimensionLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
   layers.cylinderBasisLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
   for (const layer of layers.planarBasisLayers) {
     layer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);

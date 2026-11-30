@@ -20,6 +20,7 @@ import {
 import { deleteAssemblyMate, editAssemblyMate, flipAssemblyMate } from '../assembly/mateActions.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { AccessoryDetachItem } from '../assembly/AccessoryDetachItem.js';
+import { AssemblyDimensionSection } from '../assembly/AssemblyDimensionSection.js';
 import { addsToSelection, LOCAL_SELECTION_MODIFIERS } from '../settings/selectionModifierSetting.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -599,6 +600,8 @@ export function AssemblyTree(): React.JSX.Element {
                     </li>
                   );
                 })}
+                {/* 3D の寸法記入(N-30)。記入が在る組立だけに出す節(合致の節と同じ行の形)。 */}
+                <AssemblyDimensionSection key="dimension3d:section" />
               </ul>
             ) : null}
           </li>

@@ -88,10 +88,11 @@ import { isRecord } from './guards.js';
 export const PCAD_SCHEMA_VERSION = 22;
 /**
  * 読める版の上限(部品・組立・図面で共通)。版 23 は穴を持つスケッチ面など、版 24 は次の版(v1.0.4)で足した欄・種類
- * (辺からの距離の穴 M-02 など)を使った文書だけが名乗る。版 25 は向きを保存する同心拘束。版 26 は平面合致の向きも保存する。標準の保存版は 22、28 以上は断る。
+ * (辺からの距離の穴 M-02 など)を使った文書だけが名乗る。版 25 は向きを保存する同心拘束。版 26 は平面合致の向きも保存する。
+ * 版 28 は組立の 3D の寸法記入(N-30)を使った文書だけが名乗る。標準の保存版は 22、29 以上は断る。
  */
 // Schema 27 preserves manual orthogonal joint records.
-export const PCAD_MAX_SCHEMA_VERSION = 27;
+export const PCAD_MAX_SCHEMA_VERSION = 28;
 
 /** 封筒に書くアプリ名。他のアプリの JSON を取り違えて読まないための目印。 */
 export const PCAD_APP_NAME = 'PointerCAD';
@@ -447,6 +448,11 @@ function migrateAssemblyDocumentToV8(
 }
 
 export const SCHEMA_MIGRATIONS: Readonly<Record<number, SchemaMigration | undefined>> = {
+  // 版 27 → 28 は番号だけ(3D の寸法記入を使った組立の文書だけが 28 を名乗る。欄の形は変えない)。
+  27: (raw) => {
+    if (!isRecord(raw) || !isRecord(raw['document'])) return raw;
+    return { ...raw, schema: 28, document: { ...raw['document'], schemaVersion: 28 } };
+  },
   // 版 26 → 27 は番号だけ(手動の直交の接合を使った文書だけが 27 を名乗る。欄の形は変えない)。
   26: (raw) => {
     if (!isRecord(raw) || !isRecord(raw['document'])) return raw;

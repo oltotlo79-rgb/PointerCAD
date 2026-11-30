@@ -13,6 +13,7 @@
     "analysis-static-connections.spec.ts",
     "appearance.spec.ts",
     "assembly-coupled-drag.spec.ts",
+    "assembly-dimension3d.spec.ts",
     "assembly-flexible-motion.spec.ts",
     "assembly.spec.ts",
     "auto-save-settings.spec.ts",
@@ -342,6 +343,11 @@
     },
     {
       "file": "assembly-coupled-drag.spec.ts",
+      "category": "firefox-project",
+      "reason": "Playwright --list selects a Firefox project"
+    },
+    {
+      "file": "assembly-dimension3d.spec.ts",
       "category": "firefox-project",
       "reason": "Playwright --list selects a Firefox project"
     },

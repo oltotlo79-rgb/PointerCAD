@@ -4,7 +4,7 @@ import { absoluteCoordinate, appendFeature, createAssemblyDocument, createDrawin
 import { readAssemblyDocument, writeAssemblyDocument } from './assemblyJson.js';
 import { parseDocument, serializeDocument } from './documentJson.js';
 import { parseDrawing, serializeDrawing } from './drawingJson.js';
-import { SCHEMA_MIGRATIONS } from './schema.js';
+import { PCAD_MAX_SCHEMA_VERSION, SCHEMA_MIGRATIONS } from './schema.js';
 
 const savedAt = '2026-09-03T01:23:45.678Z';
 const holes: readonly (readonly SketchElementRef[])[] = [[{ featureId: 'inner' }]];
@@ -54,19 +54,19 @@ describe('穴つきの面の保存形式23', () => {
     expect(result.error.message).toContain('23');
   });
 
-  it('版24は従来どおり読み、版28は更新を促して断る', () => {
+  it('版24は従来どおり読み、読める上限の1つ上の版は更新を促して断る', () => {
     const version24 = parseDocument(serializeDocument({ ...faceDocument(holes), schemaVersion: 24 }, { savedAt }));
     expect(version24).toMatchObject({ ok: true, document: { schemaVersion: 24 } });
-    const result = parseDocument(serializeDocument({ ...faceDocument(), schemaVersion: 28 }, { savedAt }));
+    const result = parseDocument(serializeDocument({ ...faceDocument(), schemaVersion: PCAD_MAX_SCHEMA_VERSION + 1 }, { savedAt }));
     expect(result).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
     if (result.ok) throw new Error('新しい版が読めました');
     expect(result.error.message).toContain('アプリを更新');
   });
 
-  it('移行表は2から26まで揃い、22以降の移行は番号以外を変えない', () => {
+  it('移行表は2から読める上限の1つ前まで揃い、22以降の移行は番号以外を変えない', () => {
     expect(Object.keys(SCHEMA_MIGRATIONS).map(Number).sort((a, b) => a - b))
-      .toEqual(Array.from({ length: 25 }, (_, index) => index + 2));
-    for (const from of [22, 23, 24, 25, 26]) {
+      .toEqual(Array.from({ length: PCAD_MAX_SCHEMA_VERSION - 2 }, (_, index) => index + 2));
+    for (const from of Array.from({ length: PCAD_MAX_SCHEMA_VERSION - 22 }, (_, index) => index + 22)) {
       const migrate = SCHEMA_MIGRATIONS[from];
       if (migrate === undefined) throw new Error(`移行${String(from)}がありません`);
       const raw = { schema: from, document: { schemaVersion: from, custom: ['unchanged'] } };
@@ -75,11 +75,11 @@ describe('穴つきの面の保存形式23', () => {
     }
   });
 
-  it('アセンブリと図面は版23〜27を読み、版28を断る', () => {
+  it('アセンブリと図面は版23〜27を読み、読める上限の1つ上の版を断る', () => {
     const assembly = createAssemblyDocument('assembly');
     const drawing = createDrawingDocument('drawing', { sourceRef: 'source', sourceKind: 'part',
       fileName: 'part.pcad', path: '', contentHash: '', importedAt: '' });
-    for (const schemaVersion of [23, 24, 25, 26, 27, 28]) {
+    for (const schemaVersion of [23, 24, 25, 26, 27, PCAD_MAX_SCHEMA_VERSION + 1]) {
       const results = [
         readAssemblyDocument(writeAssemblyDocument({ ...assembly, schemaVersion }, { savedAt })),
         parseDrawing(serializeDrawing({ ...drawing, schemaVersion }, { savedAt })),

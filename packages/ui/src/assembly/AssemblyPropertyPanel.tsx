@@ -9,6 +9,8 @@ import { useAppStore } from '../store/useAppStore.js';
 import { EmptyBoxIcon } from '../shell/icons.js';
 import { JointSliderControls } from './AssemblyMotionControls.js';
 import { SavedSideSeatControls } from './SavedSideSeatControls.js';
+import { ComponentRotationForm } from './ComponentRotationForm.js';
+import { AssemblyStabilitySection } from './AssemblyStabilitySection.js';
 import { BomTable } from './BomTable.js';
 import { catalogSourceLabel } from './catalogFamilyChoices.js';
 import { AssemblyContextReferenceForm } from './AssemblyContextReferenceForm.js';
@@ -242,6 +244,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
             : library.assemblies?.get(component.source.assemblyRef)?.name ?? component.source.assemblyRef}</dd>
       </dl>
       {document !== null && view !== null ? <SavedSideSeatControls document={document} view={view} component={component} /> : null}
+      {document !== null && view !== null ? <ComponentRotationForm document={document} view={view} component={component} /> : null}
       {component.source.kind === 'part'
         ? <><BeginPartEditButton componentId={component.id} />
           <AssemblyContextReferenceForm key={`context:${component.id}`} componentId={component.id} /></> : null}
@@ -279,6 +282,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
         <AssemblyParameterPanel />
         {interferenceSection}
         <div key={propertySectionKey('bom')}><BomTable /></div>
+        <AssemblyStabilitySection />
       </div>
     </section>
   );

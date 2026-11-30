@@ -19,6 +19,7 @@ import view from './ja/view.json';
 import parameters from './ja/parameters.json';
 import assembly from './ja/assembly.json';
 import manualOrthogonalJoint from './ja/manualOrthogonalJoint.json';
+import assemblyStability from './ja/assemblyStability.json';
 import steelBend from './ja/steelBend.json';
 import catalog from './ja/catalog.json';
 import drawing from './ja/drawing.json';
@@ -74,6 +75,8 @@ export const ja = {
    */
   ...assembly,
   ...manualOrthogonalJoint,
+  // 組立の外形・重心・転倒の角度(部品表の後の節。N-30)
+  ...assemblyStability,
   // 規格部品の族(鋼材・アルミフレーム・機械要素の共通の選び方と、族の部品の断り)。鍵の先頭語は `catalog`。
   ...catalog,
   // 図面。道具・木・プロパティと、利用者へ返す断りの正本。
@@ -126,6 +129,7 @@ export const JA_PARTS: readonly (readonly [string, Readonly<Record<string, strin
   ['parameters', parameters],
   ['assembly', assembly],
   ['manualOrthogonalJoint', manualOrthogonalJoint],
+  ['assemblyStability', assemblyStability],
   ['steelBend', steelBend],
   ['catalog', catalog],
   ['drawing', drawing],

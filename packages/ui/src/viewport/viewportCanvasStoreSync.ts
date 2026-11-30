@@ -3,6 +3,7 @@ import { buildAppearanceInput } from '../appearance/appearanceCommands.js';
 import { frameJointMarkers } from '../assembly/frameJointCheckView.js';
 import { memberStretchMarkers } from '../assembly/memberStretchDraft.js';
 import { holeHintsOf } from '../assembly/boltedJointHoleHints.js';
+import { assemblyDimensionMarksOf } from '../assembly/assemblyDimensionActions.js';
 import { t } from '../i18n/t.js';
 import { isSheetFlatDisplayed } from '../sheetMetal/sheetCreationActions.js';
 import { constrainedFeatureIdsOfStore } from '../sketch/constraintActions.js';
@@ -92,6 +93,9 @@ export function syncInitialScene(sync: ViewportStoreSync): void {
   // 伸縮の予告の層も空で作るので、窓を開いている時だけ初めの印を渡す。
   if (initial.assemblyMemberStretchPreview !== null) scene.setMemberStretch(memberStretchMarkers(initial.assemblyMemberStretchPreview));
   if (initial.assemblyBoltedJointDraft !== null) scene.setHoleHints(holeHintsOf(initial));
+  // 3D の寸法記入の層も空で作るので、記入が在る時だけ初めの並びを渡す(記入が無い時の受け渡しの並びを変えない。N-30)。
+  const initialDimensions = assemblyDimensionMarksOf(initial);
+  if (initialDimensions.length > 0) scene.setAssemblyDimensions(initialDimensions);
   // 外観の割り当て(FR-1106〜1109)。文書の割り当てと、カーネルが選び直した面の対応から
   // 組み立てる。割り当てが 1 つも無ければ既定の外観 1 色になる。
   scene.setAppearance(
@@ -236,6 +240,9 @@ function syncAssemblyDisplay(sync: ViewportStoreSync, next: AppState, previous: 
   if (next.assemblyBoltedJointDraft !== previous.assemblyBoltedJointDraft || next.assemblyView !== previous.assemblyView) {
     scene.setHoleHints(holeHintsOf(next));
   }
+  // 3D の寸法記入(N-30)。並びは文書と表示の組ごとに 1 つなので、変わった時だけ渡す(記入が無い間は渡さない)。
+  const dimensions = assemblyDimensionMarksOf(next);
+  if (dimensions !== assemblyDimensionMarksOf(previous)) scene.setAssemblyDimensions(dimensions);
 }
 
 /** 形を変えない重ね表示(切断の予告・距離のつまみ・基準の案内・球面の案内線・断面・解析の場・点検の色・下絵)。 */

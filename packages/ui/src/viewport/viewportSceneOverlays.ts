@@ -36,13 +36,13 @@ function sameSphereGridSpec(a: SphereGridSpec | null, b: SphereGridSpec | null):
   );
 }
 
-type OverlayMethods = Pick<ViewportScene, 'setInterference' | 'setJointCheck' | 'setMemberStretch' | 'setHoleHints' | 'holeHintCount' | 'setCutPreview' | 'setSectionView' | 'setAnalysisField'
+type OverlayMethods = Pick<ViewportScene, 'setInterference' | 'setJointCheck' | 'setAssemblyDimensions' | 'setMemberStretch' | 'setHoleHints' | 'holeHintCount' | 'setCutPreview' | 'setSectionView' | 'setAnalysisField'
   | 'setAnalysisMode' | 'setCanvases' | 'setCylinderBasisGuide' | 'setPlanarBasisGuide' | 'setSphereGrid' | 'setReferences'
   | 'setMeasurement' | 'setFrameStroke' | 'frameStrokeView' | 'setFaceOffsetHandle'>;
 
 export function createSceneOverlays(layers: ViewportSceneLayers, options: ViewportSceneOptions, isDisposed: () => boolean) {
   const { solidLayer, interferenceLayer, jointCheckLayer, stretchPreviewLayer, holeHintLayer, analysisFieldLayer, analysisModeLayer, canvasLayer, cylinderBasisLayer,
-    planarBasisLayers, referenceLayer, measureLayer, frameStrokeLayer } = layers;
+    planarBasisLayers, referenceLayer, measureLayer, assemblyDimensionLayer, frameStrokeLayer } = layers;
   let cylinderGuide: CylinderBasisGuide | null = null;
   let planarGuide: PlanarBasisGuide | null = null;
   /** 切断面の予告(FR-432)。道具を使っている間だけ入り、確定・取消で null に戻る。 */
@@ -61,6 +61,10 @@ export function createSceneOverlays(layers: ViewportSceneLayers, options: Viewpo
 
     setJointCheck(markers): void {
       jointCheckLayer.update(markers);
+    },
+
+    setAssemblyDimensions(marks): void {
+      assemblyDimensionLayer.update(marks);
     },
 
     setMemberStretch(markers): void {

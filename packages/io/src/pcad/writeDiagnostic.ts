@@ -24,6 +24,7 @@ const REQUIRED_VERSION = {
   orientedMate: 25,
   orientedPlaneMate: 26,
   manualOrthogonalJoints: 27,
+  assemblyDimensions: 28,
 } as const;
 
 export type PcadVersionField = keyof typeof REQUIRED_VERSION;

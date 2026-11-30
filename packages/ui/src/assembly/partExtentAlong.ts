@@ -13,6 +13,8 @@
  * - 部品の座標の網の頂点・辺の線は、座標の枠の原点からの相対(frameJointCheckView.ts の外接箱と同じ読み方)。辺・面の解析の値は部品の座標。
  * - 読み込んだ三角形の形(bodyKind 'mesh')は、三角形そのものが形なので網の値が正確。形の情報(面の一覧)が無いボディは、全体を網の値とする。
  * - 形の無い部品・抑制した部品・表示に無い部品は入れない(呼ぶ側は範囲が無い理由として扱う)。
+ * - 網の点と面・辺(1 つを 1 点と数える)を通しで MESH_STEP_POINTS 個読むごとに止まる手順(partExtentSteps)でも測れる。組立の外形(assemblyStability.ts)は止まる所で時間を見て
+ *   主スレッドを譲る(N-30。大きな網の部品 1 つで 50ms を超えて止めない)。寸法で動かす(partExtentsAlong)は止まらずに最後まで進める。
  */
 import {
   applyPlacementToDirection, applyPlacementToPoint, DISPLAY_MESH_DEVIATION_MM, withinMagnitude, type AssemblyDocument,
@@ -24,12 +26,30 @@ import type { AssemblyView } from '../store/assemblySlice.js';
 /** 測るのに使う表示の欄(部品の形の鍵と配置、形ごとのボディ)。 */
 type ExtentView = Pick<AssemblyView, 'bodies'> & { readonly resolved: Pick<AssemblyView['resolved'], 'partKeys' | 'placements'> };
 
+/** 止まりながら測る手順(止まる所で undefined を出し、終わりに値を返す)。 */
+type MeasureSteps<T> = Generator<undefined, T, undefined>;
+
 /** 全体の球・円環とみなす、面積の相対の合い方(これより欠けた面は一部だけの面として網で測る)。 */
 const FULL_SURFACE_AREA_TOLERANCE = 1e-6;
 /** 円の辺の極みの角が、角の範囲の中かを見る余裕(ラジアン)。 */
 const ANGLE_TOLERANCE = 1e-12;
+/** 網の点(頂点・三角形の角・辺の線の点)と面・辺を、通しでこれだけ読むごとに止まる(1 回の塊が数 ms の数)。 */
+const MESH_STEP_POINTS = 8192;
 
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** 読んだ数(面・辺の繰り返しをまたいで通しで数え、MESH_STEP_POINTS に届いたら止まって 0 に戻す)。 */
+interface StepCounter {
+  read: number;
+}
+
+/** 1 つ読んだと数え、MESH_STEP_POINTS に届いたら止まる。 */
+function* tick(counter: StepCounter): MeasureSteps<void> {
+  counter.read += 1;
+  if (counter.read < MESH_STEP_POINTS) return;
+  counter.read = 0;
+  yield undefined;
+}
 
 /** 1 つのボディを測る途中の値: 形の上の点の最小・最大(low・high)と、形が届き得る最小・最大(lowLimit・highLimit)。 */
 interface Reach {
@@ -37,6 +57,31 @@ interface Reach {
   high: number;
   lowLimit: number;
   highLimit: number;
+}
+
+/** 手順を止まらずに最後まで進めて値を返す(1 回で測る呼び手)。 */
+function finish<T>(steps: MeasureSteps<T>): T {
+  for (;;) {
+    const next = steps.next();
+    if (next.done === true) return next.value;
+  }
+}
+
+/** count 個の点の値 value(i) の [最小, 最大](点が無ければ [+∞, −∞])。読んだ数を counter で通しで数える。 */
+function* valueRange(count: number, value: (index: number) => number, counter: StepCounter): MeasureSteps<[number, number]> {
+  let min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < count; index += 1) {
+    const current = value(index);
+    min = Math.min(min, current);
+    max = Math.max(max, current);
+    // tick と同じ数え方を点ごとに書き下す(点ごとに手順を作らない)。
+    counter.read += 1;
+    if (counter.read >= MESH_STEP_POINTS) {
+      counter.read = 0;
+      yield undefined;
+    }
+  }
+  return [min, max];
 }
 
 /** 部品の座標の点(網の配列の i 番目。座標の枠の原点を足す)の、世界での向きに沿った値。 */
@@ -77,34 +122,33 @@ function addCircleArc(reach: Reach, basis: NonNullable<SolidEdgeEntry['circleBas
 }
 
 /** 辺の網の線(座標の枠の原点からの相対)の点の、向きに沿った [min, max]。 */
-function edgeMeshRange(body: SolidBody, edge: SolidEdgeEntry, origin: Vec3, placement: RigidPlacement, direction: Vec3): [number, number] {
-  let min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY;
+function edgeMeshRange(body: SolidBody, edge: SolidEdgeEntry, origin: Vec3, placement: RigidPlacement, direction: Vec3, counter: StepCounter):
+MeasureSteps<[number, number]> {
   const positions = body.mesh.edgePositions;
-  for (let index = edge.segmentOffset * 6; index < (edge.segmentOffset + edge.segmentCount) * 6 && index + 2 < positions.length; index += 3) {
-    const value = meshValue(positions, index, origin, placement, direction);
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-  }
-  return [min, max];
+  const first = edge.segmentOffset * 6;
+  const bound = Math.min((edge.segmentOffset + edge.segmentCount) * 6, positions.length - 2);
+  return valueRange(Math.max(0, Math.ceil((bound - first) / 3)), (index) => meshValue(positions, first + index * 3, origin, placement, direction),
+    counter);
 }
 
 /** 面の三角形の頂点の、向きに沿った [min, max]。 */
-function faceMeshRange(body: SolidBody, face: SolidFaceEntry, origin: Vec3, placement: RigidPlacement, direction: Vec3): [number, number] {
-  let min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY;
+function faceMeshRange(body: SolidBody, face: SolidFaceEntry, origin: Vec3, placement: RigidPlacement, direction: Vec3, counter: StepCounter):
+MeasureSteps<[number, number]> {
   const { indices, positions } = body.mesh;
-  for (let corner = face.triangleOffset * 3; corner < (face.triangleOffset + face.triangleCount) * 3 && corner < indices.length; corner += 1) {
-    const value = meshValue(positions, (indices[corner] ?? 0) * 3, origin, placement, direction);
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-  }
-  return [min, max];
+  const first = face.triangleOffset * 3;
+  const bound = Math.min((face.triangleOffset + face.triangleCount) * 3, indices.length);
+  return valueRange(Math.max(0, bound - first), (index) => meshValue(positions, (indices[first + index] ?? 0) * 3, origin, placement, direction),
+    counter);
 }
 
-/** 面積が全体の面積と合うか(全体の球・円環か)。 */
-const wholeArea = (area: number, full: number): boolean => full > 0 && withinMagnitude(area - full, full * FULL_SURFACE_AREA_TOLERANCE);
+/** 面積が全体の面積と合うか(全体の球・円環か)。転倒の角度の床に触れる点(assemblyStability.ts)も同じ判定を使う。 */
+export const wholeArea = (area: number, full: number): boolean => full > 0 && withinMagnitude(area - full, full * FULL_SURFACE_AREA_TOLERANCE);
 
 /** 面の中に極みがあり得る面(球・円環・自由な曲面)を足す。全体の球・円環は式、ほかは網の点と弦のずれ。 */
-function addCurvedFace(reach: Reach, body: SolidBody, face: SolidFaceEntry, origin: Vec3, placement: RigidPlacement, direction: Vec3): void {
+function* addCurvedFace(reach: Reach, body: SolidBody, face: SolidFaceEntry, placement: RigidPlacement, direction: Vec3,
+  counter: StepCounter): MeasureSteps<void> {
+  yield* tick(counter);
+  const origin = body.coordinateFrame?.origin ?? [0, 0, 0];
   if (face.surfaceKind === 'plane' || face.surfaceKind === 'cylinder' || face.surfaceKind === 'cone') return;
   const torus = face.analyticSurface?.kind === 'torus' ? face.analyticSurface : null;
   if (face.surfaceKind === 'sphere' && face.radius !== null && face.axisOrigin !== undefined && face.axisOrigin !== null
@@ -122,20 +166,16 @@ function addCurvedFace(reach: Reach, body: SolidBody, face: SolidFaceEntry, orig
     addExact(reach, center + half);
     return;
   }
-  const [min, max] = faceMeshRange(body, face, origin, placement, direction);
+  const [min, max] = yield* faceMeshRange(body, face, origin, placement, direction, counter);
   addUncertain(reach, min, max);
 }
 
 /** 1 つのボディを、網の頂点・円の辺の式・全体の球と円環の式で測り、式で測れない形の分を届き得る範囲に足す。 */
-function reachOfBody(reach: Reach, body: SolidBody, placement: RigidPlacement, direction: Vec3): void {
+function* reachOfBody(reach: Reach, body: SolidBody, placement: RigidPlacement, direction: Vec3, counter: StepCounter): MeasureSteps<void> {
   const origin = body.coordinateFrame?.origin ?? [0, 0, 0];
   const positions = body.mesh.positions;
-  let min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY;
-  for (let index = 0; index + 2 < positions.length; index += 3) {
-    const value = meshValue(positions, index, origin, placement, direction);
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-  }
+  const [min, max] = yield* valueRange(Math.floor(positions.length / 3), (index) => meshValue(positions, index * 3, origin, placement, direction),
+    counter);
   if (min > max) return;
   addExact(reach, min);
   addExact(reach, max);
@@ -146,25 +186,38 @@ function reachOfBody(reach: Reach, body: SolidBody, placement: RigidPlacement, d
     return;
   }
   for (const edge of body.edges) {
+    yield* tick(counter);
     if (edge.curveKind === 'line') continue;
     if (edge.curveKind === 'circle' && edge.circleBasis !== undefined && edge.radius !== null) {
       addCircleArc(reach, edge.circleBasis, edge.radius, placement, direction);
     } else {
-      const [edgeMin, edgeMax] = edgeMeshRange(body, edge, origin, placement, direction);
+      const [edgeMin, edgeMax] = yield* edgeMeshRange(body, edge, origin, placement, direction, counter);
       addUncertain(reach, edgeMin, edgeMax);
     }
   }
-  for (const face of body.faces) addCurvedFace(reach, body, face, origin, placement, direction);
+  for (const face of body.faces) yield* addCurvedFace(reach, body, face, placement, direction, counter);
 }
 
 /** 部品の形の、向きに沿った範囲と誤差(式で測れない形が届き得る分)。点が無ければ null。 */
-function extentOfBodies(bodies: readonly SolidBody[], placement: RigidPlacement, direction: Vec3): DimensionMoveExtent | null {
+function* extentOfBodies(bodies: readonly SolidBody[], placement: RigidPlacement, direction: Vec3): MeasureSteps<DimensionMoveExtent | null> {
   const reach: Reach = { low: Number.POSITIVE_INFINITY, high: Number.NEGATIVE_INFINITY,
     lowLimit: Number.POSITIVE_INFINITY, highLimit: Number.NEGATIVE_INFINITY };
-  for (const body of bodies) reachOfBody(reach, body, placement, direction);
+  const counter: StepCounter = { read: 0 };
+  for (const body of bodies) yield* reachOfBody(reach, body, placement, direction, counter);
   if (reach.low > reach.high) return null;
   return { low: reach.low, high: reach.high, lowErrorMm: Math.max(0, reach.low - reach.lowLimit),
     highErrorMm: Math.max(0, reach.highLimit - reach.high) };
+}
+
+/**
+ * 部品 1 つ(id)の、長さ 1 の向き direction に沿った範囲を、網の点と面・辺を通しで MESH_STEP_POINTS 個読むごとに止まりながら測る
+ * (範囲が作れない部品は null)。値は partExtentsAlong と同じ。
+ */
+export function* partExtentSteps(document: AssemblyDocument, view: ExtentView, direction: Vec3, id: string): MeasureSteps<DimensionMoveExtent | null> {
+  const component = document.components.find((candidate) => candidate.id === id);
+  const key = view.resolved.partKeys.get(id), placement = view.resolved.placements.get(id);
+  if (component === undefined || component.suppressed || key === undefined || placement === undefined) return null;
+  return yield* extentOfBodies(view.bodies.get(key) ?? [], placement, direction);
 }
 
 /** 部品(ids。重なりは 1 回)の、長さ 1 の向き direction に沿った範囲。範囲が作れない部品は入れない。 */
@@ -172,10 +225,7 @@ export function partExtentsAlong(document: AssemblyDocument, view: ExtentView, d
 ReadonlyMap<string, DimensionMoveExtent> {
   const extents = new Map<string, DimensionMoveExtent>();
   for (const id of new Set(ids)) {
-    const component = document.components.find((candidate) => candidate.id === id);
-    const key = view.resolved.partKeys.get(id), placement = view.resolved.placements.get(id);
-    if (component === undefined || component.suppressed || key === undefined || placement === undefined) continue;
-    const extent = extentOfBodies(view.bodies.get(key) ?? [], placement, direction);
+    const extent = finish(partExtentSteps(document, view, direction, id));
     if (extent !== null) extents.set(id, extent);
   }
   return extents;

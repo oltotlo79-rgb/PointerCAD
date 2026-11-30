@@ -30,7 +30,7 @@ beforeEach(() => {
   resetTestStore();
   vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
   useAppStore.getState().openAssembly(createAssemblyDocument('assembly'));
-  useAppStore.setState({ assemblyMemberStretchDraft: { documentId: useAppStore.getState().activeDocumentId, direction: '+x', plane: '0', amount: '' } });
+  useAppStore.setState({ assemblyMemberStretchDraft: { documentId: useAppStore.getState().activeDocumentId, direction: '+x', plane: '0', amount: '', target: '' } });
 });
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
 

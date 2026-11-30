@@ -1,6 +1,6 @@
 /** 干渉解析と、配置済み部品どうしの正確な隙間測定。 */
 import type {
-  AssemblyInterferenceInput, AssemblyInterferenceOptions, AssemblyInterferenceResult,
+  AssemblyInterferenceInput, AssemblyInterferenceOptions, AssemblyInterferenceResult, AssemblyMassBody,
   InterferenceKernelBridge, LengthUnit,
 } from '@pointercad/model';
 import { measurementFailureKey } from '../solid/measure.js';
@@ -20,6 +20,8 @@ export interface AssemblyInterferenceRunner {
     unit: LengthUnit,
     reportFailure?: (reason: MessageKey) => void,
   ): Promise<MeasurementState | null>;
+  /** ボディ 1 つの体積と重心を部品の座標で測る(組立の重心と転倒の角度。N-30)。測れなければ null。 */
+  readonly measureBody?: (featureId: string, bodyKey: string) => Promise<AssemblyMassBody | null>;
 }
 
 type GapBridge = Pick<InterferenceKernelBridge, 'measure'>;
@@ -96,5 +98,7 @@ export function createAssemblyInterferenceRunner(
   return {
     check: (input, options) => bridge.checkInterference(input, options),
     measureGap: (input, a, b, unit, reportFailure) => measureAssemblyGap(bridge, input, a, b, unit, reportFailure),
+    measureBody: (featureId, bodyKey) => bridge.measure([], [{ bodyFeatureId: featureId, bodyKey, subShape: null }], 'massProperties')
+      .then((outcome) => outcome.kind === 'massProperties' ? { volume: outcome.volume, centroid: outcome.centreOfMass } : null),
   };
 }

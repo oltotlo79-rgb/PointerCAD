@@ -263,6 +263,31 @@ export interface Mate {
   readonly suppressed: boolean;
 }
 
+/** 3D の寸法記入を使った組立の文書だけが名乗る保存形式の版(版 27 の手動の直交の接合と同じく、使ったファイルだけ上げる)。 */
+export const ASSEMBLY_DIMENSIONS_SCHEMA = 28;
+
+/** 3D の寸法記入の種類。頂点 2 つの間(`pointDistance`)と、平行な平らな面 2 枚の間(`planeDistance`)。 */
+export const ASSEMBLY_DIMENSION_KINDS = ['pointDistance', 'planeDistance'] as const;
+
+/**
+ * 組立の 3D の画面に残す寸法の記入 1 つ(N-30)。
+ *
+ * 指す所は合致と同じ `MateTarget` で持つ。**値は保存しない**(開くたび・形や配置が変わるたびに、指した 2 つから計算し直す。
+ * 「導出できるものは保存しない」)。記入は注記で拘束ではないので、部品を動かす・分割する・消す操作を止めず、
+ * 指す所が外れた記入も消さずに残す(画面が外れた事を示す)。
+ */
+export interface AssemblyDimension {
+  /** `dimension-<n>`。番号は再利用しない(合致の `mate-<n>` と同じ)。 */
+  readonly id: string;
+  /** 一覧に出す名前。 */
+  readonly name: string;
+  readonly kind: typeof ASSEMBLY_DIMENSION_KINDS[number];
+  readonly a: MateTarget;
+  readonly b: MateTarget;
+  /** 値の札の置き場所。測った 2 点の中点からの世界の向きのずれ(mm)。表示の置き場所なので式にせず数のまま持つ。 */
+  readonly leader: readonly [number, number, number];
+}
+
 /**
  * ジョイントの種類(FR-618)。**4 種**。
  *
@@ -404,6 +429,8 @@ export interface AssemblyDocument {
   readonly frameJoints?: readonly FrameJointRecord[];
   /** 付属の組の記録(フレームの端のキャップなど。accessories/accessorySets.ts)。欄が無い文書は記録が空。保存形式の版 23 以上の文書だけが持つ。 */
   readonly accessorySets?: readonly AccessorySetRecord[];
+  /** 3D の寸法記入(N-30)。欄が無い文書は記入が空。記入を持つ文書は保存形式の版 28 以上(`ASSEMBLY_DIMENSIONS_SCHEMA`)。 */
+  readonly assemblyDimensions?: readonly AssemblyDimension[];
   /** Optional versioned user inputs; no solver results or derived CAD node positions. */
   readonly beamAnalysisInputs?: TypeBeamAnalysisInputs;
   readonly id: string;

@@ -1,7 +1,7 @@
 /** 展開面の工具を実接続に沿って伝え、切った輪郭を元の平面/円筒の局所座標へ戻す。 */
 import type { ResolvedCurve } from '../sketch/types.js';
 import type { Vec3 } from '../sketch/vec3.js';
-import type { SheetGeometryResult, SheetPanelGeometry, SheetTangentFrame } from './panelGeometry.js';
+import { sheetGeometryFailure, type SheetGeometryResult, type SheetPanelGeometry, type SheetTangentFrame } from './panelGeometry.js';
 import type { ReliefBoundary } from './reliefIntersections.js';
 import { reliefReachesContact } from './reliefReach.js';
 import type { ResolvedSheetBody } from './resolveSheetGeometry.js';
@@ -25,7 +25,7 @@ export function cutSheetGraph(body: ResolvedSheetBody, flat: SheetFlatGeometry, 
   const nodes = new Map<string, Node>(), links = new Map<string, Link[]>();
   for (const panel of body.panels) {
     const placement = flat.panelPlacements?.get(panel.id), geometry = flat.panels.find((item) => item.id === panel.id);
-    if (placement === undefined || geometry === undefined) return { ok: false, message: '切欠きのパネル座標を解決できません。' };
+    if (placement === undefined || geometry === undefined) return sheetGeometryFailure('sheetMetal.reliefPanelCoordinates', '切欠きのパネル座標を解決できません。');
     nodes.set(key('panel', panel.id), { id: panel.id, kind: 'panel', flat: geometry, from: placement.target, to: placement.source, normal: panel.normal });
   }
   for (const bend of body.bends) {
@@ -35,7 +35,7 @@ export function cutSheetGraph(body: ResolvedSheetBody, flat: SheetFlatGeometry, 
     const identities = new Set(body.bends.filter((item) => (item.materialId ?? item.id) === id).map((item) => item.id));
     const geometry = flat.bends.find((item) => identities.has(item.id) && item.panel !== null);
     if (geometry?.panel === undefined || geometry.panel === null || geometry.profileFrame === undefined)
-      return { ok: false, message: '切欠きの曲げ帯座標を解決できません。' };
+      return sheetGeometryFailure('sheetMetal.reliefBandCoordinates', '切欠きの曲げ帯座標を解決できません。');
     nodes.set(nodeKey, { id, kind: 'band', flat: geometry.panel, from: geometry.profileFrame, to: FLAT, normal: FLAT.normal });
   }
   const link = (first: string, second: string, contacts: Link['contacts']) => {
@@ -44,7 +44,7 @@ export function cutSheetGraph(body: ResolvedSheetBody, flat: SheetFlatGeometry, 
   };
   for (const bend of body.bends) {
     const first = nodes.get(key('panel', bend.parentPanelId)), second = nodes.get(key('panel', bend.childPanelId));
-    if (first === undefined || second === undefined) return { ok: false, message: '切欠きの接続先パネルが見つかりません。' };
+    if (first === undefined || second === undefined) return sheetGeometryFailure('sheetMetal.reliefConnectionPanel', '切欠きの接続先パネルが見つかりません。');
     const contacts = (node: Node, edges: Link['contacts']) => edges.map((edge) => ({ from: framePoint(edge.from, node.to, node.from), to: framePoint(edge.to, node.to, node.from) }));
     const parent = contacts(first, bend.parentContacts ?? [bend.parentEdge]);
     const seam = flat.bends.some((item) => item.id === bend.id && item.seamPanelId !== undefined);
@@ -60,7 +60,7 @@ export function cutSheetGraph(body: ResolvedSheetBody, flat: SheetFlatGeometry, 
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i]; if (visited.has(current)) continue;
     visited.add(current);
-    const node = nodes.get(current); if (node === undefined) return { ok: false, message: '切欠きの元パネルが見つかりません。' };
+    const node = nodes.get(current); if (node === undefined) return sheetGeometryFailure('sheetMetal.reliefSourcePanel', '切欠きの元パネルが見つかりません。');
     const result = subtractSheetRelief(node.flat, tool, JSON.stringify([featureId, current])); if (!result.ok) return result;
     if (result.value.length === 1 && result.value[0] === node.flat) continue;
     const map = (curve: ResolvedCurve) => rigidSheetCurve(curve, node.from, node.to);
@@ -73,6 +73,6 @@ export function cutSheetGraph(body: ResolvedSheetBody, flat: SheetFlatGeometry, 
       if (reaches.value) queue.push(next.node);
     }
   }
-  return panels.size === 0 && bands.size === 0 ? { ok: false, message: '切欠きが板金の材料に届いていません。位置と寸法を確認してください。' }
+  return panels.size === 0 && bands.size === 0 ? sheetGeometryFailure('sheetMetal.reliefMissesMaterial', '切欠きが板金の材料に届いていません。位置と寸法を確認してください。')
     : { ok: true, value: { panels, bands } };
 }

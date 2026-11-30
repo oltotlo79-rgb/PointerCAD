@@ -1,4 +1,5 @@
 /** 曲げ帯を横断する穴や傾いた外周も、円筒面上の輪郭として厚み付けする。 */
+import { releaseGeometryOnError, SolidGeometryFailure } from './solidGeometryFailure.js';
 import { exceedsMagnitude, magnitudeAtLeast, withinMagnitude } from './tolerances.js';
 import type { Handle_Geom_Surface, OpenCascadeInstance, TopoDS_Wire } from 'opencascade.js/dist/opencascade.full.js';
 import type { CurveSpec } from '../types.js';
@@ -27,14 +28,14 @@ function curvedWire(oc: OpenCascadeInstance, curves: readonly CurveSpec[], surfa
   for (const curve of curves) for (const uv of cylinderProfileCurves(oc, curve, radius, direction, keep)) {
     const edgeMaker = keep(uv.bounds === undefined ? new oc.BRepBuilderAPI_MakeEdge_30(uv.curve, surface)
       : new oc.BRepBuilderAPI_MakeEdge_31(uv.curve, surface, uv.bounds[0], uv.bounds[1]));
-    if (!edgeMaker.IsDone()) throw new Error('曲げ部分の境界を円筒面に作れませんでした。');
+    if (!edgeMaker.IsDone()) throw new SolidGeometryFailure('geometry-sheetProfile-edgeBuild', '曲げ部分の境界を円筒面に作れませんでした。');
     const edge = keep(edgeMaker.Edge());
-    if (!oc.BRepLib.BuildCurves3d_1(edge, 1e-9, continuity, 14, 0)) throw new Error('曲げ部分の境界をソリッドへ結び付けられませんでした。');
+    if (!oc.BRepLib.BuildCurves3d_1(edge, 1e-9, continuity, 14, 0)) throw new SolidGeometryFailure('geometry-sheetProfile-edgeBind', '曲げ部分の境界をソリッドへ結び付けられませんでした。');
     maker.Add_1(edge);
   }
-  if (!maker.IsDone()) throw new Error('曲げ部分の輪郭がつながっていません。');
+  if (!maker.IsDone()) throw new SolidGeometryFailure('geometry-sheetProfile-openWire', '曲げ部分の輪郭がつながっていません。');
   const wire = keep(maker.Wire());
-  if (!wire.Closed_1()) throw new Error('曲げ部分の輪郭が閉じていません。');
+  if (!wire.Closed_1()) throw new SolidGeometryFailure('geometry-sheetProfile-notClosed', '曲げ部分の輪郭が閉じていません。');
   if (direction > 0) wire.Reverse();
   return wire;
 }
@@ -43,7 +44,7 @@ export function makeSheetMetalCurvedPanel(oc: OpenCascadeInstance, input: SheetM
   const { radius: r, thickness: t, neutralRadius: neutral, angle, frame } = input;
   if (![r, t, neutral, angle, r + t].every(Number.isFinite) || Math.min(r, t) <= 1e-7
     || neutral < r || neutral > r + t / 2 || withinMagnitude(angle, 1e-10) || magnitudeAtLeast(angle, 180))
-    throw new Error('曲げ部分の板厚・内半径・中立面と角度を確認してください。');
+    throw new SolidGeometryFailure('geometry-sheetProfile-bendParameters', '曲げ部分の板厚・内半径・中立面と角度を確認してください。');
   validateSheetMetalBendFrame(frame);
   const { keep, release } = createAllocations();
   try {
@@ -52,7 +53,7 @@ export function makeSheetMetalCurvedPanel(oc: OpenCascadeInstance, input: SheetM
     const bounds = keep(boundingBoxOf(oc, flat.shape)), range = boundingBoxRange(bounds.box);
     const length = neutral * Math.abs(angle) * Math.PI / 180;
     if (range.min[1] < -1e-6 || range.max[1] > length + 1e-6 || exceedsMagnitude(range.min[2], 1e-6))
-      throw new Error('曲げ部分の輪郭が接線の間からはみ出しています。');
+      throw new SolidGeometryFailure('geometry-sheetProfile-outsideTangents', '曲げ部分の輪郭が接線の間からはみ出しています。');
     const rectilinear = tryRectilinearBend(oc, input, measureVolume(oc, flat.shape));
     if (rectilinear !== null) {
       keep(rectilinear);
@@ -68,18 +69,18 @@ export function makeSheetMetalCurvedPanel(oc: OpenCascadeInstance, input: SheetM
     const outer = curvedWire(oc, input.outer, surface, neutral, direction, keep);
     const faceMaker = keep(new oc.BRepBuilderAPI_MakeFace_21(surface, outer, true));
     for (const hole of input.holes) faceMaker.Add(curvedWire(oc, hole, surface, neutral, direction, keep));
-    if (!faceMaker.IsDone()) throw new Error('曲げ部分の面を作れませんでした。');
+    if (!faceMaker.IsDone()) throw new SolidGeometryFailure('geometry-sheetProfile-faceBuild', '曲げ部分の面を作れませんでした。');
     const face = keep(faceMaker.Face());
-    if (!isValidShape(oc, face)) throw new Error('曲げ部分の外周と穴が交差しています。');
+    if (!isValidShape(oc, face)) throw new SolidGeometryFailure('geometry-sheetProfile-intersectingLoops', '曲げ部分の外周と穴が交差しています。');
     const thick = keep(new oc.BRepOffsetAPI_MakeThickSolid());
     thick.MakeThickSolidBySimple(face, t);
-    if (!thick.IsDone()) throw new Error('曲げ部分へ一定の板厚を付けられませんでした。');
+    if (!thick.IsDone()) throw new SolidGeometryFailure('geometry-sheetProfile-thicken', '曲げ部分へ一定の板厚を付けられませんでした。');
     const shape = keep(thick.Shape());
-    if (!hasSolid(oc, shape) || !isValidShape(oc, shape)) throw new Error('穴や外周を含む曲げが有効なソリッドになりませんでした。');
+    if (!hasSolid(oc, shape) || !isValidShape(oc, shape)) throw new SolidGeometryFailure('geometry-sheetProfile-notSolid', '穴や外周を含む曲げが有効なソリッドになりませんでした。');
     // Simpleの生成殻は内向きになる。新しく所有した結果だけを外向きへ揃える。
     const volume = measureVolume(oc, shape);
-    if (!Number.isFinite(volume) || withinMagnitude(volume, 1e-9)) throw new Error('曲げ部分の厚みが失われました。');
+    if (!Number.isFinite(volume) || withinMagnitude(volume, 1e-9)) throw new SolidGeometryFailure('geometry-sheetProfile-lostVolume', '曲げ部分の厚みが失われました。');
     if (volume < 0) shape.Reverse();
     return { shape, delete: release };
-  } catch (error) { release(); throw error; }
+  } catch (error) { return releaseGeometryOnError(release, error); }
 }

@@ -2,6 +2,7 @@ import type { OpenCascadeInstance } from 'opencascade.js/dist/opencascade.full.j
 
 import type { Vec3Tuple } from '../types.js';
 import type { OcctEdgeHandle } from './makeSketchEdges.js';
+import { releaseGeometryOnError, SolidGeometryFailure } from './solidGeometryFailure.js';
 import { createAllocations } from './allocations.js';
 
 /**
@@ -55,15 +56,13 @@ export interface EllipseSpec {
  */
 export function makeEllipseEdge(oc: OpenCascadeInstance, spec: EllipseSpec): OcctEdgeHandle {
   if (!(spec.majorRadius > 0)) {
-    throw new Error(`楕円の長軸の半径は正の数である必要があります: ${String(spec.majorRadius)}`);
+    throw new SolidGeometryFailure('geometry-ellipse-majorRadius', `楕円の長軸の半径は正の数である必要があります: ${String(spec.majorRadius)}`, { major: String(spec.majorRadius) });
   }
   if (!(spec.minorRadius > 0)) {
-    throw new Error(`楕円の短軸の半径は正の数である必要があります: ${String(spec.minorRadius)}`);
+    throw new SolidGeometryFailure('geometry-ellipse-minorRadius', `楕円の短軸の半径は正の数である必要があります: ${String(spec.minorRadius)}`, { minor: String(spec.minorRadius) });
   }
   if (spec.majorRadius < spec.minorRadius) {
-    throw new Error(
-      `長軸の半径は短軸の半径より大きくしてください(長軸: ${String(spec.majorRadius)}、短軸: ${String(spec.minorRadius)})。`,
-    );
+    throw new SolidGeometryFailure('geometry-ellipse-radiiOrder', `長軸の半径は短軸の半径より大きくしてください(長軸: ${String(spec.majorRadius)}、短軸: ${String(spec.minorRadius)})。`, { major: String(spec.majorRadius), minor: String(spec.minorRadius) });
   }
 
   const owned = createAllocations();
@@ -78,14 +77,13 @@ export function makeEllipseEdge(oc: OpenCascadeInstance, spec: EllipseSpec): Occ
       ? new oc.BRepBuilderAPI_MakeEdge_13(elips, Math.min(spec.startAngle, spec.endAngle), Math.max(spec.startAngle, spec.endAngle))
       : new oc.BRepBuilderAPI_MakeEdge_12(elips));
     if (!maker.IsDone()) {
-      throw new Error('楕円の稜線を作れませんでした。半径か角度を確かめてください。');
+      throw new SolidGeometryFailure('geometry-ellipse-edgeBuild', '楕円の稜線を作れませんでした。半径か角度を確かめてください。');
     }
     // Edge and all construction wrappers stay owned until the returned handle is released.
     const edge = keep(maker.Edge());
     if (spec.startAngle !== undefined && spec.endAngle !== undefined && spec.endAngle < spec.startAngle) edge.Reverse();
     return { edge, delete: release };
   } catch (error) {
-    release();
-    throw error;
+    return releaseGeometryOnError(release, error);
   }
 }

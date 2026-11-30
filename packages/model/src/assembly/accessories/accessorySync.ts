@@ -15,12 +15,14 @@ import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '../catalog/regis
 import { createCatalogItemSource } from '../catalog/source.js';
 import type { CatalogFamily, CatalogItemRow } from '../catalog/types.js';
 import { composePlacement, quaternionFromAxisAngle, type RigidPlacement } from '../placementMath.js';
-import type { AssemblyComponent, AssemblyDocument } from '../types.js';
+import type { AssemblyComponent, AssemblyDocument, ComponentSource } from '../types.js';
 import { withinMagnitude } from '../../numericTolerance.js';
+import { accessoryHostOf } from './accessoryHost.js';
 import type { AccessoryRole, AccessorySetId, AccessorySetRecord } from './accessoryRecord.js';
 import { accessoryCandidates, type AccessoryCandidate, type AccessoryRefusal } from './accessorySets.js';
 import { planBearingRings, type BearingRingRefusal, type BearingRingSetId } from './bearingRingSet.js';
 import { planBoltAccessories, type BoltAccessoryRefusal } from './boltAccessorySet.js';
+import { savedFrameCapCandidate } from './frameEndCaps.js';
 import { planPipeEndFittings } from './pipeEndFittings.js';
 
 const FAMILY_KEY = 'family', ITEM_KEY = 'item';
@@ -129,16 +131,20 @@ function syncPipeEndRecord(document: AssemblyDocument, record: AccessorySetRecor
  * 付け直しの表(G2 の段 1。組の定義の表 accessorySetDefinitions.ts と対。組を足す時は両方に 1 行ずつ足す)。
  * 計算は段 1 の前のまま(端のキャップ・ボルトの組・軸受の止め輪の付け直し)。段 2 で鋼管の端の継手を足した。
  */
-const SYNC_BY_SET: Readonly<Record<AccessorySetId, (document: AssemblyDocument, record: AccessorySetRecord, registry: CatalogRegistry) => RecordSync>> = {
-  'frame-end-caps': (document, record, registry) => syncRecord(document, record, registry),
+type AccessorySyncer = (document: AssemblyDocument, record: AccessorySetRecord, registry: CatalogRegistry,
+  previous?: AssemblyDocument) => RecordSync;
+
+const SYNC_BY_SET: Readonly<Record<AccessorySetId, AccessorySyncer>> = {
+  'frame-end-caps': syncRecord,
   'bolt-washer-nut': (document, record) => syncBoltRecord(document, record),
   'bearing-shaft-rings': (document, record, registry) => syncBearingRecord(document, record, 'bearing-shaft-rings', registry),
   'bearing-bore-rings': (document, record, registry) => syncBearingRecord(document, record, 'bearing-bore-rings', registry),
   'pipe-end-fittings': (document, record, registry) => syncPipeEndRecord(document, record, registry),
 };
 
-function syncAnyRecord(document: AssemblyDocument, record: AccessorySetRecord, registry: CatalogRegistry): RecordSync {
-  return SYNC_BY_SET[record.setId](document, record, registry);
+function syncAnyRecord(document: AssemblyDocument, record: AccessorySetRecord, registry: CatalogRegistry,
+  previous?: AssemblyDocument): RecordSync {
+  return SYNC_BY_SET[record.setId](document, record, registry, previous);
 }
 
 function rigidOf(component: AssemblyComponent): RigidPlacement {
@@ -146,14 +152,45 @@ function rigidOf(component: AssemblyComponent): RigidPlacement {
   return { position: [x.value, y.value, z.value], rotation: component.placement.rotation };
 }
 
+function sameSavedCatalogRow(left: ComponentSource | undefined, right: ComponentSource | undefined): boolean {
+  return left?.kind === 'standardPart' && right?.kind === 'standardPart'
+    && left.catalog === 'catalogItem' && right.catalog === 'catalogItem'
+    && left.options[FAMILY_KEY] !== undefined && left.options[ITEM_KEY] !== undefined
+    && left.options[FAMILY_KEY] === right.options[FAMILY_KEY] && left.options[ITEM_KEY] === right.options[ITEM_KEY];
+}
+
+/** Keep a cap from the previous document while editing the same host profile and attachment. */
+function retainedFrameCap(document: AssemblyDocument, record: AccessorySetRecord, host: AssemblyComponent, registry: CatalogRegistry,
+  previous: AssemblyDocument | undefined): AccessoryCandidate | undefined {
+  const earlier = previous?.accessorySets?.find((item) => item.id === record.id);
+  if (earlier?.setId !== 'frame-end-caps' || earlier.hostComponentId !== host.id || earlier.choices.itemKey !== record.choices.itemKey) return undefined;
+  const previousHost = previous?.components.find((component) => component.id === host.id);
+  const beforeHost = previousHost?.source;
+  const afterHost = host.source;
+  if (!sameSavedCatalogRow(beforeHost, afterHost) || beforeHost?.kind !== 'standardPart' || afterHost.kind !== 'standardPart') return undefined;
+  const optionKeys = new Set([...Object.keys(beforeHost.options), ...Object.keys(afterHost.options)]);
+  if ([...optionKeys].some((key) => key !== 'length' && beforeHost.options[key] !== afterHost.options[key])) return undefined;
+  const sameCaps = record.accessories.length > 0 && record.accessories.every(({ componentId, role }) => {
+    if (!earlier.accessories.some((item) => item.componentId === componentId && item.role === role)) return false;
+    const before = previous?.components.find((component) => component.id === componentId)?.source;
+    const after = document.components.find((component) => component.id === componentId)?.source;
+    return sameSavedCatalogRow(before, after) && after?.kind === 'standardPart' && after.options[ITEM_KEY] === record.choices.itemKey;
+  });
+  if (!sameCaps) return undefined;
+  const resolved = accessoryHostOf(host.source, registry);
+  return resolved?.kind === 'catalogItem' ? savedFrameCapCandidate(resolved, registry, record.choices.itemKey) : undefined;
+}
+
 /** 記録 1 つの付け直し(フレームの端のキャップ。付属の部品の新しい形と置き方)。 */
-function syncRecord(document: AssemblyDocument, record: AccessorySetRecord, registry: CatalogRegistry): RecordSync {
+function syncRecord(document: AssemblyDocument, record: AccessorySetRecord, registry: CatalogRegistry,
+  previous?: AssemblyDocument): RecordSync {
   const host = document.components.find((component) => component.id === record.hostComponentId);
+  if (host === undefined) return { ok: false, reason: 'noHost' };
   const candidates = accessoryCandidates(document, record.hostComponentId, record.setId, registry);
-  if (host === undefined || !candidates.ok) return { ok: false, reason: candidates.ok ? 'noHost' : candidates.reason };
-  const kept = candidates.value.find((item) => item.itemKey === record.choices.itemKey);
-  const candidate: AccessoryCandidate | undefined = kept ?? (candidates.value.length === 1 ? candidates.value[0] : undefined);
-  if (candidate === undefined) return { ok: false, reason: 'ambiguousCap' };
+  const kept = candidates.ok ? candidates.value.find((item) => item.itemKey === record.choices.itemKey) : undefined;
+  const existing = kept ?? retainedFrameCap(document, record, host, registry, previous);
+  const candidate = existing ?? (candidates.ok && candidates.value.length === 1 ? candidates.value[0] : undefined);
+  if (candidate === undefined) return { ok: false, reason: candidates.ok ? 'ambiguousCap' : candidates.reason };
   const source = host.source;
   const family = source.kind === 'standardPart' ? registry.loaded(source.options[FAMILY_KEY] ?? '') : undefined;
   const row = family?.rows.find((item) => item.key === (source.kind === 'standardPart' ? source.options[ITEM_KEY] : ''));
@@ -194,12 +231,13 @@ function samePlacement(left: RigidPlacement, right: RigidPlacement): boolean {
  * 全部の記録の付属を、本体の今の形へ置き直す(フレームの端のキャップは端へ、ボルトの座金とナットは軸に沿って。A4)。何も変わらない時は同じ文書を返す。
  * 1 つでも付け直せなければ何も変えずに理由と記録の id を返す(店はその時、文書を付け直さずに入れる。理由は accessoryIssues が接合チェックに出す)。
  */
-export function syncAccessorySets(document: AssemblyDocument, registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): SyncResult {
+export function syncAccessorySets(document: AssemblyDocument, registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY,
+  previous?: AssemblyDocument): SyncResult {
   const records = document.accessorySets ?? [];
   const changed = new Map<string, AssemblyComponent>();
   const nextRecords: AccessorySetRecord[] = [];
   for (const record of records) {
-    const synced = syncAnyRecord(document, record, registry);
+    const synced = syncAnyRecord(document, record, registry, previous);
     if (!synced.ok) return { ok: false, reason: synced.reason, recordId: record.id };
     for (const [id, component] of synced.components) changed.set(id, component);
     nextRecords.push(synced.record);

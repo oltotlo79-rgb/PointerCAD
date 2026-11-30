@@ -76,6 +76,17 @@ describe('一筆書きの押下の当たり', () => {
     const pointer = [10, 90] as const;
     expect(frameStrokeHitAt({ ...viewport, midpointSnap: snap }, scene, pointer, STROKE, 6, grid))
       .toEqual({ kind: 'midpoint', point: [10, 90, 50] });
+    const sideView = { ...scene, worldToScreen: (point: Vec3): readonly [number, number] => [point[0], point[2]] };
+    expect(frameStrokeHitAt({ ...viewport, midpointSnap: snap }, sideView, [10, 124], STROKE, 6))
+      .toEqual({ kind: 'midpoint', division: '1/4', point: [10, 90, 125] });
+    expect(frameStrokeHitAt({ ...viewport, midpointSnap: snap }, sideView, [10, 101], STROKE, 6))
+      .toEqual({ kind: 'midpoint', division: '1/3', point: [10, 90, 100] });
+    expect(frameStrokeHitAt({ ...viewport, midpointSnap: snap }, sideView, [10, -24], STROKE, 6))
+      .toEqual({ kind: 'midpoint', division: '3/4', point: [10, 90, -25] });
+    expect(frameStrokeHitAt({ ...viewport, midpointSnap: snap }, sideView, [10, -1], STROKE, 6))
+      .toEqual({ kind: 'midpoint', division: '2/3', point: [10, 90, 0] });
+    expect(frameStrokeHitAt(viewport, sideView, [10, 125], STROKE, null))
+      .toEqual({ kind: 'level', point: [10, 125, 40] });
     const withVertex = { ...viewport, bodies: new Map([['steel', [plate([[25, 25, 10]])]]]) };
     expect(frameStrokeHitAt({ ...withVertex, midpointSnap: snap }, scene, pointer, STROKE, 6, grid))
       .toEqual({ kind: 'vertex', point: [10, 90, 190] });

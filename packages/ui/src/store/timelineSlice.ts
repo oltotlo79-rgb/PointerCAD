@@ -1,3 +1,4 @@
+import { failureMessage } from '../i18n/failureMessage.js';
 /**
  * つまみのスライス(FR-507。どこまでの段を見せるか、その知らせと断りの理由)。
  * 分け方の約束は `viewSlice.ts` の冒頭にある。
@@ -96,7 +97,7 @@ export const createTimelineSlice: StateCreator<
       // 断りは文書を変えずに理由だけ置く(FR-504、NFR-RE-1)。壊れる側の行に印が出る。
       set({
         timelineRefusal: {
-          message: outcome.reason,
+          message: outcome.text === undefined ? outcome.reason : failureMessage(outcome.text),
           blockingFeatureId: outcome.blockingFeatureId,
         },
       });

@@ -1,3 +1,4 @@
+import { pcadWriteInputError } from '../writeDiagnostic.js';
 import { FEATURE_NOTE_MAX_LENGTH, featureNoteTargetKey, type FeatureNote, type FeatureNoteTarget } from '@pointercad/model';
 import { checkRecord, fieldProblem, indexPath, joinPath, readLiteral, readString, type Checked } from '../guards.js';
 
@@ -37,6 +38,6 @@ export function readFeatureNotes(value: unknown, path: string): Checked<readonly
 
 export function serializeFeatureNotes(notes: readonly FeatureNote[]): readonly FeatureNote[] {
   const checked = readFeatureNotes(notes, 'featureNotes');
-  if (!checked.ok) throw new RangeError('設計メモの内容を保存できません。');
+  if (!checked.ok) throw pcadWriteInputError('featureNotes', new RangeError('設計メモの内容を保存できません。'));
   return checked.value;
 }

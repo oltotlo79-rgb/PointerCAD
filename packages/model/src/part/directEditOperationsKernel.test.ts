@@ -160,7 +160,11 @@ describe('model → plan → worker → native direct edits', () => {
           fingerprint: { kind: 'face', surfaceKind: 'sphere', area: 99, position: [1e6, 1e6, 1e6], axis: null, radius: 1 } } };
         const document = appendSolid(seed.part, feature), snapshot = JSON.stringify(document);
         const result = await recomputePart(document, bridge);
-        expect(result.errors.some(error => error.featureId === 'edit' && (plainTextValue(error.text) ?? '').length > 0)).toBe(true);
+        // The saved face/hinge refusals are keyed texts (resolvePart directEditPlanWithText); the kernel refusals stay plain.
+        const keyed = scenario === 'other-face' ? 'directEditError.savedFace'
+          : scenario === 'other-hinge' ? 'directEditError.savedHinge' : null;
+        expect(result.errors.some(error => error.featureId === 'edit' && (keyed === null
+          ? (plainTextValue(error.text) ?? '').length > 0 : error.text.key === keyed))).toBe(true);
         expect(result.bodies).toEqual(before.bodies);
         expect(cache.size).toBe(size);
         expect(cache.get(sourceStep.key)).toBe(borrowed);

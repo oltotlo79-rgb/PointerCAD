@@ -3,7 +3,7 @@ import { curveEnd, curveStart } from '../sketch/intersectionMath.js';
 import type { ResolvedCurve } from '../sketch/types.js';
 import { crossVec3, dotVec3, subVec3, type Vec3 } from '../sketch/vec3.js';
 import type { SheetClippedLoop } from './sheetCurveLoops.js';
-import type { SheetGeometryResult, SheetPanelGeometry } from './panelGeometry.js';
+import { sheetGeometryFailure, type SheetGeometryResult, type SheetPanelGeometry } from './panelGeometry.js';
 import { splitSheetCurveAtPlane, type SheetCurvePiece } from './splitCurveAtPlane.js';
 
 /** 境界上でない点の巻数。接するだけの根や水平辺を二重計数しない。 */
@@ -33,7 +33,7 @@ export function groupClippedPanels(loops: readonly SheetClippedLoop[], normal: V
       const result = sheetLoopContains(outer.curves, point, ray, cutNormal); if (!result.ok) return result;
       if (result.value) matches.push(i);
     }
-    if (matches.length !== 1) return { ok: false, message: '分割後の穴の所属先が決まりません。外周との接触や重なりを確認してください。' };
+    if (matches.length !== 1) return sheetGeometryFailure('sheetMetal.reliefHoleOwner', '分割後の穴の所属先が決まりません。外周との接触や重なりを確認してください。');
     holes[matches[0]].push(hole.curves);
   }
   return { ok: true, value: outers.map((loop, i) => ({ id: JSON.stringify(['sheet-region', id, i]), normal, outer: loop.curves, holes: holes[i] })) };

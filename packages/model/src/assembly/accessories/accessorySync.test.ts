@@ -12,17 +12,17 @@ import { applyAccessorySet } from './accessorySets.js';
 import { accessoryIdsOf, accessoryIssues, mergeAccessorySets, splitAccessorySets, syncAccessorySets } from './accessorySync.js';
 
 const registry = PRODUCT_CATALOG_REGISTRY;
-beforeAll(async () => { await registry.ensure(['t-slot-frame-s6', 't-slot-frame-cap']); });
+beforeAll(async () => { await registry.ensure(['t-slot-frame-s6', 't-slot-frame-s10', 't-slot-frame-cap']); });
 
 /** 溝幅 6 の 20×20 を 1000 で置き、全長・両端のキャップを付けた文書(本体 994・キャップ 0〜3 と 997〜1000)。 */
-function capped(): { readonly document: AssemblyDocument; readonly hostId: string; readonly capIds: readonly string[] } {
-  const family = registry.loaded('t-slot-frame-s6');
-  const row = family?.rows.find((candidate) => candidate.key === 's6-20x20');
+function capped(familyId = 't-slot-frame-s6', itemKey = 's6-20x20', capKey = itemKey): { readonly document: AssemblyDocument; readonly hostId: string; readonly capIds: readonly string[] } {
+  const family = registry.loaded(familyId);
+  const row = family?.rows.find((candidate) => candidate.key === itemKey);
   if (family === undefined || row === undefined) throw new Error('frame family not loaded');
   const empty = createAssemblyDocument('accessory-sync');
   const host = createComponentFor(empty, createCatalogItemSource(family, row, { length: '1000' }), { partName: 'host',
     placement: { position: [expressionValueFromNumber(0), expressionValueFromNumber(0), expressionValueFromNumber(0)], rotation: [0, 0, 0, 1] } });
-  const applied = applyAccessorySet(addComponent(empty, host), host.id, 'frame-end-caps', { ends: 'both', endReference: 'overall', itemKey: 's6-20x20' }, registry);
+  const applied = applyAccessorySet(addComponent(empty, host), host.id, 'frame-end-caps', { ends: 'both', endReference: 'overall', itemKey: capKey }, registry);
   if (!applied.ok) throw new Error(applied.reason);
   return { document: applied.value.document, hostId: host.id, capIds: applied.value.componentIds };
 }
@@ -57,6 +57,40 @@ describe('付属の組の後の編集', () => {
     expect(longer.ok && zOf(longer.document)).toEqual([3, 0, 1503]);
     const wider = syncAccessorySets(withEntries(document, planMemberBulkEdit(document, [hostId], { itemKey: 's6-40x40' }, registry)), registry);
     expect(wider.ok && wider.document.accessorySets?.[0]?.choices.itemKey).toBe('s6-40x40');
+  });
+
+  it.each([
+    ['s10-90x90', 's10-90x90-htype', 's10-90x90', 's10-90x90-m12'],
+    ['s10-80x80-htype', 's10-80x80-blr-light', 's10-80x80-22.1g', 's10-80x80-17.4g'],
+  ])('preserves an old cap on saved host %s and requires exact fitting after replacement', (hostKey, replacement, capKey, oldKey) => {
+    const { document, hostId, capIds } = capped('t-slot-frame-s10', hostKey, capKey);
+    const caps = registry.loaded('t-slot-frame-cap');
+    const oldRow = caps?.rows.find((row) => row.key === oldKey);
+    if (caps === undefined || oldRow === undefined) throw new Error('saved cap not loaded');
+    const oldSource = createCatalogItemSource(caps, oldRow, {});
+    const saved: AssemblyDocument = {
+      ...document,
+      components: document.components.map((component) => capIds.includes(component.id) ? { ...component, source: oldSource } : component),
+      accessorySets: document.accessorySets?.map((record) => ({ ...record, choices: { ...record.choices, itemKey: oldKey } })) ?? [],
+    };
+    expect(syncAccessorySets(saved, registry, saved)).toEqual({ ok: true, document: saved });
+    const edited = withEntries(saved, planMemberBulkEdit(saved, [hostId], { length: '1200' }, registry));
+    const resized = syncAccessorySets(edited, registry, saved);
+    if (!resized.ok) throw new Error(resized.reason);
+    expect(resized.document.components.map((component) => component.id)).toEqual([hostId, ...capIds]);
+    expect(resized.document.components.slice(1).map((component) => component.source)).toEqual([oldSource, oldSource]);
+    expect(zOf(resized.document)).toEqual([3, 0, 1203]);
+    expect(resized.document.accessorySets).toEqual(saved.accessorySets);
+
+    const replaced = withEntries(saved, planMemberBulkEdit(saved, [hostId], { itemKey: replacement }, registry));
+    const synced = syncAccessorySets(replaced, registry, saved);
+    if (!synced.ok) throw new Error(synced.reason);
+    expect(synced.document.components.map((component) => component.id)).toEqual([hostId, ...capIds]);
+    expect(synced.document.accessorySets?.[0]?.choices.itemKey).toBe(capKey);
+    expect(synced.document.components.slice(1).map((component) => component.source)).toEqual(document.components.slice(1).map((component) => component.source));
+    const deleted = removeComponent(resized.document, hostId);
+    expect(syncAccessorySets(deleted, registry, resized.document)).toEqual({ ok: true, document: deleted });
+    expect([deleted.components, deleted.accessorySets]).toEqual([[], []]);
   });
 
   it('分けると終点のキャップは後ろの部材の記録へ移り、まとめると記録は 1 つに戻り、接する端にキャップがあればまとめない', () => {

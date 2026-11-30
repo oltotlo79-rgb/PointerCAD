@@ -675,8 +675,8 @@ describe('部品の再計算(要件§6.3)', () => {
     expect(generations).toEqual([7, 7]);
     expect(result.cancelled).toBe(false);
     expect(result.bodies).toEqual([]);
-    expect(result.errors.filter((error) => error.featureId === 'extrude-1').map((error) => [error.code, plainTextValue(error.text)])).toEqual([['kernelFailed',
-      'ソリッドを作れませんでした: 形の計算の機能を読み込めませんでした: TypeError: fetch failed(読み込みを1回やり直しました)']]);
+    expect(result.errors.filter((error) => error.featureId === 'extrude-1').map(({ code, text }) => [code, text])).toEqual([['kernelFailed',
+      { key: 'partError.solidInvocation.occtLoad', parameters: { reason: '形の計算の機能を読み込めませんでした: TypeError: fetch failed', retried: { key: 'partError.solidInvocation.occtRetried', parameters: {} } } }]]);
   });
 
   it('OCCT の読み込みの失敗でも取消の後なら頼み直さない', async () => {
@@ -2399,7 +2399,7 @@ describe('部品を通した投影・交差の解決(FR-325、タスク25)', () 
 
     const failure = result.errors.find((error) => error.featureId === 'pj1');
     expect(failure?.code).toBe('kernelFailed');
-    expect(plainTextValue(failure?.text)).toContain('投影・交差を作れませんでした');
+    expect(failure?.text).toEqual({ key: 'partError.projectionFailedWithReason', parameters: { reason: '投影できる辺がありません。' } });
     // もとの立体は返っている(止めずに警告する)。
     expect(result.bodies.map((body) => body.featureId)).toEqual(['extrude-1']);
   });
@@ -2434,7 +2434,7 @@ describe('部品を通した投影・交差の解決(FR-325、タスク25)', () 
     );
 
     const failure = result.errors.find((error) => error.featureId === 'pj1');
-    expect(plainTextValue(failure?.text)).toContain('worker が応答しません');
+    expect(failure?.text).toEqual({ key: 'partError.projectionFailedWithReason', parameters: { reason: 'worker が応答しません' } });
   });
 
   it('計算済みの投影を覚え書きで渡すと、2 回目はカーネルへ頼まない(NFR-PF-2)', async () => {

@@ -33,8 +33,8 @@ function endedDragDrives(state: AppState): Pick<AppState, 'assemblyOccurrenceDri
 }
 
 /** 付属の組の記録のある文書の付属を、本体の今の端へ付け直した文書(A3。付け直せない時は元のまま。理由は接合チェックが出す)。 */
-function withSyncedAccessories(document: AssemblyDocument): AssemblyDocument {
-  const synced = syncAccessorySets(document);
+function withSyncedAccessories(document: AssemblyDocument, previous: AssemblyDocument | null): AssemblyDocument {
+  const synced = syncAccessorySets(document, undefined, previous ?? undefined);
   return synced.ok ? synced.document : document;
 }
 
@@ -110,7 +110,7 @@ export function createAssemblyDocumentActions(
     applyAssembly: (assembly, library = get().assemblyLibrary, adopt) => {
       // An edit that breaks a saved cross-level gear or cam keeps the file readable: the repaired document is committed
       // instead (one Undo step), and what was suspended or removed is reported.
-      const repaired = get().pruneAssemblyCrossLevelCouplings(withSyncedAccessories(assembly), library.assemblies ?? new Map());
+      const repaired = get().pruneAssemblyCrossLevelCouplings(withSyncedAccessories(assembly, get().assembly), library.assemblies ?? new Map());
       if (repaired.document !== assembly) {
         get().applyAssembly(repaired.document, library, adopt);
         set({ assemblyCrossLevelGearRepairs: repaired.repairs });

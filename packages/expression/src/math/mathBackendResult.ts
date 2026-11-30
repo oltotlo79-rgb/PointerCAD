@@ -114,7 +114,7 @@ export function mathBackendEvaluation(exact:unknown,numeric:unknown,source:MathN
     validateMathDecimal(decimal);
     const coordinate=Number(decimal);
     if(!Number.isFinite(coordinate)||(coordinate===0&&/[1-9]/u.test(decimal.split(/[eE]/u)[0]??''))) {
-      return {status:'invalid',reason:'non-finite',detail:'数値が作図に使用できる範囲を超えています。'};
+      return {status:'invalid',reason:'non-finite',detail:'数値が作図に使用できる範囲を超えています。',diagnostic:{key:'math.error.backend.coordinateRange',parameters:{}}};
     }
     let exactNode:MathNode|null=null;
     try{exactNode=decodeMathBackendNode(exact,operations,symbols);}
@@ -122,7 +122,7 @@ export function mathBackendEvaluation(exact:unknown,numeric:unknown,source:MathN
     return {status:'value',kind:'real',exact:exactNode,decimal,coordinate,approximation:exactNode===null?{absoluteError:null}:null};
   }
   if(typeof numeric==='number'&&!Number.isFinite(numeric)||['NaN','ComplexInfinity','PositiveInfinity','NegativeInfinity'].includes(String(numeric))) {
-    return {status:'invalid',reason:'non-finite',detail:'有限の数値を求められません。'};
+    return {status:'invalid',reason:'non-finite',detail:'有限の数値を求められません。',diagnostic:{key:'math.error.backend.finiteResult',parameters:{}}};
   }
   let expression:MathNode;
   try{expression=decodeMathBackendNode(numeric,operations,symbols);}
@@ -144,7 +144,7 @@ export function mathBackendEvaluation(exact:unknown,numeric:unknown,source:MathN
     if(operation==='matrix')return {status:'value',kind:'matrix',expression};
     if(operation==='list') {
       const shape=numericalShape(expression);
-      if(shape===null)return {status:'invalid',reason:'dimension',detail:'ベクトルや配列は各方向の成分数と数値の型を揃えてください。'};
+      if(shape===null)return {status:'invalid',reason:'dimension',detail:'ベクトルや配列は各方向の成分数と数値の型を揃えてください。',diagnostic:{key:'math.error.backend.rectangularArray',parameters:{}}};
       return {status:'value',kind:shape.length===1?'vector':shape.length===2?'matrix':'tensor',expression};
     }
   }

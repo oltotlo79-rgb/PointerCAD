@@ -663,5 +663,11 @@
   "settings.camera.cancelGuide": "保存していない変更を捨て、保存済みの割当に戻します。",
   "settings.camera.defaultsGuide": "PointerCADの既定の割当を入力します。適用するまで保存されません。",
   "settings.camera.presetGuide": "雛形「{preset}」の割当を入力します。感度と反転はそのままで、適用するまで保存されません。",
-  "settings.camera.hint": "修飾キーはチェックした組合せだけに一致します。選択に足す・外すキーは「マウスのボタン」で選べます。旧版の平行移動3種類は、右とShift＋中の2種類へ移行します。Alt＋Shift＋左を使う場合は平行移動の一方を置き換えてください。ホイールの既定は修飾なしとCtrlの2種類です。右クリックのメニューは短く押して離すと開きます。ホイール・2本指スクロールは回転と平行移動にも割り当てられ、ページを送る向きに動きます。"
+  "settings.camera.hint": "修飾キーはチェックした組合せだけに一致します。選択に足す・外すキーは「マウスのボタン」で選べます。旧版の平行移動3種類は、右とShift＋中の2種類へ移行します。Alt＋Shift＋左を使う場合は平行移動の一方を置き換えてください。ホイールの既定は修飾なしとCtrlの2種類です。右クリックのメニューは短く押して離すと開きます。ホイール・2本指スクロールは回転と平行移動にも割り当てられ、ページを送る向きに動きます。",
+  "featureTree.historyRefusal.missingItem": "動かすものが履歴の中にありません。",
+  "featureTree.historyRefusal.outsideHistory": "{name}を置こうとした位置が履歴の外です。",
+  "featureTree.historyRefusal.dependency": "{dependent}は{dependency}を使っているので、{dependency}より後ろでなければなりません。",
+  "featureTree.historyRefusal.referenceIntoSolids": "{name}は基準ジオメトリなので、ソリッドの間へは動かせません。",
+  "featureTree.historyRefusal.solidIntoReferences": "{name}はソリッドなので、基準ジオメトリの間へは動かせません。",
+  "measureError.volumeAccuracy": "ソリッドの体積を必要な精度で計算できませんでした。"
 }

@@ -154,5 +154,6 @@
   "mathGeometry.error.outsideCoefficient": "図形の測定値は係数の式の中でだけ使えます: {label}",
   "mathGeometry.error.cycle": "係数「{coefficient}」は図形の測定値「{definition}」を使っていますが、その測る形「{shape}」が「{coefficient}」を使って作られているため循環しています。",
   "mathGeometry.error.order": "「{feature}」は、後ろにある「{target}」を測った値（図形の測定値「{definition}」）を係数「{coefficient}」から使っています。「{target}」より後ろへ移してください。",
-  "mathGeometry.error.tooDeep": "図形の測定値を使う係数の連なりが上限（{limit}段）を超えています。"
+  "mathGeometry.error.tooDeep": "図形の測定値を使う係数の連なりが上限（{limit}段）を超えています。",
+  "mathGeometry.error.measurementUnavailable": "図形を測定できませんでした。"
 }

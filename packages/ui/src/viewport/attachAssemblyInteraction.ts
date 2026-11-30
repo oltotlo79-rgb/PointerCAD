@@ -256,8 +256,7 @@ function assemblyPlacementHitAt(state: MateInputState, scene: AssemblyPickScene,
   const snapCurrentGeometry = state.snapEnabled && assemblyView.sourceDocument === assembly
     && scene.assemblyDisplayInvalidated?.() !== true;
   const snapVertex = snapCurrentGeometry && state.snapKinds.includes('endpoint');
-  const snapMidpoint = snapCurrentGeometry && state.frameStroke?.active === true && stroke === state.frameStroke
-    && state.snapKinds.includes('midpoint');
+  const snapMidpoint = snapCurrentGeometry && state.snapKinds.includes('midpoint');
   return frameStrokeHitAt({ components: assembly.components, placements: assemblyView.resolved.placements,
     partKeys: assemblyView.resolved.partKeys, bodies: assemblyView.bodies,
     ...(snapMidpoint ? { midpointSnap: { document: assembly, radiusPixels: pointSnapRadiusPixels(state.displaySettings) } } : {}) },
@@ -273,7 +272,8 @@ function placementSnapIndicator(state: MateInputState, scene: AssemblyPickScene,
   if (hit === null || hit.kind === 'level') return null;
   const point = stroke === null ? hit.point : nextFrameStrokePoint(stroke, hit, stroke.up, lockAxis);
   const screen = scene.worldToScreen(point);
-  return screen === null ? null : { screen, kind: hit.kind === 'vertex' ? 'endpoint' : hit.kind, elementId: null };
+  return screen === null ? null : { screen, kind: hit.kind === 'vertex' ? 'endpoint' : hit.kind, elementId: null,
+    ...(hit.kind === 'midpoint' && hit.division !== undefined ? { division: hit.division } : {}) };
 }
 
 /**

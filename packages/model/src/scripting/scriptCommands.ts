@@ -6,7 +6,7 @@ import { applyScriptSketchCommand } from './scriptSketchCommands.js';
 import { applyScriptSolidCommand } from './scriptSolidCommands.js';
 import { applyScriptParameterCommand } from './scriptParameterCommand.js';
 import { locateScriptError } from './scriptLocation.js';
-import { plainText } from '../failureText.js';
+import { FailureTextError, plainText } from '../failureText.js';
 import { scriptFailure, scriptInternalFailure, type ScriptCommand, type ScriptFailure } from './scriptTypes.js';
 import { applyScriptFunctionCommand, type CompiledScriptFunction, type ScriptFunctionCompiler } from './scriptFunctionCommands.js';
 export type ScriptCommandBatch = {
@@ -33,6 +33,8 @@ function createCommandBuilder(initial: PartDocument, commands: readonly ScriptCo
     const location = locateScriptError(command.callStack, sources);
     if (error instanceof ScriptCommandError) {
       failure = typeof error.detail === 'string' ? scriptFailure(error.detail, location) : { kind: 'command', text: error.detail, location };
+    } else if (error instanceof FailureTextError) {
+      failure = { kind: 'command', text: error.text, location };
     } else {
       failure = scriptInternalFailure(error, location);
     }

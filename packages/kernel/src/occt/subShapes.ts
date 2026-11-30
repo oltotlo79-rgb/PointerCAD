@@ -1,6 +1,7 @@
 import { exceedsMagnitude } from './tolerances.js';
 import { crossVec, dotVec as dot } from './sketchCorner.js';
 import { readNativePlanarBasis } from './planarFaceBasis.js';
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 import type {
   OpenCascadeInstance,
   gp_Circ,
@@ -490,12 +491,14 @@ export function collectSubShapes(
     }
 
     if (facePositions.length !== faceRanges.length) {
-      throw new Error(
+      throw taggedSolidGeometryError(
+        'geometry-internal',
         `面の枚数(${facePositions.length})と三角形の範囲表の長さ(${faceRanges.length})が食い違います。同じ形から tessellate と collectSubShapes を呼んでください。`,
       );
     }
     if (edgePositions.length !== edgeRanges.length) {
-      throw new Error(
+      throw taggedSolidGeometryError(
+        'geometry-internal',
         `辺の本数(${edgePositions.length})と線分の範囲表の長さ(${edgeRanges.length})が食い違います。同じ形から extractEdges と collectSubShapes を呼んでください。`,
       );
     }

@@ -68,8 +68,8 @@ export function createSheetOutputComputer(bridge: AssemblyKernelBridge, detached
           const outline = await resolveSheetFlatOutline(bridge, flat.bodyKey, flat.geometry.thickness, cancelled);
           ensureCurrent();
           if (!outline.ok) throw new SheetOutputRefusal(outline.text === undefined ? outline.message : failureMessage(outline.text));
-          const bends = sheetFlatBendLines(flat.geometry); if (!bends.ok) throw new SheetOutputRefusal(bends.message);
-          const entities = sheetFlatDxfEntities(outline.value, bends.value); if (!entities.ok) throw new SheetOutputRefusal(entities.message);
+          const bends = sheetFlatBendLines(flat.geometry); if (!bends.ok) throw new SheetOutputRefusal(bends.text === undefined ? bends.message : failureMessage(bends.text));
+          const entities = sheetFlatDxfEntities(outline.value, bends.value); if (!entities.ok) throw new SheetOutputRefusal(entities.text === undefined ? entities.message : failureMessage(entities.text));
           const written = writeDxfDocument(entities.value);
           return { fileName: `${baseName}.dxf`, kind: 'dxf', bytes: new TextEncoder().encode(written.text) };
         }

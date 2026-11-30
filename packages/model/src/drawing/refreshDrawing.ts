@@ -1,3 +1,4 @@
+import { drawingViewFailure } from './drawingViewFailure.js';
 import type { DrawingDocument, DrawingSource } from '@pointercad/drawing';
 import { resolveDrawingDimensions, type ResolvedDrawingDimension } from './dimensionTarget.js';
 import { resolveDrawingWithSource, type DrawingResolutionOptions, type DrawingResolveKernel, type DrawingSourceResolution, type ResolvedDrawing } from './resolveDrawing.js';
@@ -8,6 +9,7 @@ import { resolveDrawingWelds } from './welding.js';
 export interface DrawingRefreshOptions extends DrawingResolutionOptions {
   /** ファイル監視結果。異なっていても承諾なしに抱き込みを上書きしない。 */
   readonly externalContentHash?: string;
+  readonly describeUnexpectedFailure?: (error: unknown) => Extract<ResolvedDrawing, { ok: false }>;
   /** 再評価した元形状から自動寸法を再生成する。手動の寸法は呼出側も保持する。 */
   readonly regenerateAutoDimensions?: (document: DrawingDocument, source: DrawingSourceResolution) => DrawingDocument | null;
 }
@@ -38,14 +40,14 @@ export async function refreshDrawing(
   try {
     const source = await kernel.prepareDrawingSource(drawing.source);
     const regenerated = options.regenerateAutoDimensions?.(drawing, source);
-    if (regenerated === null) return { ok: false, message: '自動寸法を作り直せませんでした。' };
+    if (regenerated === null) return drawingViewFailure('drawing.error.autoDimensionsRebuild', '自動寸法を作り直せませんでした。');
     const document = regenerated ?? drawing;
     // 自動寸法の再生成が手動の寸法を変更することを境界でも拒否する。
     const originals = drawing.dimensions.filter((dimension) => dimension.origin === 'manual');
     if (originals.some((original) => {
       const next = document.dimensions.find((dimension) => dimension.id === original.id);
       return next === undefined || JSON.stringify(next) !== JSON.stringify(original);
-    })) return { ok: false, message: '手動の寸法を保ったまま作り直せませんでした。' };
+    })) return drawingViewFailure('drawing.error.rebuildDiscardsManualDimensions', '手動の寸法を保ったまま作り直せませんでした。');
     const projection = await resolveDrawingWithSource(document, kernel, source, options);
     if (!projection.ok) return projection;
     const dimensions = resolveDrawingDimensions(document, { instances: source.dimensionInstances ?? [], modelCenter: source.center, viewFrames: projection.viewFrames });
@@ -55,6 +57,6 @@ export async function refreshDrawing(
       unresolvedCount: dimensions.filter((dimension) => dimension.status === 'unresolved').length + gdt.unresolvedCount + welds.filter((weld) => weld.issues.length > 0).length,
       sourceChangedExternally: drawingSourceChangedExternally(drawing.source, options.externalContentHash) };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : '図面を作り直せませんでした。' };
+    return options.describeUnexpectedFailure?.(error) ?? { ok: false, message: error instanceof Error ? error.message : '図面を作り直せませんでした。' };
   }
 }

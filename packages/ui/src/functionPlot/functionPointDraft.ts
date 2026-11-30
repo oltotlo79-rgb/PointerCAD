@@ -1,3 +1,5 @@
+import { FunctionGeometryInputError } from './functionGeometryInputError.js';
+import { failureMessage } from '../i18n/failureMessage.js';
 /** Point searches use the same scalar editor and finite parent bounds as function plotting. */
 import {collectMathCoefficients,type ExpressionValue} from '@pointercad/expression';
 import {FunctionPlotBounds,functionPointRequest,createPointFeature,replaceSketch,FREE_WORK_PLANE_ID,readFunctionPointChoice,
@@ -84,7 +86,10 @@ export async function searchFunctionPoints(document:PartDocument,documentVersion
   if(!current() || completion.status==='cancelled') return {status:'cancelled'};
   if(completion.status!=='result') return {status:'failed',message:completion.status==='deadline'?t('functionPoint.deadline'):t('math.workerFailed')};
   const result=completion.result;
-  if(result.status==='invalid') return {status:'failed',message:result.message};
+  if (result.status === 'invalid') return {
+    status: 'failed', message: 'diagnostic' in result && result.diagnostic !== undefined
+      ? failureMessage(result.diagnostic) : result.message,
+  };
   if(result.status==='underconstrained') return {status:'failed',message:t('functionPoint.moreCoordinates')};
   if(result.status==='out-of-range') return {status:'failed',message:t('functionPoint.outside')};
   // A stop by the time limit is not a wrong range or accuracy: searching again may finish.
@@ -96,14 +101,14 @@ export async function searchFunctionPoints(document:PartDocument,documentVersion
 }
 
 export function applyFunctionPointChoice(search:FunctionPointSearch,candidate:PointCalculationCandidate,pointId?:string):PartDocument {
-  if(!search.exhaustive || search.unresolved!==0) throw new Error(t('functionPoint.completeRequired'));
-  if(!search.candidates.includes(candidate)) throw new Error(t('functionPoint.changedChoice'));
+  if(!search.exhaustive || search.unresolved!==0) throw new FunctionGeometryInputError(t('functionPoint.completeRequired'));
+  if(!search.candidates.includes(candidate)) throw new FunctionGeometryInputError(t('functionPoint.changedChoice'));
   const {request,document,parent}=search;
   const sketch=pointId===undefined?document.sketches.find(item=>item.id===(parent.kind==='curve'?parent.sketchId:document.activeSketchId))
     :document.sketches.find(item=>item.features.some(feature=>feature.id===pointId));
-  if(!sketch) throw new Error(t('functionPlot.missingCurve'));
+  if(!sketch) throw new FunctionGeometryInputError(t('functionPlot.missingCurve'));
   const previous=pointId===undefined?undefined:sketch.features.find(item=>item.id===pointId);
-  if(pointId!==undefined && (previous?.kind!=='point'||previous.at.mode==='absolute'||previous.at.base.kind!=='functionPoint')) throw new Error(t('functionPoint.changedChoice'));
+  if(pointId!==undefined && (previous?.kind!=='point'||previous.at.mode==='absolute'||previous.at.base.kind!=='functionPoint')) throw new FunctionGeometryInputError(t('functionPoint.changedChoice'));
   const existing=previous?.kind==='point'?previous:undefined;
   const choice=readFunctionPointChoice({input:savePointCalculationInput(request),location:candidate.location});
   const base:FunctionPointReference={kind:'functionPoint',parent,known:search.known,choice,

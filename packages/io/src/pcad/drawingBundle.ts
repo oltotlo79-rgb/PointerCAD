@@ -1,3 +1,4 @@
+import { pcadWriteErrorFromDiagnostic } from './writeDiagnostic.js';
 import type { ArchiveReadSource } from './archiveReadSource.js';
 /** 図面の参照元を既存の部品・アセンブリ保存形式で抱き込む。投影結果は保存しない。 */
 import { createAssemblyDocumentBundle, createPartDocumentBundle, partLibraryOfBundle,
@@ -30,16 +31,16 @@ function sourceEntryName(ref: string): string {
  * 以前の版は途中の ZIP を展開し直す際に同じ上限で断っていたので、その断りを明示の検査で保つ。
  */
 function assertReopenable(entries: PcadZipEntries<ZipChunkedBytes>, ref: string, limits: ArchiveReadLimits): void {
-  if (entries.size > limits.archiveEntryCount) throw new Error(ARCHIVE_TOO_LARGE_MESSAGE);
+  if (entries.size > limits.archiveEntryCount) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
   const sourceEntry = sourceEntryName(ref), prefix = sourcePrefix(ref);
   let drawingBytes = 0, sourceBytes = 0;
   for (const [name, [bytes]] of entries) {
-    if (bytes.length > limits.archiveEntryExpandedBytes) throw new Error(ARCHIVE_TOO_LARGE_MESSAGE);
+    if (bytes.length > limits.archiveEntryExpandedBytes) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
     if (isPcaddArchiveEntry(name)) drawingBytes += bytes.length;
     if (name === sourceEntry || name.startsWith(prefix)) sourceBytes += bytes.length;
   }
   if (drawingBytes > limits.archiveTotalExpandedBytes || sourceBytes > limits.archiveTotalExpandedBytes) {
-    throw new Error(ARCHIVE_TOO_LARGE_MESSAGE);
+    throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
   }
 }
 
@@ -52,7 +53,7 @@ export async function writeDrawingBundle(document: DrawingDocument, options: Wri
   limits: ArchiveReadLimits = IO_LIMITS): Promise<Uint8Array> {
   const entries = await drawingBundleEntries(document, options, limits);
   const zipped = zipPcadEntries(entries);
-  if (zipped.length > limits.archiveCompressedBytes) throw new Error(ARCHIVE_TOO_LARGE_MESSAGE);
+  if (zipped.length > limits.archiveCompressedBytes) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
   return zipped;
 }
 

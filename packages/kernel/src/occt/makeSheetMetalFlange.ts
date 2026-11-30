@@ -1,3 +1,4 @@
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 /** 基板の縁と曲げ帯を結合する。別立体・食込みを成功結果にしない。 */
 import type { OpenCascadeInstance, TopoDS_Shape } from 'opencascade.js/dist/opencascade.full.js';
 import { createAllocations } from './allocations.js';
@@ -25,7 +26,7 @@ export function makeSheetMetalFlange(
 export function makeSheetMetalFlanges(
   oc: OpenCascadeInstance, target: TopoDS_Shape, inputs: readonly SheetMetalFlangeInput[],
 ): OcctShapeHandle {
-  if (inputs.length === 0) throw new Error('フランジを作る縁を1本以上選んでください。');
+  if (inputs.length === 0) throw taggedSolidGeometryError('geometry-sheetFlange-edgeRequired', 'フランジを作る縁を1本以上選んでください。');
   const { keep, release } = createAllocations();
   try {
     let shape = target;

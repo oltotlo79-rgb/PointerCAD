@@ -1,3 +1,4 @@
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 /** Keep every clipped component under one history body, without treating its open faces as material. */
 import type { OpenCascadeInstance } from 'opencascade.js/dist/opencascade.full.js';
 import { createAllocations } from './allocations.js';
@@ -9,9 +10,9 @@ export function makeFunctionSurfaceBody(oc: OpenCascadeInstance, input: Function
   const { keep, release } = createAllocations();
   try {
     const result = makeFunctionSurfaceBodies(oc, input);
-    if (result.status !== 'bodies') throw new Error('指定したXYZ範囲に関数の面がありません。式と範囲を確認してください。');
+    if (result.status !== 'bodies') throw taggedSolidGeometryError('geometry-functionSurface-noSurface', '指定したXYZ範囲に関数の面がありません。式と範囲を確認してください。');
     keep(result);
-    if (result.bodies.length === 0) throw new Error('指定したXYZ範囲に関数の面がありません。式と範囲を確認してください。');
+    if (result.bodies.length === 0) throw taggedSolidGeometryError('geometry-functionSurface-noSurface', '指定したXYZ範囲に関数の面がありません。式と範囲を確認してください。');
     const shape = result.bodies.length === 1 ? result.bodies[0].shape
       : keep(makeCompound(oc, result.bodies.map(body => body.shape))).shape;
     return { shape, volume: result.bodies.reduce((sum, body) => sum + body.volume, 0),

@@ -32,10 +32,10 @@ export function plainTextValue(text: FailureText | undefined): string | null {
 
 /**
  * 鍵と値の文を運ぶ例外(0b-3h2)。model の中で投げ、model の中の受け手が text をそのまま誤りへ入れる
- * (関数の作図の入力の断りなど、Error で知らせる所)。画面の文は message に持たない。
+ * (関数の作図の入力の断りなど、Error で知らせる所)。通常の表示は text を使い、既存の例外メッセージを保つ公開境界のみ legacyMessage を渡す。
  */
 export class FailureTextError extends Error {
-  constructor(readonly text: FailureText) {
-    super('failure text');
+  constructor(readonly text: FailureText, legacyMessage = 'failure text') {
+    super(legacyMessage);
   }
 }

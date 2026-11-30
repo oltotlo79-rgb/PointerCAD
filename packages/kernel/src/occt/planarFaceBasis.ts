@@ -2,10 +2,11 @@ import type { OpenCascadeInstance, TopoDS_Face } from 'opencascade.js/dist/openc
 import type { PlanarFaceBasis, Vec3Tuple } from '../types.js';
 import type { Allocations } from './allocations.js';
 import { unitDirectionCleanZero } from './normalizeDirection.js';
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 
 function unit(value: Vec3Tuple): Vec3Tuple {
   const direction = unitDirectionCleanZero(value);
-  if (direction === null) throw new Error('平面の座標軸を読み取れません。');
+  if (direction === null) throw taggedSolidGeometryError('geometry-internal', '平面の座標軸を読み取れません。');
   return direction;
 }
 

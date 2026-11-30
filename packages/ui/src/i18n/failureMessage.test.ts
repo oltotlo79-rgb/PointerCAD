@@ -291,3 +291,12 @@ describe('文字式から係数再計算へ伝わる診断', () => {
       .toBe('内部の誤りが起きました。');
   });
 });
+
+describe('計算部の作る側の誤り(L-11)', () => {
+  it('geometry-internal は計算部の文によらず、共通の内部の誤りの文にする', () => {
+    expect(failureMessage({ key: 'partError.plainText',
+      parameters: { text: '基本形状を複製できませんでした。', geometryCode: 'geometry-internal' } }))
+      .toBe('内部の誤りが起きました。');
+    expect(t('assembly.error.internal')).toBe('内部の誤りが起きました。');
+  });
+});

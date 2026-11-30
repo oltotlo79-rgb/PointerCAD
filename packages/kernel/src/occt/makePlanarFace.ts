@@ -1,3 +1,4 @@
+import { curveProfileInputError } from './profileCurveInputError.js';
 import type { OpenCascadeInstance, TopoDS_Face, TopoDS_Edge } from 'opencascade.js/dist/opencascade.full.js';
 
 import type { CurveSpec, ExtrudeStepSpec, TessellationOptions } from '../types.js';
@@ -106,7 +107,7 @@ export function makePlanarFace(
       });
       for (let index = 0; index < 4; index += 1) {
         const maker = edgeOwner.keep(new oc.BRepBuilderAPI_MakeEdge_2(vertices[index], vertices[(index + 1) % 4]));
-        if (!maker.IsDone()) { throw new Error('線分の稜線を作れませんでした。'); }
+        if (!maker.IsDone()) { throw curveProfileInputError('profileSegmentBuild', '線分の稜線を作れませんでした。'); }
         const edge = edgeOwner.keep(maker.Edge());
         edges.push(edge);
         wireMaker.Add_1(edge);

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import assemblyMessages from '../i18n/ja/assembly.json';
+import { t } from '../i18n/t.js';
 import * as animation from './animation.js';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5foAAAAASUVORK5CYII=';
@@ -108,11 +110,13 @@ describe('P7-22 assembly animation', () => {
   });
 
   it('restores and never saves after rendering rejects', async () => {
-    const restore = vi.fn(), save = vi.fn();
+    const restore = vi.fn(), save = vi.fn(), reportException = vi.fn();
+    const cause = new Error('draw');
     const result = await animation.exportAnimationPngSequence({
-      renderFrame: (t) => { if (t > 0.2) throw new Error('draw'); },
-      captureFrame: () => PNG, restoreFrame: restore, save });
-    expect(result).toEqual({ ok: false, reason: 'renderFailed' });
+      renderFrame: (t) => { if (t > 0.2) throw cause; },
+      captureFrame: () => PNG, restoreFrame: restore, save, reportException });
+    expect(result).toEqual({ ok: false, reason: 'internal' });
+    expect(reportException).toHaveBeenCalledExactlyOnceWith('frame', cause);
     expect(restore).toHaveBeenCalledOnce(); expect(save).not.toHaveBeenCalled();
   });
 
@@ -128,5 +132,37 @@ describe('P7-22 assembly animation', () => {
       restoreFrame: () => { events.push('restore'); }, save: () => { events.push('save'); throw new Error('disk'); } });
     expect(result).toEqual({ ok: false, reason: 'saveFailed' });
     expect(events).toEqual(['restore', 'save']);
+  });
+
+  it('stops without saving when the document changes while rendering, and restores first', async () => {
+    const restore = vi.fn(), save = vi.fn(() => true);
+    let calls = 0;
+    const result = await animation.exportAnimationPngSequence({
+      renderFrame: () => (++calls > 3 ? 'documentChanged' : true), captureFrame: () => PNG, restoreFrame: restore, save });
+    expect(result).toEqual({ ok: false, reason: 'documentChanged' });
+    expect(calls).toBe(4);
+    expect(restore).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('reports a document change at save time apart from a user cancellation', async () => {
+    const result = await animation.exportAnimationPngSequence({ renderFrame: vi.fn(), captureFrame: () => PNG,
+      restoreFrame: vi.fn(), save: () => 'documentChanged' });
+    expect(result).toEqual({ ok: false, reason: 'documentChanged' });
+  });
+
+  it.each([
+    [{ ok: false, reason: 'documentChanged' }, false, { place: 'file', key: 'assembly.motion.exportDocumentChanged' }],
+    [{ ok: false, reason: 'documentChanged' }, true, { place: 'file', key: 'assembly.motion.exportDocumentChanged' }],
+    [{ ok: false, reason: 'renderFailed' }, true, { place: 'panel', key: 'assembly.motion.exportRenderFailed' }],
+    [{ ok: false, reason: 'renderFailed' }, false, null],
+    [{ ok: false, reason: 'cancelled' }, true, null],
+  ] as const)('notice of %j (still current: %s) is %j', (result, stillCurrent, expected) => {
+    expect(animation.animationExportNotice(result, stillCurrent)).toEqual(expected);
+  });
+
+  it('shows the document-change notice in the dictionary wording', () => {
+    expect(t(animation.ANIMATION_EXPORT_MESSAGES.documentChanged)).toBe(assemblyMessages['assembly.motion.exportDocumentChanged']);
+    expect(assemblyMessages['assembly.motion.exportDocumentChanged']).toBe('書き出しの途中で文書が変わったため、連番PNGの書き出しを中止しました。保存はしていません。');
   });
 });

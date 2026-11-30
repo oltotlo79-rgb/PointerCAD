@@ -114,6 +114,24 @@ describe('K-06 段 1 族の部品の材質と部品表の質量', () => {
     expect(bomOf(current)[0]?.materialId).toBe('rubber');
   });
 
+  it('preserves the selected foot plate finish and aluminum mass when reopened', () => {
+    const family = 't-slot-foot-base';
+    const plain = 'base-75x75x10-boss25-aluminum';
+    const black = 'base-75x75x10-boss25-aluminum-black-electrocoat';
+    expect(useAppStore.getState().placeCatalogItem(family, plain)).toBe(true);
+    expect(useAppStore.getState().placeCatalogItem(family, black)).toBe(true);
+    const current = useAppStore.getState().assembly;
+    if (current === null) throw new Error('assembly is missing');
+    const reopened = readAssemblyDocument(writeAssemblyDocument(current));
+    if (!reopened.ok) throw new Error('reopen failed');
+    const [first, second] = reopened.document.components;
+    expect(first?.appearance).toBeUndefined();
+    expect(second).toMatchObject({ appearance: { color: '#303030' }, materialId: 'aluminum',
+      source: { options: { family, item: black } } });
+    expect(bomOf(reopened.document).map((row) => [row.materialId, row.massEach]))
+      .toEqual([['aluminum', 120], ['aluminum', 120]]);
+  });
+
   it('密度の材質を持たない行(資料 2 の LDPE のキャップ)は、置く時の中身にも置いた部品にも材質を付けず、部品表の質量は行の 1 個の値', () => {
     const family = 'pipe-frame-cap';
     const item = 'p19-insert-cap-r19x3-r16.7x10-ldpe';

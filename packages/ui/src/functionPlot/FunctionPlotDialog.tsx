@@ -1,3 +1,5 @@
+import { FailureTextError } from '@pointercad/model';
+import { failureMessage } from '../i18n/failureMessage.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { expressionValueFromNumber } from '@pointercad/expression';
@@ -130,7 +132,9 @@ export function FunctionPlotDialog({ featureId, onClose }: {
         setPreview({ ...candidate, feature: candidate.feature, draft, kind: 'curve', curves: geometry.curves }); setDisplayed(true);
       }
     } catch (error) {
-      if (current()) {
+      if (current() && error instanceof FailureTextError) {
+        showIssue(failureMessage(error.text));
+      } else if (current()) {
         if (import.meta.env.DEV) console.error('PointerCAD function plot preview', error);
         showIssue(t('assembly.error.internal'));
       }

@@ -1,5 +1,124 @@
+import type { ContinuousProfileReason } from './kernelStepError.js';
 // The legacy Error.message is retained for direct OCCT callers and older reply readers.
+export const FUNCTION_CLIP_FAILURE_CODES = [
+  'geometry-functionClip-required',
+  'geometry-functionClip-axisPairs',
+  'geometry-functionClip-orderedFinite',
+  'geometry-functionClip-boundsRead',
+  'geometry-functionClip-escaped',
+  'geometry-functionClip-dimension',
+  'geometry-functionClip-sourceInvalid',
+  'geometry-functionClip-operationFailed',
+  'geometry-functionClip-resultInvalid',
+] as const;
+
+export type FunctionClipFailureCode = (typeof FUNCTION_CLIP_FAILURE_CODES)[number];
+const functionClipFailureCodes: ReadonlySet<unknown> = new Set(FUNCTION_CLIP_FAILURE_CODES);
+
+export function isFunctionClipFailureCode(value: unknown): value is FunctionClipFailureCode {
+  return functionClipFailureCodes.has(value);
+}
+
 export type SolidGeometryFailureCode =
+  | FunctionClipFailureCode
+  | 'geometry-sheetFlange-edgeRequired'
+  | 'geometry-sheetFlange-profileDimensions'
+  | 'geometry-sheetBase-thicken'
+  | 'geometry-sheetBase-notSolid'
+  | 'geometry-sheetBase-thickness'
+  | 'geometry-sheetBase-normal'
+  | 'geometry-sheetBase-loopPlane'
+  | 'geometry-sheetBase-touchingLoop'
+  | 'geometry-sheetBase-smallLoop'
+  | 'geometry-sheetBase-loopSubtraction'
+  | 'geometry-sheetBase-loopOutside'
+  | 'geometry-sheetBend-frame'
+  | 'geometry-sheetBend-legLengths'
+  | 'geometry-sheetBend-flangeLength'
+  | 'geometry-sheetBend-unbentBand'
+  | 'geometry-sheetBend-dimensions'
+  | 'geometry-sheetBend-coordinates'
+  | 'geometry-sheetBend-widthBuild'
+  | 'geometry-sheetBend-notSolid'
+  | 'geometry-sheetProfile-conicParameters'
+  | 'geometry-sheetProfile-profilePlane'
+  | 'geometry-sheetProfile-shortEdge'
+  | 'geometry-sheetProfile-edgeBuild'
+  | 'geometry-sheetProfile-edgeBind'
+  | 'geometry-sheetProfile-openWire'
+  | 'geometry-sheetProfile-notClosed'
+  | 'geometry-sheetProfile-bendParameters'
+  | 'geometry-sheetProfile-outsideTangents'
+  | 'geometry-sheetProfile-faceBuild'
+  | 'geometry-sheetProfile-intersectingLoops'
+  | 'geometry-sheetProfile-thicken'
+  | 'geometry-sheetProfile-notSolid'
+  | 'geometry-sheetProfile-lostVolume'
+  | 'geometry-sheetProfile-noPanels'
+  | 'geometry-sheetProfile-disconnected'
+  | 'geometry-sheetProfile-materialMismatch'
+  | 'geometry-draft-neutralDirection'
+  | 'geometry-draft-angle'
+  | 'geometry-draft-noFaces'
+  | 'geometry-draft-neutralPlanar'
+  | 'geometry-draft-addFailed'
+  | 'geometry-draft-buildFailed'
+  | 'geometry-shell-positiveThickness'
+  | 'geometry-shell-tooThick'
+  | 'geometry-shell-emptyTarget'
+  | 'geometry-shell-notSolid'
+  | 'geometry-ellipse-majorRadius'
+  | 'geometry-ellipse-minorRadius'
+  | 'geometry-ellipse-radiiOrder'
+  | 'geometry-ellipse-edgeBuild'
+  | 'geometry-functionSurface-sourceBudget'
+  | 'geometry-functionSurface-vertexArity'
+  | 'geometry-functionSurface-vertexFinite'
+  | 'geometry-functionSurface-vertexIndex'
+  | 'geometry-functionSurface-faceArity'
+  | 'geometry-functionSurface-faceRepeatedVertex'
+  | 'geometry-functionSurface-faceDuplicate'
+  | 'geometry-functionSurface-edgeOrientation'
+  | 'geometry-functionSurface-edgeBuild'
+  | 'geometry-functionSurface-wireBuild'
+  | 'geometry-functionSurface-wireOpen'
+  | 'geometry-functionSurface-triangleScale'
+  | 'geometry-functionSurface-triangleCollinear'
+  | 'geometry-functionSurface-faceBuild'
+  | 'geometry-functionSurface-noSurface'
+  | 'geometry-functionSurface-primitiveShape'
+  | 'geometry-functionSurface-sphere'
+  | 'geometry-functionSurface-torus'
+  | 'geometry-functionSurface-primitiveKind'
+  | 'geometry-functionSurface-classifiedFaceLimit'
+  | 'geometry-functionSurface-classifiedComponentLimit'
+  | `geometry-profile-${ContinuousProfileReason}`
+  | 'geometry-sheetMetal-flatOutline'
+  | 'geometry-sheetMetal-flatVolume'
+  | 'geometry-sheetMetal-bendContourThickness'
+  | 'geometry-functionSurface-clipPrecision'
+  | 'geometry-functionSurface-clipCoordinate'
+  | 'geometry-functionSurface-clipIntersectionLimit'
+  | 'geometry-functionSurface-clipFaceLimit'
+  | 'geometry-functionSurface-clipVertexLimit'
+  | 'geometry-functionSurface-splineKnotsMissing'
+  | 'geometry-functionSurface-splineKnotsFinite'
+  | 'geometry-functionSurface-splineKnotsOrder'
+  | 'geometry-functionSurface-splineShape'
+  | 'geometry-functionSurface-splineKeys'
+  | 'geometry-functionSurface-splinePoleCount'
+  | 'geometry-functionSurface-splinePrecision'
+  | 'geometry-functionSurface-splinePoleFinite'
+  | 'geometry-functionSurface-splineCubicBuild'
+  | 'geometry-functionSurface-splineFaceBuild'
+  | 'geometry-sew-positiveTolerance'
+  | 'geometry-sew-maximumTolerance'
+  | 'geometry-sew-insufficientProfiles'
+  | 'geometry-sew-openEdges'
+  | 'geometry-sew-noShell'
+  | 'geometry-sew-separateShells'
+  | 'geometry-sew-solidBuild'
+  | 'geometry-sew-invalidSolid'
   | 'geometry-open-solid' | 'geometry-union-count' | 'geometry-nothing-left'
   | 'geometry-profile-no-removal' | 'geometry-profile-no-inside' | 'geometry-profile-no-outside'
   | 'geometry-pattern-missing-input' | 'geometry-pattern-upstream-failed' | 'geometry-pattern-mesh-input'
@@ -9,7 +128,8 @@ export type SolidGeometryFailureCode =
   | 'geometry-spring-internal' | 'geometry-spring-interrupted'
   | 'geometry-pattern-detached' | 'geometry-transform-not-finite' | 'geometry-transform-axis'
   | 'geometry-plane-not-finite' | 'geometry-mirror-normal' | 'geometry-scale-factor' | 'geometry-scale-choice'
-  | 'geometry-placement-not-finite' | 'geometry-placement-rotation' | 'geometry-internal'
+  | 'geometry-placement-not-finite' | 'geometry-placement-rotation'   | 'geometry-volume-accuracy'
+| 'geometry-internal'
   | 'geometry-loft-segments'
   | 'geometry-loft-open-profile'
   | 'geometry-loft-two-spheres'
@@ -108,4 +228,16 @@ export function releaseGeometryOnError(release: () => void, failure: unknown): n
       { cause: disposalError });
   }
   throw failure;
+}
+
+const taggedGeometryReasons = new WeakMap<Error, GeometryFailureDetails>();
+
+export function taggedSolidGeometryError(code: SolidGeometryFailureCode, message: string, parameters?: Readonly<Record<string, string>>): Error {
+  const error = new Error(message);
+  taggedGeometryReasons.set(error, { code, ...(parameters === undefined ? {} : { parameters }) });
+  return error;
+}
+
+export function taggedSolidGeometryReason(error: unknown): GeometryFailureDetails | undefined {
+  return error instanceof Error ? taggedGeometryReasons.get(error) : undefined;
 }

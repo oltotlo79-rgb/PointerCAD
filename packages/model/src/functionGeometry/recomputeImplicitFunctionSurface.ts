@@ -31,7 +31,7 @@ export async function recomputeImplicitFunctionSurface(formula:Extract<FunctionF
     if(request.nativePrimitives!==true || result.maximumParameterError+FUNCTION_CLIP_BOUND_TOLERANCE>ranges.tolerance) throw new Error('Analytic function surface reply exceeds the requested tolerance or was not requested');
     return {kind:'functionSurface',inputSignature,geometry:{primitive:result.primitive,bounds}};
   }
-  if(result.status==='invalid') throw new FailureTextError(plainText(result.message));
+  if(result.status==='invalid') throw new FailureTextError(result.diagnostic ?? plainText(result.message));
   if(result.status==='empty') throw new FailureTextError({ key: 'functionPlot.failure.implicitSurfaceEmpty', parameters: {} });
   if(result.status==='stopped') {
     if(result.reason==='cancelled') return null;

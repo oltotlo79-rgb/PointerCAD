@@ -26,6 +26,7 @@ import type { TrackCandidate } from '../sketch/trackMath.js';
 import type { EditPreview } from '../sketch/trimPreview.js';
 import type { ScreenRect } from '../solid/faceScreenRect.js';
 import { keepsSelectionKind, selectionKindForTool } from '../solid/subShapeSelection.js';
+import type { MemberDivision } from '../assembly/frameStroke.js';
 import type { AppState } from './appState.js';
 import { emptySheetMetalTool } from './sheetMetalSlice.js';
 import { filterSelectionForFaceTool, NO_CONSTRAINT_TARGETS } from './documentDerived.js';
@@ -35,6 +36,7 @@ export interface SnapIndicator {
   /** ビューポートの左上を原点とした画面座標(画素)。 */
   readonly screen: readonly [number, number];
   readonly kind: SnapKind;
+  readonly division?: MemberDivision;
   /** 吸い付いた先の要素。方眼の交点は要素を持たないので null。 */
   readonly elementId: string | null;
 }

@@ -1,4 +1,5 @@
 /** 円筒曲げと接線直線部から、一定厚の板を生成する。 */
+import { releaseGeometryOnError, SolidGeometryFailure } from './solidGeometryFailure.js';
 import { exceedsMagnitude, magnitudeAtLeast } from './tolerances.js';
 import type { OpenCascadeInstance } from 'opencascade.js/dist/opencascade.full.js';
 import type { CurveSpec, Vec3Tuple } from '../types.js';
@@ -34,24 +35,24 @@ export function validateSheetMetalBendFrame(frame: SheetMetalBendFrame): void {
   if (![...origin, ...x, ...y, ...n].every(Number.isFinite)
     || [x, y, n].some((axis) => exceedsMagnitude(dot(axis, axis) - 1, 1e-10))
     || exceedsMagnitude(dot(x, y), 1e-10) || exceedsMagnitude(dot(x, n), 1e-10) || exceedsMagnitude(dot(y, n), 1e-10)
-    || exceedsMagnitude(dot(cross, n) - 1, 1e-10)) throw new Error('曲げの基準方向は右手系の直交単位ベクトルにしてください。');
+    || exceedsMagnitude(dot(cross, n) - 1, 1e-10)) throw new SolidGeometryFailure('geometry-sheetBend-frame', '曲げの基準方向は右手系の直交単位ベクトルにしてください。');
 }
 
 /** 円筒曲げの断面を正確な円弧で囲み、幅方向へ押し出す。入力形状を破壊しない。 */
 export function makeSheetMetalLBend(oc: OpenCascadeInstance, input: SheetMetalLBendInput): OcctShapeHandle {
-  if (![input.firstLength, input.secondLength].every(Number.isFinite) || Math.min(input.firstLength, input.secondLength) <= 1e-7) throw new Error('基板とフランジの直線長を確認してください。');
+  if (![input.firstLength, input.secondLength].every(Number.isFinite) || Math.min(input.firstLength, input.secondLength) <= 1e-7) throw new SolidGeometryFailure('geometry-sheetBend-legLengths', '基板とフランジの直線長を確認してください。');
   return buildBend(oc, input, DEFAULT_FRAME);
 }
 
 /** 基板との共有端面から始まる円筒曲げ＋フランジ。接続用の微小な重なりは足さない。 */
 export function makeSheetMetalBendStrip(oc: OpenCascadeInstance, input: SheetMetalBendStripInput): OcctShapeHandle {
-  if (!Number.isFinite(input.secondLength) || input.secondLength <= 1e-7) throw new Error('フランジの直線長を確認してください。');
+  if (!Number.isFinite(input.secondLength) || input.secondLength <= 1e-7) throw new SolidGeometryFailure('geometry-sheetBend-flangeLength', 'フランジの直線長を確認してください。');
   return buildBend(oc, { ...input, firstLength: 0 }, input.frame);
 }
 
 /** 任意輪郭へ接続する円筒帯だけ。直線長0を微小な長さへ置き換えない。 */
 export function makeSheetMetalBendBand(oc: OpenCascadeInstance, input: SheetMetalBendBandInput): OcctShapeHandle {
-  if (input.angle === 0) throw new Error('未曲げの板には円筒帯を作れません。平板の輪郭を使用してください。');
+  if (input.angle === 0) throw new SolidGeometryFailure('geometry-sheetBend-unbentBand', '未曲げの板には円筒帯を作れません。平板の輪郭を使用してください。');
   return buildBend(oc, { ...input, firstLength: 0, secondLength: 0 }, input.frame);
 }
 
@@ -59,7 +60,7 @@ function buildBend(oc: OpenCascadeInstance, input: SheetMetalLBendInput, frame: 
   const { thickness: t, radius: r, width, firstLength: a, secondLength: b, angle } = input;
   if (![t, r, width, a, b, angle, r + t, r + t + b, width * t * (a + b + Math.PI * (r + t))].every(Number.isFinite)
     || Math.min(t, r, width) <= 1e-7 || a < 0 || b < 0 || (angle === 0 && a + b <= 1e-7)
-    || magnitudeAtLeast(angle, 180)) throw new Error('板厚・内半径・幅・直線長と曲げ角を確認してください。');
+    || magnitudeAtLeast(angle, 180)) throw new SolidGeometryFailure('geometry-sheetBend-dimensions', '板厚・内半径・幅・直線長と曲げ角を確認してください。');
   validateSheetMetalBendFrame(frame);
   const theta = Math.abs(angle) * Math.PI / 180, sign = angle < 0 ? -1 : 1, outerRadius = r + t;
   // 負曲げは板厚中央面に対する鏡映。基板のz=0..tは維持する。
@@ -70,7 +71,7 @@ function buildBend(oc: OpenCascadeInstance, input: SheetMetalLBendInput, frame: 
       frame.origin[1] + y * frame.yAxis[1] + mirrored * frame.normal[1],
       frame.origin[2] + y * frame.yAxis[2] + mirrored * frame.normal[2],
     ];
-    if (!result.every(Number.isFinite)) throw new Error('曲げの座標が扱える範囲を超えています。');
+    if (!result.every(Number.isFinite)) throw new SolidGeometryFailure('geometry-sheetBend-coordinates', '曲げの座標が扱える範囲を超えています。');
     return result;
   };
   const scale = (axis: Vec3Tuple, factor: number): Vec3Tuple => [axis[0] * factor, axis[1] * factor, axis[2] * factor];
@@ -98,9 +99,9 @@ function buildBend(oc: OpenCascadeInstance, input: SheetMetalLBendInput, frame: 
     const face = keep(makePlanarFace(oc, curves));
     const vector = keep(new oc.gp_Vec_4(...scale(frame.xAxis, width)));
     const maker = keep(new oc.BRepPrimAPI_MakePrism_1(face.face, vector, false, true));
-    if (!maker.IsDone()) throw new Error('板金の幅方向へ形を作れませんでした。');
+    if (!maker.IsDone()) throw new SolidGeometryFailure('geometry-sheetBend-widthBuild', '板金の幅方向へ形を作れませんでした。');
     const shape = keep(maker.Shape());
-    if (!hasSolid(oc, shape) || !isValidShape(oc, shape)) throw new Error('曲げた板金が有効なソリッドになりませんでした。');
+    if (!hasSolid(oc, shape) || !isValidShape(oc, shape)) throw new SolidGeometryFailure('geometry-sheetBend-notSolid', '曲げた板金が有効なソリッドになりませんでした。');
     return { shape, delete: release };
-  } catch (error) { release(); throw error; }
+  } catch (error) { return releaseGeometryOnError(release, error); }
 }

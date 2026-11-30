@@ -183,7 +183,7 @@ export interface AnalysisSurfaceMeshRequest {
 export type AnalysisSurfaceMeshResult =
   | { readonly kind: 'mesh'; readonly bodyKey: string; readonly mesh: AnalysisSurfaceMesh }
   | { readonly kind: 'failed'; readonly bodyKey: string;
-      readonly code: AnalysisBoundaryErrorCode | 'missing-body' | 'face-table-mismatch';
+      readonly code: AnalysisBoundaryErrorCode | 'missing-body' | 'face-table-mismatch' | 'reply-transfer';
       readonly message: string; readonly faceIndex: number | null };
 
 /**

@@ -10,6 +10,7 @@ const KEYS = {
   needsOne: 'measureError.needOneSolid',
   distanceUnavailable: 'measureError.distanceUnavailable',
   massUnavailable: 'measureError.massUnavailable',
+  volumeAccuracy: 'measureError.volumeAccuracy',
   internal: 'assembly.error.internal',
 } satisfies Record<NonNullable<MeasureFailure['diagnostic']>, string>;
 

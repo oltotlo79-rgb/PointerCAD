@@ -1,8 +1,15 @@
 /** 作成条件や投影の失敗を、画面の辞書にある鍵で返す。 */
 export interface DrawingViewFailureText {
   readonly key:
-    'drawing.error.auxiliaryDirection'
+    'assembly.error.internal'
+    | 'drawing.error.auxiliaryDirection'
     | 'drawing.error.auxiliaryParentDirection'
+    | 'drawing.error.autoDimensionsRebuild'
+    | 'drawing.error.rebuildDiscardsManualDimensions'
+    | 'drawing.error.invalidViewLine'
+    | 'drawing.error.invalidOffset'
+    | 'drawing.error.missingFace'
+    | 'drawing.error.unorientedFace'
     | 'drawing.error.breakOutside'
     | 'drawing.error.cyclicParentView'
     | 'drawing.error.detailConstructionValues'

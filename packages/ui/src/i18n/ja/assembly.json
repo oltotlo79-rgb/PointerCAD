@@ -324,6 +324,8 @@
   "assembly.sideSeat.preview": "部品原点の予定位置 ({position} mm)。端の辺に沿う移動は拘束しません。",
   "assembly.sideSeat.confirm": "この位置で取り付ける",
   "assembly.sideSeat.cancel": "取付をやめる",
+  "assembly.sideSeat.updateGuide": "端面から部品原点までの距離を入力の値に変え、部品の位置へ反映します。",
+  "assembly.sideSeat.resetGuide": "入力した距離を、今の距離に戻します。",
   "assembly.placePoint.label": "3D で置く所を押す",
   "assembly.placePoint.guide": "押してから 3D の画面で置く所を押すと、部品の原点をそこに置きます。点は見えている部品の頂点か、高さ 0 の水平な面の上(固定の方眼の時は格子点)に吸い付きます。もう一度押すとやめます。",
   "assembly.placePoint.fileLabel": "3D で押して入れる",
@@ -777,7 +779,6 @@
   "assembly.steel.csv.profileSource": "断面形状の出典",
   "assembly.steel.csv.materialSource": "鋼種分類の出典",
   "assembly.steel.csv.productStandardSource": "寸法・製品規格の出典",
-
   "assembly.steel.csv.profileSourceNone": "なし（この形状は出典の断面形状を使わない）",
   "assembly.steel.csv.sameAsDimensionSource": "寸法の出典と同じ資料",
   "assembly.steel.csv.export": "切断リストをCSVで保存",
@@ -1003,7 +1004,7 @@
   "assembly.filletWeld.reason.contactNotCovered": "ビードの足元が部品の面に載っていません。面の上に収まるよう始点・長さ・脚長を見直すか、別の面を選んでください。",
   "assembly.filletWeld.reason.contactBoundaryCrossed": "ビードの足元を面の端・穴・切り欠きが横切っています。そこを避けるよう区間か脚長を見直してください。",
   "assembly.filletWeld.reason.contactUndecidable": "ビードの足元の近くに確かめられない曲線の境界があるか、部品の表示の分割が粗すぎて、面に載るか確かめられません。曲線から離すよう区間か脚長を見直すか、原点に近い位置で部品を作ってください。",
-  "assembly.filletWeld.reason.tooManySegments":"1 つの溶接のビードは 100 本までです(アセンブリの部品の上限)。ビードの数を減らしてください。",
+  "assembly.filletWeld.reason.tooManySegments": "1 つの溶接のビードは 100 本までです(アセンブリの部品の上限)。ビードの数を減らしてください。",
   "assembly.filletWeld.occurrence.occurrence-unavailable": "選んだ組の中の部品が今のアセンブリに見つかりません。形の計算が終わってから選び直してください。",
   "assembly.filletWeld.occurrence.same-occurrence": "同じ部品の面どうしには溶接できません。別の部品の面を選んでください。",
   "assembly.filletWeld.occurrence.same-owner-unsupported": "同じサブアセンブリの中の部品どうしの溶接にはまだ対応していません。",
@@ -1021,7 +1022,7 @@
   "assembly.status.filletWeldStep": "すみ肉溶接 {count}/{total}: {next} Esc でやめます。",
   "assembly.status.filletWeldReady": "すみ肉溶接: 予告を確かめ、Enter か「溶接する」で溶接します。Esc でやめます。",
   "assembly.status.filletWeldIssue": "すみ肉溶接: {reason}",
-  "assembly.status.filletWeld":"1 つ目の部品の平面、その部品の当たりの直線の辺、2 つ目の部品の平面または全周の円筒外面・内面の順に選んでください。ビードを 1 つ選んでから使うと、その溶接を直せます。",
+  "assembly.status.filletWeld": "1 つ目の部品の平面、その部品の当たりの直線の辺、2 つ目の部品の平面または全周の円筒外面・内面の順に選んでください。ビードを 1 つ選んでから使うと、その溶接を直せます。",
   "assembly.subJoint.title": "サブアセンブリの中のジョイント",
   "assembly.subJoint.hint": "この置き場所の組だけで子のジョイントを動かします。同じ組の別の置き場所と文書は変わらず、保存もされません。",
   "assembly.subJoint.guide": "{joint}の量です。この置き場所の組だけが動きます。",
@@ -1273,5 +1274,10 @@
   "assembly.accessory.pipePreviewLayout": "{name} を、何にも会わない端と、突き当てで通した部材の端に付けます。",
   "assembly.accessory.turn": "枝の向き",
   "assembly.accessory.turnGuide": "エルボ・チーズの、管の軸のまわりの枝の向きです（90° ずつ）。",
-  "assembly.accessory.issueNoMatchingFitting": "この管に合う継手がありません。付属の部品を外してください。"
+  "assembly.accessory.issueNoMatchingFitting": "この管に合う継手がありません。付属の部品を外してください。",
+  "assembly.motion.exportRenderFailed": "動きを描画できないため、書き出しを中止しました。",
+  "assembly.motion.exportCaptureFailed": "書き出す画像を取得できませんでした。",
+  "assembly.motion.exportSaveFailed": "連番PNGのZIPを保存できませんでした。",
+  "assembly.motion.exportSizeLimit": "連番PNGが保存できる容量の上限を超えました。",
+  "assembly.motion.exportDocumentChanged": "書き出しの途中で文書が変わったため、連番PNGの書き出しを中止しました。保存はしていません。"
 }

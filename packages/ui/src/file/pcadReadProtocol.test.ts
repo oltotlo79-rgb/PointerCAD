@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { openErrorMessageKey } from './documentReadError.js';
 import { createEmptyPartDocument } from '@pointercad/model';
 import { readPcadFile, writePcadFile } from '@pointercad/io';
 import { isPcadReadReplyFor, isPcadReadRequest, pcadReadTransferables } from './pcadReadProtocol.js';
@@ -30,6 +31,10 @@ describe('read Worker transport ownership', () => {
       const reply = structuredClone({ id: 'one', kind: 'drawing', result });
       expect(isPcadReadReplyFor(reply, 'drawing')).toBe(true);
     }
+    expect(openErrorMessageKey({ code: 'invalidField', diagnostic: 'drawingSourceInternal', message: 'old detail' }))
+      .toBe('assembly.error.internal');
+    expect(openErrorMessageKey({ code: 'invalidField', diagnostic: 'drawingSourceReference', message: 'old detail' }))
+      .toBe('file.error.drawingSourceReference');
     const drawingError = { code: 'invalidField', message: 'legacy', diagnostic: 'drawingReadDirection' };
     const drawingFailure = { id: 'one', kind: 'drawing', result: { ok: false,
       error: { ...drawingError, drawingField: 'views[0].direction/xDir' } } };

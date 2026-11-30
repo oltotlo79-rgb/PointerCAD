@@ -1,9 +1,10 @@
 import {MathInputProblem} from './mathInputContract.js';
 import {functionWorkCounter,functionWorkRecord} from './functionWorkData.js';
 import {decodeCurvePointWorkRequest,type CurvePointWorkRequest,type CurvePointCandidates} from './curvePointWorkRequest.js';
+import type { MathInputDiagnostic } from './mathInputDiagnostics.js';
 import type {MathRequestIdentity} from './mathWorkRequest.js';
 
-export type CurvePointWorkResult=CurvePointCandidates|{readonly status:'invalid';readonly message:string};
+export type CurvePointWorkResult=CurvePointCandidates|{readonly status:'invalid';readonly message:string; readonly diagnostic?: MathInputDiagnostic};
 export interface CurvePointWorkReply {
   readonly kind:'curve-points-result';readonly serial:number;readonly identity:MathRequestIdentity;readonly result:CurvePointWorkResult;
 }

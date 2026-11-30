@@ -181,8 +181,8 @@ export function frameLayoutView(state: FrameLayoutState, member: FrameMemberChoi
   if (!parsed.ok) return { kind: 'error', message: parsed.message };
   const start = evaluateExpression(state.startExtension), end = evaluateExpression(state.endExtension);
   if (!start.ok || !end.ok) return { kind: 'error', message: t('catalog.frameLayout.error.badExtension') };
-  const retain = parsed.lines.length === 1 && state.source === 'stroke' && member.kind === 'catalogItem' && member.familyId === 't-slot-frame-series'
-    && state.corners === 'butt';
+  const retain = existing.length > 0 && state.source === 'stroke' && state.corners === 'butt'
+    && (member.kind === 'steel' || member.familyId === 't-slot-frame-series');
   const request: FrameMembersRequest = { member, lines: parsed.lines, up: UP_VECTORS[state.up], quarterTurns: state.quarterTurns,
     startExtension: start.value.value, endExtension: end.value.value, corners: state.corners, swapThrough: state.swapThrough, ...(retain ? { retainPlacedSlottedMembers: true } : {}) };
   const preview = frameMembersPreview(request, existing);

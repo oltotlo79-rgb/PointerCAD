@@ -341,7 +341,7 @@ export async function evaluateMathGeometry(requests: readonly MathGeometryReques
       if (context.shouldCancel()) return null;
       outcomes.push({ ...identity, status: 'unresolved', reason: error instanceof GeometryProblem ? error.reason : 'failed-geometry',
         text: error instanceof GeometryProblem ? error.text
-          : plainText(error instanceof Error ? error.message : '図形を測定できませんでした。'),
+          : error instanceof Error ? plainText(error.message) : { key: 'mathGeometry.error.measurementUnavailable', parameters: {} },
         ...(error instanceof GeometryProblem && error.code !== undefined ? { code: error.code } : {}) });
     }
   }

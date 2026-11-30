@@ -638,6 +638,8 @@
   "catalog.dimension.bossBelowPlate": "板の下面からのボスの出",
   "catalog.dimension.bossAbovePlate": "板の上面からのボスの出",
   "catalog.dimension.capLockBoltDiameter": "付属のロックボルトの呼び径",
+  "catalog.dimension.capHostNominalWidth": "対応フレームの呼び幅（図面）",
+  "catalog.dimension.capHostSectionAngle": "対応フレームの断面角（図面）",
   "catalog.dimension.capLockBoltLength": "付属のロックボルトの長さ",
   "catalog.dimension.bossCenterX": "板の左端からボス中心まで",
   "catalog.dimension.bossCenterY": "板の手前端からボス中心まで",

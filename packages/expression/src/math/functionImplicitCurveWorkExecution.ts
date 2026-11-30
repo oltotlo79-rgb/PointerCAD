@@ -1,3 +1,4 @@
+import { pointWorkInvalid as samplingWorkInvalid } from './pointWorkFailure.js';
 import { MathInputProblem } from './mathInputContract.js';
 import { geometryCalculationClock, type MathExecutionBackend } from './mathWorkExecution.js';
 import { decodeFunctionImplicitCurveWorkEnvelope } from './functionImplicitCurveWorkRequest.js';
@@ -27,6 +28,6 @@ export function executeFunctionImplicitCurveWorkRequest(value:unknown,backend:Ma
     return reply({status:'ready',components:sampled.components,maximumDistanceBound:Math.max(grid.maximumCellDiameter,sampled.maximumCoverageDistance),
       stats:{...stats,vertices:sampled.vertices,segments:sampled.segments}});
   }catch(error){
-    if(error instanceof MathInputProblem) return reply({status:'invalid',message:error.message});throw error;
+    if(error instanceof MathInputProblem) return reply(samplingWorkInvalid(error));throw error;
   }
 }

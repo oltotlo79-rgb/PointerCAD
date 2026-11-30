@@ -6,6 +6,7 @@ import * as primitive from '../occt/makePrimitive.js';
 import { measureMassProperties } from '../occt/measureShape.js';
 import { buildSolidBodyMesh, isValidShape, measureVolume } from '../occt/solidMesh.js';
 import { tessellate } from '../occt/tessellate.js';
+import { taggedSolidGeometryReason } from '../occt/solidGeometryFailure.js';
 import { createPrimitiveReuse } from './primitiveReuse.js';
 import { createShapeCache } from './shapeCache.js';
 import { recomputeSolids, type CachedSolid } from './recomputeSolids.js';
@@ -228,4 +229,39 @@ describe('基本形状の平行移動複製は独立した形状・参照と精�
       }
     } finally { cache.clear(); }
   }, 180_000);
+});
+
+describe('基本形状の複製の失敗は作る側の誤り(L-11)', () => {
+  it('OCCT の複製が終わらない時は、元の文と Error の種類のまま内部の誤りの印を持つ', async () => {
+    const cache = createShapeCache<CachedSolid>(), input = spec();
+    try {
+      const result = await recomputeSolids({ oc, cache }, { generation: 1, steps: [request('source', input)] });
+      expect(result.failures).toEqual([]);
+      const notDone = vi.spyOn(oc.BRepBuilderAPI_Copy_2.prototype, 'IsDone').mockReturnValue(false);
+      const reuse = createPrimitiveReuse(oc, cache);
+      reuse.remember(input, 'source');
+      let error: unknown;
+      try { reuse.copy(spec(input.shape, [10, 0, 0]), 'copy'); } catch (caught: unknown) { error = caught; }
+      expect(notDone).toHaveBeenCalledTimes(1);
+      expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+      expect(error instanceof Error ? error.message : null).toBe('基本形状を複製できませんでした。');
+      expect(taggedSolidGeometryReason(error)).toEqual({ code: 'geometry-internal' });
+    } finally { vi.restoreAllMocks(); cache.clear(); }
+  });
+
+  it('再計算では共通の内部の文と符号で失敗にし、元の Error を開発者向けに 1 回だけ記録する', async () => {
+    const cache = createShapeCache<CachedSolid>();
+    const notDone = vi.spyOn(oc.BRepBuilderAPI_Copy_2.prototype, 'IsDone').mockReturnValue(false);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const result = await recomputeSolids({ oc, cache }, { generation: 1,
+        steps: [request('source', spec()), request('copy', spec(shapes[0], [10, 0, 0]))] });
+      expect(notDone).toHaveBeenCalledTimes(1);
+      expect(result.bodies.map(body => body.id)).toEqual(['source']);
+      expect(result.failures).toEqual([{ id: 'copy', message: '内部の誤りが起きました。', code: 'geometry-internal' }]);
+      expect(log.mock.calls).toStrictEqual([['PointerCAD solid geometry', 'copy', new Error('基本形状を複製できませんでした。')]]);
+      const logged: unknown = log.mock.calls[0]?.[2];
+      expect(Object.getPrototypeOf(logged)).toBe(Error.prototype);
+    } finally { vi.restoreAllMocks(); cache.clear(); }
+  });
 });

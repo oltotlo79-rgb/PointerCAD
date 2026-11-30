@@ -7,7 +7,12 @@
 export type KernelStepFailureCode = 'missingSubShape' | 'nothingLeft';
 
 /** Reasons carried alongside the legacy sketch Worker message. */
+export type ContinuousProfileReason =
+  'continuousSplinePoles' | 'continuousSplinePoint' | 'continuousSplineDegree' | 'polylineProfilePoints' | 'polylineProfilePoint'
+  | 'splineProfileForm' | 'splineProfileKnots' | 'splineLinearForm' | 'profileSegmentBuild';
+
 type SketchStaticReason =
+  | ContinuousProfileReason
   | 'faceNoCurves' | 'notConnected' | 'faceOpen' | 'faceNotPlanar' | 'faceSelfIntersection'
   | 'holeBuild' | 'holeArea' | 'segmentEdge' | 'arcEdge'
   | 'offsetNoCurves' | 'offsetDistance' | 'offsetInside' | 'offsetBuild' | 'offsetEmpty' | 'offsetCurve';
@@ -24,7 +29,10 @@ type SketchInputReason = Exclude<SketchGeometryReason, { readonly code: 'interna
 const sketchInputReasons = new WeakMap<Error, SketchInputReason>();
 
 export function sketchInputError(reason: SketchInputReason, message: string): Error {
-  const error = new Error(message);
+  return tagSketchInputError(new Error(message), reason);
+}
+
+export function tagSketchInputError(error: Error, reason: SketchInputReason): Error {
   sketchInputReasons.set(error, reason);
   return error;
 }

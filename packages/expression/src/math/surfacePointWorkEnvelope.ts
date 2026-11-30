@@ -1,9 +1,10 @@
+import type { PointWorkInvalid } from './pointWorkFailure.js';
 import {MathInputProblem} from './mathInputContract.js';
 import {functionWorkCounter,functionWorkRecord} from './functionWorkData.js';
 import {decodeSurfacePointWorkRequest,type SurfacePointWorkRequest,type SurfacePointCandidates} from './surfacePointWorkRequest.js';
 import type {MathRequestIdentity} from './mathWorkRequest.js';
 
-export type SurfacePointWorkResult=SurfacePointCandidates|{readonly status:'invalid';readonly message:string};
+export type SurfacePointWorkResult=SurfacePointCandidates|PointWorkInvalid;
 export interface SurfacePointWorkReply {
   readonly kind:'surface-points-result';readonly serial:number;readonly identity:MathRequestIdentity;readonly result:SurfacePointWorkResult;
 }

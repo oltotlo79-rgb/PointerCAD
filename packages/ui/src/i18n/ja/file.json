@@ -13,6 +13,7 @@
   "file.typeDescription": "PointerCAD の部品ファイル",
   "file.saved": "保存しました",
   "file.savedWithoutResult.invalid": "保存しました。解析の結果は、保存の形に合わないため入れていません。開き直した後は計算し直してください。",
+  "file.saveArchiveTooLarge": "文書と添付データが保存の上限を超えています。",
   "file.savedWithoutResult.tooLarge": "保存しました。解析の結果は、大きすぎるため入れていません。開き直した後は計算し直してください。",
   "file.save.preparing": "保存する内容を準備しています。編集を続けられます。",
   "file.save.compressing": "保存する内容を圧縮しています。編集を続けられます。",
@@ -344,5 +345,10 @@
   "exchangeError.threeMf.color": "書き出しの色の値が正しくありません。",
   "exchangeError.dxf.invalidPaperOrLayer": "図面の用紙またはレイヤーが正しくありません。",
   "exchangeError.dxf.notPlanar": "この形は平らではないので DXF に書き出せません。",
-  "exchangeError.dxf.notText": "このファイルを読めませんでした。ファイルが壊れているか、対応していない形式です。"
+  "exchangeError.dxf.notText": "このファイルを読めませんでした。ファイルが壊れているか、対応していない形式です。",
+  "file.saveInvalid.featureFolders": "履歴フォルダの内容を保存できません。",
+  "file.saveInvalid.featureNotes": "設計メモの内容を保存できません。",
+  "file.saveInvalid.mathValue": "数学入力の計算値を有限の数で保存できません。",
+  "file.saveInvalid.functionPoint": "関数上の点の参照と選択条件を保存できません。",
+  "file.saveInvalid.mathGeometry": "図形を測る定義の参照先・単位・許容差を確認してください。"
 }

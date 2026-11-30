@@ -1,3 +1,4 @@
+import { projectionInputError } from './projectionRefusal.js';
 /**
  * 立体と作図面の交わり(断面の輪郭)を作る(FR-325)。
  *
@@ -83,7 +84,7 @@ function collectSectionEdges(
  */
 export function makeSection(oc: OpenCascadeInstance, spec: PlaneSectionSpec): PlaneCurves {
   const tolerance = spec.curveToleranceMm;
-  if (tolerance !== undefined && (!Number.isFinite(tolerance) || tolerance < 1e-7)) throw new Error('断面の出力精度は1e-7mm以上の有限値を指定してください。');
+  if (tolerance !== undefined && (!Number.isFinite(tolerance) || tolerance < 1e-7)) throw projectionInputError('sectionPrecision', '断面の出力精度は1e-7mm以上の有限値を指定してください。');
   // 断面曲線自体のOCCT近似にも誤差があるため、弦近似へ全予算を使わない。
   const options = tolerance === undefined ? spec.tessellation : { ...spec.tessellation, linearDeflection: tolerance / 2 };
   const basis = planeBasisOf(spec.plane);

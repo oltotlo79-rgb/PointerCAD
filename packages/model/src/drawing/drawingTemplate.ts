@@ -1,17 +1,24 @@
 import { paperSizeOf, type DrawingDocument, type DrawingLayer, type DrawingSheet, type DrawingSource } from '@pointercad/drawing';
-import { containsLengthUnit, evaluateExpression, type ExpressionValue } from '@pointercad/expression';
+import { containsLengthUnit, evaluateExpression, type ExpressionError, type ExpressionValue } from '@pointercad/expression';
 import { createDrawingDocument } from './createDrawingDocument.js';
 
 export type DrawingSheetExpressionResult =
   | { readonly ok: true; readonly value: ExpressionValue }
   | { readonly ok: false; readonly reason: 'positive' | 'unitless' }
-  | { readonly ok: false; readonly reason: 'expression'; readonly message: string };
+  | { readonly ok: false; readonly reason: 'expression'; readonly message: string; readonly expressionError?: ExpressionError };
 
 /** 紙面の長さは常にmm。縮尺と幅の比率には長さの単位を付けない。 */
-export function evaluateDrawingSheetExpression(source: string, quantity: 'length' | 'ratio'): DrawingSheetExpressionResult {
+export function evaluateDrawingSheetExpression(
+  source: string, quantity: 'length' | 'ratio', reportInternalError?: (cause: unknown) => void,
+): DrawingSheetExpressionResult {
   if (quantity === 'ratio' && containsLengthUnit(source)) return { ok: false, reason: 'unitless' };
-  const result = evaluateExpression(source);
-  if (!result.ok) return { ok: false, reason: 'expression', message: result.error.message };
+  const result = evaluateExpression(source, { reportInternalError });
+  if (!result.ok) {
+    const failure: Extract<DrawingSheetExpressionResult, { readonly reason: 'expression' }> =
+      { ok: false, reason: 'expression', message: result.error.message };
+    Object.defineProperty(failure, 'expressionError', { value: result.error });
+    return failure;
+  }
   if (result.value.value <= 0) return { ok: false, reason: 'positive' };
   return result;
 }

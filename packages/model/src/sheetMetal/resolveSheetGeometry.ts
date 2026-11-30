@@ -6,7 +6,7 @@ import type { ResolvedCurve, ResolvedFace } from '../sketch/types.js';
 import { addVec3, scaleVec3, type Vec3 } from '../sketch/vec3.js';
 import { sheetBendMetrics, sheetStraightLength } from './bendAllowance.js';
 import { resolveSheetRule, sheetPanelId } from './featureInputs.js';
-import { rectangularFlangePanel, sheetTangentFrame, type SheetGeometryResult, type SheetPanelGeometry, type SheetTangentFrame } from './panelGeometry.js';
+import { sheetGeometryFailure, rectangularFlangePanel, sheetTangentFrame, type SheetGeometryResult, type SheetPanelGeometry, type SheetTangentFrame } from './panelGeometry.js';
 import type { SheetBaseFeature, SheetFlangeFeature, SheetMetalRule } from './types.js';
 import { profileFlangePanel } from './profileFlange.js';
 import { availableSheetBoundaryEdges } from './availableBoundaryEdges.js';
@@ -65,15 +65,15 @@ export type SheetFaceResolver = (reference: SketchFaceRef) => ResolvedFace | und
 export function resolveSheetBase(feature: SheetBaseFeature, face: SheetFaceResolver): SheetGeometryResult<SheetGeometryPlan> {
   const rule = resolveSheetRule(feature.rule); if (!rule.ok) return rule;
   const profile = face(feature.profile);
-  if (profile === undefined) return { ok: false, message: '板金基板の外周が見つかりません。スケッチの面を選び直してください。' };
-  if ((profile.holes?.length ?? 0) > 0) return { ok: false, message: '穴つきの面は板金基板に対応していません。外周と穴を別の面で指定してください。' };
+  if (profile === undefined) return sheetGeometryFailure('sheetMetal.baseMissingProfile', '板金基板の外周が見つかりません。スケッチの面を選び直してください。');
+  if ((profile.holes?.length ?? 0) > 0) return sheetGeometryFailure('sheetMetal.baseOuterWithHoles', '穴つきの面は板金基板に対応していません。外周と穴を別の面で指定してください。');
   const normal = fitPlaneNormal(profile.curves.flatMap(curveSamplePoints));
-  if (normal === null || !normal.every(Number.isFinite)) return { ok: false, message: '基板の平面を決められません。平らな閉輪郭を選んでください。' };
+  if (normal === null || !normal.every(Number.isFinite)) return sheetGeometryFailure('sheetMetal.baseClosedProfile', '基板の平面を決められません。平らな閉輪郭を選んでください。');
   const holes: (readonly ResolvedCurve[])[] = [];
   for (const reference of feature.holes) {
     const hole = face(reference);
-    if (hole === undefined) return { ok: false, message: '板金基板の穴の輪郭が見つかりません。穴の面を選び直してください。' };
-    if ((hole.holes?.length ?? 0) > 0) return { ok: false, message: '板金基板の穴には穴つきの面を使えません。穴のない面を指定してください。' };
+    if (hole === undefined) return sheetGeometryFailure('sheetMetal.baseMissingHole', '板金基板の穴の輪郭が見つかりません。穴の面を選び直してください。');
+    if ((hole.holes?.length ?? 0) > 0) return sheetGeometryFailure('sheetMetal.baseNestedHole', '板金基板の穴には穴つきの面を使えません。穴のない面を指定してください。');
     holes.push(hole.curves);
   }
   const direction = feature.reversed ? scaleVec3(normal, -1) : normal;
@@ -92,11 +92,11 @@ export function resolveSheetFlange(feature: SheetFlangeFeature, source: Resolved
   const rule = resolveSheetRule(source.rule, feature.rule); if (!rule.ok) return rule;
   const angle = feature.angle.value;
   const metrics = sheetBendMetrics({ ...rule.rule, angle });
-  if (!metrics.ok) return { ok: false, message: '曲げ角と板金の条件を確認してください。曲げ角は-180°より大きく180°未満で指定します。' };
+  if (!metrics.ok) return sheetGeometryFailure('sheetMetal.flangeBendAngle', '曲げ角と板金の条件を確認してください。曲げ角は-180°より大きく180°未満で指定します。');
   const length = feature.profile === null ? sheetStraightLength(feature.length.value, feature.lengthBasis, metrics.metrics) : 0;
-  if (length === null) return { ok: false, message: 'フランジの長さが曲げ部分より短くなっています。長さか寸法の基準を変更してください。' };
+  if (length === null) return sheetGeometryFailure('sheetMetal.flangeLegTooShort', 'フランジの長さが曲げ部分より短くなっています。長さか寸法の基準を変更してください。');
   const identities = feature.edges.map((edge) => JSON.stringify([edge.panelId, edge.boundaryId]));
-  if (identities.length === 0 || new Set(identities).size !== identities.length) return { ok: false, message: 'フランジの縁を重複なく1本以上選んでください。' };
+  if (identities.length === 0 || new Set(identities).size !== identities.length) return sheetGeometryFailure('sheetMetal.flangeEdgesUnique', 'フランジの縁を重複なく1本以上選んでください。');
   const panels = [...source.panels], bends = [...source.bends], flanges: SheetFlangeGeometryInput[] = [];
   // 選択順で幾何のIDや実カーネルの演算順が変わらないよう、安定参照で揃える。
   const ordered = [...feature.edges].sort((a, b) => {

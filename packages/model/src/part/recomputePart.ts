@@ -1,3 +1,4 @@
+import { projectionFailureText } from '../sketch/projectionFailureText.js';
 /**
  * 部品の再計算(要件§6.3)。
  *
@@ -333,10 +334,12 @@ async function tessellateSketch(
 }
 
 /** 投影・交差を作れなかったとき。面・オフセットとは別の言い回しで、どの操作かを分かるようにする。 */
-function projectionFailed(featureId: string, message: string, code?: SketchProjectionFailure['code']): SketchError {
+function projectionFailed(featureId: string, message: string, code?: SketchProjectionFailure['code'],
+  reason?: SketchProjectionFailure['reason']): SketchError {
+  const translated = projectionFailureText(reason);
   // missingSubShape と workerBroken は kernel・橋の符号で決める(0b-1・0b-1b。文では見分けない)。
   return { featureId, code: code === 'missingSubShape' || code === 'workerBroken' ? code : 'kernelFailed',
-    text: plainText(`投影・交差を作れませんでした: ${message}`) };
+    text: { key: 'partError.projectionFailedWithReason', parameters: { reason: translated ?? message } } };
 }
 
 /** 段が 1 つも無いときの結果(カーネルを呼ばない、NFR-PF-1)。 */
@@ -369,7 +372,12 @@ function toAppearanceRequests(document: PartDocument): readonly AppearanceFaceRe
 
 type SolidCallOutcome =
   | { readonly ok: true; readonly outcome: SolidRecomputeOutcome }
-  | { readonly ok: false; readonly message: string };
+  | { readonly ok: false; readonly message: string; readonly text?: FailureText };
+
+function solidInvocationFailure(featureId: string, failure: Extract<SolidCallOutcome, { ok: false }>): PartError {
+  return failure.text === undefined ? solidKernelFailed(featureId, failure.message)
+    : { featureId, code: 'kernelFailed', text: failure.text };
+}
 
 /**
  * 立体の再計算をカーネルへ頼む。段が無ければ呼ばない(NFR-PF-1)。
@@ -404,7 +412,12 @@ async function callSolids(
       // 同じ世代・同じ段で頼み直す(世代は増やさない)。橋は依頼ごとに新しい dispatch を台帳へ載せる。
       if (isOcctLoadFailure(error) && attempt < OCCT_LOAD_RETRIES && options.shouldCancel?.() !== true) continue;
       const retried = attempt === 0 ? '' : OCCT_LOAD_RETRIED_NOTE;
-      return { ok: false, message: `${SOLID_CALL_FAILED_PREFIX}${callFailureText(error)}${retried}` };
+      const reason = callFailureText(error);
+      const message = `${SOLID_CALL_FAILED_PREFIX}${reason}${retried}`;
+      if (!isOcctLoadFailure(error)) return { ok: false, message };
+      return { ok: false, message, text: { key: 'partError.solidInvocation.occtLoad', parameters: { reason,
+        retried: attempt === 0 ? '' : { key: 'partError.solidInvocation.occtRetried', parameters: {} },
+      } } };
     }
   }
 }
@@ -515,7 +528,7 @@ async function fillProjections(
     }
     try {
       for (const failure of outcome.failures) {
-        errors.set(failure.featureId, projectionFailed(failure.featureId, failure.message, failure.code));
+        errors.set(failure.featureId, projectionFailed(failure.featureId, failure.message, failure.code, failure.reason));
       }
       for (const entry of outcome.results) {
         const request = byFeature.get(entry.featureId);
@@ -1018,7 +1031,7 @@ async function measureStages(
         return build.cancelled ? null : giveUp(STAGE_MATH_FAILED_TEXT);
       }
       if (!build.solid.ok) {
-        return giveUp(plainText(build.solid.message));
+        return giveUp(build.solid.text ?? plainText(build.solid.message));
       }
       shapes = { build, bodies: build.referenceBodies };
       valueSinceBuild = false;
@@ -1154,7 +1167,7 @@ async function buildShapes(
     if (!solid.ok) {
       // 通信全体の失敗でも、保存指紋で暫定解決した作図を確定公開しない。
       // 失敗した全段の診断を保持し、形状参照を無効化して純な解決だけを行う。
-      for (const step of resolved.steps) dependencyErrors.set(step.featureId, solidKernelFailed(step.featureId, solid.message));
+      for (const step of resolved.steps) dependencyErrors.set(step.featureId, solidInvocationFailure(step.featureId, solid));
       projectedByFeature.clear();
       subShapes.refresh([]);
       offsetErrors.length = 0;
@@ -1306,7 +1319,7 @@ async function finishRecompute(
   if (!solid.ok) {
     options.onResolved?.(resolved);
     for (const step of resolved.steps) {
-      if (!dependencyErrors.has(step.featureId)) errors.push(solidKernelFailed(step.featureId, solid.message));
+      if (!dependencyErrors.has(step.featureId)) errors.push(solidInvocationFailure(step.featureId, solid));
     }
     // 呼び出しごと失敗したときは照合も行えていない。段の失敗の警告に
     // 「色を付けた面が見つかりません」を重ねないよう空で返す(FR-504)。

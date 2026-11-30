@@ -1,6 +1,6 @@
 import { createDocumentElementId } from '@pointercad/model/document-identity';
 import { useId, useState } from 'react';
-import { removeUnresolvedMathProblem, setUnresolvedMathProblem,
+import { removeUnresolvedMathProblem, setUnresolvedMathProblem, UnresolvedMathProblemInputError,
   UNRESOLVED_MATH_PROBLEM_LIMIT, type PartDocument, type UnresolvedMathProblem } from '@pointercad/model';
 import { MathExpressionDialog } from '../math/MathExpressionDialog.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -52,9 +52,15 @@ export function UnresolvedMathPanel(): React.JSX.Element {
           || useAppStore.getState().documentVersion !== target.documentVersion) {
           return Promise.resolve({ ok: false, message: t('math.operation.cancelled') });
         }
-        useAppStore.getState().applyDocument(setUnresolvedMathProblem(prepared,
-          { id: target.id, name: target.name, status: 'unresolved', definition }));
-        return Promise.resolve({ ok: true });
+        try {
+          useAppStore.getState().applyDocument(setUnresolvedMathProblem(prepared,
+            { id: target.id, name: target.name, status: 'unresolved', definition }));
+          return Promise.resolve({ ok: true });
+        } catch (error) {
+          if (error instanceof UnresolvedMathProblemInputError) return Promise.resolve({ ok: false, message: t(error.key) });
+          console.error('PointerCAD unresolved math problem', error);
+          return Promise.resolve({ ok: false, message: t('assembly.error.internal') });
+        }
       }} />}
   </section>;
 }

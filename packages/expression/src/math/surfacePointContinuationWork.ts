@@ -1,3 +1,5 @@
+import { decodePointWorkInvalid } from './pointWorkFailure.js';
+import type { PointWorkInvalid } from './pointWorkFailure.js';
 /** Revalidate saved surface inputs and U/V branch locations at every persistence boundary. */
 import {hasFunctionDirection,decodeFunctionDirection,decodeFunctionDirectionEndpoint,type FunctionDirectionOptions,type WithFunctionDirection} from './functionDirectionContract.js';
 import {MathInputProblem} from './mathInputContract.js';
@@ -13,7 +15,7 @@ export interface SurfacePointContinuationWorkRequest {
   readonly anchor:SurfacePointCandidate['location'];
   readonly direction?:FunctionDirectionOptions;
 }
-export type SurfacePointContinuationWorkResult=WithFunctionDirection<SurfacePointContinuation>|{readonly status:'invalid';readonly message:string};
+export type SurfacePointContinuationWorkResult=WithFunctionDirection<SurfacePointContinuation>|PointWorkInvalid;
 function invalid():never{throw new MathInputProblem('syntax','曲面上の点の保存条件と追従結果を確認できません。');}
 function saved(value:unknown,identity:MathRequestIdentity):SurfacePointSavedInput {
   const hasBounds=value!==null&&typeof value==='object'&&Object.hasOwn(value,'parameterBounds');
@@ -46,9 +48,8 @@ export function decodeSurfacePointContinuationWorkReply(value:unknown,request:Su
   }else if(input.status==='stopped'){
     const value=functionWorkRecord(input,['status','reason']);if(value.reason!=='cancelled'&&value.reason!=='deadline'&&value.reason!=='budget')return invalid();
     result={status:'stopped',reason:value.reason};
-  }else if(input.status==='invalid'){
-    const value=functionWorkRecord(input,['status','message']);if(typeof value.message!=='string'||value.message.length<1||value.message.length>2048)return invalid();
-    result={status:'invalid',message:value.message};
+  }else if(input.status==='invalid') {
+    result = decodePointWorkInvalid(input, invalid);
   }else return invalid();
   return Object.freeze({kind:'surface-point-continuation-result' as const,serial:functionWorkCounter(raw.serial,Number.MAX_SAFE_INTEGER,1),identity,result:Object.freeze(result)});
 }

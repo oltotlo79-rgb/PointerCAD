@@ -1,5 +1,5 @@
-import { addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, embedPart, EMPTY_PART_LIBRARY,
-  PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, type PartDocument, type SolidBody } from '@pointercad/model';
+import { addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createStandardPartSource, embedPart, EMPTY_PART_LIBRARY,
+  PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, steelProductOptions, steelProducts, type PartDocument, type SolidBody } from '@pointercad/model';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachAssemblyInteraction, mateTargetFromFaceHit, pickAssemblyMateTarget } from './attachAssemblyInteraction.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
@@ -1547,6 +1547,75 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
       f.send('keydown', { key: 'Escape' });
       expect(useAppStore.getState().snapIndicator).toBeNull();
       expect(useAppStore.getState().frameStroke).toMatchObject({ active: false, points: [[3, 7, 0], [40, 7, 0]] });
+    } finally { f.interaction.detach(); }
+  });
+
+  it('uses the same finite steel quarter point for preview, confirmed part placement and Undo', () => {
+    const f = interactionFixture();
+    try {
+      const host = f.document.components[0];
+      if (host === undefined) throw new Error('Missing placement host');
+      const row = steelProducts('SS400', 'equalAngle').find((entry) => entry.size === 'L 50×50×6');
+    if (row === undefined) throw new Error('Missing SS400 angle in the production catalogue');
+    const steel = { ...host, source: createStandardPartSource(row.catalog, row.size, { ...steelProductOptions(row), length: '400' }) };
+      const document = { ...f.document, components: [steel, ...f.document.components.slice(1)] };
+      const partKeys = new Map(f.view.resolved.partKeys).set(steel.id, 'quarter-steel');
+      const bodies = new Map(f.view.bodies).set('quarter-steel', [body()]);
+      const resolved = { ...f.view.resolved, partKeys,
+        placements: new Map(f.view.resolved.placements).set(steel.id, { position: [0, 0, 0], rotation: [0, 0, 0, 1] }) };
+      Object.assign(f.scene, { worldToScreen: ([x, , z]: readonly [number, number, number]) => [x, z] });
+      // Open the steel document so that Undo returns to it (setState would leave the opened two-box document as the base).
+      useAppStore.getState().openAssembly(document, useAppStore.getState().assemblyLibrary);
+      useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: document, resolved, bodies }, isComputing: false,
+        selectionKind: 'face', standardPartPickerOpen: true, snapEnabled: true, snapKinds: ['midpoint'] });
+
+      const { choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
+      const recent = standardPlacedTarget('hexBolt', choiceKey, dimensionSeries, { material: 'SS400', shape: null }, lengthSource);
+      useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'standardPart', category: 'hexBolt',
+        choiceKey, lengthSource, dimensionSeries, threadSeries, accessory: undefined, recent });
+      const pointer = { clientX: 25, clientY: 101 };
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toMatchObject({ screen: [25, 100], division: '1/4' });
+      expect(useAppStore.getState().assembly).toBe(document);
+      f.send('pointerdown', pointer);
+      expect(useAppStore.getState().assembly?.components[2]?.placement.position.map(({ value }) => value)).toEqual([25, 25, 100]);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      useAppStore.getState().undoAssembly();
+      expect(useAppStore.getState().assembly).toEqual(document);
+    } finally { f.interaction.detach(); }
+  });
+
+  it('組立で中点(部材の分割点)の吸着を切ると、鋼材の 1/4 点へ吸い付かず、押した所の高さ0の面の点に置く', () => {
+    const f = interactionFixture();
+    try {
+      const host = f.document.components[0];
+      if (host === undefined) throw new Error('Missing placement host');
+      const row = steelProducts('SS400', 'equalAngle').find((entry) => entry.size === 'L 50×50×6');
+      if (row === undefined) throw new Error('Missing SS400 angle in the production catalogue');
+      const steel = { ...host, source: createStandardPartSource(row.catalog, row.size, { ...steelProductOptions(row), length: '400' }) };
+      const document = { ...f.document, components: [steel, ...f.document.components.slice(1)] };
+      const partKeys = new Map(f.view.resolved.partKeys).set(steel.id, 'quarter-steel');
+      const bodies = new Map(f.view.bodies).set('quarter-steel', [body()]);
+      const resolved = { ...f.view.resolved, partKeys,
+        placements: new Map(f.view.resolved.placements).set(steel.id, { position: [0, 0, 0], rotation: [0, 0, 0, 1] }) };
+      // The quarter-point case above snaps this pointer to [25, 25, 100]; with the kind off the ground-plane point is used.
+      Object.assign(f.scene, { worldToScreen: ([x, , z]: readonly [number, number, number]) => [x, z],
+        screenToPlanePoint: vi.fn((): readonly [number, number, number] => [25, 40, 0]) });
+      useAppStore.getState().openAssembly(document, useAppStore.getState().assemblyLibrary);
+      useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: document, resolved, bodies }, isComputing: false,
+        selectionKind: 'face', standardPartPickerOpen: true, snapEnabled: true, snapKinds: [] });
+
+      const { choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
+      const recent = standardPlacedTarget('hexBolt', choiceKey, dimensionSeries, { material: 'SS400', shape: null }, lengthSource);
+      useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'standardPart', category: 'hexBolt',
+        choiceKey, lengthSource, dimensionSeries, threadSeries, accessory: undefined, recent });
+      const pointer = { clientX: 25, clientY: 101 };
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      f.send('pointerdown', pointer);
+      expect(useAppStore.getState().assembly?.components[2]?.placement.position.map(({ value }) => value)).toEqual([25, 40, 0]);
+      useAppStore.getState().undoAssembly();
+      expect(useAppStore.getState().assembly).toEqual(document);
     } finally { f.interaction.detach(); }
   });
 

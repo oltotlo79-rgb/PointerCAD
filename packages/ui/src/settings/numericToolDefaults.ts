@@ -1,3 +1,4 @@
+import { failureMessage } from '../i18n/failureMessage.js';
 import { expressionErrorMessage } from '../sketch/expressionErrorText.js';
 import { evaluateExpression, type EvaluateOptions, type ExpressionValue } from '@pointercad/expression';
 import { DEFAULT_TOOL_DEFAULTS, TOOL_DEFAULT_KEYS, evaluateSheetField, type ToolDefaults } from '@pointercad/model';
@@ -69,7 +70,7 @@ export function numericToolDefaultError(entry: NumericDefaultEntry, source: stri
     value = evaluated.value;
   } else {
     const evaluated = evaluateSheetField(source, dimension, 'mm', options);
-    if (!evaluated.ok) return evaluated.message;
+    if (!evaluated.ok) return evaluated.text === undefined ? evaluated.message : failureMessage(evaluated.text);
     value = evaluated.value;
   }
   for (const field of entry.fields) {

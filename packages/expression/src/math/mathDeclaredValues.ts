@@ -21,7 +21,7 @@ export function checkMathDeclaredValue(declaration: MathDeclaration, expression:
   evaluation: MathEvaluation): MathEvaluation | null {
   if (evaluation.status !== 'value') return evaluation;
   const invalid = (): MathEvaluation => ({ status: 'invalid', reason: 'domain',
-    detail: `${declaration.label}の値と指定した種類が一致しません。値の式または種類を確認してください。` });
+    detail: `${declaration.label}の値と指定した種類が一致しません。値の式または種類を確認してください。`, diagnostic: { key: 'math.error.declarationValueKind', parameters: { label: declaration.label } } });
   const type = declaration.type, kind = evaluation.kind;
   if (type === 'symbolic') return null;
   if (type === 'complex') return kind === 'real' || kind === 'complex' ? null : invalid();

@@ -5,12 +5,30 @@ import { createDrawingResolveKernel, drawingSourceInputOf, IDENTITY_PLACEMENT, r
 } from '@pointercad/model';
 
 import { t } from '../i18n/t.js';
+import { isDrawingOutputCancelled } from './drawingOutputFailure.js';
 import { DrawingCreationError } from './drawingCreationError.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { recomputePartWithMath as recomputePart } from '../math/recomputePartWithMath.js';
 import { prepareAssemblyDrawingSource, type PreparedAssemblyDrawing } from './prepareAssemblyDrawingSource.js';
 import { prepareFlatDrawingSource } from './prepareFlatDrawingSource.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
+
+function cancelledDrawingRefresh(): Error {
+  const error = new Error(t('drawing.error.viewFailed'));
+  error.name = 'AbortError';
+  return error;
+}
+
+class DrawingPartRecomputeFailure extends Error {}
+
+function drawingRefreshFailure(error: unknown): Extract<Awaited<ReturnType<typeof refreshDrawing>>, { ok: false }> {
+  const message = error instanceof Error ? error.message : t('drawing.error.viewFailed');
+  if (error instanceof DrawingCreationError || error instanceof DrawingPartRecomputeFailure || isDrawingOutputCancelled(error)) {
+    return { ok: false, message };
+  }
+  console.error('PointerCAD drawing refresh', error);
+  return { ok: false, message, text: { key: 'assembly.error.internal', parameters: {} } };
+}
 
 export type DrawingPartRecomputer = (document: PartDocument, options: PartRecomputeOptions) => Promise<PartRecomputeResult>;
 interface Request {
@@ -70,7 +88,7 @@ export function attachDrawing(
 
   const prepareDrawingSource = async (source: DrawingSource): Promise<DrawingSourceResolution> => {
     const request = current;
-    if (request === null || obsolete(request)) throw new Error(t('drawing.error.viewFailed'));
+    if (request === null || obsolete(request)) throw cancelledDrawingRefresh();
     const entry = request.sources.sources.find((item) => item.metadata.sourceRef === source.sourceRef
       && item.metadata.contentHash === source.contentHash && item.metadata.sourceKind === source.sourceKind);
     if (entry === undefined) throw new DrawingCreationError('drawing.error.selectSource');
@@ -84,10 +102,10 @@ export function attachDrawing(
         if (available && !obsolete(request)) return preparedAssembly.output.result;
       }
       await release();
-      if (obsolete(request)) throw new Error(t('drawing.error.viewFailed'));
+      if (obsolete(request)) throw cancelledDrawingRefresh();
       const output = await prepareAssemblyDrawingSource(input, source.sourceRef, request.documentId,
         bridge, recompute, () => obsolete(request), (id) => { retained.add(id); });
-      if (obsolete(request)) throw new Error(t('drawing.error.viewFailed'));
+      if (obsolete(request)) throw cancelledDrawingRefresh();
       preparedAssembly = { entry, documentId: request.documentId, output };
       return output.result;
     }
@@ -105,19 +123,19 @@ export function attachDrawing(
       if (available.missingKeys.length === 0) return prepared.result;
       prepared = null;
     }
-    if (obsolete(request)) throw new Error(t('drawing.error.viewFailed'));
+    if (obsolete(request)) throw cancelledDrawingRefresh();
     retained.add(partId);
     const resolved = new Map<string, ResolvedPart>();
     const result = await recompute(entry.document, { partId, importedShapes,
       shouldCancel: () => obsolete(request), onResolved: (part) => { resolved.set(partId, part); } });
-    if (result.cancelled || obsolete(request)) throw new Error(t('drawing.error.viewFailed'));
-    if (result.errors.length > 0) throw new Error(result.errors.map(partErrorMessage).join('\n'));
+    if (result.cancelled || obsolete(request)) throw cancelledDrawingRefresh();
+    if (result.errors.length > 0) throw new DrawingPartRecomputeFailure(result.errors.map(partErrorMessage).join('\n'));
     const part = resolved.get(partId);
     if (part === undefined || result.bodies.length === 0) throw new DrawingCreationError('drawing.error.noSolid');
     if (input.flatSheet !== undefined) {
       retained.add(shapePartId);
       const flat = await prepareFlatDrawingSource(entry.document, input.flatSheet, source.sourceRef, result, bridge, shapePartId, () => obsolete(request));
-      if (obsolete(request)) throw new Error(t('drawing.error.viewFailed'));
+      if (obsolete(request)) throw cancelledDrawingRefresh();
       const available = await bridge.checkShapeAvailability(shapePartId, flat.result.bodyIds);
       if (available.missingKeys.length > 0) throw new Error(t('drawing.error.viewFailed'));
       prepared = { partId, shapePartId, entry, document: entry.document, importedShapes, result: flat.result, resolved: part, holes: new Map() };
@@ -156,8 +174,9 @@ export function attachDrawing(
       if (cached !== undefined) { holeTables.set(table.id, cached); continue; }
       const result = source.sheetFlat === undefined ? await resolveHoleSchedule(part.document, part.resolved, bridge, frame,
         { partId: part.partId, shouldCancel: () => obsolete(request) }) : buildSheetFlatHoleSchedule(source.sheetFlat.outline, frame);
-      if (obsolete(request)) throw new Error(t('drawing.error.viewFailed'));
-      if (!result.ok && (result.reason === 'cancelled' || result.reason === 'kernelFailed')) throw new Error(t('drawing.error.viewFailed'));
+      if (obsolete(request)) throw cancelledDrawingRefresh();
+      if (!result.ok && result.reason === 'cancelled') throw cancelledDrawingRefresh();
+      if (!result.ok && result.reason === 'kernelFailed') throw new Error(result.message);
       // cancelled/kernelFailedは上で断り、修正可能な穴の指定不備だけを表示へ渡す。
       const rows: HoleScheduleResult = result;
       part.holes.set(cacheKey, rows); holeTables.set(table.id, rows);
@@ -172,11 +191,18 @@ export function attachDrawing(
         const request = queued;
         queued = null;
         current = request;
-        const result = await refreshDrawing(request.document, kernel);
-        const source = prepared?.result ?? preparedAssembly?.output.result ?? null;
-        const output = !obsolete(request) && result.ok && source !== null
-          ? await withHoleTables(request, { ...source, viewFrames: result.projection.viewFrames }) : null;
-        if (!obsolete(request)) useAppStore.getState().setDrawingResolution(request.document, result, output);
+        try {
+          const result = await refreshDrawing(request.document, kernel, {
+            describeUnexpectedFailure: (error) => obsolete(request)
+              ? { ok: false, message: t('drawing.error.viewFailed') } : drawingRefreshFailure(error),
+          });
+          const source = prepared?.result ?? preparedAssembly?.output.result ?? null;
+          const output = !obsolete(request) && result.ok && source !== null
+            ? await withHoleTables(request, { ...source, viewFrames: result.projection.viewFrames }) : null;
+          if (!obsolete(request)) useAppStore.getState().setDrawingResolution(request.document, result, output);
+        } catch (error) {
+          if (!obsolete(request)) useAppStore.getState().setDrawingResolution(request.document, drawingRefreshFailure(error), null);
+        }
       }
     } finally {
       running = false;
@@ -197,10 +223,7 @@ export function attachDrawing(
     latest = request;
     queued = request;
     useAppStore.setState({ drawingBusy: true, drawingMessage: null, drawingTargets: [] });
-    if (!running) void drain().catch((error: unknown) => {
-      if (!detached && latest !== null) useAppStore.getState().setDrawingResolution(latest.document,
-        { ok: false, message: error instanceof Error ? error.message : t('drawing.error.viewFailed') }, null);
-    });
+    if (!running) void drain().catch((error: unknown) => { console.error('PointerCAD drawing refresh cleanup', error); });
   }
   const unsubscribe = useAppStore.subscribe((next, previous) => {
     if (next.drawing !== previous.drawing || next.drawingSources !== previous.drawingSources

@@ -1,3 +1,4 @@
+import { SolidGeometryFailure } from './solidGeometryFailure.js';
 import { belowMagnitude } from './tolerances.js';
 import { unitDirectionCleanZero as toUnit } from './normalizeDirection.js';
 import type {
@@ -161,7 +162,7 @@ function readNeutralPlane(
 
   if (outwardNormal === null) {
     // gp_Dir は構築時に長さ 1 へ揃うので、ここへ来るのは下地の平面が壊れている場合だけ。
-    throw new Error(NEUTRAL_BROKEN_MESSAGE);
+    throw new SolidGeometryFailure('geometry-draft-neutralDirection', NEUTRAL_BROKEN_MESSAGE);
   }
   return { plane, outwardNormal };
 }
@@ -249,10 +250,10 @@ export function makeDraft(
   // 傾きが定義できない(実測では 89.99 度で妥当でない巨大な形ができた)。
   // その 89.99 度を入り口で止めるため、上限は 60 度に狭めてある(MAX_DRAFT_ANGLE)。
   if (!Number.isFinite(input.angle) || input.angle <= 0 || input.angle > MAX_DRAFT_ANGLE) {
-    throw new Error(ANGLE_MESSAGE);
+    throw new SolidGeometryFailure('geometry-draft-angle', ANGLE_MESSAGE);
   }
   if (input.faces.length === 0) {
-    throw new Error(NO_TARGET_FACE_MESSAGE);
+    throw new SolidGeometryFailure('geometry-draft-noFaces', NO_TARGET_FACE_MESSAGE);
   }
 
   // 位置の点を正規化する長さ。境界箱の対角長の半分(matchSubShape.ts の scorePosition)。
@@ -270,7 +271,7 @@ export function makeDraft(
     throw new KernelStepError('missingSubShape', MISSING_NEUTRAL_FACE_MESSAGE);
   }
   if (neutralInfo.surfaceKind !== 'plane') {
-    throw new Error(NEUTRAL_NOT_PLANAR_MESSAGE);
+    throw new SolidGeometryFailure('geometry-draft-neutralPlanar', NEUTRAL_NOT_PLANAR_MESSAGE);
   }
 
   const targetIndices = resolveTargetFaces(tables, input.faces, scale);
@@ -314,7 +315,7 @@ export function makeDraft(
       }
       if (!maker.AddDone()) {
         // 抜き方向に垂直な面(中立面と平行な面)を指すとここへ来る(Draft_FaceRecomputation)。
-        throw new Error(ADD_FAILED_MESSAGE);
+        throw new SolidGeometryFailure('geometry-draft-addFailed', ADD_FAILED_MESSAGE);
       }
     }
 
@@ -328,18 +329,18 @@ export function makeDraft(
     // IsDone() を見る前に Shape() を呼ぶと C++ 例外が飛ぶ
     // (抜き勾配も同じ扱いにする)。
     if (!maker.IsDone()) {
-      throw new Error(BUILD_FAILED_MESSAGE);
+      throw new SolidGeometryFailure('geometry-draft-buildFailed', BUILD_FAILED_MESSAGE);
     }
 
     const shape = keep(maker.Shape());
 
     if (!hasSolid(oc, shape) || belowMagnitude(measureVolume(oc, shape), MIN_SOLID_VOLUME_MM3)) {
-      throw new Error(BUILD_FAILED_MESSAGE);
+      throw new SolidGeometryFailure('geometry-draft-buildFailed', BUILD_FAILED_MESSAGE);
     }
     // 角度が 90 度に近いと、IsDone() が真のまま妥当でない形が返ることがある(実測 89.99 度)。
     // 妥当性まで見て初めて通す。
     if (!isValidShape(oc, shape)) {
-      throw new Error(BUILD_FAILED_MESSAGE);
+      throw new SolidGeometryFailure('geometry-draft-buildFailed', BUILD_FAILED_MESSAGE);
     }
 
     return { shape, delete: release };

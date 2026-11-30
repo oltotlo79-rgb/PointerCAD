@@ -203,6 +203,8 @@
   "toolbar.snap.endpointTooltip": "端点: 線や円弧の端の点に合わせます",
   "toolbar.snap.intersection": "交点",
   "toolbar.snap.intersectionTooltip": "交点: 線どうしが交わる点に合わせます",
+  "toolbar.snap.memberDivision": "中点・部材の分割点",
+  "toolbar.snap.memberDivisionTooltip": "組立で、部材の中点・三等分点・四等分点に合わせます。",
   "toolbar.snap.midpoint": "中点",
   "toolbar.snap.midpointTooltip": "中点: 線や円弧の真ん中の点に合わせます",
   "toolbar.snap.center": "中心",

@@ -2,7 +2,8 @@
  * 族: ブロック形のブラケット(t-slot-block-bracket)。資料 1 の、直方体に座ぐり穴を開けたブロック形の本体のうち、2 本の独立の読みで
  * 外形・穴・座ぐり・合う溝幅・質量が揃った行(blockBracketRows.ts。道具が生成し、検査が 2 本目の読みと照らす)。
  * 形は台本 profiles/blockBracket.ts(面と面の上の位置で穴を持つ一般の形)。質量は資料の 1 個の値。製造元の名前・型番は書かない。
- * 締結の自動判別の表には足さない(ブロックの向きと 2 つの面の決まりを決めてから)。
+ * 締結の自動判別(E-07)では、上面と前面の座ぐり穴を、底面と奥面が当たる 2 本の部材へ M8 で留める候補として出す
+ * (frameJointBrackets.ts の blockOnCorner)。
  */
 import { withName } from '../../standard/partPrimitives.js';
 import { blockBracketVolume, buildBlockBracketPart, type BlockDimensions, type BlockHole } from '../profiles/blockBracket.js';

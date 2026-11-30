@@ -1,3 +1,4 @@
+import { FailureTextError } from '../failureText.js';
 import {
   decodeFunctionPointWorkRequest,
   decodeCurvePointWorkRequest,
@@ -22,9 +23,9 @@ export function functionPointRequest(formula:FunctionFormula,ranges:ResolvedFunc
     return decodeSurfacePointWorkRequest({...functionSurfaceRequest(formula,{...ranges,tolerance:Math.min(ranges.tolerance,1e-7)},context),
       kind:'parametric-surface',known});
   }
-  if(formula.kind!=='implicit-curve' && formula.kind!=='implicit-surface' && formula.kind!=='coordinate-surface') throw new Error('この関数形式の点の計算部を準備できません。');
+  if(formula.kind!=='implicit-curve' && formula.kind!=='implicit-surface' && formula.kind!=='coordinate-surface') throw new FailureTextError({ key: 'functionPlot.failure.input.pointKind', parameters: {} }, 'この関数形式の点の計算部を準備できません。');
   const X=ranges.bounds.interval('X'),Y=ranges.bounds.interval('Y'),Z=ranges.bounds.interval('Z');
-  if(formula.kind==='implicit-curve' && ranges.fixedCoordinate===null) throw new Error('平面等式の固定座標を再計算してください。');
+  if(formula.kind==='implicit-curve' && ranges.fixedCoordinate===null) throw new FailureTextError({ key: 'functionPlot.failure.input.pointFixedCoordinate', parameters: {} }, '平面等式の固定座標を再計算してください。');
   const expression=formula.kind==='coordinate-surface'?functionCoordinateEquation(formula.expression,formula.output):formula.expression;
   return decodeFunctionPointWorkRequest({identity:context.identity,coefficients:context.coefficients,expression,
     // Point coordinates must remain useful for CAD references even when the parent is coarsely tessellated.

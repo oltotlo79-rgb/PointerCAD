@@ -1,3 +1,4 @@
+import { pcadWriteInputError } from '../writeDiagnostic.js';
 import { checkFeatureFolders, FEATURE_FOLDER_MAX_COUNT, type FeatureFolder, type FeatureFolderMember } from '@pointercad/model';
 import { checkRecord, fieldProblem, indexPath, joinPath, readString, type Checked } from '../guards.js';
 import { readHistoryFeatureTarget } from './featureNotes.js';
@@ -35,6 +36,6 @@ export function readFeatureFolders(value: unknown, path: string): Checked<readon
 
 export function serializeFeatureFolders(folders: readonly FeatureFolder[]): readonly FeatureFolder[] {
   const checked = readFeatureFolders(folders, 'featureFolders');
-  if (!checked.ok) throw new RangeError('履歴フォルダの内容を保存できません。');
+  if (!checked.ok) throw pcadWriteInputError('featureFolders', new RangeError('履歴フォルダの内容を保存できません。'));
   return checked.value;
 }

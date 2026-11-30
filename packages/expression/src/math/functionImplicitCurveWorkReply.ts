@@ -1,3 +1,4 @@
+import { decodePointWorkInvalid as decodeSamplingWorkInvalid } from './pointWorkFailure.js';
 import { MathInputProblem } from './mathInputContract.js';
 import { decodeMathRequestIdentity } from './mathWorkRequest.js';
 import { sameMathIdentity } from './mathWorkerClient.js';
@@ -13,9 +14,7 @@ function stats(value:unknown,request:FunctionImplicitCurveWorkRequest):FunctionI
 function decodeResult(value:unknown,request:FunctionImplicitCurveWorkRequest):FunctionImplicitCurveWorkResult {
   if(value===null || typeof value!=='object' || !('status' in value)) throw new MathInputProblem('syntax','平面等式の結果を確認できません。');
   if(value.status==='invalid'){
-    const raw=functionWorkRecord(value,['status','message']);
-    if(typeof raw.message!=='string' || raw.message.length<1 || raw.message.length>2048) throw new MathInputProblem('syntax','平面等式の失敗理由を確認できません。');
-    return Object.freeze({status:'invalid',message:raw.message});
+    return decodeSamplingWorkInvalid(value, () => { throw new MathInputProblem('syntax','平面等式の失敗理由を確認できません。'); });
   }
   if(value.status==='empty' || value.status==='degenerate'){
     const raw=functionWorkRecord(value,['status','stats']);return Object.freeze({status:value.status,stats:stats(raw.stats,request)});

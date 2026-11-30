@@ -12,8 +12,11 @@ import { parseFramePoints, type FrameLayoutState, type FrameUp } from './frameLa
  * 3D の画面の `screenToPlanePoint` で求める。方眼に吸い付いた点は 'grid')。
  */
 /** Midpoint hits already carry the full world point of an existing linear member. */
+export type MemberDivision = '1/3' | '2/3' | '1/4' | '3/4';
+
 export type FrameStrokeHit =
-  | { readonly kind: 'vertex' | 'midpoint'; readonly point: Vec3 }
+  | { readonly kind: 'vertex'; readonly point: Vec3 }
+  | { readonly kind: 'midpoint'; readonly point: Vec3; readonly division?: MemberDivision }
   | { readonly kind: 'level' | 'grid'; readonly point: Vec3 };
 
 /** 打った点の列と、最初の点へ戻って閉じたか。 */

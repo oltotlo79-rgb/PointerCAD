@@ -1,3 +1,4 @@
+import { SolidGeometryFailure } from './solidGeometryFailure.js';
 import { belowMagnitude } from './tolerances.js';
 import type {
   BRepOffset_Mode,
@@ -212,7 +213,7 @@ function buildOpenedShell(
   // IsDone() を見る前に Shape() を呼ぶと C++ 例外が飛ぶ
   // (makeFillet.ts と同じ扱い)。
   if (!maker.IsDone()) {
-    throw new Error(TOO_THICK_MESSAGE);
+    throw new SolidGeometryFailure('geometry-shell-tooThick', TOO_THICK_MESSAGE);
   }
   return keep(maker.Shape());
 }
@@ -247,7 +248,7 @@ function buildOffsetSolid(
     throw toJapaneseFailure(error, TOO_THICK_MESSAGE);
   }
   if (!maker.IsDone()) {
-    throw new Error(TOO_THICK_MESSAGE);
+    throw new SolidGeometryFailure('geometry-shell-tooThick', TOO_THICK_MESSAGE);
   }
   return keep(maker.Shape());
 }
@@ -271,17 +272,17 @@ export function makeShell(
   input: ShellInput,
 ): OcctShapeHandle {
   if (!Number.isFinite(input.thickness) || input.thickness <= 0) {
-    throw new Error(THICKNESS_MESSAGE);
+    throw new SolidGeometryFailure('geometry-shell-positiveThickness', THICKNESS_MESSAGE);
   }
 
   const diagonal = boundingDiagonal(oc, target);
   if (!(diagonal > 0)) {
-    throw new Error(EMPTY_TARGET_MESSAGE);
+    throw new SolidGeometryFailure('geometry-shell-emptyTarget', EMPTY_TARGET_MESSAGE);
   }
   // 壁を左右に 1 枚ずつ立てるだけの幅も無い肉厚は、OCCT を呼ぶまでもなく作れない。
   // 境界箱の対角長は形の差し渡しの上限なので、ここで断っても正しい入力を弾くことはない。
   if (input.thickness * 2 >= diagonal) {
-    throw new Error(TOO_THICK_MESSAGE);
+    throw new SolidGeometryFailure('geometry-shell-tooThick', TOO_THICK_MESSAGE);
   }
 
   // 位置の点を正規化する長さ。境界箱の対角長の半分(matchSubShape.ts の scorePosition)。
@@ -333,10 +334,10 @@ export function makeShell(
     })();
 
     if (!hasSolid(oc, shape) || belowMagnitude(measureVolume(oc, shape), MIN_SOLID_VOLUME_MM3)) {
-      throw new Error(NOT_SOLID_MESSAGE);
+      throw new SolidGeometryFailure('geometry-shell-notSolid', NOT_SOLID_MESSAGE);
     }
     if (!isValidShape(oc, shape)) {
-      throw new Error(NOT_SOLID_MESSAGE);
+      throw new SolidGeometryFailure('geometry-shell-notSolid', NOT_SOLID_MESSAGE);
     }
 
     return { shape, delete: release };

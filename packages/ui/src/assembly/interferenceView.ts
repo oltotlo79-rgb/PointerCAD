@@ -29,6 +29,10 @@ export function emptyInterferenceMessageKey(result: AssemblyInterferenceResult):
     ? 'assembly.interference.incomplete' : 'assembly.interference.none';
 }
 
+export function hasInternalInterferencePairFailure(result: Pick<AssemblyInterferenceReport, 'failures'>): boolean {
+  return result.failures.some(failure => failure.diagnostic?.code === 'geometry-internal');
+}
+
 export interface InterferenceRow {
   readonly key: string;
   readonly pair: AssemblyInterferencePair;

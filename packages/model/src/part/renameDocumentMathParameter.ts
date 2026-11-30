@@ -107,6 +107,6 @@ export async function renameDocumentMathParameter(original: PartDocument, from: 
     return result.ok ? { ok: true, document: result.document }
       : rejected(result.failures[0]?.text ?? { key: 'math.error.rename.invalidDocument', parameters: {} });
   } catch (error) {
-    return rejected(plainText(error instanceof Error ? error.message : '係数の改名を完了できませんでした。'));
+    return rejected(error instanceof Error ? plainText(error.message) : { key: 'math.error.rename.unavailable', parameters: {} });
   }
 }

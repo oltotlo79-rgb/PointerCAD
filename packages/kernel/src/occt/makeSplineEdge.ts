@@ -1,3 +1,4 @@
+import { curveProfileInputError } from './profileCurveInputError.js';
 import { interpolateOpen, interpolateClosed, controlPointData,
   explicitCubicData as numericExplicitCubicData, splineDegree as numericSplineDegree,
   hasDuplicateSplinePoint as numericHasDuplicateSplinePoint } from '../math/splineInterpolation.js';
@@ -104,11 +105,11 @@ function explicitCubicData(spec: SplineSpec): BSplineData {
   const knots = spec.knots;
   if (spec.mode !== 'control' || spec.degree !== 3 || spec.closed === true || knots === undefined
     || knots.length < 2 || spec.points.length !== 2 * knots.length) {
-    throw new Error('滑らかな関数曲線は、節点と制御点を組にした開いた3次の曲線として指定してください。');
+    throw curveProfileInputError('splineProfileForm', '滑らかな関数曲線は、節点と制御点を組にした開いた3次の曲線として指定してください。');
   }
   for (let index = 0; index < knots.length; index += 1) {
     if (!Number.isFinite(knots[index]) || (index > 0 && !(knots[index] > knots[index - 1]))) {
-      throw new Error('滑らかな関数曲線の節点は増加する有限の実数にしてください。');
+      throw curveProfileInputError('splineProfileKnots', '滑らかな関数曲線の節点は増加する有限の実数にしてください。');
     }
   }
   return numericExplicitCubicData(spec.points, knots);
@@ -134,7 +135,7 @@ export function bsplineDataForSpline(spec: SplineSpec): BSplineData {
     return explicitCubicData(spec);
   }
   if (spec.degree !== undefined && (spec.degree !== 1 || spec.mode !== 'control')) {
-    throw new Error('一次のスプラインは制御点の折れ線として指定してください。');
+    throw curveProfileInputError('splineLinearForm', '一次のスプラインは制御点の折れ線として指定してください。');
   }
   const degree = spec.degree ?? splineDegree(points.length);
 

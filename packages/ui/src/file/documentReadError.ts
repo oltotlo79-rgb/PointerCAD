@@ -46,7 +46,7 @@ const ARCHIVE_DIAGNOSTIC_KEYS: Readonly<Record<NonNullable<ReadPcadFileError['di
   drawingSourceMissing: 'file.error.drawingSourceMissing',
   drawingSourceReference: 'file.error.drawingSourceReference',
   drawingSourceFlatReference: 'file.error.drawingSourceFlatReference',
-  drawingSourceInternal: 'file.openFailed',
+  drawingSourceInternal: 'assembly.error.internal',
   partAttachmentInvalid: 'file.error.partAttachmentInvalid',
   partAttachmentMissing: 'file.error.partAttachmentMissing',
   partAttachmentDigestMissing: 'file.error.partAttachmentDigestMissing',

@@ -27,7 +27,7 @@ export async function sampleFunctionCurveGeometry(featureId:string,formula:Funct
     if(completion.status!=='result') throw functionPlotWorkerFailure('implicitCurve', completion.status);
     const result=completion.result,bounds={minimum:request.minimum,maximum:request.maximum};
     if(result.status==='empty') return {featureId,components:[],bounds};
-    if(result.status==='invalid') throw new FailureTextError(plainText(result.message));
+    if(result.status==='invalid') throw new FailureTextError(result.diagnostic ?? plainText(result.message));
     if(result.status==='degenerate') throw new FailureTextError({ key: 'functionPlot.failure.implicitCurveDegenerate', parameters: {} });
     if(result.status==='stopped') {
       if(result.reason==='cancelled') return null;
@@ -42,7 +42,7 @@ export async function sampleFunctionCurveGeometry(featureId:string,formula:Funct
   if(completion.status!=='result') throw functionPlotWorkerFailure('curve', completion.status);
   const sampled=completion.result,bounds={minimum:request.minimum,maximum:request.maximum};
   if(sampled.status==='empty') return {featureId,components:[],bounds};
-  if(sampled.status==='invalid') throw new FailureTextError(plainText(sampled.message));
+  if(sampled.status==='invalid') throw new FailureTextError(sampled.diagnostic ?? plainText(sampled.message));
   if(sampled.status==='stopped') {
     if(sampled.reason==='cancelled') return null;
     throw functionPlotStopped('curve', sampled.reason);

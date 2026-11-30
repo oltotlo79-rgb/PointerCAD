@@ -1,3 +1,4 @@
+import { decodePointWorkInvalid as decodeSamplingWorkInvalid } from './pointWorkFailure.js';
 /** Reject malformed or stale geometry before it reaches the CAD Worker. */
 import { MathInputProblem } from './mathInputContract.js';
 import { decodeMathRequestIdentity } from './mathWorkRequest.js';
@@ -148,9 +149,7 @@ function smooth(value: unknown, components: readonly (readonly FunctionCurveSamp
 function result(value: unknown, request: FunctionCurveWorkRequest): FunctionCurveWorkResult {
   if (value === null || typeof value !== 'object' || !('status' in value)) throw new MathInputProblem('syntax', '関数の計算結果の種類を確認できません。');
   if (value.status === 'invalid') {
-    const raw = functionCurveRecord(value, ['status', 'message']);
-    if (typeof raw.message !== 'string' || raw.message.length < 1 || raw.message.length > 2048) throw new MathInputProblem('syntax', '関数の失敗理由を確認できません。');
-    return { status: 'invalid', message: raw.message };
+    return decodeSamplingWorkInvalid(value, () => { throw new MathInputProblem('syntax', '関数の失敗理由を確認できません。'); });
   }
   if (value.status === 'empty' || value.status === 'degenerate') {
     const raw = functionCurveRecord(value, ['status', 'stats']);

@@ -22,7 +22,7 @@ export interface FrameAccessoryRequest {
 type FramePlan = Extract<FrameMembersResult, { readonly ok: true }>;
 
 export function withFrameAccessories(document: AssemblyDocument, lines: readonly FrameLine[], plan: FramePlan,
-  componentIds: readonly string[], request: FrameAccessoryRequest, seated?: { readonly startSeated: boolean; readonly endSeated: boolean } | null):
+  componentIds: readonly string[], request: FrameAccessoryRequest):
   | { readonly ok: true; readonly document: AssemblyDocument; readonly accessoryIds: readonly string[] }
   | { readonly ok: false; readonly reason: 'accessoryRefused'; readonly detail: AccessoryRefusal; readonly lineIndex: number } {
   const ends = exposedEnds(lines, plan);
@@ -30,8 +30,8 @@ export function withFrameAccessories(document: AssemblyDocument, lines: readonly
   const accessoryIds: string[] = [];
   for (const [index, member] of plan.members.entries()) {
     const exposed = ends[index] ?? null;
-    const start = (exposed === 'both' || exposed === 'start') && !seated?.startSeated;
-    const end = (exposed === 'both' || exposed === 'end') && !seated?.endSeated;
+    const start = (exposed === 'both' || exposed === 'start') && !member.startSeated;
+    const end = (exposed === 'both' || exposed === 'end') && !member.endSeated;
     const memberEnds = start && end ? 'both' : start ? 'start' : end ? 'end' : null;
     const componentId = componentIds[index];
     if (memberEnds === null || componentId === undefined) continue;

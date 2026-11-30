@@ -1,3 +1,4 @@
+import { pcadWriteInputError } from '../writeDiagnostic.js';
 /** Function points retain the selected branch's defining input, never cached XYZ output. */
 import {readFunctionPointChoice,type FunctionPointReference,type FunctionPointParent} from '@pointercad/model';
 import {type Checked,checkRecord,fieldProblem,joinPath,readArray,readExpression,readLiteral,readRecord,readString} from '../guards.js';
@@ -61,6 +62,6 @@ export function serializeFunctionPointReference(reference:FunctionPointReference
   const result=readFunctionPointReference({kind:'functionPoint',parent:reference.parent,
     known:reference.known.map(item=>({axis:item.axis,value:serializeExpression(item.value)})),choice:reference.choice,
     ...(reference.direction?{direction:{...reference.direction,length:serializeExpression(reference.direction.length)}}:{})},'functionPoint');
-  if(!result.ok) throw new Error('関数上の点の参照と選択条件を保存できません。');
+  if(!result.ok) throw pcadWriteInputError('functionPoint', new Error('関数上の点の参照と選択条件を保存できません。'));
   return result.value;
 }

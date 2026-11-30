@@ -1,3 +1,5 @@
+import { decodePointWorkInvalid } from './pointWorkFailure.js';
+import type { PointWorkInvalid } from './pointWorkFailure.js';
 /** Re-evaluate the saved choice in a disposable Worker; the prior source is input, never cached coordinates. */
 import {hasFunctionDirection,decodeFunctionDirection,decodeFunctionDirectionEndpoint,type FunctionDirectionOptions,type WithFunctionDirection} from './functionDirectionContract.js';
 import {MathInputProblem} from './mathInputContract.js';
@@ -16,7 +18,7 @@ export interface FunctionPointContinuationWorkRequest {
   readonly anchor:FunctionPointCandidate['location'];
   readonly direction?:FunctionDirectionOptions;
 }
-export type FunctionPointContinuationWorkResult=WithFunctionDirection<FunctionPointContinuation>|{readonly status:'invalid';readonly message:string};
+export type FunctionPointContinuationWorkResult=WithFunctionDirection<FunctionPointContinuation>|PointWorkInvalid;
 function invalid():never {throw new MathInputProblem('syntax','関数上の点の追従条件を確認できません。');}
 function savedInput(value:unknown,identity:MathRequestIdentity):FunctionPointSavedInput {
   const hasFixed=value!==null && typeof value==='object' && Object.hasOwn(value,'fixed');
@@ -60,10 +62,8 @@ export function decodeFunctionPointContinuationWorkReply(value:unknown,request:F
     const value=functionWorkRecord(input,['status','reason']);
     if(value.reason!=='cancelled' && value.reason!=='deadline' && value.reason!=='budget') return invalid();
     result={status:'stopped',reason:value.reason};
-  }else if(input.status==='invalid'){
-    const value=functionWorkRecord(input,['status','message']);
-    if(typeof value.message!=='string' || value.message.length<1 || value.message.length>2048) return invalid();
-    result={status:'invalid',message:value.message};
+  }else if(input.status==='invalid') {
+    result = decodePointWorkInvalid(input, invalid);
   }else return invalid();
   return Object.freeze({kind:'function-point-continuation-result' as const,identity,serial:functionWorkCounter(raw.serial,Number.MAX_SAFE_INTEGER,1),result:Object.freeze(result)});
 }

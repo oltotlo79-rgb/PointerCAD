@@ -709,8 +709,20 @@ export async function checkInterference(
             glue: 'shift', collectHistory: false, nonInverted: true, certifiedBoxOverlap: true,
           }) : intersectionVolume(oc, first, second);
       }
-      catch (error) { failures.push({ pair: job.pair, stage: 'common', code: 'occtException', message: detail(error) }); continue; }
-      if (common.kind === 'failed') { failures.push({ ...common.failure, pair: job.pair, stage: 'common' }); continue; }
+      catch (error) {
+        console.error('PointerCAD interference geometry', 'common', job.pair, error);
+        failures.push({ pair: job.pair, stage: 'common', code: 'occtException', message: detail(error),
+          diagnostic: { code: 'geometry-internal' } });
+        continue;
+      }
+      if (common.kind === 'failed') {
+        const failure = common.failure;
+        const internal = failure.code === 'occtException' || failure.code === 'cleanupFailed';
+        if (internal) console.error('PointerCAD interference geometry', 'common', job.pair, failure);
+        failures.push({ ...failure, pair: job.pair, stage: 'common',
+          ...(internal ? { diagnostic: { code: 'geometry-internal' as const } } : {}) });
+        continue;
+      }
       if (common.kind === 'clear') { checked += 1; continue; }
       let overlap: InterferencePair | undefined; let failure: ComponentFailure | undefined;
       try {
@@ -721,11 +733,15 @@ export async function checkInterference(
         }
       } catch (error) {
         if (checkpointFailureCode !== undefined) throw error;
-        failure = { stage: 'mesh', code: 'meshFailed', message: detail(error) };
+        console.error('PointerCAD interference geometry', 'mesh', job.pair, error);
+        failure = { stage: 'mesh', code: 'meshFailed', message: detail(error), diagnostic: { code: 'geometry-internal' } };
       } finally {
         const cleanupMessages = releaseAll([common]);
         if (checkpointFailureCode !== undefined) interruptedCleanup.push(...cleanupMessages);
-        else if (cleanupMessages.length > 0) failure = { ...(failure ?? { stage: 'release', code: 'cleanupFailed', message: '重なりの片付けに失敗しました。' }), cleanupMessages };
+        else if (cleanupMessages.length > 0) {
+          console.error('PointerCAD interference geometry', 'release', job.pair, cleanupMessages);
+          failure = { ...(failure ?? { stage: 'release', code: 'cleanupFailed', message: '重なりの片付けに失敗しました。', diagnostic: { code: 'geometry-internal' as const } }), cleanupMessages };
+        }
       }
       if (failure !== undefined) failures.push({ ...failure, pair: job.pair });
       else if (overlap !== undefined) {
@@ -747,10 +763,12 @@ export async function checkInterference(
     }
     if (!cancelled && result.kind !== 'failed') await checkpoint('mesh');
   } catch (error) {
+    console.error('PointerCAD interference geometry', checkpointFailureCode ?? 'unexpectedFailure', error);
     result = interferenceRootFailure(result, { code: checkpointFailureCode ?? 'unexpectedFailure', message: detail(error) });
   } finally {
     const taskCleanup = taskQueue.close();
     const cleanupMessages = [...interruptedCleanup, ...taskCleanup, ...releaseAll(boxes), ...releaseAll(placed), ...releaseAll(unions)];
+    if (cleanupMessages.length > 0) console.error('PointerCAD interference geometry', 'release', cleanupMessages);
     if (cleanupMessages.length > 0) result = interferenceRootFailure(result, result.kind === 'failed'
       ? { ...result.failure, cleanupMessages: [...(result.failure.cleanupMessages ?? []), ...cleanupMessages] }
       : { code: 'cleanupFailed', message: '干渉を調べた後の片付けに失敗しました。', cleanupMessages });

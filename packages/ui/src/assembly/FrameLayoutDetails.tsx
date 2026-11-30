@@ -14,7 +14,7 @@ import {
   withPickedEdges, type FrameLayoutState,
   type FrameLayoutView, type FrameUp,
 } from './frameLayoutInput.js';
-import { slottedPlacementHosts } from './slottedPlacementPriority.js';
+import { slottedPlacementHosts, steelFlatBarPlacementHosts } from './slottedPlacementPriority.js';
 import { frameMemberMiterSupported, type FrameMemberChoice } from './frameMembersPlacement.js';
 import { framePointsOrNull, frameStrokeFromLayout, withStrokePoints } from './frameStroke.js';
 import { AccessoryFields } from './AccessoryFields.js';
@@ -221,9 +221,14 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
     : local.source === 'stroke' && stroke !== null ? withStrokePoints(local, stroke) : local;
   const assembly = useAppStore((app) => app.assembly);
   const placementView = useAppStore((app) => app.assemblyView);
-  const current = assembly && placementView?.sourceDocument === assembly && state.source === 'stroke'
-    && member.kind === 'catalogItem' && member.familyId === 't-slot-frame-series'
-    ? slottedPlacementHosts(assembly, placementView.resolved.placements) : [];
+  const computing = useAppStore((app) => app.isComputing);
+  const readsExisting = state.source === 'stroke' && state.corners === 'butt'
+    && (member.kind === 'steel' || member.familyId === 't-slot-frame-series');
+  const waiting = readsExisting && assembly !== null && assembly.components.length > 0
+    && (computing || placementView?.sourceDocument !== assembly);
+  const current = readsExisting && assembly !== null && placementView?.sourceDocument === assembly
+    ? (member.kind === 'steel' ? steelFlatBarPlacementHosts : slottedPlacementHosts)(
+      assembly, placementView.resolved.placements) : [];
   const view = frameLayoutView(state, member, current);
   // 点・閉じる・角の扱いを変えると角の並びが変わるので、入れ替えは初めに戻す。辺から以外に替えたら辺を選ぶ途中をやめ、
   // 3D で点を打つ形に替えたら、点の欄の点から打ち始める(ほかに替えたらやめる)。
@@ -239,7 +244,7 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
     setMessage(null);
   };
   const place = (): void => {
-    if (view.kind !== 'ready') return;
+    if (waiting || view.kind !== 'ready') return;
     const placed = useAppStore.getState().placeFrameMembers({ ...view.request, accessory: layoutAccessory(member) });
     // 一筆書きは、置いたら点の列を空にして、続けて次の線を打てるようにする(置いた物は元に戻す 1 回で消える)。
     if (placed.ok && state.source === 'stroke') useAppStore.getState().updateFrameStroke({ points: [], closed: false });
@@ -300,7 +305,7 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
       {view.kind === 'error' ? <p className="pcad-field__message" role="alert">{view.message}</p> : null}
       {view.kind !== 'ready' ? null : <FramePreview view={view}
         onSwap={(index) => { setState(toggleFrameCornerSwap(state, index)); setMessage(null); }} />}
-      <button type="button" className="pcad-button pcad-button--action" disabled={view.kind !== 'ready'}
+      <button type="button" className="pcad-button pcad-button--action" disabled={waiting || view.kind !== 'ready'}
         title={t('catalog.frameLayout.placeGuide')} onClick={place}>{t('catalog.frameLayout.place')}</button>
       {message === null ? null : <p role={message.role}>{message.text}</p>}
     </details>

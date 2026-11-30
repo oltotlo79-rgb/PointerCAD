@@ -1,10 +1,12 @@
+import { expressionErrorMessage } from '../sketch/expressionErrorText.js';
 import { createDrawingTemplate, evaluateDrawingSheetExpression, validateDrawingTemplate } from '@pointercad/model';
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
-import { readDrawingTemplateFile } from '@pointercad/io';
+import { pcadWriteDiagnosticOf, readDrawingTemplateFile } from '@pointercad/io';
 import type { DrawingSheet } from '@pointercad/drawing';
 import { openFileThrough, saveFileAsThrough } from '../file/fileGateway.js';
 import { queueDocumentSave } from '../file/documentSaveQueue.js';
-import { documentSaveFailure, drawingSaveInputFailure } from '../file/saveWriteFailure.js';
+import { documentSaveFailure } from '../file/saveWriteFailure.js';
+import { PcadSaveWorkerError } from '../file/pcadSaveWorker.js';
 import { messageText } from '../i18n/failureMessage.js';
 import { captureDocumentIdentity, compareDocumentIdentity } from '../store/documentRequest.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -43,9 +45,12 @@ export function parseDrawingSheetDraft(sheet: DrawingSheet, draft: DrawingSheetD
   | { readonly ok: true; readonly sheet: DrawingSheet }
   | { readonly ok: false; readonly errors: DrawingSheetDraftErrors } {
   const evaluate = (source: string, quantity: 'length' | 'ratio'): { value: number; error?: string } => {
-    const result = evaluateDrawingSheetExpression(source, quantity);
+    const result = evaluateDrawingSheetExpression(source, quantity, (cause) => {
+      console.error('PointerCAD drawing sheet expression', cause);
+    });
     if (result.ok) return { value: result.value.value };
-    return { value: 0, error: result.reason === 'expression' ? result.message
+    return { value: 0, error: result.reason === 'expression'
+      ? result.expressionError === undefined ? result.message : expressionErrorMessage(result.expressionError)
       : t(result.reason === 'positive' ? 'drawing.sheet.positive' : 'drawing.sheet.unitless') };
   };
   const scale = evaluate(draft.scale, 'ratio'), height = evaluate(draft.textHeight, 'length');
@@ -94,19 +99,36 @@ export async function saveCurrentDrawingTemplate(name: string): Promise<boolean>
   await queueDocumentSave(state, async (isCurrent, control) => {
     const stillCurrent = (): boolean => isCurrent()
       && compareDocumentIdentity(identity, useAppStore.getState()) === 'current';
+    let writing = false;
     try {
       if (!stillCurrent()) return;
       const bytes = await state.saveDocumentEncoder({ kind: 'drawingTemplate', template: created.template, savedAt }, control);
       if (!stillCurrent() || !control.beginWriting()) return;
+      writing = true;
       const safeName = Array.from(created.template.name, (character) =>
         character.charCodeAt(0) < 32 || /[<>:"/\\|?*]/u.test(character) ? '_' : character).join('');
       saved = await saveFileAsThrough(state.fileGateway, `${safeName}.pcadt`, 'pcadt', bytes);
       if (stillCurrent()) state.setDrawingMessage(t(saved ? 'drawing.template.saved' : 'drawing.template.cancelled'));
     } catch (error) {
       if (!stillCurrent()) return;
+      if (!writing && !(error instanceof PcadSaveWorkerError) && pcadWriteDiagnosticOf(error) === undefined) {
+        console.error('PointerCAD drawing template encoding', error);
+        state.setDrawingMessage(t('assembly.error.internal'));
+        return;
+      }
       const failure = documentSaveFailure(error, 'drawing');
-      const inputFailure = drawingSaveInputFailure(error);
-      state.setDrawingMessage(inputFailure === undefined ? t('drawing.template.saveFailed') : messageText(inputFailure));
+      switch (failure.key) {
+        case 'file.saveDrawingNonFinite':
+        case 'drawing.template.invalid':
+        case 'file.saveRequiresVersion':
+        case 'assembly.error.internal':
+        case 'file.saveRecoveryCopyRetained':
+          state.setDrawingMessage(messageText(failure));
+          break;
+        default:
+          state.setDrawingMessage(t('drawing.template.saveFailed'));
+          break;
+      }
       if (failure.key !== 'file.saveFailed') state.setFileMessage(failure);
     }
   });

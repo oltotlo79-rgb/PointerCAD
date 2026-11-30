@@ -36,6 +36,43 @@ const FRAMES = [
   { key: 's6-25x25', width: 25, height: 25, centerHole: 6.8, point: [20, 80, 0] },
 ] as const;
 
+/*
+ * K-19 部品表の期待(画面を見ずに、行の表と密度の表から決めた値。行ごとに全部の欄を完全一致で比べる)。並びは置いた順(番号順が既定)。
+ * - 旧キーの部品は、名前が保存した名前(旧足板 n)。材質を持たない前の部品なので材質は既定の鋼(K-06 の決まり。部品表の材質の既定は
+ *   bom.ts の bomMaterialId と massProperties.ts の materialOf)。質量は行が持つ 1 個の値(framePartRows.ts の massG)。
+ * - 座ぐりつきの新しい部品は、名前が行の呼び(framePartCatalog.ts の FOOT_BASE_ROWS が質量の書き添えを外して座ぐりを足した呼び)、
+ *   材質は置く時に付く行の密度の材質(catalogFamilyChoices.ts の commitCatalogItemChoice)。行は質量を持たない(massG: null)ので、
+ *   質量は形の体積 × 密度。独立の期待(手で計算): 体積 = 幅 × 奥行 × 厚さ − 穴の数 × [π(d/2)²·厚さ + π((D/2)² − (d/2)²)·座ぐりの深さ]、
+ *   密度は鋼 7.85・ステンレス 7.93 g/cm³(densityMaterials.ts)、表示は有効 6 桁。
+ *   59×25×12・2-φ9・座ぐり φ14 深さ 8.5: 17700 − 974.75π = 14637.7326 mm³ → ステンレス 116.077 g、鋼 114.906 g。
+ *   78×38×16・2-φ14・座ぐり φ20 深さ 12.5: 47424 − 2843π = 38492.4521 mm³ → ステンレス 305.245 g、鋼 302.166 g。
+ *   79×75×16・4-φ9・座ぐり φ14 深さ 8.5: 94800 − 2273.5π = 87657.5891 mm³ → ステンレス 695.125 g、鋼 688.112 g。
+ * - 断面は、名前が「アルミフレーム <呼び>×<長さ>」(tSlotFrameCatalog.ts の frameName)、材質はアルミ、質量は行の単位質量 × 長さ
+ *   (frameDimensionedRows.ts の 0.54・0.78・0.78 kg/m × 0.5 m = 270・390・390 g)。
+ */
+const BOM_COLUMNS = ['number', 'name', 'quantity', 'material', 'mass'] as const;
+const STEEL = uiMessage('solid', 'material.steel');
+const STAINLESS = uiMessage('solid', 'material.stainless');
+const ALUMINUM = uiMessage('solid', 'material.aluminum');
+type BomExpectation = readonly (readonly [name: string, material: string, mass: string])[];
+const FOOT_BOM: BomExpectation = [
+  ['旧足板 1', STEEL, '130 g'], ['旧足板 2', STEEL, '330 g'], ['旧足板 3', STEEL, '328 g'],
+  ['旧足板 4', STEEL, '729 g'], ['旧足板 5', STEEL, '723 g'],
+  ['フットベース 59×25×12（取付け穴 2・φ9・ステンレス）（座ぐり φ14・深さ 8.5）', STAINLESS, '116.077 g'],
+  ['フットベース 78×38×16（取付け穴 2・φ14・ステンレス）（座ぐり φ20・深さ 12.5）', STAINLESS, '305.245 g'],
+  ['フットベース 78×38×16（取付け穴 2・φ14・鋼）（座ぐり φ20・深さ 12.5）', STEEL, '302.166 g'],
+  ['フットベース 79×75×16（取付け穴 4・φ9・ステンレス）（座ぐり φ14・深さ 8.5）', STAINLESS, '695.125 g'],
+  ['フットベース 79×75×16（取付け穴 4・φ9・鋼）（座ぐり φ14・深さ 8.5）', STEEL, '688.112 g'],
+  ['アルミフレーム 溝幅 6 20×20 2 面溝（向かい合う・上下）×500', ALUMINUM, '270 g'],
+  ['アルミフレーム 溝幅 6 20×40 2 面溝（上 1 本・左 2 本）×500', ALUMINUM, '390 g'],
+  ['アルミフレーム 溝幅 6 25×25（中央穴 Ø6.8・四隅穴 4-Ø4.2）×500', ALUMINUM, '390 g'],
+];
+const STEEL_FOOT_BOM: BomExpectation = [
+  ['旧足板 1', STEEL, '130 g'], ['旧足板 2', STEEL, '137 g'],
+  ['フットベース 59×25×12（取付け穴 2・φ9・鋼）（座ぐり φ14・深さ 8.5）（アジャスターのめねじ M12）', STEEL, '114.906 g'],
+  ['フットベース 59×25×12（取付け穴 2・φ9・鋼）（座ぐり φ14・深さ 8.5）（アジャスターのめねじ M8）', STEEL, '114.906 g'],
+];
+
 function legacyCoordinate(value: number) {
   // The fixture writes only small integer coordinates, as they appear in a saved document.
   const literal = String(value);
@@ -133,6 +170,23 @@ async function attachRecord(info: TestInfo, name: string, data: unknown): Promis
   await info.attach(name, { path, contentType: 'application/json' });
 }
 
+/**
+ * 部品表を開き、見出しと全部の行を期待と完全一致で比べて、行の全部の欄を返す(開き方と探し方は aluminumFrameCatalogFlow.ts の bomRows と同じ)。
+ * 質量は形の組み直しの後に出るので、行ごとに Playwright の待つ形で比べる。
+ */
+async function expectBom(page: Page, expected: BomExpectation): Promise<string[][]> {
+  await page.getByRole('group', { name: uiMessage('assembly', 'assembly.menu.build') })
+    .getByRole('button', { name: uiMessage('assembly', 'assembly.tool.bom'), exact: true }).click();
+  await expect(page.locator('.pcad-bom__table thead th'))
+    .toHaveText(BOM_COLUMNS.map(column => uiMessage('assembly', `assembly.bom.column.${column}`)));
+  const rows = page.locator('.pcad-bom__table tbody tr.pcad-bom__row');
+  await expect(rows).toHaveCount(expected.length);
+  for (const [index, [name, material, mass]] of expected.entries()) {
+    await expect(rows.nth(index).locator('td')).toHaveText([String(index + 1), name, '1', material, mass]);
+  }
+  return Promise.all((await rows.all()).map(row => row.locator('td').allTextContents()));
+}
+
 test('K-19 N-03 旧脚板5個と新しい脚板5個・断面3個を保存し冷再開する', async ({ playwright }, info) => {
   test.setTimeout(300_000);
   const seed = info.outputPath('old-foot-bases.pcada');
@@ -141,6 +195,7 @@ test('K-19 N-03 旧脚板5個と新しい脚板5個・断面3個を保存し冷�
   await writeFile(seed, bytes);
   const first = await launchDesktop(playwright, info);
   let savedComponents;
+  let savedBom: string[][] | undefined;
   try {
     const page = await first.app.firstWindow();
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -175,6 +230,7 @@ test('K-19 N-03 旧脚板5個と新しい脚板5個・断面3個を保存し冷�
       await placeAt(page, dialog, frame.point, 11 + index);
     }
     await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+    savedBom = await expectBom(page, FOOT_BOM);
     const raw = await saveFlowFile(page, savedPath, first.app);
     const saved = await readDocumentBundle(raw, 'assembly');
     if (!saved.ok || saved.bundle.kind !== 'assembly') throw new Error('保存した組立を読み戻せませんでした');
@@ -210,6 +266,7 @@ test('K-19 N-03 旧脚板5個と新しい脚板5個・断面3個を保存し冷�
     await expect.poll(async () => (await readAssemblyStats(page)).components.map(({ id, name, displayed }) =>
       [id, name, displayed?.position])).toEqual(savedComponents.map(({ id, name, placement }) =>
       [id, name, placement.position.map(({ value }) => value)]));
+    expect(await expectBom(page, FOOT_BOM)).toEqual(savedBom);
     const reopened = await readDocumentBundle(await readFile(savedPath), 'assembly');
     if (!reopened.ok || reopened.bundle.kind !== 'assembly') throw new Error('再開した組立を読み戻せませんでした');
     expect(reopened.bundle.document.id).toBe(document.id);
@@ -238,6 +295,7 @@ test('K-19 鋼脚板M12とM8を別々に選択して保存・冷再開する', a
   await writeFile(seed, bytes);
   const first = await launchDesktop(playwright, info);
   let savedComponents;
+  let savedBom: string[][] | undefined;
   try {
     const page = await first.app.firstWindow();
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -263,6 +321,7 @@ test('K-19 鋼脚板M12とM8を別々に選択して保存・冷再開する', a
       await placeAt(page, dialog, point, STEEL_CASES.length + index + 1);
     }
     await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+    savedBom = await expectBom(page, STEEL_FOOT_BOM);
     const raw = await saveFlowFile(page, savedPath, first.app);
     const saved = await readDocumentBundle(raw, 'assembly');
     if (!saved.ok || saved.bundle.kind !== 'assembly') throw new Error('保存した鋼脚板の組立を読み戻せませんでした');
@@ -290,6 +349,7 @@ test('K-19 鋼脚板M12とM8を別々に選択して保存・冷再開する', a
     await expect.poll(async () => (await readAssemblyStats(page)).components.map(({ id, name, displayed }) =>
       [id, name, displayed?.position])).toEqual(savedComponents.map(({ id, name, placement }) =>
       [id, name, placement.position.map(({ value }) => value)]));
+    expect(await expectBom(page, STEEL_FOOT_BOM)).toEqual(savedBom);
     const reopened = await readDocumentBundle(await readFile(savedPath), 'assembly');
     if (!reopened.ok || reopened.bundle.kind !== 'assembly') throw new Error('冷再開した鋼脚板の組立を読み戻せませんでした');
     expect(reopened.bundle.document.id).toBe(document.id);

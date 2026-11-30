@@ -22,6 +22,7 @@ import type { AssemblyDragNotice } from '../assembly/dragComponentActions.js';
 import {
   FILLET_WELD_PICK_GUIDE_KEYS, type AssemblyFilletWeldDraft, type FilletWeldDraftPreview,
 } from '../assembly/filletWeldDraft.js';
+import type { MemberDivision } from '../assembly/frameStroke.js';
 import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
 
 import { messageText } from '../i18n/failureMessage.js';
@@ -798,6 +799,7 @@ interface StatusInput {
   readonly kernelLoaded: boolean;
   /** いま吸い付いている先。無ければ null(FR-107)。 */
   readonly snapKind: SnapKind | null;
+  readonly snapDivision?: MemberDivision;
   /**
    * いま合っている向き(FR-110)。案内線が 2 本出ているときは 2 件入る。
    * 省略できるようにしてあるのは、この欄を持たない既存の呼び出し(検査)をそのまま通すため。
@@ -1406,7 +1408,8 @@ function resolveGuide(input: StatusInput): StatusLineWithoutSelectionKind {
   if (input.snapKind !== null) {
     return {
       kind: 'snap',
-      text: t(SNAP_GUIDE_KEYS[input.snapKind]),
+      text: input.snapDivision === undefined ? t(SNAP_GUIDE_KEYS[input.snapKind])
+        : t('statusBar.snap.memberDivision').replace('{division}', input.snapDivision),
       hint: null,
       progress: null,
     };

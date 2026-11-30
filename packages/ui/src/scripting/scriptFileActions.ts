@@ -1,4 +1,4 @@
-import { decodeScriptFile, encodeScriptFile } from '@pointercad/io';
+import { decodeScriptFile, encodeScriptFile, ScriptFileWriteError } from '@pointercad/io';
 import type { ScriptFile } from '@pointercad/model/scripting';
 import { openFileThrough, saveFileAsThrough } from '../file/fileGateway.js';
 import { t } from '../i18n/t.js';
@@ -27,7 +27,12 @@ export async function saveScriptFile(): Promise<void> {
     const fileName = result.file.name.replace(/[<>:"/\\|?*]/gu, '_') + '.pcadscript';
     const saved = await saveFileAsThrough(gateway, fileName, 'pcadscript', await encodeScriptFile(result.file));
     if (useAppStore.getState().scriptDraft === draft) useAppStore.setState({ scriptMessage: t(saved ? 'script.saved' : 'script.saveCancelled') });
-  } catch { useAppStore.setState({ scriptMessage: t('script.saveFailed') }); }
+  } catch (error) {
+    if (useAppStore.getState().scriptDraft !== draft) return;
+    const message = error instanceof ScriptFileWriteError
+      ? t(`script.saveRefused.${error.code}`) : t('script.saveFailed');
+    useAppStore.setState({ scriptMessage: message });
+  }
 }
 async function replaceTools(transform: (tools: readonly ScriptFile[]) => readonly ScriptFile[] | null,
   success: 'script.registered' | 'script.deleted' | 'script.restored', deleted: ScriptFile | null = null): Promise<void> {

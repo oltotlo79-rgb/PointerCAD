@@ -132,6 +132,30 @@ function movedComponent(component: AssemblyComponent, index: AxisIndex, delta: n
   return { ...component, placement: { ...component.placement, position: [shift(0, x), shift(1, y), shift(2, z)] } };
 }
 
+/** An E-07 joint can move as a group only if each recorded contact and fastener has the same displacement. */
+function separatedFrameJoints(document: AssemblyDocument, split: StretchSplit): number {
+  const records = document.frameJoints ?? [];
+  if (records.length === 0) return 0;
+  const moved = new Set(split.moved.map((part) => part.id));
+  const crossing = new Map(split.crossing.map((part) => [part.component.id, part.startFar]));
+  const present = new Set(document.components.map((part) => part.id));
+  const changes = (id: string): boolean => moved.has(id) || crossing.has(id);
+  return records.filter((record) => {
+    const hardware = [record.bracket.componentId, ...record.fastenerIds];
+    if (!record.members.some((member) => changes(member.componentId)) && !hardware.some(changes)) return false;
+    if (record.members.some((member) => !present.has(member.componentId)) || hardware.some((id) => !present.has(id))) return true;
+    const displacements = record.members.flatMap(({ componentId, part }): boolean[] => {
+      const startFar = crossing.get(componentId);
+      if (startFar === undefined) return [moved.has(componentId)];
+      // A contact on a crossing member's continuous side follows its mating end.
+      if (part === 'side') return [];
+      return [part === 'start' ? startFar : !startFar];
+    });
+    const first = displacements[0];
+    return first === undefined || displacements.some((value) => value !== first) || hardware.some((id) => moved.has(id) !== first);
+  }).length;
+}
+
 const refused = (reason: MemberStretchRejection, componentIds: readonly string[] = [], count = componentIds.length): MemberStretchPlan =>
   ({ ok: false, reason, componentIds, count });
 
@@ -148,7 +172,7 @@ export function planMemberStretch(document: AssemblyDocument, request: MemberStr
   const short = split.crossing.filter((member) => member.length + amount <= 0 || (amount < 0 && -amount >= member.farSpan - PLANE_TOLERANCE_MM));
   if (short.length > 0) return refused('invalidLength', short.map((member) => member.component.id));
   const ids = [...split.moved, ...split.crossing.map((member) => member.component)].map((component) => component.id);
-  const referenced = componentReferenceCount(document, ids);
+  const referenced = componentReferenceCount(document, ids) + separatedFrameJoints(document, split);
   if (referenced > 0) return refused('referenced', [], referenced);
   const { index, sign } = AXES[request.direction];
   const delta = sign * amount;

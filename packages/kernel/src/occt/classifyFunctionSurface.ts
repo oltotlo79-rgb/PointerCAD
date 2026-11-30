@@ -1,3 +1,4 @@
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 /** Classify real, already XYZ-clipped faces without adding boundary caps or welding gaps. */
 import { belowMagnitude, exceedsMagnitude } from './tolerances.js';
 import type { OpenCascadeInstance, TopoDS_Shape, TopoDS_Shell } from 'opencascade.js/dist/opencascade.full.js';
@@ -34,7 +35,7 @@ function faceGroups(oc: OpenCascadeInstance, source: TopoDS_Shape, owner: Alloca
       try {
         const item = local.keep(all.FindKey(index));
         if (item.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_FACE) continue;
-        if (faces.length >= MAX_FUNCTION_SURFACE_FACES) throw new Error('切断後の関数曲面の面数が上限を超えています。描画範囲を狭めてください。');
+        if (faces.length >= MAX_FUNCTION_SURFACE_FACES) throw taggedSolidGeometryError('geometry-functionSurface-classifiedFaceLimit', '切断後の関数曲面の面数が上限を超えています。描画範囲を狭めてください。');
         const face = owner.keep(oc.TopoDS.Face_1(item)), faceIndex = faces.length; faces.push(face);
         const parts = local.keep(new oc.TopTools_IndexedMapOfShape_1());
         oc.TopExp.MapShapes_2(face, parts, true, true);
@@ -74,7 +75,7 @@ function faceGroups(oc: OpenCascadeInstance, source: TopoDS_Shape, owner: Alloca
         for (const neighbour of neighbours[index]) if (!visited.has(neighbour)) { visited.add(neighbour); pending.push(neighbour); }
       }
       groups.push({ faces: members, closed, witness: witnesses[start] });
-      if (groups.length > MAX_COMPONENTS) throw new Error('関数の面が64個を超えて分かれています。描画範囲を狭めてください。');
+      if (groups.length > MAX_COMPONENTS) throw taggedSolidGeometryError('geometry-functionSurface-classifiedComponentLimit', '関数の面が64個を超えて分かれています。描画範囲を狭めてください。');
     }
     if (groups.length === 0) throw new Error(INVALID);
     return groups;

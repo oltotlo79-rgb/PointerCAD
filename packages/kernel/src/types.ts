@@ -1,3 +1,4 @@
+import type { ProjectionInputReason } from './occt/projectionRefusal.js';
 import type { HoleCenterAnchor, HolePlacementRole } from './subShapeOrigin.js';
 // 輪郭のオフセット(FR-321)の角の種類と結果の形は `occt/makeOffsetWire.ts` が正本。
 // 同じ約束を2か所に書かないため、ここでは取り込んで輸出し直すだけにする
@@ -392,6 +393,7 @@ export interface SketchProjectionResult {
 export interface SketchProjectionFailure {
   readonly id: string;
   readonly message: string;
+  readonly reason?: ProjectionInputReason;
   /** 加工のもとの面・辺が見つからない時の符号(0b-1。model が missingSubShape にする)。 */
   readonly code?: KernelStepFailureCode;
 }
@@ -1974,7 +1976,7 @@ export type MeasureResult =
   /** 測れなかった。`message` はそのまま画面に出す日本語(FR-504)。 */
   | { readonly kind: 'failed'; readonly message: string;
       readonly diagnostic?: 'missingBody' | 'missingSubShape' | 'needsTwo' | 'needsOne'
-        | 'distanceUnavailable' | 'massUnavailable' | 'internal' };
+        | 'distanceUnavailable' | 'massUnavailable' | 'volumeAccuracy' | 'internal' };
 
 // ---------------------------------------------------------------------------
 // 書き出しと読み込み(FR-802、FR-803)。

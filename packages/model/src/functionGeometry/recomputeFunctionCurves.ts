@@ -1,3 +1,4 @@
+import { isFunctionClipFailureCode } from '@pointercad/kernel';
 /** Recompute function features before pure sketch resolution. Never retain geometry from another generation. */
 import type {
   FunctionCurveWorkerClient,
@@ -71,7 +72,25 @@ export async function recomputeFunctionCurves(document: PartDocument, bridge: Ke
       const geometry = await bridge.functionSketchCurves(sampled);
       if (!current() || geometry.status === 'cancelled') return result(true);
       if (geometry.status === 'failed' && geometry.code === 'workerBroken') workerBrokenInputs.add(feature.id);
-      if (geometry.status === 'failed') throw new FailureTextError(plainText(geometry.message));
+      if (geometry.status === 'failed') {
+        if (isFunctionClipFailureCode(geometry.diagnostic)) {
+          throw new FailureTextError({ key: 'partError.plainText', parameters: {
+            text: geometry.message, geometryCode: geometry.diagnostic,
+          } });
+        }
+        const keys = {
+          bounds: 'functionPlot.failure.nativeCurveBounds',
+          coincidentEnds: 'functionPlot.failure.nativeCurveCoincidentEnds',
+          componentLimit: 'functionPlot.failure.nativeCurveComponentLimit',
+          poleLimit: 'functionPlot.failure.nativeCurvePoleLimit',
+          internal: 'assembly.error.internal',
+          pointLimit: 'functionPlot.failure.nativeCurvePointLimit',
+          sampleLimit: 'functionPlot.failure.nativeCurveSampleLimit',
+          knotLimit: 'functionPlot.failure.nativeCurveKnotLimit',
+        };
+        throw new FailureTextError(geometry.diagnostic === undefined
+          ? plainText(geometry.message) : { key: keys[geometry.diagnostic], parameters: {} });
+      }
       curves.set(feature.id, geometry.curves);
     } catch (error) {
       if (!current()) return result(true);

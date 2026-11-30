@@ -107,7 +107,12 @@ describe('資料 1 の部品の族(ナットの素材・ナット・丸ナット
     await PRODUCT_CATALOG_REGISTRY.ensure(['t-slot-frame-cap']);
     const family = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-frame-cap');
     if (family === undefined) throw new Error('t-slot-frame-cap is not loaded');
-    const angledKeys = ['s10-angled45-30', 's10-angled45-45', 's10-angled45-60'];
+    const angledKeys = [
+      's10-angled45-30', 's10-angled45-45', 's10-angled45-60',
+      's6-angled20-30', 's6-angled20-45', 's6-angled20-60',
+      's8-angled30-30', 's8-angled30-45', 's8-angled30-60',
+      's10-angled40-30', 's10-angled40-45', 's10-angled40-60',
+    ];
     const actualAngledKeys: string[] = [];
     const boltDimensions: (readonly [string, number | undefined, number | undefined])[] = [];
     for (const row of family.rows) {

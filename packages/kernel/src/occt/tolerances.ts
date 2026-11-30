@@ -24,15 +24,25 @@ const MAXIMUM_SEWING_REPAIR_TOLERANCE_MM = 1;
  */
 export { belowMagnitude, exceedsMagnitude, magnitudeAtLeast, withinMagnitude } from '../math/magnitude.js';
 
-/** 有限で正、かつ文書尺度に対して過大でない修復幅を返す。 */
-export function validateToleranceMm(value: number): number {
+/**
+ * 修復幅を断る時に呼ぶ口。失敗の符号・文・差し込む値を受け取り、例外を投げて戻らない。Worker が符号を読む例外の型
+ * (SolidGeometryFailure)は呼出し側(sewSolid.ts)が作る。このファイルが読み込むのは `../math/magnitude.js` の出し直しだけ
+ * (rules/04 の限定入口。packages/test-utils の splineArithmeticBoundary.test.ts が読み込みの一覧を照らす)。
+ */
+type RejectTolerance = (code: 'geometry-sew-positiveTolerance' | 'geometry-sew-maximumTolerance', message: string,
+  parameters?: Readonly<Record<string, string>>) => never;
+
+/** 有限で正、かつ文書尺度に対して過大でない修復幅を返す。`reject` が無い時は文だけの Error を投げる。 */
+export function validateToleranceMm(value: number, reject?: RejectTolerance): number {
   if (!Number.isFinite(value) || !(value > 0)) {
-    throw new Error('つなぎ目の許容量は 0 より大きい数にしてください。');
+    const message = 'つなぎ目の許容量は 0 より大きい数にしてください。';
+    reject?.('geometry-sew-positiveTolerance', message);
+    throw new Error(message);
   }
   if (value > MAXIMUM_SEWING_REPAIR_TOLERANCE_MM) {
-    throw new Error(
-      `つなぎ目の許容量は ${MAXIMUM_SEWING_REPAIR_TOLERANCE_MM} mm 以下にしてください。`,
-    );
+    const message = `つなぎ目の許容量は ${MAXIMUM_SEWING_REPAIR_TOLERANCE_MM} mm 以下にしてください。`;
+    reject?.('geometry-sew-maximumTolerance', message, { maxMm: String(MAXIMUM_SEWING_REPAIR_TOLERANCE_MM) });
+    throw new Error(message);
   }
   return value;
 }

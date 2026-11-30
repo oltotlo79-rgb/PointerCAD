@@ -1,3 +1,4 @@
+import { decodeMathInputDiagnostic } from './mathInputDiagnostics.js';
 /** No stale, malformed or out-of-domain candidate may enter a saved curve reference. */
 import {MathInputProblem} from './mathInputContract.js';
 import {functionWorkArray,functionWorkCounter,functionWorkNumber,functionWorkPoint,functionWorkRecord} from './functionWorkData.js';
@@ -36,8 +37,14 @@ export function decodeCurvePointCandidate(value:unknown,request:CurvePointWorkRe
 function result(value:unknown,request:CurvePointWorkRequest):CurvePointWorkResult {
   if(value===null || typeof value!=='object' || !('status' in value)) return invalid();
   if(value.status==='invalid') {
-    const raw=functionWorkRecord(value,['status','message']);if(typeof raw.message!=='string' || raw.message.length<1 || raw.message.length>2048) return invalid();
-    return Object.freeze({status:'invalid',message:raw.message});
+    const hasDiagnostic = Object.hasOwn(value, 'diagnostic');
+    const raw = functionWorkRecord(value, hasDiagnostic ? ['status', 'message', 'diagnostic'] : ['status', 'message']);
+    if (typeof raw.message !== 'string' || raw.message.length < 1 || raw.message.length > 2048) return invalid();
+    const diagnostic = hasDiagnostic ? decodeMathInputDiagnostic(raw.diagnostic, (parameter) => {
+      if (typeof parameter !== 'string' || parameter.length > 2048) return invalid();
+      return parameter;
+    }) : undefined;
+    return Object.freeze({ status: 'invalid', message: raw.message, ...(diagnostic === undefined ? {} : { diagnostic }) });
   }
   if(value.status==='stopped') {
     const raw=functionWorkRecord(value,['status','reason']);if(raw.reason!=='cancelled' && raw.reason!=='deadline' && raw.reason!=='budget') return invalid();

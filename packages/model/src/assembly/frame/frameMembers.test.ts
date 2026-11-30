@@ -216,3 +216,23 @@ describe('留め(J-01 包み 5): 直角に会う 2 本を 45° に切って合�
     }
   });
 });
+
+
+it('seats only exposed ends on earlier stock while retaining the selected through member at a new corner', () => {
+  const lines = [line([0, 0, 0], [100, 0, 0]), line([100, 0, 0], [100, 100, 0])];
+  const corner = [0];
+  const original = planFrameMembers(lines, { ...OPTIONS, swapThrough: corner });
+  const seated = planFrameMembers(lines, { ...OPTIONS, swapThrough: corner,
+    existingSeats: [{ start: 6, end: 90 }, { start: 90, end: 12 }] });
+  expect(original.ok).toBe(true);
+  expect(seated.ok).toBe(true);
+  if (!original.ok || !seated.ok) return;
+  expect(seated.corners).toEqual(original.corners);
+  expect(seated.corners[0]?.through).toBe(1);
+  expect(seated.members[0]).toMatchObject({ startSeated: true, startAdjustment: -6,
+    endAdjustment: original.members[0].endAdjustment });
+  expect(seated.members[1]).toMatchObject({ endSeated: true, endAdjustment: -12,
+    startAdjustment: original.members[1].startAdjustment });
+  expect(seated.members[0]).not.toHaveProperty('endSeated');
+  expect(seated.members[1]).not.toHaveProperty('startSeated');
+});

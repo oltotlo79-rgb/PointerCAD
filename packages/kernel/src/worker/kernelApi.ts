@@ -1,3 +1,4 @@
+import { projectionInputReason } from '../occt/projectionRefusal.js';
 import { exceedsMagnitude } from '../occt/tolerances.js';
 import { OCCT_LOAD_ERROR_NAME } from '../occtLoadError.js';
 import { createHiddenLeaseResources } from './kernelApiResources.js';
@@ -40,10 +41,10 @@ import { measureVolume } from '../occt/solidMesh.js';
 import { measureClosedBodyVolume, shapeBodyKind, type CadBodyKind } from '../occt/shapeBodyKind.js';
 import { TESSELLATION_ADMISSION_MESSAGE, tessellate, type TessellationLimit } from '../occt/tessellate.js';
 import * as Comlink from 'comlink';
-import { AnalysisBoundaryError, analysisMeshBuffers, buildAnalysisSurfaceMesh,
+import { AnalysisBoundaryError, analysisMeshBuffers, buildAnalysisSurfaceMesh, type AnalysisSurfaceMesh,
   type AnalysisSurfaceMeshRequest, type AnalysisSurfaceMeshResult } from '../occt/analysisSurfaceMesh.js';
 import { normalizeBaseName, writeCafMesh } from '../occt/writeCafMesh.js';
-import { releaseGeometryOnError } from '../occt/solidGeometryFailure.js';
+import { GEOMETRY_INTERNAL_MESSAGE, releaseGeometryOnError, taggedSolidGeometryReason } from '../occt/solidGeometryFailure.js';
 import { writeIges } from '../occt/writeIges.js';
 import { ShapeExportError } from '../occt/shapeExportDiagnostic.js';
 import { writeStep } from '../occt/writeStep.js';
@@ -1101,9 +1102,11 @@ function projectCachedSketchCurves(oc: OpenCascadeInstance, cache: AcquiringShap
       const projection = exactFace ? makeExactFaceProjection(oc, spec) : makeProjection(oc, spec);
       results.push({ id: item.id, ...projection });
     } catch (error) {
+      const reason = projectionInputReason(error);
       failures.push({
         id: item.id,
         message: error instanceof Error ? error.message : String(error),
+        ...(reason === undefined ? {} : { reason }),
       });
     } finally {
       picked?.delete();
@@ -1163,9 +1166,11 @@ function createWorkerSketchOperations(geometry: CachedWorkerGeometry): Pick<Anal
             const curves = makeSection(oc, { target: cached.shape, plane: item.plane, curveToleranceMm: item.curveToleranceMm });
             results.push({ id: item.id, curves: curves.curves });
           } catch (error) {
+            const reason = projectionInputReason(error);
             failures.push({
               id: item.id,
               message: error instanceof Error ? error.message : String(error),
+              ...(reason === undefined ? {} : { reason }),
             });
           }
         }
@@ -1388,6 +1393,7 @@ function createWorkerMeasurement(geometry: CachedWorkerGeometry): Pick<AnalysisB
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             if (request.reportDiagnostics !== true) return { kind: 'failed', message };
+            if (taggedSolidGeometryReason(error)?.code === 'geometry-volume-accuracy') return fail(message, 'volumeAccuracy');
             const refusal = measureShapeRefusalOf(error);
             if (refusal !== undefined) return fail(message, refusal);
             console.error('PointerCAD measurement', request.kind, error);
@@ -1672,6 +1678,20 @@ function createWorkerShapeImport(loadOcct: LoadWorkerOcct): Pick<AnalysisBoundar
   };
 }
 
+/** The reply's own arrays could not be transferred: a Worker invariant (L-11). The screen gets only the shared reason. */
+const REPLY_TRANSFER = 'reply-transfer';
+
+/** Log the code and the exact Error for developers, and answer null so the caller replies with the shared reason. */
+function analysisReplyBuffers(bodyKey: string, mesh: AnalysisSurfaceMesh,
+  retained: Iterable<ArrayBufferLike>): ArrayBuffer[] | null {
+  try {
+    return analysisMeshBuffers(mesh, retained);
+  } catch (error) {
+    console.error('PointerCAD analysis boundary', REPLY_TRANSFER, bodyKey, error);
+    return null;
+  }
+}
+
 function createWorkerAnalysisOperations(geometry: CachedWorkerGeometry, parts: ReadonlyMap<string, PartShapes>, exportTriangleLimit: number,
   retainedMeshBuffers: () => Iterable<ArrayBufferLike>): Pick<AnalysisBoundaryKernelApi,
   'inspectPrintability' | 'buildAnalysisSurfaceMesh'> {
@@ -1726,8 +1746,12 @@ function createWorkerAnalysisOperations(geometry: CachedWorkerGeometry, parts: R
           }
           const result: AnalysisSurfaceMeshResult = { kind: 'mesh', bodyKey, mesh };
           // The reply owns fresh arrays only; analysisMeshBuffers refuses any retained display/cache backing.
-          return Comlink.transfer(result, analysisMeshBuffers(mesh,
-            [...retainedMeshBuffers(), ...solidMeshBuffers(cached.mesh)]));
+          const buffers = analysisReplyBuffers(bodyKey, mesh,
+            [...retainedMeshBuffers(), ...solidMeshBuffers(cached.mesh)]);
+          if (buffers === null) {
+            return { kind: 'failed', bodyKey, code: REPLY_TRANSFER, message: GEOMETRY_INTERNAL_MESSAGE, faceIndex: null };
+          }
+          return Comlink.transfer(result, buffers);
         } catch (error) {
           if (error instanceof AnalysisBoundaryError) {
             return { kind: 'failed', bodyKey, code: error.code, message: error.message, faceIndex: error.faceIndex };

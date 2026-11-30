@@ -1,3 +1,4 @@
+import type { PointWorkInvalid as SamplingWorkInvalid } from './pointWorkFailure.js';
 import type { MathRequestIdentity } from './mathWorkRequest.js';
 import type { ImplicitMesh } from './implicitTetrahedra.js';
 import type { ImplicitPrimitiveResult } from './implicitPrimitiveReply.js';
@@ -8,5 +9,5 @@ export type FunctionImplicitWorkResult = {readonly status:'ready';readonly mesh:
   | ImplicitPrimitiveResult
   | {readonly status:'empty'|'degenerate';readonly stats:FunctionImplicitStats}
   | {readonly status:'stopped';readonly reason:typeof IMPLICIT_STOP_REASONS[number];readonly stats:FunctionImplicitStats}
-  | {readonly status:'invalid';readonly message:string};
+  | SamplingWorkInvalid;
 export interface FunctionImplicitWorkReply {readonly kind:'function-implicit-surface-result';readonly serial:number;readonly identity:MathRequestIdentity;readonly result:FunctionImplicitWorkResult}

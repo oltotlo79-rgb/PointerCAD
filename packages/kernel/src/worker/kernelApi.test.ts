@@ -6,6 +6,7 @@ import type {
   PrintabilityProgressCallback,
 } from '../occt/inspectPrintability.js';
 import { loadOcctForNode } from '../occt/loadOcct.node.js';
+import * as analysisSurface from '../occt/analysisSurfaceMesh.js';
 import { makePlanarFace } from '../occt/makePlanarFace.js';
 import { writeBrepBytes } from '../occt/brepBytes.js';
 import type { RgbTuple } from '../occt/xcafDocument.js';
@@ -2880,5 +2881,30 @@ describe('EX12 current mesh accounting: records follow the capacity (1,000 disti
       expect(await target.readCurrentMeshAccounting?.({ observationId: 'ex12-full-capacity', limitBytes: CAPACITY, expectedOwners: owners.slice(0, 129) }))
         .toMatchObject({ status: 'known' });
     } finally { for (const owner of owners) await target.releasePart(owner.partId); }
+  });
+});
+
+describe('解析の境界の応答の配列(L-11)', () => {
+  it('渡せない時は共通の内部の文で返し、符号と元の Error を開発者向けに 1 回だけ記録する', async () => {
+    const target = createKernelApi(loadOcctForNode), partId = 'analysis-reply-transfer';
+    const genuine = analysisSurface.analysisMeshBuffers;
+    try {
+      const built = await target.recomputeSolids({ partId, generation: 1,
+        steps: [extrudeStep('transfer-box', 'transfer-key', 10)] });
+      expect(built.failures).toEqual([]);
+      // 本物の関数に、作った座標の領域を「残っている領域」として足して渡し、本物の断りを起こす。
+      const transfer = vi.spyOn(analysisSurface, 'analysisMeshBuffers')
+        .mockImplementation((mesh, retained) => genuine(mesh, [...retained, mesh.coordinates.buffer]));
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const reply = await target.buildAnalysisSurfaceMesh({ bodyKey: 'transfer-key', boundary: 'closed',
+        linearDeflection: 0.1, angularDeflection: 0.2 });
+      expect(reply).toEqual({ kind: 'failed', bodyKey: 'transfer-key', code: 'reply-transfer',
+        message: '内部の誤りが起きました。', faceIndex: null });
+      expect(transfer).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls).toStrictEqual([['PointerCAD analysis boundary', 'reply-transfer', 'transfer-key',
+        new Error('解析用の境界の配列が専用の領域ではないため、渡せません。')]]);
+      const logged: unknown = log.mock.calls[0]?.[3];
+      expect(Object.getPrototypeOf(logged)).toBe(Error.prototype);
+    } finally { vi.restoreAllMocks(); await target.releasePart(partId); }
   });
 });

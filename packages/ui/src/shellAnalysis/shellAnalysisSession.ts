@@ -4,7 +4,7 @@ import { readShellCadAnalysisInput, SHELL_CAD_ANALYSIS_SCHEMA, SHELL_CAD_SCHEMA,
   type ShellCadAnalysisInput } from '@pointercad/model/beam-analysis';
 import { plasticBarExpressionField } from '../beam/beamFields.js';
 import { t, type MessageKey } from '../i18n/t.js';
-import { femAssetFailureKey } from '../femFailureMessage.js';
+import { femAssetFailureKey, femBoundaryFailureLine } from '../femFailureMessage.js';
 
 /**
  * Screen draft of one thin-sheet (shell) analysis: explicit midsurface faces of one CAD sheet body, thickness and
@@ -193,6 +193,9 @@ export function shellFailureMessage(code: string, message: string): string {
   // A-24: 計算の準備のファイルの断りは、ほかの解析の窓と同じ共通の文(code と内部の文を添えない)。
   const asset = femAssetFailureKey(code);
   if (asset !== null) return t(asset);
+  // 解析の境界の符号は 1 つの表から(femFailureMessage.ts)。reply-transfer は窓の見出しと共通の文だけで、符号を画面に出さない。
+  const boundary = femBoundaryFailureLine(code, t('shellAnalysis.failed'));
+  if (boundary !== null) return boundary;
   const key = FAILURE_KEYS[code];
   return key === undefined ? `${t('shellAnalysis.failed')} (${code}) ${message}` : `${t(key)} (${code})`;
 }

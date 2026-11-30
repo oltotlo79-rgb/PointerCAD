@@ -27,11 +27,18 @@ const REQUIRED_VERSION = {
 } as const;
 
 export type PcadVersionField = keyof typeof REQUIRED_VERSION;
-export type PcadDrawingWriteCode = 'drawingNonFinite' | 'drawingTemplateInvalid';
+export type PcadDrawingWriteCode = 'drawingNonFinite' | 'drawingTemplateInvalid' | 'archiveTooLarge';
 interface PcadDrawingWriteDiagnostic { readonly code: PcadDrawingWriteCode }
+
+const INVALID_INPUT_FIELDS = [
+  'featureFolders', 'featureNotes', 'mathValue', 'functionPoint', 'mathGeometry',
+] as const;
+type PcadWriteInputField = typeof INVALID_INPUT_FIELDS[number];
+interface PcadWriteInputDiagnostic { readonly code: 'invalidInput'; readonly field: PcadWriteInputField }
 
 export type PcadWriteDiagnostic =
   | PcadDrawingWriteDiagnostic
+  | PcadWriteInputDiagnostic
   | { readonly code: 'requiresVersion'; readonly field: PcadVersionField; readonly requiredVersion: number;
       readonly actualVersion: number; readonly documentName: string }
   | { readonly code: 'internal'; readonly field: string; readonly location?: string };
@@ -52,19 +59,24 @@ export class PcadWriteError extends RangeError {
   }
 }
 
-const drawingWriteReasons = new WeakMap<Error, PcadDrawingWriteDiagnostic>();
+const writeReasons = new WeakMap<Error, PcadDrawingWriteDiagnostic | PcadWriteInputDiagnostic>();
 
 /** Drawing writers historically throw plain Errors. Keep their prototype and own properties. */
 export function pcadWriteErrorFromDiagnostic(diagnostic: PcadWriteDiagnostic, message: string): Error {
   if (diagnostic.code === 'requiresVersion' || diagnostic.code === 'internal') return new PcadWriteError(diagnostic, message);
   const error = new Error(message);
-  drawingWriteReasons.set(error, diagnostic);
+  writeReasons.set(error, diagnostic);
+  return error;
+}
+
+export function pcadWriteInputError(field: PcadWriteInputField, error: Error): Error {
+  writeReasons.set(error, { code: 'invalidInput', field });
   return error;
 }
 
 export function pcadWriteDiagnosticOf(error: unknown): PcadWriteDiagnostic | undefined {
   if (error instanceof PcadWriteError) return error.diagnostic;
-  return error instanceof Error ? drawingWriteReasons.get(error) : undefined;
+  return error instanceof Error ? writeReasons.get(error) : undefined;
 }
 
 export function pcadVersionError(field: PcadVersionField,
@@ -80,10 +92,12 @@ function isVersionField(value: unknown): value is PcadVersionField {
 /** Validate plain data received from the save Worker, before using it to select a message. */
 export function isPcadWriteDiagnostic(value: unknown): value is PcadWriteDiagnostic {
   if (typeof value !== 'object' || value === null || !('code' in value)) return false;
-  if (value.code === 'drawingNonFinite' || value.code === 'drawingTemplateInvalid') {
+  if (value.code === 'drawingNonFinite' || value.code === 'drawingTemplateInvalid' || value.code === 'archiveTooLarge') {
     return Object.hasOwn(value, 'code') && Object.keys(value).length === 1;
   }
   if (!('field' in value)) return false;
+  if (value.code === 'invalidInput') return Object.hasOwn(value, 'code') && Object.hasOwn(value, 'field')
+    && Object.keys(value).length === 2 && INVALID_INPUT_FIELDS.some(field => field === value.field);
   if (value.code === 'internal') return typeof value.field === 'string'
     && (!('location' in value) || typeof value.location === 'string');
   return value.code === 'requiresVersion' && isVersionField(value.field)

@@ -5,7 +5,7 @@ import { reverseSpline } from '../sketch/splineMath.js';
 import type { ResolvedCurve } from '../sketch/types.js';
 import { crossVec3, dotVec3, normalizeVec3, subVec3, type Vec3 } from '../sketch/vec3.js';
 import { groupClippedPanels, sheetLoopContains } from './groupClippedPanels.js';
-import { orientSheetLoop, type SheetGeometryResult, type SheetPanelGeometry } from './panelGeometry.js';
+import { sheetGeometryFailure, orientSheetLoop, type SheetGeometryResult, type SheetPanelGeometry } from './panelGeometry.js';
 import { reliefBoundaryParameter, reliefIntersections, type ReliefBoundary } from './reliefIntersections.js';
 import { collectSheetCurveLoops } from './sheetCurveLoops.js';
 import { sliceSheetCurve } from './sliceSheetCurve.js';
@@ -23,10 +23,10 @@ export function subtractSheetRelief(panel: SheetPanelGeometry, tool: readonly Re
   const outer = orientSheetLoop(panel.outer, panel.normal), holes = panel.holes.map((loop) => orientSheetLoop(loop, panel.normal, true));
   const toolLoop = orientSheetLoop(tool, panel.normal);
   if (outer === null || holes.some((loop) => loop === null) || toolLoop === null)
-    return { ok: false, message: '切欠きの形か元の板金輪郭が閉じていません。' };
+    return sheetGeometryFailure('sheetMetal.reliefUnclosedInput', '切欠きの形か元の板金輪郭が閉じていません。');
   const cutter: ReliefBoundary[] = [];
   for (const curve of toolLoop) {
-    if (curve.kind !== 'segment' && curve.kind !== 'arc') return { ok: false, message: '切欠きには矩形か長穴を指定してください。' };
+    if (curve.kind !== 'segment' && curve.kind !== 'arc') return sheetGeometryFailure('sheetMetal.reliefUnsupportedTool', '切欠きには矩形か長穴を指定してください。');
     cutter.push(curve);
   }
   const source = [outer, ...holes].flatMap((loop) => loop ?? []);

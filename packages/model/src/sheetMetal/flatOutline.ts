@@ -1,3 +1,4 @@
+import { projectionFailureText } from '../sketch/projectionFailureText.js';
 /** 結合後の展開立体を中厚面で切り、製作用の外周と穴だけを取り出す。 */
 import type { KernelBridge } from '../kernelBridge.js';
 import { curveStart } from '../sketch/intersectionMath.js';
@@ -49,7 +50,11 @@ export async function resolveSheetFlatOutline(bridge: Pick<KernelBridge, 'sectio
     curveToleranceMm: SHEET_OUTLINE_TOLERANCE_MM,
     plane: { id: 'sheet-cut-plane', origin: [0, 0, thickness / 2], normal, axisU: [1, 0, 0], axisV: [0, 1, 0] } }]);
   if (shouldCancel()) return { ok: false, message: '展開輪郭の書き出しを中止しました。', text: { key: 'sheetMetal.flatOutlineCancelled', parameters: {} } };
-  if (result.failures.length > 0) return { ok: false, message: result.failures[0].message };
+  const failure = result.failures[0];
+  if (failure !== undefined) {
+    const text = projectionFailureText(failure.reason);
+    return { ok: false, message: failure.message, ...(text === undefined ? {} : { text }) };
+  }
   const curves: ResolvedCurve[] = [];
   for (const curve of result.results[0]?.curves ?? []) {
     // 精密断面の橋は直線・円弧だけを返す。補間や二度目の標本化を許さない。

@@ -4,7 +4,7 @@ import { cadSolidSourceKey, currentCadSolidSource, femRefusalField, meshCadBound
   type SolidBucklingInput, type SolidBucklingResult } from '@pointercad/fem';
 import type { AnalysisBoundarySource } from '@pointercad/model';
 import { t } from '../i18n/t.js';
-import { femAssetFailureKey } from '../femFailureMessage.js';
+import { femAssetFailureKey, femBoundaryFailureText } from '../femFailureMessage.js';
 
 /**
  * UI adapter (no FEM runtime of its own) for linear prestress buckling of one CAD solid. The reference state is EXACTLY the
@@ -113,7 +113,7 @@ export async function analyzeCadSolidBuckling(client: Pick<FemClient, 'meshTetra
       : await meshCadCurvedBoundary(client, kernel, current, settings.geometry.options, { ...options, signal: owner.signal }, undefined, settings.meshing);
     const afterMesh = cancellation();
     if (afterMesh) return afterMesh;
-    if (mesh.kind === 'failed') return { kind: 'failed', code: cadSolidBucklingFailureCode(mesh), message: mesh.message };
+    if (mesh.kind === 'failed') return { kind: 'failed', code: cadSolidBucklingFailureCode(mesh), message: femBoundaryFailureText(mesh.code) ?? mesh.message };
     if (mesh.kind !== 'result') return mesh;
     const prepared = prepareCadSolidAnalysis(current(), mesh.mesh, mesh.regions, mesh.labelFaces, settings);
     const input = cadSolidBucklingInput(prepared, modeCount);

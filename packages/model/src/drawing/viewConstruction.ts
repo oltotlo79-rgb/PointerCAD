@@ -63,8 +63,8 @@ export function resolveViewConstructions(document: DrawingDocument, source: Draw
     if (definition?.kind === 'section' || definition?.kind === 'auxiliary') {
       const views = document.views.map((view) => complete.get(view.id)?.view ?? view);
       const contextCenter = definition.plane.kind === 'viewLine' ? complete.get(definition.plane.sourceViewId)?.modelCenter ?? source.center : source.center;
-      const plane = resolveDrawingPlane(definition.plane, { ...document, views }, { instances: source.dimensionInstances ?? [], modelCenter: contextCenter });
-      if (!plane.ok) return fail(id, plane.message);
+      const plane = resolveDrawingPlane(definition.plane, { ...document, views }, { instances: source.dimensionInstances ?? [], modelCenter: contextCenter }, true);
+      if (!plane.ok) return fail(id, 'text' in plane ? plane : plane.message);
       if (definition.kind === 'section') {
         // 境界の個数・切り方は既存の切断契約で検証する。面の値は既に上で再評価済み。
         const invalid = validateSectionBoundary({ kind: definition.mode, boundary: definition.boundary });

@@ -25,9 +25,39 @@ export function femAssetFailureKey(codeOrMessage: string | null | undefined): Me
   return found === undefined ? null : found[1];
 }
 
-/** 計算部の code の断りを日本語の文にする。資産は共通の文、ほかの計算部の code は code を添えた文。計算部の code でなければ null。 */
+/**
+ * 解析の境界で計算部(Worker)が返す符号のうち、画面の側が文を持つ物(L-10・L-11。CLAUDE.md 2026-11-20 18:2x の (3))。
+ * 符号を足す時は、この型と下の表に 1 行ずつ足す(表の書き漏れ・余りは satisfies が型検査で止める)。
+ */
+type BoundaryFailureCode = 'face-table-mismatch' | 'reply-transfer';
+
+/**
+ * 符号ごとの画面の文の鍵と、殻の窓で文の後ろに符号を添えるか。
+ * reply-transfer(応答の配列を渡せなかった。Worker の中の不変条件)は共通の文だけを出す。符号と元の誤りは Worker の開発者向けの記録だけに出る。
+ */
+const BOUNDARY_FAILURES = {
+  'face-table-mismatch': { key: 'strength.femFailure.boundaryFaceTable', codeOnScreen: true },
+  'reply-transfer': { key: 'assembly.error.internal', codeOnScreen: false },
+} as const satisfies Readonly<Record<BoundaryFailureCode, { readonly key: MessageKey; readonly codeOnScreen: boolean }>>;
+
+function isBoundaryFailureCode(code: string): code is BoundaryFailureCode {
+  return Object.hasOwn(BOUNDARY_FAILURES, code);
+}
+
+/** 解析の境界の計算部の符号の画面の文。表に無い符号なら null(呼び手の今の文のまま)。 */
+export function femBoundaryFailureText(code: string): string | null {
+  return isBoundaryFailureCode(code) ? t(BOUNDARY_FAILURES[code].key) : null;
+}
+
+/** 殻の窓の 1 行。符号を添える物は「文 (符号)」、添えない物は窓の見出しの後に文。表に無い符号なら null。 */
+export function femBoundaryFailureLine(code: string, heading: string): string | null {
+  if (!isBoundaryFailureCode(code)) return null;
+  const failure = BOUNDARY_FAILURES[code];
+  return failure.codeOnScreen ? `${t(failure.key)} (${code})` : `${heading} ${t(failure.key)}`;
+}
+
 export function femRuntimeFailureText(code: string): string | null {
   const asset = femAssetFailureKey(code);
   if (asset !== null) return t(asset);
-  return FEM_RUNTIME_CODES.has(code) ? t('strength.femFailure.runtime').replace('{code}', code) : null;
+  return femBoundaryFailureText(code) ?? (FEM_RUNTIME_CODES.has(code) ? t('strength.femFailure.runtime').replace('{code}', code) : null);
 }

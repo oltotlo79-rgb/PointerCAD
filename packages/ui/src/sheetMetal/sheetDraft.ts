@@ -1,3 +1,4 @@
+import { failureMessage } from '../i18n/failureMessage.js';
 /** 作成と寸法換算で共用する式評価。文書・形状は変更しない。 */
 import type { EvaluateOptions } from '@pointercad/expression';
 import { evaluateSheetField, type LengthUnit, type SheetMetalFeature } from '@pointercad/model';
@@ -25,7 +26,7 @@ export function evaluateSheetDraft(feature: SheetMetalFeature, sources: Readonly
     const dimension = definition.unit === 'mm' ? 'length' : definition.unit === 'degree' ? 'angle' : 'ratio';
     const sourceLengthUnit = sheetSourceLengthUnit(key, lengthUnit, millimetreSourceKeys);
     const evaluated = evaluateSheetField(source, dimension, sourceLengthUnit, options);
-    if (!evaluated.ok) return { ...evaluated, field: key };
+    if (!evaluated.ok) return { ok: false, message: evaluated.text === undefined ? evaluated.message : failureMessage(evaluated.text), field: key };
     const value = evaluated.value.value, range = definition.range;
     if (!Number.isFinite(value) || (range.minInclusive ? value < range.min : value <= range.min)
       || (range.max !== null && (range.maxInclusive ? value > range.max : value >= range.max)))

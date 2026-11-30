@@ -442,6 +442,11 @@ const FRAME_CAP_LOCK_BOLTS = new Map<string, readonly [diameter: number, length:
 const VERIFIED_CAP_FRAME_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
   ['s6-60x40', ['s6-40x60-t2s3']],
   ['s10-60x45-lock', ['s10-45x60-t1s1']],
+  ['s10-60x60', ['s10-60x60']],
+  // The 17.4 g 80×80 cap is named for the one registered 80×80 frame with one slot on each face (page 201).
+  ['s10-80x80-17.4g', ['s10-80x80']],
+  // The plain 100×50 and 100×100 caps and the 22.1 g 80×80 cap match by outline and groove width: the catalogue does not single
+  // out one registered frame for them.
   ['s10-100x50-m10', ['s10-50x100-light-h8.5']],
   ['s10-100x100-m10', ['s10-100x100-light-h8.5']],
   // The dedicated M12 support section is not currently registered.
@@ -456,7 +461,8 @@ function frameCapRow(record: FrameCapRecord): CatalogItemRow {
     ...baseRow(details, { slot: record.slot, ...(record.angleDegrees === undefined ? { width: record.width, height: record.height } : {}),
       thickness: record.thickness, ...(record.armWidth === null ? {} : { armWidth: record.armWidth }),
       ...(record.angleDegrees === undefined
-        ? (record.largeRadius === undefined ? { cornerRadius: record.cornerRadius } : { largeRadius: record.largeRadius }) : {}),
+        ? (record.largeRadius === undefined ? { cornerRadius: record.cornerRadius } : { largeRadius: record.largeRadius })
+        : { capHostNominalWidth: record.width, capHostSectionAngle: record.angleDegrees }),
       ...(lockBolt === undefined ? {} : { capLockBoltDiameter: lockBolt[0], capLockBoltLength: lockBolt[1] }), massG: record.massG }, '資料の 1 個の値'),
     ...(fitsFrameKeys === undefined ? {} : { fitsFrameKeys }),
   };
@@ -655,9 +661,23 @@ const FOOT_BASE_ROWS: readonly FootBaseRecord[] = [
   ...BOSS_FOOT_RECORDS, ...EXTRA_FOOT_BASE_RECORDS, ...CHAMFERED_FOOT_BASE_RECORDS,
 ];
 const baseRecord = recordLookup(FOOT_BASE_ROWS);
+const BOSS_FOOT_KEY = 'base-75x75x10-boss25-aluminum';
+const BLACK_BOSS_FOOT_KEY = 'base-75x75x10-boss25-aluminum-black-electrocoat';
+
+function footBaseWithFinish(record: FootBaseRecord): readonly CatalogItemRow[] {
+  const row = footBaseRow(record);
+  return record.key !== BOSS_FOOT_KEY ? [row] : [row, {
+    ...row,
+    key: BLACK_BOSS_FOOT_KEY,
+    size: `${row.size}（黒色電着塗装）`,
+    materialLabel: 'アルミダイカスト（黒色電着塗装）',
+    placementColor: '#303030',
+  }];
+}
+
 
 function baseDimensions(row: CatalogItemRow): FootBaseDimensions | null {
-  const record = baseRecord(row);
+  const record = baseRecord(row.key === BLACK_BOSS_FOOT_KEY ? { ...row, key: BOSS_FOOT_KEY } : row);
   return record === undefined ? null : { width: record.width, depth: record.depth, thickness: record.thickness, holes: record.holes,
     ...(record.outline === undefined ? {} : { outline: record.outline }), ...(record.bosses === undefined ? {} : { bosses: record.bosses }),
     ...(record.counterbore === undefined ? {} : { counterbore: record.counterbore }) };
@@ -699,7 +719,7 @@ export const FOOT_BASE_FAMILY: CatalogFamily = {
   ...familyBase('t-slot-foot-base', 'catalog.frame.kind.footBase', 'footBase'),
   options: [],
   stock: 'count',
-  rows: FOOT_BASE_ROWS.map(footBaseRow),
+  rows: FOOT_BASE_ROWS.flatMap(footBaseWithFinish),
   build: (row) => {
     const dims = baseDimensions(row);
     const part = dims === null ? null : buildFootBasePart(dims);

@@ -1,3 +1,4 @@
+import { pcadWriteInputError } from '../writeDiagnostic.js';
 /** 部品 JSON: 式・ベクトル・省略可能な欄の共通変換。documentJson.ts への逆向きの依存を持たない。 */
 
 import {
@@ -43,7 +44,7 @@ import {
  */
 export function serializeExpression(value: ExpressionValueJson): ExpressionValueJson {
   if (value.mathDefinition !== undefined) {
-    if (!Number.isFinite(value.value)) throw new Error('数学入力の計算値を有限の数で保存できません。');
+    if (!Number.isFinite(value.value)) throw pcadWriteInputError('mathValue', new Error('数学入力の計算値を有限の数で保存できません。'));
     return { source: value.source, value: value.value, display: value.display,
       mathDefinition: decodeMathExpressionStorage(value.mathDefinition, value.source) };
   }

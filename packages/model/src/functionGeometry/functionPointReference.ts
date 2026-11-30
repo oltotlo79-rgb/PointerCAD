@@ -1,3 +1,4 @@
+import { FailureTextError } from '../failureText.js';
 /** A selected solution is defined by its parent and inputs, not a stored world-space point. */
 import type {ExpressionValue} from '@pointercad/expression';
 import {
@@ -27,7 +28,7 @@ export interface FunctionPointReference {
 export type FunctionPointResolver=(reference:FunctionPointReference,ownerId:string)=>Vec3|null;
 export function readFunctionPointChoice(value:unknown):FunctionPointChoice {
   if(value===null || typeof value!=='object' || !('input' in value) || !('location' in value) || Object.keys(value).length!==2) {
-    throw new Error('関数上の点の選択条件を確認できません。');
+    throw new FailureTextError({ key: 'functionPlot.failure.input.pointChoice', parameters: {} }, '関数上の点の選択条件を確認できません。');
   }
   const request=decodePointContinuationRequest({identity:{documentId:'point-choice',documentVersion:0,editorId:'point-choice',inputRevision:0},
     previous:value.input,current:value.input,anchor:value.location});

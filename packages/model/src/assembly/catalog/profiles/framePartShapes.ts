@@ -138,7 +138,7 @@ export function roundNutVolume(dims: RoundNutDimensions): number | null {
 
 function capValid(dims: FrameCapDimensions): boolean {
   if (!positive([dims.width, dims.height, dims.thickness])) return false;
-  if (dims.shape === 'angled') return dims.width === 45 && dims.height === 45
+  if (dims.shape === 'angled') return dims.width === dims.height && [20, 30, 40, 45].includes(dims.width)
     && (dims.angleDegrees === 30 || dims.angleDegrees === 45 || dims.angleDegrees === 60);
   if (dims.shape === 'l') return positive([dims.armWidth]) && dims.armWidth < dims.width && dims.armWidth < dims.height;
   if (dims.shape === 'r') {
@@ -176,11 +176,11 @@ function roundedRectangle(width: number, height: number, rc: number): readonly S
 }
 
 /**
- * Two perpendicular 45 mm edges are rotated around the centre of the 45 mm base square.
+ * The two perpendicular outer edges rotate around the centre of the nominal base square.
  * The vertical base sides meet the two outer inclined edges. The drawing gives no corner radii or retaining leg geometry.
  */
-function angledCapVertices(angle: 30 | 45 | 60): readonly SteelProfilePoint[] {
-  const half = 22.5;
+function angledCapVertices(width: number, angle: 30 | 45 | 60): readonly SteelProfilePoint[] {
+  const half = width / 2;
   const radians = angle * Math.PI / 180;
   const cosine = Math.cos(radians);
   const sine = Math.sin(radians);
@@ -196,7 +196,7 @@ export function frameCapProfile(dims: FrameCapDimensions): (ProfileLoops & { rea
   if (!capValid(dims)) return null;
   const { width: w, height: h } = dims;
   if (dims.shape === 'angled' && dims.angleDegrees !== undefined) {
-    const vertices = angledCapVertices(dims.angleDegrees);
+    const vertices = angledCapVertices(w, dims.angleDegrees);
     return { segments: polygonLoop(vertices), holes: [], areaMm2: polygonArea(vertices) };
   }
   if (dims.shape === 'l') {

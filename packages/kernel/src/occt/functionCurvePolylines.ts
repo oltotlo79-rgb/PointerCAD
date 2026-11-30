@@ -1,20 +1,25 @@
+import { isFunctionClipFailureCode, taggedSolidGeometryReason, type FunctionClipFailureCode, releaseGeometryOnError } from './solidGeometryFailure.js';
 /** Read every surviving linear knot or smooth span after actual XYZ clipping, without resampling. */
 import type { OpenCascadeInstance } from 'opencascade.js/dist/opencascade.full.js';
 import type { SplineCurveSpec, Vec3Tuple } from '../types.js';
 import { createAllocations } from './allocations.js';
 import { borrowHandle } from './borrowHandle.js';
-import { makeFunctionCurve, type FunctionCurveGeometrySpec } from './makeFunctionCurve.js';
+import { FunctionCurveInputFailure, makeFunctionCurve, type FunctionCurveGeometrySpec, type FunctionCurveInputDiagnostic } from './makeFunctionCurve.js';
 import { readFunctionCurveSplineEdge, type FunctionCurveSplineCurve } from './functionCurveSpline.js';
 
+type NativeCurveDiagnostic = 'pointLimit' | 'knotLimit' | 'internal' | FunctionCurveInputDiagnostic;
+class FunctionCurveLimit extends Error {
+  constructor(readonly code: Exclude<NativeCurveDiagnostic, 'internal'>, message: string) { super(message); }
+}
 export type FunctionCurveSketchResult =
   | { readonly status: 'ready'; readonly curves: readonly (SplineCurveSpec | FunctionCurveSplineCurve)[] }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'failed'; readonly message: string };
+  | { readonly status: 'failed'; readonly message: string; readonly diagnostic?: NativeCurveDiagnostic | FunctionClipFailureCode };
 
 export function functionCurvePolylines(oc: OpenCascadeInstance, spec: FunctionCurveGeometrySpec,
   isCancelled: () => boolean = () => false): FunctionCurveSketchResult {
   const { keep, release } = createAllocations();
-  try {
+  const read = (): FunctionCurveSketchResult => {
     const result = makeFunctionCurve(oc, spec, isCancelled);
     if (result.status === 'cancelled') return result;
     if (result.status === 'empty') return { status: 'ready', curves: [] };
@@ -52,7 +57,7 @@ export function functionCurvePolylines(oc: OpenCascadeInstance, spec: FunctionCu
         // Only certified smooth components were built as cubics; read the clipped native curve itself.
         const smooth = readFunctionCurveSplineEdge(oc, adaptor, first, last,
           edge.Orientation_1() === oc.TopAbs_Orientation.TopAbs_REVERSED, keep);
-        if ((total += smooth.points.length) > 200_000) throw new Error('切断後の関数曲線の点数が上限を超えています。範囲または精度を見直してください。');
+        if ((total += smooth.points.length) > 200_000) throw new FunctionCurveLimit('pointLimit', '切断後の関数曲線の点数が上限を超えています。範囲または精度を見直してください。');
         curves.push(smooth);
         continue;
       }
@@ -61,14 +66,15 @@ export function functionCurvePolylines(oc: OpenCascadeInstance, spec: FunctionCu
         if (Number(adaptor.Degree()) !== 1 || adaptor.IsRational()) throw new Error('関数曲線の折れ線が変化しました。');
         const handle = keep(adaptor.BSpline()), spline = borrowHandle(handle);
         const count = Number(spline.NbKnots());
-        if (!Number.isSafeInteger(count) || count > 200_000) throw new Error('関数曲線の節点数が上限を超えています。');
+        if (!Number.isSafeInteger(count) || count > 200_000) throw new FunctionCurveLimit('knotLimit',
+          '関数曲線の節点数が上限を超えています。');
         for (let knot = 1; knot <= count; knot++) {
           const value = spline.Knot(knot);
           if (value > first && value < last) parameters.push(value);
         }
       } else if (adaptor.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line) throw new Error('関数曲線の種類が変化しました。');
       parameters.push(last);
-      if ((total += parameters.length) > 200_000) throw new Error('切断後の関数曲線の点数が上限を超えています。範囲または精度を見直してください。');
+      if ((total += parameters.length) > 200_000) throw new FunctionCurveLimit('pointLimit', '切断後の関数曲線の点数が上限を超えています。範囲または精度を見直してください。');
       const points: Vec3Tuple[] = [];
       for (let n = 0; n < parameters.length; n++) {
         if (n % 128 === 0 && isCancelled()) return { status: 'cancelled' };
@@ -87,7 +93,19 @@ export function functionCurvePolylines(oc: OpenCascadeInstance, spec: FunctionCu
       if (points.length >= 2) curves.push({ kind: 'spline', mode: 'control', degree: 1, closed, points });
     }
     return isCancelled() ? { status: 'cancelled' } : { status: 'ready', curves };
+  };
+  try {
+    let result: FunctionCurveSketchResult;
+    try { result = read(); }
+    catch (error) { releaseGeometryOnError(release, error); }
+    release();
+    return result;
   } catch (error) {
-    return { status: 'failed', message: error instanceof Error ? error.message : String(error) };
-  } finally { release(); }
+    const message = error instanceof Error ? error.message : String(error);
+    const clipCode = taggedSolidGeometryReason(error)?.code;
+    if (isFunctionClipFailureCode(clipCode)) return { status: 'failed', message, diagnostic: clipCode };
+    if (error instanceof FunctionCurveLimit || error instanceof FunctionCurveInputFailure) return { status: 'failed', message, diagnostic: error.code };
+    console.error('PointerCAD native function curve', error);
+    return { status: 'failed', message, diagnostic: 'internal' };
+  }
 }

@@ -120,7 +120,7 @@ import type { ResolvedReferences } from './resolveReferences.js';
 import { REFERENCE_ERROR_CODES, resolvePartSketches, toPartError, type PartSketchOptions } from './partSketchResolution.js';
 import { dedupeSubShapeRefs, isSameSubShape, subShapeKindOf } from './subShapeRef.js';
 import { historyDependencies, recomputeHistoryDependencies } from './timelineOrder.js';
-import { directEditPlan } from './directEditOperations.js';
+import { directEditPlanWithText } from './directEditOperations.js';
 import {
   checkFaceOffset,
   faceOffsetPlan,
@@ -3633,8 +3633,8 @@ function planSolid(
     case 'faceRotate': {
       const target = resolveMachiningTarget(feature.id, feature.targetFeatureId, bodyKeys, consumed);
       if (!target.ok) return target;
-      const checked = directEditPlan(feature, target.targetKey);
-      return checked.ok ? checked : fail(feature.id, 'invalidValue', checked.message);
+      const checked = directEditPlanWithText(feature, target.targetKey);
+      return checked.ok ? checked : failWith(feature.id, 'invalidValue', checked.text);
     }
     case 'faceOffset':
       return planFaceOffset(feature, bodyKeys, consumed, context);

@@ -5,6 +5,7 @@ import { writeBrepBytes } from './brepBytes.js';
 import { loadOcctForNode } from './loadOcct.node.js';
 import { makeHole, resolveHoleFrame } from './makeHole.js';
 import { readNativePlanarBasis } from './planarFaceBasis.js';
+import { taggedSolidGeometryReason } from './solidGeometryFailure.js';
 import { collectSubShapes } from './subShapes.js';
 import { tessellate } from './tessellate.js';
 import { extractEdges } from './extractEdges.js';
@@ -152,5 +153,29 @@ describe('native planar XY independent oracle candidate', () => {
         expect(readNativePlanarBasis(oc, face, owned.keep)).toBeNull();
       }
     } finally { owned.release(); f.delete(); }
+  });
+  it('平面の座標軸を読めない時は、元の文と Error の種類のまま内部の誤りの印を持ち、読んだ物を全て返す(L-11)', () => {
+    const f = fixture(), owned = createAllocations();
+    let deleted = 0;
+    const counted = { delete: (): void => { deleted += 1; } };
+    const zero = { ...counted, X: (): number => 0, Y: (): number => 0, Z: (): number => 0 };
+    const axis = { ...counted, Direction: (): typeof zero => zero };
+    const plane = { ...counted, Axis: (): typeof axis => axis, XAxis: (): typeof axis => axis,
+      Location: (): typeof zero => zero };
+    // 面の向きは本物。平面の読み手だけを、長さ 0 の軸を返す物に差し替える(gp_Dir では起こせない不変条件の破れ)。
+    class ZeroAxisSurface { delete(): void { deleted += 1; } Plane(): typeof plane { return plane; } }
+    const broken = new Proxy(oc, {
+      get(target, property, receiver): unknown {
+        return property === 'BRepAdaptor_Surface_2' ? ZeroAxisSurface : Reflect.get(target, property, receiver);
+      },
+    });
+    let error: unknown;
+    try {
+      try { readNativePlanarBasis(broken, f.nativeFace, owned.keep); } catch (caught: unknown) { error = caught; }
+    } finally { owned.release(); f.delete(); }
+    expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+    expect(error instanceof Error ? error.message : null).toBe('平面の座標軸を読み取れません。');
+    expect(taggedSolidGeometryReason(error)).toEqual({ code: 'geometry-internal' });
+    expect(deleted).toBe(4);
   });
 });

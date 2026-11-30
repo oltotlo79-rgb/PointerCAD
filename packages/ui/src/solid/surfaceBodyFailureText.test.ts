@@ -338,6 +338,10 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
   it('鍵へ移した部品とスケッチの誤りの文は、移す前の model の文と 1 文字も違わない(0b-3a)', () => {
     const reason = plainText('投影のもとになるソリッドが見つかりません。');
     const cases: readonly (readonly [PartRecomputeError, string])[] = [
+      [{ featureId: 'pj1', code: 'kernelFailed', text: { key: 'partError.projectionFailedWithReason', parameters: { reason: '投影できる辺がありません。' } } },
+        '投影・交差を作れませんでした: 投影できる辺がありません。'],
+      [{ featureId: 'pj1', code: 'kernelFailed', text: { key: 'partError.projectionFailedWithReason', parameters: { reason: 'worker が応答しません' } } },
+        '投影・交差を作れませんでした: worker が応答しません'],
       [{ featureId: 'part', code: 'invalidValue', text: { key: 'partError.mathUnavailable', parameters: {} } },
         '数学計算部を準備できません。数式の再計算後に作図してください。'],
       [{ featureId: 'pj1', code: 'circularReference', text: { key: 'partError.circularDependency', parameters: { ids: ['pj1', 'pj2'].join('、') } } },

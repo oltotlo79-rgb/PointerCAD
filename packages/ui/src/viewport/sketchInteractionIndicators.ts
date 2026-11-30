@@ -20,6 +20,7 @@ export function sameIndicator(a: SnapIndicator | null, b: SnapIndicator | null):
   }
   return (
     a.kind === b.kind &&
+    a.division === b.division &&
     a.elementId === b.elementId &&
     a.screen[0] === b.screen[0] &&
     a.screen[1] === b.screen[1]

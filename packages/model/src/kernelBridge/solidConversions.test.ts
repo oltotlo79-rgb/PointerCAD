@@ -419,3 +419,12 @@ describe('complete face boundary conversion', () => {
       .not.toHaveProperty('boundaryEdgeIndices');
   });
 });
+
+describe('作る側の誤りの符号(L-11)', () => {
+  it('geometry-internal は文を変えずに、画面の鍵を選ぶ欄 geometryCode へ写す', () => {
+    const outcome = toSolidOutcome([], { bodies: [], cacheHits: 0, cancelled: false, appearanceMatches: [],
+      failures: [{ id: 'copy', message: '内部の誤りが起きました。', code: 'geometry-internal' }] });
+    expect(outcome.failures).toEqual([{ featureId: 'copy', message: '内部の誤りが起きました。',
+      parameters: { geometryCode: 'geometry-internal' } }]);
+  });
+});

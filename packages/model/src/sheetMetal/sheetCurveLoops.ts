@@ -3,7 +3,7 @@ import { exceedsMagnitude } from '../numericTolerance.js';
 import { curveEnd, curveStart } from '../sketch/intersectionMath.js';
 import type { ResolvedCurve } from '../sketch/types.js';
 import { distanceVec3, type Vec3 } from '../sketch/vec3.js';
-import { sheetLoopSignedArea, type SheetGeometryResult } from './panelGeometry.js';
+import { sheetGeometryFailure, sheetLoopSignedArea, type SheetGeometryResult } from './panelGeometry.js';
 export interface SheetClippedLoop { readonly curves: readonly ResolvedCurve[]; readonly kind: 'outer' | 'hole' }
 const TOLERANCE_MM = 1e-7;
 
@@ -29,19 +29,24 @@ export function collectSheetCurveLoops(curves: readonly ResolvedCurve[], normal:
   const starts = sheetCurveStartIndex(curves), next: number[] = [], inbound = new Int32Array(curves.length);
   for (const curve of curves) {
     const matches = starts(curveEnd(curve));
-    if (matches.length !== 1) return { ok: false, message: '切欠き後の輪郭が閉じないか、境界が接しています。位置と寸法を確認してください。' };
+    if (matches.length !== 1) return sheetGeometryFailure('sheetMetal.reliefOutlineOpen', '切欠き後の輪郭が閉じないか、境界が接しています。位置と寸法を確認してください。');
     next.push(matches[0]); inbound[matches[0]] += 1;
   }
-  if (inbound.some((count) => count !== 1)) return { ok: false, message: '切欠き後の輪郭に重なった接続があります。' };
+  if (inbound.some((count) => count !== 1)) return sheetGeometryFailure('sheetMetal.reliefOutlineOverlap', '切欠き後の輪郭に重なった接続があります。');
   const used = new Set<number>(), loops: SheetClippedLoop[] = [];
   for (let start = 0; start < curves.length; start++) {
     if (used.has(start)) continue;
     let current = start;
     const loop: ResolvedCurve[] = [];
     while (!used.has(current)) { used.add(current); loop.push(curves[current]); current = next[current]; }
-    if (current !== start) return { ok: false, message: '切欠き後の輪郭の接続が周回していません。' };
+    if (current !== start) {
+      // Unique predecessor and successor counts make this a closed permutation.
+      const message = '切欠き後の輪郭の接続が周回していません。';
+      console.error('PointerCAD sheet relief loop', message, { start, current });
+      return { ok: false, message, text: { key: 'assembly.error.internal', parameters: {} } };
+    }
     const area = sheetLoopSignedArea(loop, normal);
-    if (!Number.isFinite(area)) return { ok: false, message: '切欠き後の輪郭の面積が扱える範囲を超えています。' };
+    if (!Number.isFinite(area)) return sheetGeometryFailure('sheetMetal.reliefOutlineArea', '切欠き後の輪郭の面積が扱える範囲を超えています。');
     if (exceedsMagnitude(area, TOLERANCE_MM ** 2)) loops.push({ curves: loop, kind: area > 0 ? 'outer' : 'hole' });
   }
   return { ok: true, value: loops };

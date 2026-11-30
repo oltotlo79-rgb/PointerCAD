@@ -2913,6 +2913,17 @@ button.pcad-tree__row:focus-visible {
   transform: translate(-50%, -50%);
 }
 
+/* Display the actual subdivision beside the existing point marker. */
+.pcad-snap-marker[data-division]::after {
+  position: absolute;
+  top: -0.2rem;
+  left: 0.85rem;
+  color: var(--pcad-accent);
+  font-size: var(--pcad-font-size-heading);
+  white-space: nowrap;
+  content: attr(data-division);
+}
+
 /* ===== その場数値入力(NFR-UX-2) ===== */
 
 /*

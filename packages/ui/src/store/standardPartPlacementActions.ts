@@ -1,10 +1,10 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
-  addComponent, applyAccessorySet, createComponentFor, DEFAULT_COMPONENT_PLACEMENT,
+  addComponent, applyAccessorySet, createComponentFor, DEFAULT_APPEARANCE, DEFAULT_COMPONENT_PLACEMENT,
   type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Placement, type Vec3,
 } from '@pointercad/model';
 import { commitCatalogItemChoice } from '../assembly/catalogFamilyChoices.js';
-import { slottedPlacementHosts } from '../assembly/slottedPlacementPriority.js';
+import { slottedPlacementHosts, steelFlatBarPlacementHosts } from '../assembly/slottedPlacementPriority.js';
 import { frameMembersDocument, type FrameMembersPlacement, type FrameMembersRequest } from '../assembly/frameMembersPlacement.js';
 import { commitStandardPartChoice, type StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
@@ -50,15 +50,18 @@ function placementAt(point: Vec3): Placement {
  * 族の部品は行の密度の材質を部品の材質に付ける(部品表の材質と質量。K-06)。材質を持たない選び方(今の規格部品)は前と同じ形。
  */
 function placePickedPart(get: () => AppState, set: (partial: Pick<AppState, 'standardPartPickerOpen'>) => void,
-  picked: { readonly source: ComponentSource; readonly name: string; readonly materialId?: string },
+  picked: { readonly source: ComponentSource; readonly name: string; readonly materialId?: string; readonly placementColor?: string },
   extend: (document: AssemblyDocument, componentId: string) => AssemblyDocument | null = (document) => document, at?: Vec3): boolean {
   const state = get();
   if (!state.standardPartPickerOpen || state.assembly === null) return false;
   const component = createComponentFor(state.assembly, picked.source,
     at === undefined ? { partName: picked.name } : { partName: picked.name, placement: placementAt(at) });
   // 付属の組(A2)は、置いた部品と同じ 1 つの文書で足す(元に戻す 1 回で両方戻る)。付けられない時は置かない。
-  const next = extend(addComponent(state.assembly,
-    picked.materialId === undefined ? component : { ...component, materialId: picked.materialId }), component.id);
+  const next = extend(addComponent(state.assembly, {
+    ...component,
+    ...(picked.materialId === undefined ? {} : { materialId: picked.materialId }),
+    ...(picked.placementColor === undefined ? {} : { appearance: { ...DEFAULT_APPEARANCE, color: picked.placementColor } }),
+  }), component.id);
   if (next === null) return false;
   get().applyAssembly(next);
   set({ standardPartPickerOpen: true });
@@ -85,7 +88,8 @@ function placeFrameMembersFor(get: () => AppState, set: (partial: Pick<AppState,
   if (request.retainPlacedSlottedMembers && (state.isComputing || state.assemblyView?.sourceDocument !== state.assembly)
     && state.assembly.components.length > 0) return { ok: false, reason: 'unavailable', lineIndex: null };
   const existing = request.retainPlacedSlottedMembers && state.assemblyView
-    ? slottedPlacementHosts(state.assembly, state.assemblyView.resolved.placements) : [];
+    ? (request.member.kind === 'steel' ? steelFlatBarPlacementHosts : slottedPlacementHosts)(
+      state.assembly, state.assemblyView.resolved.placements) : [];
   const planned = frameMembersDocument(state.assembly, request, existing);
   if (!planned.ok) return planned;
   get().applyAssembly(planned.document);

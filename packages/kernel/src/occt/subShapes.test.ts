@@ -11,6 +11,8 @@ import type { OcctShapeHandle } from './makeBox.js';
 import { makeBox } from './makeBox.js';
 import { makeExtrudeSolid, makeRevolveSolid } from './makeSolidSweep.js';
 import { placeShape } from './placeBodies.js';
+import { shapeBodyKind } from './shapeBodyKind.js';
+import { taggedSolidGeometryReason } from './solidGeometryFailure.js';
 import type { SubShapeTables } from './subShapes.js';
 import {
   booleanMargin,
@@ -1290,5 +1292,42 @@ describe('complete native face boundary', () => {
       expect(data.faces.filter(face => face.boundaryEdgeIndices !== undefined)).toHaveLength(5);
       expect(data.faces.every(face => face.adjacentFaces !== undefined)).toBe(true);
     } finally { handle.delete(); }
+  });
+});
+
+describe('作る側の誤りの印(L-11)', () => {
+  let oc: Occt;
+  beforeAll(async () => { oc = await loadOcctForNode(); });
+
+  function thrown(run: () => unknown): unknown {
+    try { run(); } catch (error: unknown) { return error; }
+    return undefined;
+  }
+
+  it('範囲表が形と合わない時は、元の文と Error の種類のまま内部の誤りの印を持つ', () => {
+    const box = makeBox(oc, { dx: 1, dy: 2, dz: 3 });
+    try {
+      const faces = thrown(() => collectSubShapes(oc, box.shape, [], []));
+      const sixFaces = Array.from({ length: 6 }, () => ({ triangleOffset: 0, triangleCount: 0 }));
+      const edges = thrown(() => collectSubShapes(oc, box.shape, sixFaces, []));
+      for (const error of [faces, edges]) {
+        expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+        expect(taggedSolidGeometryReason(error)).toEqual({ code: 'geometry-internal' });
+      }
+      expect(faces instanceof Error ? faces.message : null)
+        .toBe('面の枚数(6)と三角形の範囲表の長さ(0)が食い違います。同じ形から tessellate と collectSubShapes を呼んでください。');
+      expect(edges instanceof Error ? edges.message : null)
+        .toBe('辺の本数(12)と線分の範囲表の長さ(0)が食い違います。同じ形から extractEdges と collectSubShapes を呼んでください。');
+    } finally { box.delete(); }
+  });
+
+  it('空の形の種類を問われた時は、元の文と Error の種類のまま内部の誤りの印を持つ', () => {
+    const empty = new oc.TopoDS_Shape();
+    try {
+      const error = thrown(() => shapeBodyKind(oc, empty));
+      expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+      expect(error instanceof Error ? error.message : null).toBe('形状が空のため、ソリッドか面かを判定できません。');
+      expect(taggedSolidGeometryReason(error)).toEqual({ code: 'geometry-internal' });
+    } finally { empty.delete(); }
   });
 });

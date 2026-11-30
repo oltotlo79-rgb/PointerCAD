@@ -456,6 +456,9 @@ describe('帯に出す 1 文の優先順位(FR-905)', () => {
   });
 
   it('吸着の案内は道具の案内に優先する(FR-107)', () => {
+    const division = describeStatus({ ...quiet(), snapKind: 'midpoint', snapDivision: '1/3' });
+    expect(division.kind).toBe('snap');
+    expect(division.text).toContain('1/3 分割点');
     const line = describeStatus({ ...quiet(), snapKind: 'midpoint' });
     expect(line.kind).toBe('snap');
     expect(line.text).toBe(t('statusBar.snap.midpoint'));

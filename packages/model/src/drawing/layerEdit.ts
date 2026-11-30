@@ -13,20 +13,35 @@ export const INVALID_DRAWING_LAYER_WIDTH_MESSAGE = '線の太さは0より大き
 export const MISSING_DRAWING_LAYER_MESSAGE = '編集するレイヤーが見つかりません。';
 export const LAST_DRAWING_LAYER_MESSAGE = '最後のレイヤーは削除できません。';
 
-function validateLayer(document: DrawingDocument, layer: DrawingLayer, replacingId?: string): string | null {
-  if (layer.name.trim() === '') return INVALID_DRAWING_LAYER_NAME_MESSAGE;
-  if (!isValidLayerColor(layer.color)) return INVALID_DRAWING_LAYER_COLOR_MESSAGE;
-  if (!Number.isFinite(layer.lineWidth) || layer.lineWidth <= 0) return INVALID_DRAWING_LAYER_WIDTH_MESSAGE;
-  if (!['solid', 'dashed', 'chain', 'chain2', 'zigzag'].includes(layer.lineType)) return '線の種類を選んでください。';
+type DrawingLayerFailureKey =
+  'drawing.layer.invalidName' | 'drawing.layer.invalidColor'
+  | 'drawing.layer.invalidWidth' | 'drawing.layer.invalidLineType' | 'drawing.layer.duplicateName'
+  | 'drawing.layer.missing';
+
+interface DrawingLayerFailure {
+  readonly ok: false;
+  readonly message: string;
+  readonly text?: { readonly key: DrawingLayerFailureKey; readonly parameters: Readonly<Record<string, never>> };
+}
+
+function layerFailure(key: DrawingLayerFailureKey, message: string): DrawingLayerFailure {
+  return { ok: false, message, text: { key, parameters: {} } };
+}
+
+function validateLayer(document: DrawingDocument, layer: DrawingLayer, replacingId?: string): DrawingLayerFailure | null {
+  if (layer.name.trim() === '') return layerFailure('drawing.layer.invalidName', INVALID_DRAWING_LAYER_NAME_MESSAGE);
+  if (!isValidLayerColor(layer.color)) return layerFailure('drawing.layer.invalidColor', INVALID_DRAWING_LAYER_COLOR_MESSAGE);
+  if (!Number.isFinite(layer.lineWidth) || layer.lineWidth <= 0) return layerFailure('drawing.layer.invalidWidth', INVALID_DRAWING_LAYER_WIDTH_MESSAGE);
+  if (!['solid', 'dashed', 'chain', 'chain2', 'zigzag'].includes(layer.lineType)) return layerFailure('drawing.layer.invalidLineType', '線の種類を選んでください。');
   if (document.layers.some((entry) => entry.id !== replacingId && entry.name.trim() === layer.name.trim())) {
-    return DUPLICATE_DRAWING_LAYER_NAME_MESSAGE;
+    return layerFailure('drawing.layer.duplicateName', DUPLICATE_DRAWING_LAYER_NAME_MESSAGE);
   }
   return null;
 }
 
 export type DrawingLayerEditResult =
   | { readonly ok: true; readonly document: DrawingDocument }
-  | { readonly ok: false; readonly message: string };
+  | DrawingLayerFailure;
 
 export interface NewDrawingLayer {
   readonly name: string;
@@ -39,7 +54,7 @@ export interface NewDrawingLayer {
 
 export function addDrawingLayer(
   document: DrawingDocument,
-  input: NewDrawingLayer,
+  input: NewDrawingLayer, includeText = false,
 ): DrawingLayerEditResult {
   const layer: DrawingLayer = {
     id: nextDrawingLayerId(document),
@@ -50,20 +65,23 @@ export function addDrawingLayer(
     lineType: input.lineType ?? 'solid',
     lineWidth: input.lineWidth ?? 0.25,
   };
-  const message = validateLayer(document, layer);
-  if (message !== null) return { ok: false, message };
+  const failure = validateLayer(document, layer);
+  if (failure !== null) return includeText ? failure : { ok: false, message: failure.message };
   return { ok: true, document: { ...document, layers: [...document.layers, layer] } };
 }
 
 export function replaceDrawingLayer(
   document: DrawingDocument,
   layerId: string,
-  replacement: DrawingLayer,
+  replacement: DrawingLayer, includeText = false,
 ): DrawingLayerEditResult {
   const existing = document.layers.find((layer) => layer.id === layerId);
-  if (existing === undefined || replacement.id !== layerId) return { ok: false, message: MISSING_DRAWING_LAYER_MESSAGE };
-  const message = validateLayer(document, replacement, layerId);
-  if (message !== null) return { ok: false, message };
+  if (existing === undefined || replacement.id !== layerId) {
+    return includeText ? layerFailure('drawing.layer.missing', MISSING_DRAWING_LAYER_MESSAGE)
+      : { ok: false, message: MISSING_DRAWING_LAYER_MESSAGE };
+  }
+  const failure = validateLayer(document, replacement, layerId);
+  if (failure !== null) return includeText ? failure : { ok: false, message: failure.message };
   const layer = { ...replacement, name: replacement.name.trim() };
   if (JSON.stringify(existing) === JSON.stringify(layer)) return { ok: true, document };
   return {

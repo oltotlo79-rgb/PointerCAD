@@ -1,3 +1,4 @@
+import type { FailureText } from '../failureText.js';
 /**
  * タイムライン(FR-507)の並び・依存・並べ替えの妥当性と、
  * 途中までの文書(FR-506)。
@@ -89,11 +90,19 @@ export interface ReorderRefusal {
   readonly ok: false;
   /** 日本語の理由。相手のフィーチャーの名前を必ず含める(FR-504、NFR-UX-5)。 */
   readonly reason: string;
+  readonly text?: FailureText;
   /**
    * 断りの原因になったフィーチャーの id。依存が壊れるときは「壊れる側」
    * (指している方)の id。位置が履歴の外だったときだけ空文字になる。
    */
   readonly blockingFeatureId: string;
+}
+
+function reorderRefusal(reason: string, blockingFeatureId: string, text: FailureText): ReorderRefusal {
+  const refusal: ReorderRefusal = { ok: false, reason, blockingFeatureId };
+  // Keep the public enumerable result used by existing model callers.
+  Object.defineProperty(refusal, 'text', { value: text });
+  return refusal;
 }
 
 export type ReorderOutcome = { readonly ok: true; readonly document: PartDocument } | ReorderRefusal;
@@ -949,15 +958,12 @@ function planReorder(
 ): ReorderPlanOutcome {
   const entries = buildTimeline(document);
   if (!Number.isInteger(from) || from < 0 || from >= entries.length) {
-    return { ok: false, reason: '動かすものが履歴の中にありません。', blockingFeatureId: '' };
+    return reorderRefusal('動かすものが履歴の中にありません。', '', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
   }
   const moved = entries[from];
   if (!Number.isInteger(to) || to < 0 || to >= entries.length) {
-    return {
-      ok: false,
-      reason: `${moved.name}を置こうとした位置が履歴の外です。`,
-      blockingFeatureId: moved.featureId,
-    };
+    return reorderRefusal(`${moved.name}を置こうとした位置が履歴の外です。`, moved.featureId,
+      { key: 'featureTree.historyRefusal.outsideHistory', parameters: { name: moved.name } });
   }
   if (from === to) {
     return { ok: true, plan: null };
@@ -969,26 +975,20 @@ function planReorder(
     entries, moveInArray(entries, from, to), graph, moved.featureId,
   ) ?? firstCrossedDependency(entries, from, to, graph);
   if (violation !== null) {
-    return {
-      ok: false,
-      reason:
-        `${violation.dependent.name}は${violation.dependency.name}を使っているので、` +
-        `${violation.dependency.name}より後ろでなければなりません。`,
-      blockingFeatureId: violation.dependent.featureId,
-    };
+    return reorderRefusal(`${violation.dependent.name}は${violation.dependency.name}を使っているので、` +
+      `${violation.dependency.name}より後ろでなければなりません。`, violation.dependent.featureId, { key: 'featureTree.historyRefusal.dependency',
+        parameters: { dependent: violation.dependent.name, dependency: violation.dependency.name } });
   }
   // 基準ジオメトリと立体は別々の配列なので、帯の上でも互いの区間へは入れない。
   const referenceCount = document.references.length;
   const insideSection = moved.section === 'reference' ? to < referenceCount : to >= referenceCount;
   if (!insideSection) {
-    return {
-      ok: false,
-      reason:
-        moved.section === 'reference'
-          ? `${moved.name}は基準ジオメトリなので、ソリッドの間へは動かせません。`
-          : `${moved.name}はソリッドなので、基準ジオメトリの間へは動かせません。`,
-      blockingFeatureId: moved.featureId,
-    };
+    const reference = moved.section === 'reference';
+    const reason = reference ? `${moved.name}は基準ジオメトリなので、ソリッドの間へは動かせません。` : `${moved.name}はソリッドなので、基準ジオメトリの間へは動かせません。`;
+    return reorderRefusal(reason, moved.featureId, {
+      key: reference ? 'featureTree.historyRefusal.referenceIntoSolids' : 'featureTree.historyRefusal.solidIntoReferences',
+      parameters: { name: moved.name },
+    });
   }
   const offset = moved.section === 'reference' ? 0 : referenceCount;
   return { ok: true, plan: { section: moved.section, arrayFrom: from - offset, arrayTo: to - offset } };
@@ -1043,7 +1043,7 @@ export function canMoveHistoryItem(
 ): MoveCheck {
   const from = timelineIndexOf(document, featureId);
   if (from === null) {
-    return { ok: false, reason: '動かすものが履歴の中にありません。', blockingFeatureId: '' };
+    return reorderRefusal('動かすものが履歴の中にありません。', '', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
   }
   const outcome = planReorder(document, from, newIndex, extraDependencies);
   return outcome.ok ? { ok: true } : outcome;
@@ -1061,7 +1061,7 @@ export function moveHistoryItem(
 ): ReorderOutcome {
   const from = timelineIndexOf(document, featureId);
   if (from === null) {
-    return { ok: false, reason: '動かすものが履歴の中にありません。', blockingFeatureId: '' };
+    return reorderRefusal('動かすものが履歴の中にありません。', '', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
   }
   return reorderTimeline(document, from, newIndex, extraDependencies);
 }

@@ -15,7 +15,7 @@ export async function prepareFlatDrawingSource(document: PartDocument, reference
   if (shouldCancel()) throw new Error('展開図の更新を中止しました。');
   const outline = await resolveSheetFlatOutline(bridge, flat.bodyKey, flat.geometry.thickness, shouldCancel);
   if (!outline.ok) throw new Error(outline.text === undefined ? outline.message : failureMessage(outline.text));
-  const bends = sheetFlatBendLines(flat.geometry); if (!bends.ok) throw new Error(bends.message);
+  const bends = sheetFlatBendLines(flat.geometry); if (!bends.ok) throw new Error(bends.text === undefined ? bends.message : failureMessage(bends.text));
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   const positions = flat.body.mesh.positions;
   for (let i = 0; i < positions.length; i += 3) for (let axis = 0; axis < 3; axis++) {

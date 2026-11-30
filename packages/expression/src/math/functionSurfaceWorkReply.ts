@@ -1,3 +1,4 @@
+import { decodePointWorkInvalid as decodeSamplingWorkInvalid } from './pointWorkFailure.js';
 /** No received surface reaches CAD until its identity, bounds, topology indices and error budget are checked. */
 import { MathInputProblem } from './mathInputContract.js';
 import { decodeMathRequestIdentity, type MathRequestIdentity } from './mathWorkRequest.js';
@@ -131,9 +132,7 @@ function stats(value: unknown, request: FunctionSurfaceWorkRequest): FunctionSur
 function* result(value: unknown, request: FunctionSurfaceWorkRequest): Steps<FunctionSurfaceWorkResult> {
   if (value === null || typeof value !== 'object' || !('status' in value)) throw new MathInputProblem('syntax','曲面の計算結果の種類を確認できません。');
   if (value.status === 'invalid') {
-    const raw = functionWorkRecord(value,['status','message']);
-    if (typeof raw.message !== 'string' || raw.message.length < 1 || raw.message.length > 2048) throw new MathInputProblem('syntax','曲面の失敗理由を確認できません。');
-    return {status:'invalid',message:raw.message};
+    return decodeSamplingWorkInvalid(value, () => { throw new MathInputProblem('syntax','曲面の失敗理由を確認できません。'); });
   }
   if (value.status === 'empty' || value.status === 'degenerate') {
     const raw = functionWorkRecord(value,['status','stats']); return {status:value.status,stats:stats(raw.stats,request)};

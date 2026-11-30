@@ -71,7 +71,8 @@ function toolbarDocumentKinds(group: ToolbarCommandGroup, id: string): readonly 
   if (group === 'drawing') return ['drawing'];
   if (group === 'analysis') return ANALYSIS_MENU_ITEMS.find(item => item.id === id)?.documentKinds ?? [];
   if (group === 'view') return ['section', 'chaining', 'matchWorkPlane'].includes(id) ? ['part'] : ['part', 'assembly'];
-  if (group === 'snap' && (id === 'endpoint' || id === 'grid')) return ['part', 'assembly'];
+  // 組立の中点は部材の分割点の吸着(置く点の全部)。切れるように組立でも出し、呼び名は SnapKindsMenu が替える。
+  if (group === 'snap' && (id === 'endpoint' || id === 'midpoint' || id === 'grid')) return ['part', 'assembly'];
   if (group === 'assembly' || group === 'mate' || group === 'assemblyUtility') return ['assembly'];
   if (group === 'projection' || (group === 'look' && id === 'strength')) return ['part', 'assembly'];
   if (group === 'fileMenu' && ['newAssembly', 'newDrawingFromPart', 'newDrawingFromTemplate'].includes(id)) return ['part', 'assembly'];

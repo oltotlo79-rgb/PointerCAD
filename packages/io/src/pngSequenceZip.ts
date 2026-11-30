@@ -9,7 +9,8 @@ export interface PngSequenceLimits {
 }
 export type PngSequenceZipResult =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly frameCount: number; readonly inputBytes: number }
-  | { readonly ok: false; readonly reason: 'frameCount' | 'invalidPng' | 'sizeLimit' | 'invalidLimit' | 'zipFailed'; readonly frame?: number };
+  | { readonly ok: false; readonly reason: 'frameCount' | 'invalidPng' | 'sizeLimit' | 'invalidLimit'; readonly frame?: number }
+  | { readonly ok: false; readonly reason: 'zipFailed'; readonly cause: unknown };
 
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 
@@ -63,5 +64,5 @@ export function createPngSequenceZip(frames: readonly Uint8Array[], limits: PngS
     return bytes.byteLength > IO_LIMITS.archiveCompressedBytes
       ? { ok: false, reason: 'sizeLimit' }
       : { ok: true, bytes, frameCount: frames.length, inputBytes };
-  } catch { return { ok: false, reason: 'zipFailed' }; }
+  } catch (cause) { return { ok: false, reason: 'zipFailed', cause }; }
 }

@@ -1,3 +1,4 @@
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 /** 軸に平行な展開輪郭を、厳密な円弧断面の押し出しで構築する。 */
 import { exceedsMagnitude } from './tolerances.js';
 import type { OpenCascadeInstance } from 'opencascade.js/dist/opencascade.full.js';
@@ -64,7 +65,7 @@ export function tryRectilinearBend(oc: OpenCascadeInstance, input: SheetMetalCur
     const shape = joined?.shape ?? parts[0].shape, volume = joined?.volume ?? measureVolume(oc, shape);
     const expected = flatArea * input.thickness * (input.radius + input.thickness / 2) / input.neutralRadius;
     if (!isValidShape(oc, shape) || !Number.isFinite(volume) || exceedsMagnitude(volume-expected, Math.max(1e-7, expected * 1e-10)))
-      throw new Error('曲げ部分の輪郭と厚みが一致しません。');
+      throw taggedSolidGeometryError('geometry-sheetMetal-bendContourThickness', '曲げ部分の輪郭と厚みが一致しません。');
     return { shape, delete: release };
   } catch (error) { release(); throw error; }
 }

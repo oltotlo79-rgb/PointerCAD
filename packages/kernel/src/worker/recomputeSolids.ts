@@ -87,7 +87,7 @@ import { EdgeTreatmentFailure } from '../occt/edgeTreatmentFailure.js';
 import { HoleFailure } from '../occt/holeFailure.js';
 import { SolidSweepFailure } from '../occt/solidSweepFailure.js';
 import { isNothingLeft, KernelStepError, sketchInputReason } from '../occt/kernelStepError.js';
-import { GEOMETRY_INTERNAL_MESSAGE, isSolidGeometryFailure, releaseGeometryOnError, SolidGeometryFailure } from '../occt/solidGeometryFailure.js';
+import { taggedSolidGeometryReason, GEOMETRY_INTERNAL_MESSAGE, isSolidGeometryFailure, releaseGeometryOnError, SolidGeometryFailure } from '../occt/solidGeometryFailure.js';
 
 const originCacheBudgets = new WeakMap<ShapeCache<CachedSolid>, OriginCacheBudget>();
 
@@ -322,7 +322,8 @@ function upstreamFailedMessage(label: string): string {
  * 画面に数字や `[object Object]` を出さない(NFR-RE-1「止めずに理由を出す」)。
  */
 function toFailureMessage(error: unknown): string {
-  if (isSolidGeometryFailure(error) && error.code === 'geometry-internal') return GEOMETRY_INTERNAL_MESSAGE;
+  if ((isSolidGeometryFailure(error) && error.code === 'geometry-internal')
+    || taggedSolidGeometryReason(error)?.code === 'geometry-internal') return GEOMETRY_INTERNAL_MESSAGE;
   if (error instanceof Error) {
     return error.message;
   }
@@ -336,6 +337,11 @@ function failureCode(error: unknown, stepId: string, step?: SolidStepSpec): Pick
       console.error('PointerCAD solid geometry', stepId, 'cause' in error ? error.cause : error);
     }
     return { code: error.code, ...(error.parameters === undefined ? {} : { parameters: error.parameters }) };
+  }
+  const taggedGeometry = taggedSolidGeometryReason(error);
+  if (taggedGeometry !== undefined) {
+    if (taggedGeometry.code === 'geometry-internal') console.error('PointerCAD solid geometry', stepId, error);
+    return taggedGeometry;
   }
   if (step?.kind === 'boolean' && isNothingLeft(error)) {
     return { code: 'nothingLeft', parameters: { geometryCode: 'geometry-nothing-left', operation: step.operation } };
@@ -434,6 +440,7 @@ function runProfileGeometryProducer<T>(build: () => T): T {
   } catch (error) {
     if (error instanceof KernelStepError || (error instanceof Error && error.name === 'AbortError')) throw error;
     if (isSolidGeometryFailure(error) && !error.code.startsWith('geometry-transform-')) throw error;
+    if (taggedSolidGeometryReason(error)?.code.startsWith('geometry-profile-')) throw error;
     const original = error instanceof Error ? error : undefined;
     const reason = original === undefined ? undefined : sketchInputReason(original);
     switch (reason?.code) {
@@ -795,7 +802,14 @@ function createSewStep(
   cache: ShapeCache<CachedSolid>,
   failedLabels: ReadonlyMap<string, string>,
 ): StepSolidResult {
-  if ('profiles' in spec) return noMarks(sewSolid(oc, spec, options));
+  if ('profiles' in spec) {
+    try {
+      return noMarks(sewSolid(oc, spec, options));
+    } catch (error) {
+      if (isSolidGeometryFailure(error) || (error instanceof Error && error.name === 'AbortError')) throw error;
+      throw new SolidGeometryFailure('geometry-internal', GEOMETRY_INTERNAL_MESSAGE, undefined, { cause: error });
+    }
+  }
   const { keep, release } = createAllocations();
   try {
     const faces = spec.faces.map(({ targetKey, query }) => {

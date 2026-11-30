@@ -1,3 +1,4 @@
+import { FailureTextError } from '../failureText.js';
 /** Resolve XYZ and parameter intervals first; build a detached, CAD-budgeted request without a UI math engine. */
 import { MAX_FUNCTION_SURFACE_FACES, MAX_FUNCTION_SURFACE_VERTICES } from '@pointercad/kernel';
 import { decodeFunctionSurfaceWorkRequest, FUNCTION_SURFACE_LIMITS, type FunctionSurfaceWorkRequest } from '@pointercad/expression/math/contracts';
@@ -15,7 +16,7 @@ export function functionSurfaceRequest(formula: ExplicitFunctionSurfaceFormula, 
       maximumTriangles:Math.min(FUNCTION_SURFACE_LIMITS.maximumTriangles,MAX_FUNCTION_SURFACE_FACES)}};
   if (formula.kind === 'parametric-surface') {
     const u = ranges.parameters.find(value=>value.parameter==='U')?.range, v = ranges.parameters.find(value=>value.parameter==='V')?.range;
-    if (u === undefined || v === undefined) throw new Error('媒介変数U・Vの有限な範囲を指定してください。XYZ範囲による代用はできません。');
+    if (u === undefined || v === undefined) throw new FailureTextError({ key: 'functionPlot.failure.input.surfaceParameterRange', parameters: {} }, '媒介変数U・Vの有限な範囲を指定してください。XYZ範囲による代用はできません。');
     const parameterBounds = functionParameterBounds(formula.U,formula.V);
     return decodeFunctionSurfaceWorkRequest({...common,independent:['U','V'],lower:[u.min,v.min],upper:[u.max,v.max],
       outputs:[formula.outputs.X,formula.outputs.Y,formula.outputs.Z],...(parameterBounds === undefined ? {} : {parameterBounds})});

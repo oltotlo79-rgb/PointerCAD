@@ -204,7 +204,10 @@ export async function resolveDrawing(
 ): Promise<ResolvedDrawing> {
   let source: DrawingSourceResolution;
   try { source = await kernel.prepareDrawingSource(document.source); }
-  catch (error) { return { ok: false, message: error instanceof Error ? error.message : '図にできるソリッドがありません。' }; }
+  catch (error) {
+    if (error instanceof Error) return { ok: false, message: error.message };
+    return drawingViewFailure('drawing.error.noSolid', '図にできるソリッドがありません。');
+  }
   return resolveDrawingWithSource(document, kernel, source, options);
 }
 
@@ -290,6 +293,7 @@ export async function resolveDrawingWithSource(
     if (!Number.isFinite(scale) || scale <= 0) return drawingViewFailure('drawing.error.projectionScale', '図の縮尺を正しく指定してください。');
     const frame = viewFrames.get(view.id);
     const center = projectedCenter(frame?.modelCenter ?? source.center, view);
+    if (center === null) return drawingViewFailure('drawing.error.projectionDirection', 'この向きでは図を作れません。');
     const clip = options.partial?.[view.id];
     const clips = [...(frame?.clips ?? []), ...(clip === undefined ? [] : [clip])];
     const mapped = (curves: readonly DrawingProjectionCurve[]): readonly DrawingProjectionCurve[] => {
@@ -367,9 +371,9 @@ function projectionRequest(id: string, view: DrawingView): DrawingProjectionRequ
   return { id, origin: [0, 0, 0], normal: [opposite(view.direction[0]), opposite(view.direction[1]), opposite(view.direction[2])], xDir: view.xDir, includeHidden: view.showHidden, mode: 'precise' };
 }
 
-function projectedCenter(center: Vector3, view: DrawingView): Point2 {
+function projectedCenter(center: Vector3, view: DrawingView): Point2 | null {
   // DrawingView.directionは見る向き。OCCTの投影平面法線はその反対。
   const basis = drawingViewBasis({ normal: view.direction, xDir: view.xDir });
-  if (basis === null) throw new Error('この向きでは図を作れません。');
+  if (basis === null) return null;
   return [dotVec3(basis.x, center), dotVec3(basis.y, center)];
 }

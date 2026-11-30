@@ -1,3 +1,4 @@
+import { functionGeometryErrorText } from './functionGeometryInputError.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import {createMathWorkerGroup} from '../math/mathWorkerGroup.js';
 import {createBrowserMathWorker} from '../math/browserMathWorker.js';
@@ -63,7 +64,7 @@ export function FunctionPointDialog({parent,pointId,onClose}:{readonly parent:Fu
         setSearch(result.search);
         if(result.search.exhaustive&&result.search.unresolved===0&&result.search.candidates.length===1) setSelected(result.search.candidates[0]);
       }
-    }catch(error){if(current()) setMessage(error instanceof Error?error.message:t('math.workerFailed'));}
+    }catch(error){if(current()) setMessage(functionGeometryErrorText('point search', error));}
     finally{client.dispose();points.dispose();workers.dispose();if(running.current===abort){running.current=null;if(mounted.current)setBusy(false);}}
   };
   const input=editor===null?null:fields[editor];
@@ -105,7 +106,7 @@ export function FunctionPointDialog({parent,pointId,onClose}:{readonly parent:Fu
             <button title={t('functionPlot.control.applyPoint')} type="button" disabled={busy||!search||!selected||!search.exhaustive||search.unresolved!==0} onClick={()=>{
             if(!isCurrent()||busy||!search||!selected)return;
             try{useAppStore.getState().applyDocument(applyFunctionPointChoice(search,selected,pointId));close();}
-            catch(error){setMessage(error instanceof Error?error.message:t('functionPoint.changedChoice'));}
+            catch(error){setMessage(functionGeometryErrorText('point commit', error));}
           }}>{t(pointId===undefined?'functionPoint.apply':'functionPoint.update')}</button>
         </div>
       </form>

@@ -245,6 +245,7 @@ export interface CatalogItemCommit {
   readonly name: string;
   /** 置いた部品に付ける材質(行の密度の材質。部品表の材質と質量に使う。K-06)。密度の材質を持たない行は付けない(省く)。 */
   readonly materialId?: string;
+  readonly placementColor?: string;
 }
 
 export type CatalogItemCommitResult = { readonly ok: true; readonly value: CatalogItemCommit }
@@ -264,5 +265,6 @@ export function commitCatalogItemChoice(familyId: string, itemKey: string,
   if (buildStandardPartFromSource(source) === null) return { ok: false, reason: 'invalidOption' };
   const saved = Object.fromEntries(family.options.map((spec) => [spec.key, source.options[spec.key] ?? spec.defaultValue]));
   return { ok: true, value: { source, name: family.partName(row, saved),
-    ...(row.densityMaterialId === undefined ? {} : { materialId: row.densityMaterialId }) } };
+    ...(row.densityMaterialId === undefined ? {} : { materialId: row.densityMaterialId }),
+    ...(row.placementColor === undefined ? {} : { placementColor: row.placementColor }) } };
 }

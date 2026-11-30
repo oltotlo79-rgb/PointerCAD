@@ -9,7 +9,7 @@ import type { PartDocument } from '../part/types.js';
 import type { FunctionDefinition } from './functionDefinitionTypes.js';
 import { mapFunctionDefinition } from './mapFunctionDefinition.js';
 import { resolveFunctionRanges } from './resolveFunctionRanges.js';
-import { FailureTextError, plainText } from '../failureText.js';
+import { FailureTextError, plainText, type FailureText } from '../failureText.js';
 
 /**
  * The calculation tape (`scalarMathTape.ts`) has no `equal` outside a `which` condition, so only
@@ -49,13 +49,18 @@ export async function resolveFunctionInputs(document: PartDocument, definition: 
   }
   const ranges = await resolveFunctionRanges(definition, { isCurrent, evaluate: value => {
     const evaluated = evaluatedDocumentMathValue(document, value);
-    return Promise.resolve(evaluated === null ? { ok: false, message: '描画範囲の原式を再計算できません。' }
+    return Promise.resolve(evaluated === null ? { ok: false, message: '描画範囲の原式を再計算できません。', text: { key: 'functionPlot.range.sourceUnavailable', parameters: {} } }
       : { ok: true, value: evaluated.value });
   } });
   if (!isCurrent() || ranges.status === 'cancelled') return { status: 'cancelled' } as const;
   if (ranges.status === 'invalid') {
-    const message = ranges.issues.map(issue => `${issue.field}: ${issue.message}`).join('\n');
-    throw new FailureTextError(plainText(message));
+    let text: FailureText | undefined;
+    for (const issue of ranges.issues) {
+      const line: FailureText = { key: 'functionPlot.range.fieldIssue',
+        parameters: { field: issue.field, reason: issue.text ?? plainText(issue.message) } };
+      text = text === undefined ? line : { key: 'math.error.lines', parameters: { first: text, rest: line } };
+    }
+    throw new FailureTextError(text ?? { key: 'assembly.error.internal', parameters: {} });
   }
   const references = new Map<string, string>();
   mapFunctionDefinition(definition, value => value, expression => {

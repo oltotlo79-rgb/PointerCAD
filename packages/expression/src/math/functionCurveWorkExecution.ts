@@ -1,3 +1,5 @@
+import { pointWorkInvalid as samplingWorkInvalid } from './pointWorkFailure.js';
+import type { PointWorkInvalid as SamplingWorkInvalid } from './pointWorkFailure.js';
 /** Synchronous math-Worker handler. The client also terminates the Worker on cancellation/deadline. */
 import { MathInputProblem } from './mathInputContract.js';
 import { geometryCalculationClock, type MathExecutionBackend } from './mathWorkExecution.js';
@@ -13,7 +15,7 @@ import { expectedFunctionCurveSeam } from './functionCurveTangentBounds.js';
 export type FunctionCurveWorkResult = (FunctionCurveSamplingResult & { readonly bezier?: FunctionCurveBezier; readonly smooth?: SmoothFunctionCurve;
   /** Only when the request carried the original T bounds: the source-level periodic proof, or why it is unproved. */
   readonly periodicity?: FunctionCurvePeriodicity })
-  | { readonly status: 'invalid'; readonly message: string };
+  | SamplingWorkInvalid;
 export interface FunctionCurveWorkReply {
   readonly kind: 'function-curve-result'; readonly serial: number; readonly identity: MathRequestIdentity; readonly result: FunctionCurveWorkResult;
 }
@@ -56,7 +58,7 @@ export function executeFunctionCurveWorkRequest(value: unknown, backend: MathExe
       (tolerance, stop) => sampleFunctionCurve(evaluator, { ...request, ...FUNCTION_CURVE_LIMITS, tolerance, shouldStop: stop }),
       { stop: () => clock.timeStopped() ? 'deadline' : undefined, derivative: evaluator.derivative, periodicSeam: proved }));
   } catch (error) {
-    if (error instanceof MathInputProblem) return reply({ status: 'invalid', message: error.message });
+    if (error instanceof MathInputProblem) return reply(samplingWorkInvalid(error));
     throw error;
   }
 }

@@ -49,6 +49,7 @@ export type {
 } from './types.js';
 export { makeProjection, orderPlaneCurves, planeBasisOf, projectPointToPlane } from './occt/makeProjection.js';
 export { makeSection } from './occt/makeSection.js';
+export { isFunctionClipFailureCode, type FunctionClipFailureCode } from './occt/solidGeometryFailure.js';
 export { functionCurvePolylines } from './occt/functionCurvePolylines.js';
 export {
   hiddenLineView,

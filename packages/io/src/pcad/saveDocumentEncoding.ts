@@ -1,3 +1,4 @@
+import { pcadWriteErrorFromDiagnostic } from './writeDiagnostic.js';
 /** 保存を実行する環境に依存しない契約。ブラウザーのWorkerとheadless検査が同じIOを使う。 */
 import { ownedAttachmentsDigestOf, type AssemblyDocumentBundle, type DrawingDocument, type DrawingTemplate, type PartDocument } from '@pointercad/model';
 import { IO_LIMITS } from '../limits.js';
@@ -154,7 +155,7 @@ async function encodeSaveParts(input: SaveDocumentInput, control: SaveEncodingCo
     }
   }
   if ((input.kind === 'drawing' || input.kind === 'assembly') && compressedSize() > IO_LIMITS.archiveCompressedBytes) {
-    throw new Error(ARCHIVE_TOO_LARGE_MESSAGE);
+    throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
   }
   return parts;
 }

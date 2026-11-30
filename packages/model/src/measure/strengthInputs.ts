@@ -82,7 +82,7 @@ export function readStrengthInputs(fields: readonly StrengthInputField[], parame
       }
     }
     const result = evaluateExpressionExact(source, { exactVariables: analysis.exactVariables, nonLengthVariables: analysis.nonLengthVariables });
-    if (!result.ok) return { ok: false, field: field.name, message: result.error.message, text: plainText(result.error.message) };
+    if (!result.ok) return { ok: false, field: field.name, message: result.error.message, text: result.error.diagnostic ?? plainText(result.error.message) };
     if (!Number.isFinite(result.value.value) || (field.allowZero ? result.value.value < 0 : result.value.value <= 0)) {
       return strengthInputFailure(field.name, field.allowZero ? '0以上の有限の値を入力してください。' : '0より大きい有限の値を入力してください。',
         field.allowZero ? 'strength.error.nonnegative' : 'strength.error.positive');

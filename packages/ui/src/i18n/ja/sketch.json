@@ -366,5 +366,17 @@
   "partError.sketchKernel.offsetInside": "これ以上内側にはオフセットできません。",
   "partError.sketchKernel.offsetBuild": "その距離ではオフセットできませんでした。距離を変えてください。",
   "partError.sketchKernel.offsetEmpty": "オフセットの結果が空になりました。距離を変えてください。",
-  "partError.sketchKernel.offsetCurve": "オフセットの結果に線分・円弧では表せない曲線が現れたため、まだ扱えません。"
+  "partError.sketchKernel.offsetCurve": "オフセットの結果に線分・円弧では表せない曲線が現れたため、まだ扱えません。",
+  "partError.sketchKernel.continuousSplinePoles": "関数の滑らかな曲線の節点・制御点を確認してください。",
+  "partError.sketchKernel.continuousSplinePoint": "関数の滑らかな曲線には有限なXYZ座標が必要です。",
+  "partError.sketchKernel.continuousSplineDegree": "関数の滑らかな曲線の次数を確認してください。",
+  "partError.sketchKernel.polylineProfilePoints": "関数の折れ線の点数・方式を確認してください。",
+  "partError.sketchKernel.polylineProfilePoint": "関数の折れ線には有限なXYZ座標が必要です。",
+  "partError.sketchKernel.projection.samplePrecision": "曲線の分割精度には正の有限値を指定してください。",
+  "partError.sketchKernel.projection.sampleLimit": "指定精度の曲線点数が上限を超えました。曲線を分けて書き出してください。",
+  "partError.sketchKernel.projection.sectionPrecision": "断面の出力精度は1e-7mm以上の有限値を指定してください。",
+  "partError.sketchKernel.splineProfileForm": "滑らかな関数曲線は、節点と制御点を組にした開いた3次の曲線として指定してください。",
+  "partError.sketchKernel.splineProfileKnots": "滑らかな関数曲線の節点は増加する有限の実数にしてください。",
+  "partError.sketchKernel.splineLinearForm": "一次のスプラインは制御点の折れ線として指定してください。",
+  "partError.sketchKernel.profileSegmentBuild": "線分の稜線を作れませんでした。"
 }

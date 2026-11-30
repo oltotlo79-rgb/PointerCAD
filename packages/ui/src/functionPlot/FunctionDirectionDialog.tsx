@@ -1,3 +1,4 @@
+import { functionGeometryErrorText } from './functionGeometryInputError.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import {createMathWorkerGroup} from '../math/mathWorkerGroup.js';
 import {createBrowserMathWorker} from '../math/browserMathWorker.js';
@@ -46,7 +47,7 @@ export function FunctionDirectionDialog({pointId,reference,onClose,lineId}:{read
     const current=()=>isCurrent()&&!abort.signal.aborted&&running.current===abort;
     try{const result=await evaluateFunctionDirection(prepared,owner.documentVersion,pointId,kind,length,reverse,client,points,continuations,abort.signal,current,lineId);
       if(current()&&result)setPreview(result);
-    }catch(error){if(current())setMessage(error instanceof Error?error.message:t('math.workerFailed'));}
+    }catch(error){if(current())setMessage(functionGeometryErrorText('point direction', error));}
     finally{client.dispose();points.dispose();continuations.dispose();workers.dispose();if(running.current===abort){running.current=null;if(mounted.current)setBusy(false);}}
   };
   return <><dialog ref={dialog} className="pcad-function-dialog" aria-labelledby={`${id}-title`} data-help-topic="function-point"

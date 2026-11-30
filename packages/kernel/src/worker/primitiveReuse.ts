@@ -8,6 +8,7 @@ import type { CachedSolid } from './recomputeSolids.js';
 import type { ShapeCache } from './shapeCache.js';
 import type { KnownTriangulation } from '../occt/triangulationReuse.js';
 import { rebindCopiedBoxOrigins, rebindCopiedCylinderOrigins } from '../occt/subShapeOrigins.js';
+import { taggedSolidGeometryError } from '../occt/solidGeometryFailure.js';
 
 interface PrimitiveCopy extends BooleanResult { readonly triangulation?: KnownTriangulation }
 
@@ -51,7 +52,7 @@ export function createPrimitiveReuse(oc: OpenCascadeInstance, cache: ShapeCache<
       try {
         // 幾何も三角形も独立した複製にする。位置だけをこの複製へ与える。
         const copier = owned.keep(new oc.BRepBuilderAPI_Copy_2(source.shape, true, true));
-        if (!copier.IsDone()) throw new Error('基本形状を複製できませんでした。');
+        if (!copier.IsDone()) throw taggedSolidGeometryError('geometry-internal', '基本形状を複製できませんでした。');
         const copied = owned.keep(copier.Shape());
         const transform = makeTransform(oc, { ...IDENTITY_TRANSFORM, translation: delta }, owned.keep);
         const location = owned.keep(new oc.TopLoc_Location_2(transform));

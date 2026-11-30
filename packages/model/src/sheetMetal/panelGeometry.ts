@@ -22,8 +22,17 @@ export interface SheetBoundaryEdge {
 export interface SheetTangentFrame {
   readonly origin: Vec3; readonly xAxis: Vec3; readonly yAxis: Vec3; readonly normal: Vec3;
 }
-export type SheetGeometryResult<T> = { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly message: string; readonly text?: FailureText };
+export interface SheetGeometryFailure {
+  readonly ok: false;
+  readonly message: string;
+  readonly text?: FailureText;
+}
+
+export type SheetGeometryResult<T> = { readonly ok: true; readonly value: T } | SheetGeometryFailure;
+
+export function sheetGeometryFailure(key: `sheetMetal.${string}`, message: string): SheetGeometryFailure {
+  return { ok: false, message, text: { key, parameters: {} } };
+}
 // message は既存の補助API用。画面に渡す箇所は text を優先する。
 const TOLERANCE_MM = 1e-7;
 
@@ -99,12 +108,12 @@ export function orientSheetLoop(curves: readonly ResolvedCurve[], normal: Vec3, 
 /** 一つの図形（矩形など）が複数の辺を生む場合だけ、その図形内の順番をIDに含める。 */
 export function sheetBoundaryEdges(panel: SheetPanelGeometry): SheetGeometryResult<readonly SheetBoundaryEdge[]> {
   const loop = orientedLoop(panel.outer);
-  if (loop === null) return { ok: false, message: '板金の外周が閉じていません。輪郭を確認してください。' };
+  if (loop === null) return sheetGeometryFailure('sheetMetal.panelOpenOutline', '板金の外周が閉じていません。輪郭を確認してください。');
   const origin = curveStart(loop[0]);
   let area: Vec3 = [0, 0, 0];
   for (const curve of loop) area = addVec3(area, areaVector(curve, origin));
   const signed = dotVec3(area, panel.normal);
-  if (!Number.isFinite(signed) || withinMagnitude(signed, TOLERANCE_MM ** 2)) return { ok: false, message: '板金の面の向きを決められません。外周を確認してください。' };
+  if (!Number.isFinite(signed) || withinMagnitude(signed, TOLERANCE_MM ** 2)) return sheetGeometryFailure('sheetMetal.panelOrientation', '板金の面の向きを決められません。外周を確認してください。');
   const seen = new Map<string, number>(), edges: SheetBoundaryEdge[] = [];
   for (const curve of loop) {
     const occurrence = seen.get(curve.featureId) ?? 0; seen.set(curve.featureId, occurrence + 1);
@@ -120,14 +129,14 @@ export function sheetTangentFrame(panel: SheetPanelGeometry, edgeId: string, sta
   SheetGeometryResult<{ readonly frame: SheetTangentFrame; readonly width: number; readonly edge: SheetBoundaryEdge }> {
   const edges = sheetBoundaryEdges(panel); if (!edges.ok) return edges;
   const edge = edges.value.find((candidate) => candidate.id === edgeId);
-  if (edge === undefined) return { ok: false, message: 'フランジの元の直線縁が見つかりません。縁を選び直してください。' };
+  if (edge === undefined) return sheetGeometryFailure('sheetMetal.flangeStraightEdge', 'フランジの元の直線縁が見つかりません。縁を選び直してください。');
   const width = distanceVec3(edge.from, edge.to) - startOffset - endOffset;
   if (![width, startOffset, endOffset, ...panel.normal].every(Number.isFinite) || exceedsMagnitude(lengthVec3(panel.normal) - 1, 1e-10)
     || Math.min(startOffset, endOffset) < 0 || width <= TOLERANCE_MM)
-    return { ok: false, message: '端の距離を小さくし、フランジの幅を残してください。' };
+    return sheetGeometryFailure('sheetMetal.flangeWidthAfterOffsets', '端の距離を小さくし、フランジの幅を残してください。');
   const xAxis = normalizeVec3(subVec3(edge.from, edge.to)), yAxis = crossVec3(panel.normal, xAxis);
   const frame: SheetTangentFrame = { origin: addVec3(edge.to, scaleVec3(xAxis, startOffset)), xAxis, yAxis, normal: panel.normal };
-  if (!validFrame(frame)) return { ok: false, message: '選んだ縁が板金パネルの平面にありません。縁を選び直してください。' };
+  if (!validFrame(frame)) return sheetGeometryFailure('sheetMetal.flangeEdgePlane', '選んだ縁が板金パネルの平面にありません。縁を選び直してください。');
   return { ok: true, value: { frame, width, edge } };
 }
 
@@ -141,7 +150,7 @@ export interface RectangularFlangeGeometry {
 /** 正負の曲げで異なる板厚の始点を求める。矩形と任意輪郭で同じ接線面を使う。 */
 export function flangeEndFrame(frame: SheetTangentFrame, thickness: number, radius: number, angle: number): SheetGeometryResult<SheetTangentFrame> {
   if (!validFrame(frame) || ![thickness, radius, angle].every(Number.isFinite) || Math.min(thickness, radius) <= TOLERANCE_MM || magnitudeAtLeast(angle, 180))
-    return { ok: false, message: 'フランジの板厚・内半径・曲げ角を確認してください。' };
+    return sheetGeometryFailure('sheetMetal.flangeBendInputs', 'フランジの板厚・内半径・曲げ角を確認してください。');
   const theta = Math.abs(angle) * Math.PI / 180, sign = angle < 0 ? -1 : 1;
   const bottomRadius = angle < 0 ? radius : radius + thickness;
   const c = Math.cos(theta), s = Math.sin(theta);
@@ -149,19 +158,19 @@ export function flangeEndFrame(frame: SheetTangentFrame, thickness: number, radi
   const along = addVec3(scaleVec3(frame.yAxis, c), scaleVec3(frame.normal, sign * s));
   const normal = addVec3(scaleVec3(frame.yAxis, -sign * s), scaleVec3(frame.normal, c));
   const endFrame: SheetTangentFrame = { origin, xAxis: frame.xAxis, yAxis: along, normal };
-  if (!validFrame(endFrame)) return { ok: false, message: 'フランジの座標が扱える範囲を超えています。' };
+  if (!validFrame(endFrame)) return sheetGeometryFailure('sheetMetal.flangeCoordinateRange', 'フランジの座標が扱える範囲を超えています。');
   return { ok: true, value: endFrame };
 }
 
 export function rectangularFlangePanel(featureId: string, boundaryId: string, frame: SheetTangentFrame,
   width: number, length: number, thickness: number, radius: number, angle: number): SheetGeometryResult<RectangularFlangeGeometry> {
   if (![width, length].every(Number.isFinite) || Math.min(width, length) <= TOLERANCE_MM)
-    return { ok: false, message: 'フランジの長さ・幅を確認してください。' };
+    return sheetGeometryFailure('sheetMetal.flangeSize', 'フランジの長さ・幅を確認してください。');
   const end = flangeEndFrame(frame, thickness, radius, angle); if (!end.ok) return end;
   const endFrame = end.value;
   const point = (x: number, y: number): Vec3 => addVec3(endFrame.origin, addVec3(scaleVec3(endFrame.xAxis, x), scaleVec3(endFrame.yAxis, y)));
   const points = [point(0, 0), point(width, 0), point(width, length), point(0, length)];
-  if (!points.flat().every(Number.isFinite)) return { ok: false, message: 'フランジの座標が扱える範囲を超えています。' };
+  if (!points.flat().every(Number.isFinite)) return sheetGeometryFailure('sheetMetal.flangeCoordinateRange', 'フランジの座標が扱える範囲を超えています。');
   const id = sheetPanelId(featureId, boundaryId);
   const outer: ResolvedSegment[] = points.map((from, index) => ({ kind: 'segment', featureId: JSON.stringify([id, 'side', index]), from, to: points[(index + 1) % 4] }));
   return { ok: true, value: { panel: { id, normal: endFrame.normal, outer, holes: [] }, tangentFrame: frame, endFrame, width } };

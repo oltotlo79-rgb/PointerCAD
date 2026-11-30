@@ -349,6 +349,7 @@ export function AppShell(): React.JSX.Element {
             /* 吸い付いている場所の印(FR-107)。 */
             <span
               className="pcad-snap-marker"
+              data-division={snapIndicator.division}
               style={{
                 left: `${String(snapIndicator.screen[0])}px`,
                 top: `${String(snapIndicator.screen[1])}px`,

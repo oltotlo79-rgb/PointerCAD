@@ -104,5 +104,6 @@
   "strength.error.required": "必要な入力欄に式を入力してください。",
   "strength.error.innerDiameter": "内径は0以上で、外径より小さくしてください。",
   "strength.error.wallThickness": "肉厚は0より大きく、外径の半分より小さくしてください。",
-  "strength.error.calculatedRange": "入力の範囲を確認してください。正の有限値を計算できません。"
+  "strength.error.calculatedRange": "入力の範囲を確認してください。正の有限値を計算できません。",
+  "strength.femFailure.boundaryFaceTable": "解析用の境界の面の数が表示中のボディと一致しません。再計算してからやり直してください。"
 }

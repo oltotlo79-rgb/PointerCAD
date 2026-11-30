@@ -14,7 +14,7 @@ export async function showSheetUnfold(session: SheetMetalToolSession, definition
   if (sheet === undefined) { useAppStore.setState({ sheetMetalError: t('sheetMetal.needBase') }); return; }
   if (computer === null) { useAppStore.setState({ sheetMetalError: t('sheetMetal.computeUnavailable') }); return; }
   const next = setSheetUnfoldDefinition(state.document, sheet, definition);
-  if (!next.ok) { useAppStore.setState({ sheetMetalError: next.message }); return; }
+  if (!next.ok) { useAppStore.setState({ sheetMetalError: next.text === undefined ? next.message : failureMessage(next.text) }); return; }
   const requestId = crypto.randomUUID();
   useAppStore.setState({ sheetMetalRequestId: requestId, sheetMetalError: null });
   const current = () => {

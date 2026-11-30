@@ -19,7 +19,8 @@ import { frameSlotReasonText } from './frameSlotReasons.js';
 
 /** 板の名前(族の行の呼び名)。 */
 function bracketName(data: FrameJointBracketData | null, choice: JointBracketChoice): string {
-  const family = choice.bracket.familyId === data?.families.angle.id ? data.families.angle : data?.families.plate;
+  const families = data?.families;
+  const family = [families?.angle, families?.plate, families?.block].find((entry) => entry?.id === choice.bracket.familyId);
   const row = family?.rows.find((candidate) => candidate.key === choice.bracket.key);
   return family === undefined || row === undefined ? choice.bracket.key : family.partName(row, {});
 }

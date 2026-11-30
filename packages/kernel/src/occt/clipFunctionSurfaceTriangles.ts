@@ -1,3 +1,4 @@
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 /** Clip planar CAD face boundaries before allocating shapes; adjacent faces reuse every cut edge. */
 import type { Vec3Tuple } from '../types.js';
 import { MAX_FUNCTION_SURFACE_FACES, MAX_FUNCTION_SURFACE_VERTICES, type FunctionSurfaceGeometrySpec } from './functionSurfaceGeometrySpec.js';
@@ -16,10 +17,10 @@ export function clipFunctionSurfaceTriangles(spec: FunctionSurfaceGeometrySpec,
     // Scaling also handles opposite finite endpoints whose difference would overflow.
     const scale = Math.max(Math.abs(a[axis]),Math.abs(b[axis]),Math.abs(boundary));
     const ratio = (boundary/scale-a[axis]/scale)/(b[axis]/scale-a[axis]/scale);
-    if (!(ratio > 0 && ratio < 1)) throw new Error('関数曲面の境界を必要な精度で切り取れませんでした。');
+    if (!(ratio > 0 && ratio < 1)) throw taggedSolidGeometryError('geometry-functionSurface-clipPrecision', '関数曲面の境界を必要な精度で切り取れませんでした。');
     const point: Vec3Tuple = [0,0,0].map((_,component) => component === axis ? boundary
       : (1-ratio)*a[component]+ratio*b[component]) as [number,number,number];
-    if (!point.every(Number.isFinite)) throw new Error('関数曲面の切断位置が有限の座標になりませんでした。');
+    if (!point.every(Number.isFinite)) throw taggedSolidGeometryError('geometry-functionSurface-clipCoordinate', '関数曲面の切断位置が有限の座標になりませんでした。');
     // Trig sampling may put a boundary vertex a few ulps off its exact plane. Reuse only an
     // incident endpoint within floating roundoff, never weld unrelated vertices or enlarge CAD tolerance.
     for (const endpoint of [low,high]) {
@@ -29,7 +30,7 @@ export function clipFunctionSurfaceTriangles(spec: FunctionSurfaceGeometrySpec,
         cuts.set(key,endpoint); return endpoint;
       }
     }
-    if (points.length >= MAX_FUNCTION_SURFACE_VERTICES*2) throw new Error('関数曲面の切断点の数が上限を超えています。');
+    if (points.length >= MAX_FUNCTION_SURFACE_VERTICES*2) throw taggedSolidGeometryError('geometry-functionSurface-clipIntersectionLimit', '関数曲面の切断点の数が上限を超えています。');
     const index = points.length; points.push(point); cuts.set(key,index); return index;
   };
   for (let index = 0; index < spec.triangles.length; index++) {
@@ -56,14 +57,14 @@ export function clipFunctionSurfaceTriangles(spec: FunctionSurfaceGeometrySpec,
       if (length === 0) continue;
       const u = ab.map(value=>value/length), v = ac.map(value=>value/length);
       if ([u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]].every(value=>value===0)) continue;
-      if (triangles.length >= MAX_FUNCTION_SURFACE_FACES) throw new Error('切断後の関数曲面の面数が上限を超えています。');
+      if (triangles.length >= MAX_FUNCTION_SURFACE_FACES) throw taggedSolidGeometryError('geometry-functionSurface-clipFaceLimit', '切断後の関数曲面の面数が上限を超えています。');
       triangles.push([a,b,c]);
     }
   }
   const vertices: Vec3Tuple[] = [], indexes = new Map<number,number>();
   const compact = (index: number) => {
     const previous = indexes.get(index); if (previous !== undefined) return previous;
-    if (vertices.length >= MAX_FUNCTION_SURFACE_VERTICES) throw new Error('切断後の関数曲面の点数が上限を超えています。');
+    if (vertices.length >= MAX_FUNCTION_SURFACE_VERTICES) throw taggedSolidGeometryError('geometry-functionSurface-clipVertexLimit', '切断後の関数曲面の点数が上限を超えています。');
     const next = vertices.length; indexes.set(index,next); vertices.push(points[index]); return next;
   };
   return { vertices, triangles: triangles.map(([a,b,c])=>[compact(a),compact(b),compact(c)]), bounds: spec.bounds };

@@ -11,6 +11,7 @@ import type { OcctShapeHandle } from './makeBox.js';
 import { makePlanarFace } from './makePlanarFace.js';
 import { hasSolid, isValidShape, measureVolume } from './solidMesh.js';
 import { countSolidShapes } from './solidTopology.js';
+import { releaseGeometryOnError, SolidGeometryFailure } from './solidGeometryFailure.js';
 import { validateToleranceMm } from './tolerances.js';
 
 /**
@@ -168,9 +169,11 @@ export function sewSolid(
   options: TessellationOptions = {},
 ): OcctShapeHandle {
   if (spec.profiles.length < MINIMUM_PROFILE_COUNT) {
-    throw new Error('ソリッドにするには面が 2 枚以上必要です。');
+    throw new SolidGeometryFailure('geometry-sew-insufficientProfiles', 'ソリッドにするには面が 2 枚以上必要です。');
   }
-  const tolerance = validateToleranceMm(spec.tolerance);
+  const tolerance = validateToleranceMm(spec.tolerance, (code, message, parameters) => {
+    throw new SolidGeometryFailure(code, message, parameters);
+  });
 
   const { keep, release } = createAllocations();
   try {
@@ -182,24 +185,23 @@ export function sewSolid(
     finally { progressOwner.release(); }
 
     const freeEdgeCount = Number(sewing.NbFreeEdges());
-    if (freeEdgeCount !== 0) throw new Error(`面のつながりに隙間があるため、ソリッドにできませんでした。隙間は ${freeEdgeCount} 本です。`);
+    if (freeEdgeCount !== 0) throw new SolidGeometryFailure('geometry-sew-openEdges', `面のつながりに隙間があるため、ソリッドにできませんでした。隙間は ${freeEdgeCount} 本です。`, { count: String(freeEdgeCount) });
     const sewed = keep(sewing.SewedShape());
     const shells = findShells(oc, sewed, keep);
-    if (shells.length === 0) throw new Error('面をつなげませんでした。面が重なっていないか確かめてください。');
-    if (shells.length > 1) throw new Error('面が 2 つ以上の閉じた殻に分かれています。面を選び直してください。');
+    if (shells.length === 0) throw new SolidGeometryFailure('geometry-sew-noShell', '面をつなげませんでした。面が重なっていないか確かめてください。');
+    if (shells.length > 1) throw new SolidGeometryFailure('geometry-sew-separateShells', '面が 2 つ以上の閉じた殻に分かれています。面を選び直してください。');
     const solidMaker = keep(new oc.BRepBuilderAPI_MakeSolid_3(shells[0]));
-    if (!solidMaker.IsDone()) throw new Error('つないだ面からソリッドを作れませんでした。');
+    if (!solidMaker.IsDone()) throw new SolidGeometryFailure('geometry-sew-solidBuild', 'つないだ面からソリッドを作れませんでした。');
     const solid = keep(solidMaker.Solid());
     const rawVolume = measureVolume(oc, solid);
     const reversed = rawVolume < 0 ? keep(solid.Reversed()) : null;
     const shape = reversed ?? solid;
     const volume = reversed === null ? rawVolume : measureVolume(oc, shape);
     if (!(volume >= MINIMUM_VOLUME) || !hasSolid(oc, shape) || !isValidShape(oc, shape)) {
-      throw new Error('面が閉じたソリッドになっていません。足りない面を足してください。');
+      throw new SolidGeometryFailure('geometry-sew-invalidSolid', '面が閉じたソリッドになっていません。足りない面を足してください。');
     }
     return { shape, delete: release };
   } catch (error) {
-    release();
-    throw error;
+    return releaseGeometryOnError(release, error);
   }
 }

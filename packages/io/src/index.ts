@@ -267,7 +267,7 @@ export { type DxfWriteEntity, type DxfWriteOptions } from './dxf/dxfDrawingTypes
 export * from './pcad/drawingTemplateJson.js';
 export * from './pcad/drawingTemplateFile.js';
 export { readDrawingBundle, readDrawingFromSource, writeDrawingBundle } from './pcad/drawingBundle.js';
-export { decodeScriptFile, encodeScriptFile } from './script/scriptFile.js';
+export { decodeScriptFile, encodeScriptFile, ScriptFileWriteError } from './script/scriptFile.js';
 
 export { ARCHIVE_READ_CHUNK_BYTES, validArchiveReadRange } from './limits.js';
 export { ArchiveReadSourceError, readArchiveRange, type ArchiveReadSource } from './pcad/archiveReadSource.js';

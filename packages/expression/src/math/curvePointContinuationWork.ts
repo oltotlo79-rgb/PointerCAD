@@ -1,3 +1,5 @@
+import { decodePointWorkInvalid } from './pointWorkFailure.js';
+import type { PointWorkInvalid } from './pointWorkFailure.js';
 /** Saved curve inputs are validated again before they can define a continuation request. */
 import {hasFunctionDirection,decodeFunctionDirection,decodeFunctionDirectionEndpoint,type FunctionDirectionOptions,type WithFunctionDirection} from './functionDirectionContract.js';
 import {MathInputProblem} from './mathInputContract.js';
@@ -13,7 +15,7 @@ export interface CurvePointContinuationWorkRequest {
   readonly anchor:CurvePointCandidate['location'];
   readonly direction?:FunctionDirectionOptions;
 }
-export type CurvePointContinuationWorkResult=WithFunctionDirection<CurvePointContinuation>|{readonly status:'invalid';readonly message:string};
+export type CurvePointContinuationWorkResult=WithFunctionDirection<CurvePointContinuation>|PointWorkInvalid;
 function invalid():never {throw new MathInputProblem('syntax','曲線上の点の保存条件と追従結果を確認できません。');}
 function saved(value:unknown,identity:MathRequestIdentity):CurvePointSavedInput {
   const raw=functionWorkRecord(value,['kind','independent','outputs','lower','upper','minimum','maximum','tolerance','coefficients','known']);
@@ -45,8 +47,7 @@ export function decodeCurvePointContinuationWorkReply(value:unknown,request:Curv
     const value=functionWorkRecord(input,['status','reason']);if(value.reason!=='cancelled' && value.reason!=='deadline' && value.reason!=='budget') return invalid();
     result={status:'stopped',reason:value.reason};
   } else if(input.status==='invalid') {
-    const value=functionWorkRecord(input,['status','message']);if(typeof value.message!=='string' || value.message.length<1 || value.message.length>2048) return invalid();
-    result={status:'invalid',message:value.message};
+    result = decodePointWorkInvalid(input, invalid);
   } else return invalid();
   return Object.freeze({kind:'curve-point-continuation-result' as const,serial:functionWorkCounter(raw.serial,Number.MAX_SAFE_INTEGER,1),identity,result:Object.freeze(result)});
 }

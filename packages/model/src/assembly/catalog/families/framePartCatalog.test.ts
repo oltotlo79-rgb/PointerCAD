@@ -101,6 +101,7 @@ describe('資料 1 のフレームの部品の 9 族', () => {
       const thread = 'adjusterThread' in seat ? `（アジャスターのめねじ M${seat.adjusterThread}）` : '';
       return [record, { key: `${record.key}-cb${diameter}x${recess}`, size: `${labelPrefix}（座ぐり φ${diameter}・深さ ${recess}）${thread}` }];
     });
+    const bossFootRows = BOSS_FOOT_RECORDS.flatMap((record) => [record, { key: record.key + '-black-electrocoat', size: record.size + '（黒色電着塗装）' }]);
     const recordsById = {
       [T_SLOT_NUT_BAR_FAMILY.id]: T_SLOT_NUT_BAR_RECORDS,
       [T_SLOT_NUT_FAMILY.id]: T_SLOT_NUT_RECORDS,
@@ -109,7 +110,7 @@ describe('資料 1 のフレームの部品の 9 族', () => {
       [FLAT_PLATE_FAMILY.id]: FLAT_PLATE_RECORDS,
       [SHAPED_PLATE_FAMILY.id]: SHAPED_PLATE_RECORDS,
       [ANGLE_BRACKET_CATALOG_FAMILY.id]: [...ANGLE_BRACKET_RECORDS, ...HARD_BRACKET_RECORDS, ...D_BRACKET_RECORDS, ...EXTRA_ANGLE_BRACKET_RECORDS],
-      [FOOT_BASE_FAMILY.id]: [...footBaseRecords, ...BOSS_FOOT_RECORDS, ...EXTRA_FOOT_BASE_RECORDS, ...CHAMFERED_FOOT_BASE_RECORDS],
+      [FOOT_BASE_FAMILY.id]: [...footBaseRecords, ...bossFootRows, ...EXTRA_FOOT_BASE_RECORDS, ...CHAMFERED_FOOT_BASE_RECORDS],
       [ADJUSTER_FAMILY.id]: [...ADJUSTER_RECORDS, ...EXTRA_ADJUSTER_RECORDS],
     };
     expect(FAMILIES.map((family) => family.id).sort()).toEqual(Object.keys(recordsById).sort());
@@ -127,6 +128,7 @@ describe('資料 1 のフレームの部品の 9 族', () => {
     ] as const;
     for (const { angle, projectedSideX, projectedSideY, apexX } of cases) {
       const row = rowOf(capFamily, `s10-angled45-${angle}`);
+      expect([row.dims.capHostNominalWidth, row.dims.capHostSectionAngle]).toEqual([45, angle]);
       const profile = frameCapProfile({ shape: 'angled', width: 45, height: 45, thickness: 3, armWidth: NaN,
         cornerRadius: 0, angleDegrees: angle });
       if (profile === null) throw new Error(row.key);
@@ -142,6 +144,42 @@ describe('資料 1 のフレームの部品の 9 族', () => {
       expect(capFamily.nominalVolume(row, {})).toBeCloseTo(profile.areaMm2 * 3, 9);
       expect(capFamily.nominalMassG?.(row, {})).toBe(7.5);
       expect(row.fitsFrameKeys).toEqual([]);
+    }
+  });
+
+  it('rebuilds nine nominal DE plates from saved keys at their own angle, width, thickness and mass', async () => {
+    const family = FRAME_CAP_FAMILY;
+    const registry = createCatalogRegistry([{ id: family.id, group: family.group, kindKey: family.kindKey,
+      load: () => Promise.resolve(family) }]);
+    await registry.ensure([family.id]);
+    const sizes = [[20, 6, 1.5], [30, 8, 3.2], [40, 10, 5.8]] as const;
+    for (const [width, slot, mass] of sizes) {
+      for (const angle of [30, 45, 60] as const) {
+        const key = `s${slot}-angled${width}-${angle}`;
+        const row = rowOf(family, key);
+        const profile = frameCapProfile({ shape: 'angled', width, height: width, thickness: 3, angleDegrees: angle,
+          armWidth: NaN, cornerRadius: 0 });
+        if (profile === null) throw new Error(key);
+        expect(profile.segments.map((segment) => segment.kind), key).toEqual(Array(6).fill('line'));
+        expect(profile.holes, key).toEqual([]);
+        const bottom = profile.segments[0];
+        const slope = profile.segments[3];
+        if (bottom === undefined || slope === undefined) throw new Error(key);
+        expect([bottom.from, bottom.to], key).toEqual([[-width / 2, -width / 2], [width / 2, -width / 2]]);
+        const dx = slope.from[0] - slope.to[0];
+        const dy = slope.to[1] - slope.from[1];
+        expect(Math.hypot(dx, dy), key).toBeCloseTo(width, 9);
+        expect(Math.atan2(dy, dx) * 180 / Math.PI, key).toBeCloseTo(angle, 9);
+        const source = createCatalogItemSource(family, row, {});
+        const saved = { ...source, options: { ...source.options } };
+        expect(saved.options, key).toEqual({ family: family.id, item: key });
+        expect(catalogItemRejection(saved, registry), key).toBeNull();
+        const solids = buildCatalogItemPart(saved, registry)?.solids;
+        expect(solids, key).toHaveLength(1);
+        expect(solids?.[0], key).toMatchObject({ kind: 'extrude', distance: { value: 3 } });
+        expect(catalogItemNominalMass(saved, registry), key).toBe(mass);
+        expect(row.fitsFrameKeys, key).toEqual([]);
+      }
     }
   });
 
@@ -429,7 +467,15 @@ describe('部位ごとに材料の違う行(密度なし。統括の決定 2026-
         const record = records.find((candidate) => candidate.key === row.key);
         const counterbore = family === FOOT_BASE_FAMILY && FOOT_BASE_RECESS_CASES.find(
           (item) => `${item.key}-cb${item.diameter}x${item.recess}` === row.key);
-        if (counterbore) {
+        if (family === FOOT_BASE_FAMILY && row.key === 'base-75x75x10-boss25-aluminum-black-electrocoat') {
+          const plain = rowOf(family, 'base-75x75x10-boss25-aluminum');
+          expect(row.materialLabel).toContain('黒色電着塗装');
+          expect(row.placementColor).toMatch(/^#[0-9a-f]{6}$/u);
+          expect(row.densityMaterialId).toBe(plain.densityMaterialId);
+          expect(family.nominalMassG?.(row, {})).toBe(120);
+          expect(family.nominalVolume(row, {})).toBe(family.nominalVolume(plain, {}));
+          expect(family.build(row, {})).not.toBeNull();
+        } else if (counterbore) {
           expect([row.densityMaterialId, row.materialLabel], row.key).toEqual([counterbore.material, counterbore.label]);
         } else if (record?.material === 'mixed') {
           expect([row.densityMaterialId, row.materialLabel], row.key).toEqual([undefined, record.materialText]);

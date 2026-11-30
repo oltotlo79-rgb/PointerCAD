@@ -1,3 +1,4 @@
+import { isFunctionClipFailureCode, type FunctionClipFailureCode } from '@pointercad/kernel';
 import { isRecord as record } from '../valueGuards.js';
 /** Plain model data crossing the geometry Worker. No OCCT handles or UI-only clipping. */
 import type { ResolvedSpline } from '../sketch/types.js';
@@ -21,13 +22,13 @@ export interface FunctionCurveGeometryInput {
 export type FunctionCurveGeometryOutcome =
   | { readonly status: 'ready'; readonly curves: readonly ResolvedSpline[] }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'failed'; readonly message: string; readonly code?: WorkerBrokenCode };
+  | { readonly status: 'failed'; readonly message: string; readonly code?: WorkerBrokenCode; readonly diagnostic?: FunctionClipFailureCode | 'pointLimit' | 'knotLimit' | 'internal' | 'bounds' | 'coincidentEnds' | 'componentLimit' | 'poleLimit' | 'sampleLimit' };
 export interface FunctionKernelBridge {
   functionSketchCurves(input: FunctionCurveGeometryInput): Promise<FunctionCurveGeometryOutcome>;
 }
 
 function array(value: unknown): value is readonly unknown[] { return Array.isArray(value); }
-const invalid = (): FunctionCurveGeometryOutcome => ({ status: 'failed', message: '関数曲線の計算結果を確認できませんでした。' });
+const invalid = (): FunctionCurveGeometryOutcome => ({ status: 'failed', message: '関数曲線の計算結果を確認できませんでした。', diagnostic: 'internal' });
 const CURVE_FIELDS = ['kind', 'mode', 'degree', 'closed', 'points'];
 const SMOOTH_FIELDS = ['kind', 'mode', 'degree', 'closed', 'knots', 'points'];
 
@@ -80,8 +81,18 @@ function smoothCurve(item: Record<string, unknown>, input: FunctionCurveGeometry
 export function readFunctionCurveGeometry(value: unknown, input: FunctionCurveGeometryInput): FunctionCurveGeometryOutcome {
   if (!record(value)) return invalid();
   if (value.status === 'cancelled' && Object.keys(value).length === 1) return { status: 'cancelled' };
-  if (value.status === 'failed' && typeof value.message === 'string' && value.message.length > 0
-    && Object.keys(value).length === 2) return { status: 'failed', message: value.message };
+  if (value.status === 'failed' && typeof value.message === 'string' && value.message.length > 0) {
+    if (Object.keys(value).length === 3 && Object.hasOwn(value, 'diagnostic') && isFunctionClipFailureCode(value.diagnostic)) {
+      return { status: 'failed', message: value.message, diagnostic: value.diagnostic };
+    }
+    if (Object.keys(value).length === 2) return { status: 'failed', message: value.message };
+    const diagnostic = value.diagnostic;
+    if (Object.keys(value).length === 3 && (diagnostic === 'pointLimit' || diagnostic === 'knotLimit' || diagnostic === 'internal'
+      || diagnostic === 'bounds' || diagnostic === 'coincidentEnds' || diagnostic === 'componentLimit' || diagnostic === 'poleLimit' || diagnostic === 'sampleLimit')) {
+      return { status: 'failed', message: value.message, diagnostic };
+    }
+    return invalid();
+  }
   if (value.status !== 'ready' || !array(value.curves) || value.curves.length > 200_000 || Object.keys(value).length !== 2) return invalid();
   if (input.bezier !== undefined && value.curves.length !== 1) return invalid();
   const knots = input.splines?.flatMap(spline => [spline.knots[0], spline.knots[spline.knots.length - 1]]) ?? [];

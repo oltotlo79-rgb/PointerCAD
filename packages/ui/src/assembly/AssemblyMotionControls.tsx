@@ -1,14 +1,12 @@
-import { useEffect, useRef } from 'react';
-import type { Joint, JointCoordinate } from '@pointercad/model';
+import { useEffect, useRef, useState } from 'react';
+import type { AssemblyDocument, Joint, JointCoordinate } from '@pointercad/model';
 import { saveFileAsThrough } from '../file/fileGateway.js';
 import { failureMessage } from '../i18n/failureMessage.js';
-import { t } from '../i18n/t.js';
+import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { AssemblyJointDrive as AppStateJointDrive } from '../store/assemblySlice.js';
 import { ExportIcon } from '../shell/icons.js';
-import {
-  createAnimationPlayer, exportAnimationPngSequence,
-} from './animation.js';
+import { animationExportNotice, createAnimationPlayer, exportAnimationPngSequence } from './animation.js';
 import {
   currentJointSliderValue, jointSliderBounds, jointSliderCoordinates, jointSliderDomain,
   jointSliderReference,
@@ -114,9 +112,60 @@ export function JointSliderControls(props: {
   );
 }
 
+/**
+ * 動きの連番PNGの書き出し。文書が替わって止めた時はファイルの欄へ、ほかの失敗は書き出しを始めた文書を
+ * 今も開いている時だけ onPanelFailure へ知らせる(animationExportNotice)。
+ */
+export async function exportAssemblyMotionFrames(document: AssemblyDocument,
+  onPanelFailure: (key: MessageKey) => void): Promise<void> {
+  const state = useAppStore.getState();
+  const documentId = state.activeDocumentId;
+  const snapshot = {
+    assemblyMotionTime: state.assemblyMotionTime,
+    assemblyMotionPlaying: false,
+    assemblyMotionPlacements: state.assemblyMotionPlacements,
+    assemblyMotionSourceDocument: state.assemblyMotionSourceDocument,
+    assemblyMotionJointValues: state.assemblyMotionJointValues,
+    assemblyMotionNotice: state.assemblyMotionNotice,
+  };
+  state.setAssemblyMotionPlaying(false);
+  const result = await exportAnimationPngSequence({
+    renderFrame: async (frameTime) => {
+      const current = useAppStore.getState();
+      if (current.activeDocumentId !== documentId || current.assembly !== document) return 'documentChanged';
+      if (!current.setAssemblyMotionTime(frameTime)) return false;
+      await nextPaint();
+      return true;
+    },
+    reportException: (phase, cause) => {
+      if (import.meta.env.DEV) console.error('PointerCAD animation export', phase, cause);
+    },
+    captureFrame: () => useAppStore.getState().capturePrintFrame?.() ?? null,
+    restoreFrame: async () => {
+      const current = useAppStore.getState();
+      if (current.activeDocumentId === documentId && current.assembly === document) {
+        useAppStore.setState(snapshot);
+        await nextPaint();
+      }
+    },
+    save: (bytes) => {
+      const current = useAppStore.getState();
+      if (current.activeDocumentId !== documentId || current.assembly !== document) return 'documentChanged';
+      const base = document.name.trim() || t('assembly.untitled');
+      return saveFileAsThrough(current.fileGateway,
+        base.toLowerCase().endsWith('.zip') ? base : `${base}.zip`, 'zip', bytes);
+    },
+  });
+  const current = useAppStore.getState();
+  const notice = animationExportNotice(result, current.activeDocumentId === documentId && current.assembly === document);
+  if (notice?.place === 'file') current.setFileMessage({ key: notice.key, failed: true });
+  else if (notice !== null) onPanelFailure(notice.key);
+}
+
 /** ビューポート内の共通時間軸。分解とジョイントの全ステップがこの t を共有する。 */
 export function AssemblyMotionControls(): React.JSX.Element | null {
   const document = useAppStore((state) => state.assembly);
+  const [exportFailure, setExportFailure] = useState<{ readonly document: typeof document; readonly key: MessageKey } | null>(null);
   const time = useAppStore((state) => state.assemblyMotionTime);
   const playing = useAppStore((state) => state.assemblyMotionPlaying);
   const internalFailure = useAppStore((state) => state.assemblyMotionNotice?.kind === 'internal'
@@ -143,41 +192,9 @@ export function AssemblyMotionControls(): React.JSX.Element | null {
   if (document === null) return null;
   const hasSteps = document.presentation.length > 0;
   const ready = view?.sourceDocument === document;
-  const exportFrames = async (): Promise<void> => {
-    const state = useAppStore.getState();
-    const documentId = state.activeDocumentId;
-    const snapshot = {
-      assemblyMotionTime: state.assemblyMotionTime,
-      assemblyMotionPlaying: false,
-      assemblyMotionPlacements: state.assemblyMotionPlacements,
-      assemblyMotionSourceDocument: state.assemblyMotionSourceDocument,
-      assemblyMotionJointValues: state.assemblyMotionJointValues,
-      assemblyMotionNotice: state.assemblyMotionNotice,
-    };
-    state.setAssemblyMotionPlaying(false);
-    const result = await exportAnimationPngSequence({
-      renderFrame: async (frameTime) => {
-        if (!useAppStore.getState().setAssemblyMotionTime(frameTime)) throw new Error('motion');
-        await nextPaint();
-      },
-      captureFrame: () => useAppStore.getState().capturePrintFrame?.() ?? null,
-      restoreFrame: async () => {
-        const current = useAppStore.getState();
-        if (current.activeDocumentId === documentId && current.assembly === document) {
-          useAppStore.setState(snapshot);
-          await nextPaint();
-        }
-      },
-      save: (bytes) => {
-        const current = useAppStore.getState();
-        const base = document.name.trim() || t('assembly.untitled');
-        return saveFileAsThrough(current.fileGateway,
-          base.toLowerCase().endsWith('.zip') ? base : `${base}.zip`, 'zip', bytes);
-      },
-    });
-    if (!result.ok && result.reason !== 'cancelled') {
-      useAppStore.setState({ assemblyMotionNotice: { kind: 'failed' } });
-    }
+  const exportFrames = (): Promise<void> => {
+    setExportFailure(null);
+    return exportAssemblyMotionFrames(document, (key) => { setExportFailure({ document, key }); });
   };
 
   return (
@@ -197,6 +214,8 @@ export function AssemblyMotionControls(): React.JSX.Element | null {
         title={t('assembly.motion.exportTooltip')} aria-label={t('assembly.motion.export')}
         onClick={() => { void exportFrames(); }}><ExportIcon /></button>
       {selectedJoint === undefined ? null : <JointSliderControls joint={selectedJoint} idPrefix="viewport" />}
+      {exportFailure === null || exportFailure.document !== document ? null
+        : <span className="pcad-field__message pcad-field__message--error" role="alert">{t(exportFailure.key)}</span>}
       {internalFailure === null ? null : <span className="pcad-field__message pcad-field__message--error" role="alert">
         {failureMessage(internalFailure)}
       </span>}

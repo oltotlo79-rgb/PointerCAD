@@ -6,12 +6,13 @@ import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
 import {
   appendSolid, createAssemblyDocument, createAssemblyDocumentBundle, createEmptyPartDocument,
-  createPrimitiveFeature, DEFAULT_COMPONENT_PLACEMENT, embedPart, EMPTY_PART_LIBRARY, type AssemblyComponent,
+  createPrimitiveFeature, createStandardPartSource, DEFAULT_COMPONENT_PLACEMENT, embedPart, EMPTY_PART_LIBRARY,
+  steelProductOptions, steelProducts, type AssemblyComponent,
 } from '@pointercad/model';
 import { choice, registerAluminumFrameCatalogTests } from './aluminumFrameCatalogFlow.js';
 import { createElectronAppFixture } from './electronAppFixture.js';
 import { chooseToolMenuItem, readAssemblyStats, twoBoxAssemblyFile } from './assemblyTestSupport.js';
-import { clickWorldPointChecked, componentRows, goHome } from './boltedJointTestSupport.js';
+import { clickWorldPointChecked, componentRows, goHome, homeViewPagePoint } from './boltedJointTestSupport.js';
 import { launchDesktop } from './electronAppFlow.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
@@ -22,6 +23,16 @@ const { test, applicationFor } = createElectronAppFixture();
 registerAluminumFrameCatalogTests(test, (page) => applicationFor(page));
 
 const POS = [20, -40, 0];
+// 分割点用の山形鋼(twoComponentsWithSteelSupport の置き方。長さ 120 を +X へ、断面の中心は置く点から +Y 25・−Z 25)の
+// 1/4 点。最初の視点の中央寄りで、規格部品の窓の右に来る。
+const DIVISION_POS: [number, number, number] = [65, -40, 15];
+function steelSupportSource() {
+  const stock = steelProducts('SS400', 'equalAngle').find((entry) => entry.size === 'L 50×50×6');
+  if (stock === undefined) throw new Error('Missing SS400 angle in the production catalogue');
+  return createStandardPartSource(stock.catalog, stock.size, { ...steelProductOptions(stock), length: '120' });
+}
+
+const STEEL_SUPPORT = steelSupportSource();
 const FAMILY = 'cam-follower-stud-metric';
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -45,24 +56,48 @@ async function configuredPage(app: ElectronApplication, errors: string[]): Promi
   return page;
 }
 
-async function placedFollower(page: Page) {
+function expectFollowerPosition(actual: readonly number[] | undefined, position: readonly number[]): void {
+  if (position === POS) expect(actual).toEqual(POS);
+  else {
+    expect(actual).toHaveLength(3);
+    for (const [index, coordinate] of position.entries()) expect(actual?.[index]).toBeCloseTo(coordinate, 6);
+  }
+}
+
+async function placedFollower(page: Page, position = POS) {
   await expect(componentRows(page)).toHaveCount(3);
   const placed = (await readAssemblyStats(page)).components[2];
-  expect(placed?.resolved?.position).toEqual(POS);
+  expectFollowerPosition(placed?.resolved?.position, position);
   if (placed === undefined) throw new Error('Placed cam follower is absent');
   return placed.id;
 }
 
-async function readSavedFollower(bytes: Uint8Array, id: string) {
+async function readSavedFollower(bytes: Uint8Array, id: string, position = POS) {
   const result = await readDocumentBundle(bytes, 'assembly');
   if (!result.ok || result.bundle.kind !== 'assembly') throw new Error('Saved assembly could not be opened');
   expect(result.bundle.document.components).toHaveLength(3);
   const component = result.bundle.document.components.find(candidate => candidate.id === id);
-  expect(component?.placement.position.map(value => value.value)).toEqual(POS);
+  expect(result.bundle.document.components[1]?.source).toEqual(STEEL_SUPPORT);
+  expectFollowerPosition(component?.placement.position.map(value => value.value), position);
   const source = component?.source;
   expect(source).toMatchObject({ kind: 'standardPart', catalog: 'catalogItem', size: 'D19',
     options: { family: FAMILY, item: 'D19' } });
   return source;
+}
+
+async function twoComponentsWithSteelSupport(): Promise<Uint8Array> {
+  const original = await readDocumentBundle(await twoBoxAssemblyFile(40), 'assembly');
+  if (!original.ok || original.bundle.kind !== 'assembly') throw new Error('Missing two-component fixture');
+  const [box, previous] = original.bundle.document.components;
+  if (box === undefined || previous === undefined) throw new Error('Missing steel support position');
+  const support: AssemblyComponent = { ...previous, name: '分割点用の山形鋼', source: STEEL_SUPPORT,
+    placement: { position: [
+      { source: '35', value: 35, display: '35' },
+      { source: '-65', value: -65, display: '-65' },
+      { source: '40', value: 40, display: '40' },
+    ],
+      rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] } };
+  return writeDocumentBundle({ ...original.bundle, document: { ...original.bundle.document, components: [box, support] } });
 }
 
 test('N-20 型番変更で旧点配置を取り消し、新しい型番を方眼に置いて冷再開する', async ({ playwright }, info) => {
@@ -89,8 +124,8 @@ test('N-20 型番変更で旧点配置を取り消し、新しい型番を方眼
     await gear.click();
     await expect(form).toHaveCount(0);
 
-    const fixture = info.outputPath('n20-two-boxes.pcada');
-    await writeFile(fixture, await twoBoxAssemblyFile(40));
+    const fixture = info.outputPath('n20-box-and-steel.pcada');
+    await writeFile(fixture, await twoComponentsWithSteelSupport());
     await openSaveFlowFile(page, fixture, app);
     await expect(componentRows(page)).toHaveCount(2);
     await goHome(page);
@@ -102,6 +137,9 @@ test('N-20 型番変更で旧点配置を取り消し、新しい型番を方眼
     const grid = page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.snap.grid'), exact: true });
     if (await grid.getAttribute('aria-pressed') === 'false') await grid.click();
     await expect(grid).toHaveAttribute('aria-pressed', 'true');
+    const division = page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.snap.memberDivision'), exact: true });
+    if (await division.getAttribute('aria-pressed') === 'false') await division.click();
+    await expect(division).toHaveAttribute('aria-pressed', 'true');
     await kinds.click();
     await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
     const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
@@ -141,8 +179,38 @@ test('N-20 型番変更で旧点配置を取り消し、新しい型番を方眼
     await page.getByRole('button', { name: 'やり直す', exact: true }).click();
     await waitForRecompute(page, token);
     expect(await placedFollower(page)).toBe(placedId);
+    token = await beginRecompute(page);
+    await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+    await waitForRecompute(page, token);
+    await expect(componentRows(page)).toHaveCount(2);
+
+    await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+    await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('mechanical');
+    await choice(dialog, 'catalog', 'catalog.mechanical.kind').selectOption(FAMILY);
+    await size.selectOption('D19');
+    await point.click();
+    await page.mouse.move(...await homeViewPagePoint(page, DIVISION_POS));
+    await expect(page.locator('.pcad-snap-marker')).toHaveAttribute('data-division', '1/4');
+    // 規格部品の窓が開いている間、状態欄は配置の案内を出す(StatusBar.tsx の describeAssemblyStatus が standardPartPickerOpen で
+    // assemblyToolGuide('placeStandardPart') を渡し、statusText.ts の resolveGuide は組立の操作の案内を吸着の知らせより先に返す)。
+    // 分割は上の吸着の印の札(data-division)で確かめる。
+    await expect(page.locator('.pcad-statusbar__message')).toHaveText(uiMessage('assembly', 'assembly.status.placeStandardPart'));
+    await expect(componentRows(page)).toHaveCount(2);
+    token = await beginRecompute(page);
+    await clickWorldPointChecked(page, DIVISION_POS);
+    await waitForRecompute(page, token);
+    placedId = await placedFollower(page, DIVISION_POS);
+    await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+    token = await beginRecompute(page);
+    await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+    await waitForRecompute(page, token);
+    await expect(componentRows(page)).toHaveCount(2);
+    token = await beginRecompute(page);
+    await page.getByRole('button', { name: 'やり直す', exact: true }).click();
+    await waitForRecompute(page, token);
+    expect(await placedFollower(page, DIVISION_POS)).toBe(placedId);
     const bytes = await saveFlowFile(page, path, app);
-    savedSource = await readSavedFollower(bytes, placedId);
+    savedSource = await readSavedFollower(bytes, placedId, DIVISION_POS);
     checksum = sha256(bytes);
   } finally {
     await app.close();
@@ -156,12 +224,12 @@ test('N-20 型番変更で旧点配置を取り消し、新しい型番を方眼
     const page = await configuredPage(reopened, errors);
     expect(sha256(await readFile(path))).toBe(checksum);
     await openSaveFlowFile(page, path, reopened);
-    expect(await placedFollower(page)).toBe(placedId);
-    const coldSource = await readSavedFollower(await saveFlowFile(page, info.outputPath('cam-follower-cold.pcada'), reopened), placedId);
+    expect(await placedFollower(page, DIVISION_POS)).toBe(placedId);
+    const coldSource = await readSavedFollower(await saveFlowFile(page, info.outputPath('cam-follower-cold.pcada'), reopened), placedId, DIVISION_POS);
     expect(coldSource).toEqual(savedSource);
     expect(errors).toEqual([]);
     await info.attach('n20-cam-follower-selection', { contentType: 'application/json',
-      body: JSON.stringify({ placedId, position: POS, savedSource, checksum, profile,
+      body: JSON.stringify({ placedId, position: DIVISION_POS, gridControl: POS, savedSource, checksum, profile,
         closedPid: child.pid, reopenedPid: reopened.process().pid, desktopOutputs: JSON.parse(pins) }) });
   } finally {
     await reopened.close();

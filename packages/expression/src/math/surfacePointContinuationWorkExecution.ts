@@ -1,3 +1,4 @@
+import { pointWorkInvalid } from './pointWorkFailure.js';
 /** Point branch and differential geometry share the disposable Worker's deadline. */
 import {MathInputProblem} from './mathInputContract.js';
 import {functionWorkCounter,functionWorkRecord} from './functionWorkData.js';
@@ -21,6 +22,6 @@ export function executeSurfacePointContinuationWork(value:unknown,backend:MathEx
   })));}catch(error){
     if(!(error instanceof MathInputProblem))throw error;
     return reply(clock.timeStopped()?{status:'stopped',reason:'deadline'}
-      :clock.stopped(error)??{status:'invalid',message:error.message});
+      :clock.stopped(error)??pointWorkInvalid(error));
   }
 }

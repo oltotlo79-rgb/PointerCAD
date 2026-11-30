@@ -1,3 +1,5 @@
+import { pointWorkInvalid as samplingWorkInvalid } from './pointWorkFailure.js';
+import type { PointWorkInvalid as SamplingWorkInvalid } from './pointWorkFailure.js';
 import { MathInputProblem, pacedCalculationMs } from './mathInputContract.js';
 import { GEOMETRY_CALCULATION_MS, geometryCalculationClock, type MathExecutionBackend } from './mathWorkExecution.js';
 import type { MathRequestIdentity } from './mathWorkRequest.js';
@@ -12,7 +14,7 @@ import type { SurfaceLeaf } from './surfaceParameterGrid.js';
 export type FunctionSurfaceSplineDeclined = 'topology' | 'coverage' | 'budget' | 'samples' | 'bound' | 'affine';
 export type FunctionSurfaceWorkResult = (FunctionSurfaceSamplingResult & {
   readonly spline?: FunctionSurfaceSpline; readonly splineDeclined?: FunctionSurfaceSplineDeclined;
-}) | { readonly status:'invalid'; readonly message:string };
+}) | SamplingWorkInvalid;
 export interface FunctionSurfaceWorkReply {
   readonly kind:'function-surface-result'; readonly serial:number; readonly identity:MathRequestIdentity; readonly result:FunctionSurfaceWorkResult;
 }
@@ -74,7 +76,7 @@ export function executeFunctionSurfaceWorkRequest(value: unknown, backend: MathE
     if (smooth.status === 'stopped') return reply({ status: 'stopped', reason: shouldStop() ?? 'deadline', stats });
     return reply(smooth.status === 'ready' ? { ...ready, stats, spline: smooth.spline } : { ...ready, stats, splineDeclined: smooth.reason });
   } catch (error) {
-    if (error instanceof MathInputProblem) return reply({status:'invalid',message:error.message});
+    if (error instanceof MathInputProblem) return reply(samplingWorkInvalid(error));
     throw error;
   }
 }

@@ -1,3 +1,4 @@
+import { FailureTextError } from '../failureText.js';
 /** Build an immutable Worker request without loading a mathematical engine on the UI thread. */
 import { decodeFunctionCurveWorkRequest, type FunctionCurveWorkRequest, type MathNode } from '@pointercad/expression/math/contracts';
 import type { StoredMathExpression } from '@pointercad/expression';
@@ -45,7 +46,7 @@ export function functionCurveRequest(formula: ExplicitFunctionCurveFormula, rang
   const { bounds, tolerance } = ranges, X = bounds.interval('X'), Y = bounds.interval('Y'), Z = bounds.interval('Z');
   const parameter = formula.kind === 'parametric-curve' ? ranges.parameters.find(item => item.parameter === 'T')?.range
     : bounds.interval(formula.independent);
-  if (parameter === undefined) throw new Error('媒介変数Tの有限な範囲を指定してください。XYZ範囲による代用はできません。');
+  if (parameter === undefined) throw new FailureTextError({ key: 'functionPlot.failure.input.curveParameterRange', parameters: {} }, '媒介変数Tの有限な範囲を指定してください。XYZ範囲による代用はできません。');
   const common = { identity: context.identity, coefficients: context.coefficients, lower: parameter.min, upper: parameter.max,
     minimum: [X.min, Y.min, Z.min], maximum: [X.max, Y.max, Z.max], tolerance };
   if (formula.kind === 'parametric-curve') return decodeFunctionCurveWorkRequest({ ...common, independent: 'T',

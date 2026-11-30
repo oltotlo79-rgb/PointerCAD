@@ -76,6 +76,8 @@ export interface CatalogItemRow {
   readonly size: string;
   /** 例 `JIS B 1354`。 */
   readonly standardLabel: string;
+  /** Display color applied when placing a catalog finish. */
+  readonly placementColor?: string;
   /** 部品表の材質の表示。 */
   readonly materialLabel?: string;
   /**

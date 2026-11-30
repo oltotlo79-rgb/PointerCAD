@@ -710,6 +710,7 @@ export function StatusBar(): React.JSX.Element {
     isComputing,
     kernelLoaded,
     snapKind: snapIndicator === null ? null : snapIndicator.kind,
+    ...(snapIndicator?.division === undefined ? {} : { snapDivision: snapIndicator.division }),
     track,
     activeTool,
     selectedBodyCount,

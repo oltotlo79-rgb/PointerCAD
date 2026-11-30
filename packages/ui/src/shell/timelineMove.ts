@@ -1,3 +1,4 @@
+import { failureMessage } from '../i18n/failureMessage.js';
 /**
  * タイムラインの「途中への差し込み」と「順序の入れ替え」の判断だけを集めた純関数
  * (FR-507、FR-504、NFR-UX-3、NFR-UX-5)。
@@ -194,7 +195,7 @@ export function timelineDropCheck(
   const check = canMoveHistoryItem(document, featureId, toIndex, geometryEdgesForDrag(document));
   return check.ok
     ? null
-    : { message: check.reason, blockingFeatureId: check.blockingFeatureId };
+    : { message: check.text === undefined ? check.reason : failureMessage(check.text), blockingFeatureId: check.blockingFeatureId };
 }
 
 /** ドラッグを始める(掴んだだけの状態)。履歴に無い行は掴めないので null を返す。 */

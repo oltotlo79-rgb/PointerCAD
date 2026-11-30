@@ -73,6 +73,8 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
   ['cornerRadius', L('catalog.dimension.cornerRadius')], ['largeRadius', L('catalog.dimension.largeRadius')],
   ['centerHole', L('catalog.dimension.centerHole')],
   ['capLockBoltDiameter', L('catalog.dimension.capLockBoltDiameter')], ['capLockBoltLength', L('catalog.dimension.capLockBoltLength')],
+  ['capHostNominalWidth', L('catalog.dimension.capHostNominalWidth')],
+  ['capHostSectionAngle', L('catalog.dimension.capHostSectionAngle', '°')],
   ['bossDiameter', L('catalog.dimension.bossDiameter')], ['bossHeight', L('catalog.dimension.bossHeight')],
   ['footBaseBossBelowPlate', L('catalog.dimension.bossBelowPlate')], ['footBaseBossAbovePlate', L('catalog.dimension.bossAbovePlate')],
   ['bossCenterX', L('catalog.dimension.bossCenterX')], ['bossCenterY', L('catalog.dimension.bossCenterY')],

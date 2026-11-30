@@ -60,8 +60,9 @@ export function SnapKindsMenu({
 
   const kinds = SNAP_KINDS_UI.filter((entry) => toolbarCommand(toolbarCommandId('snap', entry.kind))
     ?.documentKinds.includes(documentKind) === true);
+  const memberDivisionLabel = (kind: SnapKind): boolean => documentKind === 'assembly' && kind === 'midpoint';
   const activeNames = kinds.filter((entry) => snapKinds.includes(entry.kind)).map((entry) =>
-    t(entry.labelKey),
+    t(memberDivisionLabel(entry.kind) ? 'toolbar.snap.memberDivision' : entry.labelKey),
   );
   // 畳んでいても何が効いているかを読めるようにし、続けて開き方を伝える(NFR-UX-7)。
   const summary = `${t('toolbar.snap.kindsLabel')}${LABEL_SEPARATOR}${
@@ -108,14 +109,14 @@ export function SnapKindsMenu({
               type="button"
               className="pcad-button pcad-menu__item"
               data-command-id={toolbarCommandId('snap', entry.kind)} data-help-topic="snap"
-              title={`${currentCommandLabel(toolbarCommandId('snap', entry.kind), assignments, documentKind)}: ${t(entry.tooltipKey)}`}
+              title={`${currentCommandLabel(toolbarCommandId('snap', entry.kind), assignments, documentKind)}: ${t(memberDivisionLabel(entry.kind) ? 'toolbar.snap.memberDivisionTooltip' : entry.tooltipKey)}`}
               aria-pressed={snapKinds.includes(entry.kind)}
               onClick={() => {
                 executeCommand(toolbarCommandId('snap', entry.kind));
               }}
             >
               <entry.Icon />
-              {t(entry.labelKey)}
+              {t(memberDivisionLabel(entry.kind) ? 'toolbar.snap.memberDivision' : entry.labelKey)}
             </button>
           ))}
           {/*

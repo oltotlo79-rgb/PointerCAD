@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { femAssetFailureKey, femRuntimeFailureText } from './femFailureMessage.js';
+import { femAssetFailureKey, femBoundaryFailureLine, femBoundaryFailureText, femRuntimeFailureText } from './femFailureMessage.js';
 import { t } from './i18n/t.js';
 
 describe('計算部の断りの共通の文(A-24)', () => {
@@ -22,6 +22,16 @@ describe('計算部の断りの共通の文(A-24)', () => {
     });
   it.each(['cad-solid', 'cad-solid-plastic', 'cad-solid-finite', 'stale', ''])('計算部の code でない %s は呼び手の文のまま(null)', code => {
     expect(femRuntimeFailureText(code)).toBeNull();
+  });
+  it('解析の境界の符号は 1 つの表から文を選び、reply-transfer は符号を画面に出さない(L-11)', () => {
+    const faceTable = '解析用の境界の面の数が表示中のボディと一致しません。再計算してからやり直してください。';
+    expect(femBoundaryFailureText('reply-transfer')).toBe('内部の誤りが起きました。');
+    expect(femRuntimeFailureText('reply-transfer')).toBe('内部の誤りが起きました。');
+    expect(femBoundaryFailureLine('reply-transfer', '薄板の解析に失敗しました。')).toBe('薄板の解析に失敗しました。 内部の誤りが起きました。');
+    expect(femBoundaryFailureText('face-table-mismatch')).toBe(faceTable);
+    expect(femBoundaryFailureLine('face-table-mismatch', '薄板の解析に失敗しました。')).toBe(`${faceTable} (face-table-mismatch)`);
+    expect(femBoundaryFailureText('rpc-failed')).toBeNull();
+    expect(femBoundaryFailureLine('rpc-failed', '薄板の解析に失敗しました。')).toBeNull();
   });
   it('共通の文は 150 字以内で、次にする事を書く', () => {
     for (const key of ['strength.femFailure.assetMissing', 'strength.femFailure.assetCorrupt'] as const) {

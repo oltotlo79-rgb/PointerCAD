@@ -1,29 +1,36 @@
 /** 板金の式・入力単位・上流参照を集約する。表示値の丸めを計算へ戻さない。 */
 import { containsLengthUnit, evaluateExpression, type EvaluateOptions, type ExpressionValue } from '@pointercad/expression';
+import type { FailureText } from '../failureText.js';
 import type { ValueMapper } from '../sketch/mapExpressions.js';
 import { parseDisplayInput, type LengthUnit } from '../units/length.js';
 import type { SheetBendRuleOverride, SheetMetalFeature, SheetMetalRule } from './types.js';
 
 export type SheetFieldDimension = 'length' | 'angle' | 'ratio';
-export type SheetFieldResult = { readonly ok: true; readonly value: ExpressionValue }
-  | { readonly ok: false; readonly message: string };
+interface SheetFieldFailure { readonly ok: false; readonly message: string; readonly text?: FailureText }
+export type SheetFieldResult = { readonly ok: true; readonly value: ExpressionValue } | SheetFieldFailure;
+
+function sheetFieldFailure(key: `sheetMetal.${string}`, message: string): SheetFieldFailure {
+  return { ok: false, message, text: { key, parameters: {} } };
+}
 
 /** Kと角度は表示がinchでも包まない。変数のexact値・無次元分類をそのまま評価器へ渡す。 */
 export function evaluateSheetField(source: string, dimension: SheetFieldDimension, unit: LengthUnit, options: EvaluateOptions = {}): SheetFieldResult {
-  if (dimension !== 'length' && containsLengthUnit(source)) return { ok: false, message: '角度とK係数には長さの単位を付けないでください。' };
+  if (dimension !== 'length' && containsLengthUnit(source)) return sheetFieldFailure('sheetMetal.fieldLengthUnit', '角度とK係数には長さの単位を付けないでください。');
   const savedSource = dimension === 'length' ? parseDisplayInput(source, unit) : source;
   const result = evaluateExpression(savedSource, options);
-  return result.ok ? result : { ok: false, message: result.error.message };
+  if (result.ok) return result;
+  const { diagnostic, message } = result.error;
+  return { ok: false, message, ...(diagnostic === undefined ? {} : { text: diagnostic }) };
 }
 
 export interface SheetRuleValues { readonly thickness: number; readonly radius: number; readonly kFactor: number }
 export function resolveSheetRule(rule: SheetMetalRule, override?: SheetBendRuleOverride):
-  { readonly ok: true; readonly rule: SheetRuleValues } | { readonly ok: false; readonly message: string } {
+  { readonly ok: true; readonly rule: SheetRuleValues } | SheetFieldFailure {
   const thickness = rule.thickness.value, radius = (override?.innerRadius ?? rule.innerRadius).value;
   const kFactor = (override?.kFactor ?? rule.kFactor).value;
-  if (![thickness, radius, kFactor].every(Number.isFinite)) return { ok: false, message: '板金の条件に計算できない値があります。式とパラメータを確認してください。' };
-  if (Math.min(thickness, radius) <= 1e-7) return { ok: false, message: '板厚と内半径には幾何許容差を超える正の長さを指定してください。' };
-  if (kFactor < 0 || kFactor > 0.5) return { ok: false, message: 'K係数は0以上0.5以下で指定してください。' };
+  if (![thickness, radius, kFactor].every(Number.isFinite)) return sheetFieldFailure('sheetMetal.ruleNotFinite', '板金の条件に計算できない値があります。式とパラメータを確認してください。');
+  if (Math.min(thickness, radius) <= 1e-7) return sheetFieldFailure('sheetMetal.ruleMinimumThicknessAndRadius', '板厚と内半径には幾何許容差を超える正の長さを指定してください。');
+  if (kFactor < 0 || kFactor > 0.5) return sheetFieldFailure('sheetMetal.ruleKFactorRange', 'K係数は0以上0.5以下で指定してください。');
   return { ok: true, rule: { thickness, radius, kFactor } };
 }
 

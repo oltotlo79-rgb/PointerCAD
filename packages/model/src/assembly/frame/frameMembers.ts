@@ -51,6 +51,8 @@ interface FrameMemberOptions {
   readonly startExtension: number;
   /** 終点の側へ伸ばす量(mm。負は縮める)。 */
   readonly endExtension: number;
+  /** Confirmed contact with existing members, indexed by the incoming line. */
+  readonly existingSeats?: readonly { readonly start?: number; readonly end?: number }[];
   readonly corners: FrameCornerRule;
   /** 突き当てで、通す部材を後の線の部材へ入れ替える角の番号(返す `corners` の並びの番号)。 */
   readonly swapThrough?: readonly number[];
@@ -66,6 +68,8 @@ interface FrameMemberPlan {
   readonly placement: RigidPlacement;
   readonly startAdjustment: number;
   readonly endAdjustment: number;
+  readonly startSeated?: true;
+  readonly endSeated?: true;
   readonly startMiter: FrameMiter | null;
   readonly endMiter: FrameMiter | null;
 }
@@ -275,7 +279,29 @@ export function planFrameMembers(lines: readonly FrameLine[], options: FrameMemb
   const startMiters: (FrameMiter | null)[] = lines.map(() => null), endMiters: (FrameMiter | null)[] = lines.map(() => null);
   // 留めの端 1 つで短い側の面が 2h 短くなる(h は伸ばした量と同じ)。短い側の面が残らない部材は作らない。
   const miterLoss = lines.map(() => 0);
-  const corners = planCorners(groupEnds(lines), frames, options, (lineIndex, atEnd, amount, miter) => {
+  const groups = groupEnds(lines);
+  const sharedStarts = new Set<number>(), sharedEnds = new Set<number>();
+  for (const group of groups) for (const end of group) {
+    (end.atEnd ? sharedEnds : sharedStarts).add(end.lineIndex);
+  }
+  const startSeated = new Set<number>(), endSeated = new Set<number>();
+  if (options.corners === 'butt') {
+    for (const [index, seat] of (options.existingSeats ?? []).entries()) {
+      if (index >= lines.length) return { ok: false, reason: 'invalidNumber', lineIndex: index };
+      if ([seat.start, seat.end].some(value => value !== undefined && (!Number.isFinite(value) || value < 0))) {
+        return { ok: false, reason: 'invalidNumber', lineIndex: index };
+      }
+      if (seat.start !== undefined && !sharedStarts.has(index)) {
+        starts[index] = -seat.start;
+        startSeated.add(index);
+      }
+      if (seat.end !== undefined && !sharedEnds.has(index)) {
+        ends[index] = -seat.end;
+        endSeated.add(index);
+      }
+    }
+  }
+  const corners = planCorners(groups, frames, options, (lineIndex, atEnd, amount, miter) => {
     if (atEnd) ends[lineIndex] = (ends[lineIndex] ?? 0) + amount; else starts[lineIndex] = (starts[lineIndex] ?? 0) + amount;
     if (miter === undefined) return;
     (atEnd ? endMiters : startMiters)[lineIndex] = miter;
@@ -293,7 +319,10 @@ export function planFrameMembers(lines: readonly FrameLine[], options: FrameMemb
     const origin = sub(sub(start, scale(frame.basis.z, startAdjustment)),
       add(scale(frame.basis.x, centerX), scale(frame.basis.y, centerY)));
     members.push({ lineIndex, lengthMm, placement: { position: [round(origin[0]), round(origin[1]), round(origin[2])], rotation },
-      startAdjustment, endAdjustment, startMiter: startMiters[lineIndex] ?? null, endMiter: endMiters[lineIndex] ?? null });
+      startAdjustment, endAdjustment,
+      ...(startSeated.has(lineIndex) ? { startSeated: true as const } : {}),
+      ...(endSeated.has(lineIndex) ? { endSeated: true as const } : {}),
+      startMiter: startMiters[lineIndex] ?? null, endMiter: endMiters[lineIndex] ?? null });
   }
   return { ok: true, members, corners };
 }

@@ -1,16 +1,16 @@
 import type React from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderCurrentStore } from '../store/testing/renderCurrentStore.testSupport.js';
 import {
   addComponent, createAssemblyDocument, createComponentFor, resolveAssembly,
-  type JointFrame,
+  type AssemblyDocument, type JointFrame,
 } from '@pointercad/model';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
   AssemblyPropertyPanel, assemblyMatePropertyState, assemblyPropertyKey,
 } from './AssemblyPropertyPanel.js';
-import { AssemblyMotionControls } from './AssemblyMotionControls.js';
+import { AssemblyMotionControls, exportAssemblyMotionFrames } from './AssemblyMotionControls.js';
 import { t } from '../i18n/t.js';
 
 const FRAME: JointFrame = { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
@@ -35,6 +35,59 @@ function markup(component: () => React.JSX.Element | null): string {
 }
 
 beforeEach(resetTestStore);
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5foAAAAASUVORK5CYII=';
+
+/**
+ * 2 枚目を写した直後に change を起こして書き出し、保存せず、窓の欄への知らせ(onPanelFailure)を呼ばず、
+ * ファイルの欄に文書が変わった知らせを出して、3 枚目を写さずに止まった事を照らす。
+ */
+async function expectExportStoppedAfterSecondCapture(document: AssemblyDocument, change: () => void): Promise<void> {
+  const save = vi.fn<(fileName: string, kind: string, bytes: Uint8Array) => Promise<boolean>>(() => Promise.resolve(true));
+  const panelFailure = vi.fn();
+  let captures = 0;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 0; });
+  try {
+    useAppStore.setState({ setAssemblyMotionTime: () => true, fileMessage: null,
+      fileGateway: { ...useAppStore.getState().fileGateway, saveFileAs: save },
+      capturePrintFrame: () => {
+        captures += 1;
+        if (captures === 2) change();
+        return PNG;
+      } });
+    await exportAssemblyMotionFrames(document, panelFailure);
+    expect(useAppStore.getState().fileMessage).toEqual({ key: 'assembly.motion.exportDocumentChanged', failed: true });
+    expect(panelFailure).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(captures).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+describe('動きの連番PNGの書き出しの途中で文書が替わった時', () => {
+  it('表示中の文書が別の文書に替わると、保存せず、窓の欄には出さず、ファイルの欄に文書が変わった知らせを出す', async () => {
+    publishJoint();
+    const { assembly: document, activeDocumentId } = useAppStore.getState();
+    if (document === null) throw new Error('assembly');
+    await expectExportStoppedAfterSecondCapture(document, () => {
+      useAppStore.setState({ activeDocumentId: 'switched-document' });
+    });
+    expect(useAppStore.getState().activeDocumentId).not.toBe(activeDocumentId);
+    expect(t('assembly.motion.exportDocumentChanged')).toBe('書き出しの途中で文書が変わったため、連番PNGの書き出しを中止しました。保存はしていません。');
+  });
+
+  it('同じ文書のまま組立が別の物に替わった時も、同じく止めてファイルの欄に知らせる', async () => {
+    publishJoint();
+    const { assembly: document, activeDocumentId } = useAppStore.getState();
+    if (document === null) throw new Error('assembly');
+    await expectExportStoppedAfterSecondCapture(document, () => {
+      useAppStore.setState({ assembly: { ...document, name: 'motion-edited' } });
+    });
+    expect(useAppStore.getState().activeDocumentId).toBe(activeDocumentId);
+    expect(useAppStore.getState().assembly).not.toBe(document);
+  });
+});
 
 describe('P7-22 joint sliders in both existing UI regions', () => {
   it('renders the selected joint slider in the viewport controls', () => {

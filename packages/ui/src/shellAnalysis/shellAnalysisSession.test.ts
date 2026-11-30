@@ -80,6 +80,11 @@ describe('shell analysis draft', () => {
     expect(shellFailureMessage('edge-load-drilling', 'x')).toContain(t('shellAnalysis.failure.drilling'));
     expect(shellFailureMessage('worker-crashed', 'detail')).toContain('worker-crashed');
   });
+  it('応答の配列を渡せない時は窓の見出しと共通の内部の誤りだけを出し、符号を画面に出さない(L-11)', () => {
+    expect(shellFailureMessage('reply-transfer', '内部の誤りが起きました。')).toBe('薄板の解析に失敗しました。 内部の誤りが起きました。');
+    expect(shellFailureMessage('face-table-mismatch', 'x'))
+      .toBe('解析用の境界の面の数が表示中のボディと一致しません。再計算してからやり直してください。 (face-table-mismatch)');
+  });
   it.each([['asset-missing', 'strength.femFailure.assetMissing'], ['asset-corrupt', 'strength.femFailure.assetCorrupt']] as const)(
     'shows the shared preparation-file message for %s without the internal text (A-24)', (code, key) => {
       expect(shellFailureMessage(code, `${code}: python_stdlib.zip (HTTP 404)`)).toBe(t(key));

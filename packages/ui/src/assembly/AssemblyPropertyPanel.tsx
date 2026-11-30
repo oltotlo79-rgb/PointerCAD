@@ -8,10 +8,11 @@ import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { EmptyBoxIcon } from '../shell/icons.js';
 import { JointSliderControls } from './AssemblyMotionControls.js';
+import { SavedSideSeatControls } from './SavedSideSeatControls.js';
 import { BomTable } from './BomTable.js';
 import { catalogSourceLabel } from './catalogFamilyChoices.js';
 import { AssemblyContextReferenceForm } from './AssemblyContextReferenceForm.js';
-import { emptyInterferenceMessageKey, interferenceRootFailureKey, interferenceRows } from './interferenceView.js';
+import { emptyInterferenceMessageKey, hasInternalInterferencePairFailure, interferenceRootFailureKey, interferenceRows } from './interferenceView.js';
 import { propertySectionKey } from '../shell/propertySectionKeys.js';
 import { AssemblyParameterPanel } from '../parameters/AssemblyParameterPanel.js';
 import { AssemblyCamCouplingForm } from './AssemblyCamCouplingForm.js';
@@ -240,6 +241,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
             ? catalogSourceLabel(component.source)
             : library.assemblies?.get(component.source.assemblyRef)?.name ?? component.source.assemblyRef}</dd>
       </dl>
+      {document !== null && view !== null ? <SavedSideSeatControls document={document} view={view} component={component} /> : null}
       {component.source.kind === 'part'
         ? <><BeginPartEditButton componentId={component.id} />
           <AssemblyContextReferenceForm key={`context:${component.id}`} componentId={component.id} /></> : null}
@@ -253,6 +255,8 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
     <section key={propertySectionKey('interference')} className="pcad-section">
       <h3 className="pcad-section__title">{t('assembly.property.interferenceSection')}</h3>
       {interferenceEmptyKey === null ? null : <p>{t(interferenceEmptyKey)}</p>}
+      {interferenceEmptyKey !== 'assembly.error.internal' && hasInternalInterferencePairFailure(interference)
+        ? <p>{t('assembly.error.internal')}</p> : null}
       {interference.pairs.length === 0 ? null : (
         <dl className="pcad-property-list">
           {interferenceRows(interference, componentName).map((row) => (

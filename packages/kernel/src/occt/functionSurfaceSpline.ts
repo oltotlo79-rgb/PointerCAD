@@ -1,3 +1,4 @@
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 /**
  * Native C1 bicubic B-spline face for a certified function surface, then the same six-plane face clip as exact
  * analytic surfaces. The math Worker supplies distinct knots per direction and (2*nu) x (2*nv) poles (row-major in u);
@@ -22,13 +23,13 @@ const KNOT_GAP = 64 * Number.EPSILON;
 
 function array(value: unknown): value is readonly unknown[] { return Array.isArray(value); }
 function knots(value: unknown, label: string): number[] {
-  if (!array(value) || value.length < 2) throw new Error(`関数曲面の${label}方向の節点を確認してください。`);
+  if (!array(value) || value.length < 2) throw taggedSolidGeometryError('geometry-functionSurface-splineKnotsMissing', `関数曲面の${label}方向の節点を確認してください。`, { axis: label });
   const result: number[] = [];
   for (const knot of value) {
-    if (typeof knot !== 'number' || !Number.isFinite(knot)) throw new Error(`関数曲面の${label}方向の節点は有限の実数にしてください。`);
+    if (typeof knot !== 'number' || !Number.isFinite(knot)) throw taggedSolidGeometryError('geometry-functionSurface-splineKnotsFinite', `関数曲面の${label}方向の節点は有限の実数にしてください。`, { axis: label });
     const previous = result.at(-1);
     if (previous !== undefined && !(knot - previous > KNOT_GAP * Math.max(1, Math.abs(knot), Math.abs(previous)))) {
-      throw new Error(`関数曲面の${label}方向の節点が近すぎるか増加していません。`);
+      throw taggedSolidGeometryError('geometry-functionSurface-splineKnotsOrder', `関数曲面の${label}方向の節点が近すぎるか増加していません。`, { axis: label });
     }
     result.push(knot);
   }
@@ -37,24 +38,24 @@ function knots(value: unknown, label: string): number[] {
 
 /** Structure only, before any WASM allocation; the certificate itself was checked by the math reply decoder. */
 export function checkedFunctionSurfaceSpline(value: unknown): FunctionSurfaceSplineSpec {
-  if (value === null || typeof value !== 'object' || array(value)) throw new Error('関数曲面の滑らかな面の指定が不正です。');
+  if (value === null || typeof value !== 'object' || array(value)) throw taggedSolidGeometryError('geometry-functionSurface-splineShape', '関数曲面の滑らかな面の指定が不正です。');
   const keys = Object.keys(value);
   if (keys.length !== 4 || !['uKnots', 'vKnots', 'poles', 'errorBound'].every(key => keys.includes(key))) {
-    throw new Error('関数曲面の滑らかな面の項目を確認してください。');
+    throw taggedSolidGeometryError('geometry-functionSurface-splineKeys', '関数曲面の滑らかな面の項目を確認してください。');
   }
   const u = knots(Reflect.get(value, 'uKnots'), 'U'), v = knots(Reflect.get(value, 'vKnots'), 'V');
   const count = 4 * u.length * v.length, raw: unknown = Reflect.get(value, 'poles'), errorBound: unknown = Reflect.get(value, 'errorBound');
   if (count > MAX_FUNCTION_SURFACE_SPLINE_POLES || !array(raw) || raw.length !== count) {
-    throw new Error('関数曲面の滑らかな面の制御点数が節点と一致しないか上限を超えています。');
+    throw taggedSolidGeometryError('geometry-functionSurface-splinePoleCount', '関数曲面の滑らかな面の制御点数が節点と一致しないか上限を超えています。');
   }
-  if (typeof errorBound !== 'number' || !Number.isFinite(errorBound) || errorBound < 0) throw new Error('関数曲面の滑らかな面の精度を確認してください。');
+  if (typeof errorBound !== 'number' || !Number.isFinite(errorBound) || errorBound < 0) throw taggedSolidGeometryError('geometry-functionSurface-splinePrecision', '関数曲面の滑らかな面の精度を確認してください。');
   const poles: Vec3Tuple[] = [];
   for (const pole of raw) {
     if (!array(pole) || pole.length !== 3 || !pole.every(coordinate => typeof coordinate === 'number' && Number.isFinite(coordinate))) {
-      throw new Error('関数曲面の滑らかな面の制御点は有限のXYZにしてください。');
+      throw taggedSolidGeometryError('geometry-functionSurface-splinePoleFinite', '関数曲面の滑らかな面の制御点は有限のXYZにしてください。');
     }
     const [x, y, z] = pole;
-    if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number') throw new Error('関数曲面の滑らかな面の制御点は有限のXYZにしてください。');
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number') throw taggedSolidGeometryError('geometry-functionSurface-splinePoleFinite', '関数曲面の滑らかな面の制御点は有限のXYZにしてください。');
     poles.push([x, y, z]);
   }
   return { uKnots: u, vKnots: v, poles, errorBound };
@@ -90,10 +91,10 @@ export function makeFunctionSurfaceSpline(oc: OpenCascadeInstance, value: unknow
       multiplicities(spec.uKnots.length), multiplicities(spec.vKnots.length), 3, 3, false, false));
     // Native confirmation of what was promised: bicubic, non-rational, C1 and (generically) not C2 at the knots.
     if (Number(surface.UDegree()) !== 3 || Number(surface.VDegree()) !== 3 || surface.IsURational() || surface.IsVRational()
-      || !surface.IsCNu(1) || !surface.IsCNv(1)) throw new Error('関数曲面の滑らかな面をC1の3次面として作れませんでした。');
+      || !surface.IsCNu(1) || !surface.IsCNv(1)) throw taggedSolidGeometryError('geometry-functionSurface-splineCubicBuild', '関数曲面の滑らかな面をC1の3次面として作れませんでした。');
     const handle = keep(new oc.Handle_Geom_Surface_2(surface));
     const maker = keep(new oc.BRepBuilderAPI_MakeFace_8(handle, 1e-7));
-    if (!maker.IsDone()) throw new Error('関数曲面の滑らかな面を作れませんでした。');
+    if (!maker.IsDone()) throw taggedSolidGeometryError('geometry-functionSurface-splineFaceBuild', '関数曲面の滑らかな面を作れませんでした。');
     const face = keep(maker.Face());
     if (isCancelled()) { owner.release(); return { status: 'cancelled' }; }
     const clipped = clipFunctionShape(oc, face, bounds, 'face');

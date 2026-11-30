@@ -6,6 +6,7 @@ import {
   type ResolvedAssembly, type RigidPlacement,
 } from '@pointercad/model';
 import { dataUrlToBytes } from '../file/thumbnail.js';
+import type { MessageKey } from '../i18n/t.js';
 
 export const ASSEMBLY_ANIMATION_DURATION_MS = 2_000;
 
@@ -138,26 +139,48 @@ export function createAnimationPlayer(options: {
 
 export type AnimationExportResult =
   | { readonly ok: true; readonly bytes: Uint8Array }
-  | { readonly ok: false; readonly reason: 'renderFailed' | 'captureFailed' | 'archiveFailed' | 'cancelled' | 'saveFailed' };
+  | { readonly ok: false; readonly reason: 'renderFailed' | 'captureFailed' | 'sizeLimit' | 'internal' | 'cancelled' | 'saveFailed'
+    | 'documentChanged' };
+
+/** 書き出しの失敗の理由ごとの画面の文の鍵(取り消しは知らせない)。 */
+export const ANIMATION_EXPORT_MESSAGES = {
+  renderFailed: 'assembly.motion.exportRenderFailed',
+  captureFailed: 'assembly.motion.exportCaptureFailed',
+  sizeLimit: 'assembly.motion.exportSizeLimit',
+  saveFailed: 'assembly.motion.exportSaveFailed',
+  internal: 'assembly.error.internal',
+  documentChanged: 'assembly.motion.exportDocumentChanged',
+} as const satisfies Readonly<Record<Exclude<Extract<AnimationExportResult, { ok: false }>['reason'], 'cancelled'>, MessageKey>>;
+
+/**
+ * 書き出しの結果の知らせ。文書が替わって止めた時は、今開いている文書でも見えるファイルの欄に出す。
+ * ほかの失敗は、書き出しを始めた文書を今も開いている時だけ、その窓に出す。取り消しは知らせない。
+ */
+export function animationExportNotice(result: AnimationExportResult, stillCurrent: boolean):
+{ readonly place: 'file' | 'panel'; readonly key: MessageKey } | null {
+  if (result.ok || result.reason === 'cancelled') return null;
+  if (result.reason === 'documentChanged') return { place: 'file', key: ANIMATION_EXPORT_MESSAGES.documentChanged };
+  return stillCurrent ? { place: 'panel', key: ANIMATION_EXPORT_MESSAGES[result.reason] } : null;
+}
 
 /**
  * 各時刻を「反映完了→撮影」の順で直列処理する。途中失敗でも `restoreFrame` を必ず待ち、
  * 31枚が揃う前には保存を呼ばない。
  */
 export async function exportAnimationPngSequence(options: {
-  readonly renderFrame: (t: number) => void | Promise<void>;
+  readonly renderFrame: (t: number) => boolean | 'documentChanged' | void | Promise<boolean | 'documentChanged' | void>;
   readonly captureFrame: () => string | null;
   readonly restoreFrame: () => void | Promise<void>;
-  readonly save: (bytes: Uint8Array) => boolean | Promise<boolean>;
+  readonly save: (bytes: Uint8Array) => boolean | 'documentChanged' | Promise<boolean | 'documentChanged'>;
+  readonly reportException?: (phase: string, cause: unknown) => void;
 }): Promise<AnimationExportResult> {
   const frames: Uint8Array[] = [];
   let failure: AnimationExportResult | null = null;
   try {
     for (let frame = 0; frame < PNG_SEQUENCE_FRAME_COUNT; frame += 1) {
-      try {
-        await options.renderFrame(frame / (PNG_SEQUENCE_FRAME_COUNT - 1));
-      } catch {
-        failure = { ok: false, reason: 'renderFailed' };
+      const rendered = await options.renderFrame(frame / (PNG_SEQUENCE_FRAME_COUNT - 1));
+      if (rendered === false || rendered === 'documentChanged') {
+        failure = { ok: false, reason: rendered === false ? 'renderFailed' : 'documentChanged' };
         break;
       }
       const image = options.captureFrame();
@@ -168,20 +191,31 @@ export async function exportAnimationPngSequence(options: {
       }
       frames.push(bytes);
     }
+  } catch (cause) {
+    options.reportException?.('frame', cause);
+    failure = { ok: false, reason: 'internal' };
   } finally {
     try {
       await options.restoreFrame();
-    } catch {
-      failure = { ok: false, reason: 'renderFailed' };
+    } catch (cause) {
+      options.reportException?.('restore', cause);
+      failure = { ok: false, reason: 'internal' };
     }
   }
   if (failure !== null) return failure;
   const archive = createPngSequenceZip(frames);
-  if (!archive.ok) return { ok: false, reason: 'archiveFailed' };
+  if (!archive.ok) {
+    if (archive.reason === 'sizeLimit') return { ok: false, reason: 'sizeLimit' };
+    if (archive.reason === 'invalidPng') return { ok: false, reason: 'captureFailed' };
+    options.reportException?.('archive', archive.reason === 'zipFailed' ? archive.cause : archive.reason);
+    return { ok: false, reason: 'internal' };
+  }
   try {
     const saved = await options.save(archive.bytes);
+    if (saved === 'documentChanged') return { ok: false, reason: 'documentChanged' };
     return saved ? { ok: true, bytes: archive.bytes } : { ok: false, reason: 'cancelled' };
-  } catch {
+  } catch (cause) {
+    options.reportException?.('save', cause);
     return { ok: false, reason: 'saveFailed' };
   }
 }

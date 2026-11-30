@@ -100,7 +100,7 @@ export async function renameDocumentMathGeometry(original: PartDocument, definit
       : refuse('invalidDocument', result.failures[0]?.text ?? { key: 'math.error.geometryRename.invalidDocument', parameters: {} });
   } catch (error) {
     if (!current()) return stopped();
-    return refuse('rewriteFailed', plainText(error instanceof Error ? error.message : '図形の測定値の名前を変更できませんでした。'));
+    return refuse('rewriteFailed', error instanceof Error ? plainText(error.message) : { key: 'math.error.geometryRename.unavailable', parameters: {} });
   }
 }
 

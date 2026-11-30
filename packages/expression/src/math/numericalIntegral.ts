@@ -54,7 +54,7 @@ export function numericalIntegral(expression: MathNode, context: NumericalIntegr
     maximumEvaluations, maximumIntervals: 512, shouldStop: context.shouldStop });
   if (result.status === 'stopped') return { status: 'stopped', reason:
     result.reason === 'deadline' || result.reason === 'cancelled' ? result.reason : 'budget' };
-  if (result.status === 'invalid') return { status: 'invalid', reason: 'non-finite', detail: '積分の途中で有限な実数を計算できませんでした。範囲と式を確認してください。' };
+  if (result.status === 'invalid') return { status: 'invalid', reason: 'non-finite', detail: '積分の途中で有限な実数を計算できませんでした。範囲と式を確認してください。', diagnostic: { key: 'math.error.nonFiniteIntegral', parameters: {} } };
   return { status: 'value', kind: 'real', exact: null, decimal: String(result.value), coordinate: result.value,
     approximation: { absoluteError: null, estimatedAbsoluteError: result.estimatedAbsoluteError } };
 }

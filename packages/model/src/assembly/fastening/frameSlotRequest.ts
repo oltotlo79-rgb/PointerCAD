@@ -25,7 +25,7 @@ import {
   type FrameSlotHoleFailure,
 } from './frameSlotFastening.js';
 import { componentSourceKey } from './frames.js';
-import { entryHeadSpec } from './holeEntry.js';
+import { entryHeadRejections, entryHeadSpec } from './holeEntry.js';
 import type { EntryHoleSelection, FasteningHoleEntry } from './holeEntryTypes.js';
 import type { BoltedJointRejection } from './types.js';
 
@@ -208,6 +208,7 @@ EntryHoleSelection | ProfileHoleRejection | BoltedJointRejection {
 export interface FrameSlotPlanInputs {
   readonly holes: readonly EntryHoleSelection[];
   readonly frames: readonly FrameSlotCandidate[];
+  readonly framesByHole?: readonly (readonly FrameSlotCandidate[])[];
   readonly choices: FrameSlotChoices;
   readonly nutFamily: CatalogFamily;
   readonly nutRecords: FrameSlotFasteningRequest['nutRecords'];
@@ -235,8 +236,12 @@ export function planFrameSlotHoles(document: AssemblyDocument, inputs: FrameSlot
       failures.push(headFailure(index, head ?? { code: 'unknownThread', detail: { nominal: inputs.choices.nominal } }));
       continue;
     }
+    if (inputs.framesByHole !== undefined && hole.entry !== undefined && entryHeadRejections(hole.entry, head, 0, 0).length > 0) {
+      failures.push(headFailure(index, { code: 'invalidDimension', detail: { nominal: inputs.choices.nominal } }));
+      continue;
+    }
     const result = planFrameSlotFastening(document, {
-      holes: [hole], frames: inputs.frames, partRevisions: inputs.partRevisions,
+      holes: [hole], frames: inputs.framesByHole?.[index] ?? inputs.frames, partRevisions: inputs.partRevisions,
       bolt: { head, availability: entryLengthAvailability() },
       nutFamily: inputs.nutFamily, nutRecords: inputs.nutRecords, nutEntry: inputs.choices.nutEntry, nutMaterial: inputs.choices.nutMaterial,
     });

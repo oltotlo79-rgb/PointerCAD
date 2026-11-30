@@ -37,6 +37,7 @@
   "statusBar.snapOff": "吸着: 切",
   "statusBar.snap.endpoint": "端の点に合っています。このままクリックすると、その位置が入ります。",
   "statusBar.snap.intersection": "線が交わる点に合っています。このままクリックすると、その位置が入ります。",
+  "statusBar.snap.memberDivision": "部材の {division} 分割点に合っています。このままクリックすると、その位置が入ります。",
   "statusBar.snap.midpoint": "まんなかの点に合っています。このままクリックすると、その位置が入ります。",
   "statusBar.snap.center": "円弧の中心に合っています。このままクリックすると、その位置が入ります。",
   "statusBar.snap.grid": "方眼の交点に合っています。このままクリックすると、その位置が入ります。",

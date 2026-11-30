@@ -1,3 +1,4 @@
+import { decodePointWorkInvalid } from './pointWorkFailure.js';
 /** A reply cannot change the original XYZ constraints or the independent U/V domain. */
 import {MathInputProblem} from './mathInputContract.js';
 import {functionWorkArray,functionWorkCounter,functionWorkNumber,functionWorkPoint,functionWorkRecord} from './functionWorkData.js';
@@ -34,9 +35,8 @@ export function decodeSurfacePointCandidate(value:unknown,request:SurfacePointWo
 }
 function result(value:unknown,request:SurfacePointWorkRequest):SurfacePointWorkResult {
   if(value===null||typeof value!=='object'||!('status' in value))return invalid();
-  if(value.status==='invalid'){
-    const raw=functionWorkRecord(value,['status','message']);if(typeof raw.message!=='string'||raw.message.length<1||raw.message.length>2048)return invalid();
-    return Object.freeze({status:'invalid',message:raw.message});
+  if(value.status==='invalid') {
+    return decodePointWorkInvalid(value, invalid);
   }
   if(value.status==='stopped'){
     const raw=functionWorkRecord(value,['status','reason']);if(raw.reason!=='cancelled'&&raw.reason!=='deadline'&&raw.reason!=='budget')return invalid();

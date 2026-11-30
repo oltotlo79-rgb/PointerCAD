@@ -53,7 +53,7 @@ export async function recomputeFunctionSurfaces(document: PartDocument, analysis
       if (!current() || completion.status === 'cancelled') return result(true);
       if (completion.status !== 'result') throw functionPlotWorkerFailure('surface', completion.status);
       const sampled = completion.result;
-      if (sampled.status === 'invalid') throw new FailureTextError(plainText(sampled.message));
+      if (sampled.status === 'invalid') throw new FailureTextError(sampled.diagnostic ?? plainText(sampled.message));
       if (sampled.status === 'empty') throw new FailureTextError({ key: 'functionPlot.emptySurface', parameters: {} });
       if (sampled.status === 'stopped') {
         if (sampled.reason === 'cancelled') return result(true);

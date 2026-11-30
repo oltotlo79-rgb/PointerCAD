@@ -35,7 +35,16 @@ const FEATURE_KEYS = {
 const DRAWING_INPUT_KEYS = {
   drawingNonFinite: 'file.saveDrawingNonFinite',
   drawingTemplateInvalid: 'drawing.template.invalid',
+  archiveTooLarge: 'file.saveArchiveTooLarge',
 } as const satisfies Record<PcadDrawingWriteCode, MessageKey>;
+
+const DOCUMENT_INPUT_KEYS = {
+  featureFolders: 'file.saveInvalid.featureFolders',
+  featureNotes: 'file.saveInvalid.featureNotes',
+  mathValue: 'file.saveInvalid.mathValue',
+  functionPoint: 'file.saveInvalid.functionPoint',
+  mathGeometry: 'file.saveInvalid.mathGeometry',
+} as const satisfies Record<Extract<PcadWriteDiagnostic, { code: 'invalidInput' }>['field'], MessageKey>;
 
 function writeCause(error: unknown): unknown {
   return error instanceof PcadSaveWorkerError ? error.cause : error;
@@ -43,7 +52,7 @@ function writeCause(error: unknown): unknown {
 
 export function drawingSaveInputFailure(error: unknown): FileMessage | undefined {
   const code = pcadWriteDiagnosticOf(writeCause(error))?.code;
-  if (code === 'drawingNonFinite' || code === 'drawingTemplateInvalid') return { key: DRAWING_INPUT_KEYS[code], failed: true };
+  if (code === 'drawingNonFinite' || code === 'drawingTemplateInvalid' || code === 'archiveTooLarge') return { key: DRAWING_INPUT_KEYS[code], failed: true };
   return undefined;
 }
 
@@ -66,6 +75,7 @@ export function documentSaveFailure(error: unknown, kind?: 'drawing'): FileMessa
   const cause = writeCause(error);
   const diagnostic = pcadWriteDiagnosticOf(cause);
   if (diagnostic?.code === 'internal' || diagnostic?.code === 'requiresVersion') return writeFailure(diagnostic, cause);
+  if (diagnostic?.code === 'invalidInput') return { key: DOCUMENT_INPUT_KEYS[diagnostic.field], failed: true };
   const drawingInput = drawingSaveInputFailure(error);
   if (drawingInput !== undefined) return drawingInput;
   if (kind === 'drawing' && !hasSaveRecoveryCopy(error) && !(error instanceof PcadSaveWorkerError && error.internal)

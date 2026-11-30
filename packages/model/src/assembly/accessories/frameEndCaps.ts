@@ -55,9 +55,21 @@ interface AccessoryPart { readonly family: CatalogFamily; readonly row: CatalogI
 
 /** フレームの端のキャップの候補(本体の断面に合う行)。合う行が 0 なら理由。 */
 export function frameCapCandidates(host: AccessoryPart, registry: CatalogRegistry): Result<readonly AccessoryCandidate[]> {
+  return matchingFrameCaps(host, registry);
+}
+
+/** An existing cap can still follow its unchanged host. This path never lists new choices. */
+export function savedFrameCapCandidate(host: CatalogItemHost, registry: CatalogRegistry, itemKey: string): AccessoryCandidate | undefined {
+  const result = matchingFrameCaps(host, registry, itemKey);
+  return result.ok ? result.value[0] : undefined;
+}
+
+function matchingFrameCaps(host: AccessoryPart, registry: CatalogRegistry, savedItemKey?: string): Result<readonly AccessoryCandidate[]> {
   const bounds = host.family.sectionBounds?.(host.row, host.values) ?? null;
   if (host.family.stock !== 'linear' || bounds === null) return refuse('notFrame');
-  if (host.family.id === 'pipe-frame') return pipeFrameCapCandidates(host, registry);
+  if (host.family.id === 'pipe-frame') {
+    return savedItemKey === undefined ? pipeFrameCapCandidates(host, registry) : refuse('noMatchingCap');
+  }
   const slots = host.family.sectionSlots?.(host.row, host.values) ?? null;
   if (slots === null || slots.length === 0) return refuse('notFrame');
   // 小形のキャップの行は溝の欄を持たず、外形が同じで溝の違うフレームがあるので、行の「合うフレームの行の鍵」(fitsFrameKeys)だけで照らす。
@@ -73,10 +85,13 @@ export function frameCapCandidates(host: AccessoryPart, registry: CatalogRegistr
   const hostArm = Object.hasOwn(host.row.dims, 'armWidth') ? host.row.dims.armWidth : undefined;
   const shapedWithoutArm = hostArm === undefined && Object.hasOwn(host.row.dims, 'outlineSection');
   const candidates = caps.rows.flatMap((row): AccessoryCandidate[] => {
+    if (savedItemKey !== undefined && row.key !== savedItemKey) return [];
     const { dims } = row;
-    const fits = row.fitsFrameKeys === undefined ? slot !== null && same(dims.slot, slot) : row.fitsFrameKeys.includes(host.row.key);
+    const fitBySize = slot !== null && same(dims.slot, slot);
+    const fits = row.fitsFrameKeys?.includes(host.row.key) ?? fitBySize;
+    const savedFit = savedItemKey !== undefined && fitBySize;
     const capArm = Object.hasOwn(dims, 'armWidth') ? dims.armWidth : undefined;
-    if (!fits || (capArm === undefined) !== (hostArm === undefined) || !(dims.thickness !== undefined && dims.thickness > 0)) return [];
+    if ((!fits && !savedFit) || (capArm === undefined) !== (hostArm === undefined) || !(dims.thickness !== undefined && dims.thickness > 0)) return [];
     if (shapedWithoutArm && row.fitsFrameKeys === undefined) return [];
     const lShape = hostArm !== undefined && same(capArm, hostArm);
     const turn = hostArm !== undefined ? (lShape && same(dims.width, width) && same(dims.height, height) ? 0 : null)

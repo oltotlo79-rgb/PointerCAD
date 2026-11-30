@@ -19,5 +19,7 @@
   "drawing.error.auxiliaryParentDirection": "補助投影図のもとの向きを決められません。",
   "drawing.error.parentViewDirection": "もとの図の向きを決められません。",
   "drawing.error.detailConstructionValues": "詳細図の中心・半径・縮尺・符号を確認してください。",
-  "drawing.error.partialCircleValues": "表示する円の中心と半径を確認してください。"
+  "drawing.error.partialCircleValues": "表示する円の中心と半径を確認してください。",
+  "drawing.error.autoDimensionsRebuild": "自動寸法を作り直せませんでした。",
+  "drawing.error.rebuildDiscardsManualDimensions": "手動の寸法を保ったまま作り直せませんでした。"
 }

@@ -65,6 +65,7 @@ interface MemberKind {
   readonly section: SectionBounds;
   /** 留めの欄(始点・終点)を持つ部材か(アルミフレームの族)。 */
   readonly miter: boolean;
+  readonly steelFlatBarSeat?: true;
   readonly partFor: (lengthMm: number, startMiter: MiterEnd, endMiter: MiterEnd) => PlacedPart | null;
 }
 
@@ -105,7 +106,9 @@ function steelMember(choice: Extract<FrameMemberChoice, { readonly kind: 'steel'
   if (row === undefined) return { ok: false, reason: 'unknownChoice', lineIndex: null };
   const section = steelSectionBounds(row);
   if (section === null) return { ok: false, reason: 'notLinear', lineIndex: null };
-  return { section, miter: true, partFor: (lengthMm, startMiter, endMiter) => {
+  return { section, miter: true,
+    ...(row.catalog === 'flatBar' && row.geometry !== 'profileSection' ? { steelFlatBarSeat: true as const } : {}),
+    partFor: (lengthMm, startMiter, endMiter) => {
     const committed = commitStandardPartChoice('structuralSection', choice.choiceKey, String(lengthMm));
     if (!committed.ok) return null;
     if (startMiter === null && endMiter === null || committed.value.source.kind !== 'standardPart') return committed.value;
@@ -119,23 +122,23 @@ function steelMember(choice: Extract<FrameMemberChoice, { readonly kind: 'steel'
 type FramePlan = FrameMembersPlan;
 
 type PlacedHosts = ReturnType<typeof slottedPlacementHosts>;
-type SeatedEnds = ReturnType<typeof seatOnPlacedSlottedMembers>;
 
 function resolvePlan(request: FrameMembersRequest, existing: PlacedHosts):
-{ readonly member: MemberKind; readonly plan: FramePlan; readonly seated: SeatedEnds | null } | Rejected {
+{ readonly member: MemberKind; readonly plan: FramePlan } | Rejected {
   const member = request.member.kind === 'steel' ? steelMember(request.member) : catalogMember(request.member);
   if ('ok' in member) return member;
   if (request.corners === 'miter' && !member.miter) return { ok: false, reason: 'miterUnsupported', lineIndex: null };
-  const line = request.lines[0];
-  const retain = request.retainPlacedSlottedMembers === true && request.lines.length === 1 && request.member.kind === 'catalogItem'
-    && request.member.familyId === 't-slot-frame-series' && request.corners === 'butt';
-  const seated = retain && line !== undefined
-    ? seatOnPlacedSlottedMembers(line, existing, request.startExtension, request.endExtension) : null;
+  const retain = request.retainPlacedSlottedMembers === true && request.corners === 'butt'
+    && (request.member.kind === 'steel' ? member.steelFlatBarSeat === true : request.member.familyId === 't-slot-frame-series');
+  const existingSeats = retain ? request.lines.map(line => {
+    const seating = seatOnPlacedSlottedMembers(line, existing, 0, 0);
+    return { ...(seating.startSeated ? { start: -seating.startExtension } : {}),
+      ...(seating.endSeated ? { end: -seating.endExtension } : {}) };
+  }) : undefined;
   const plan = planFrameMembers(request.lines, { section: member.section, up: request.up, quarterTurns: request.quarterTurns,
-    startExtension: seated?.startExtension ?? request.startExtension,
-    endExtension: seated?.endExtension ?? request.endExtension, corners: request.corners,
-    swapThrough: retain ? [] : request.swapThrough });
-  return plan.ok ? { member, plan, seated } : plan;
+    startExtension: request.startExtension, endExtension: request.endExtension, corners: request.corners,
+    swapThrough: request.swapThrough, ...(existingSeats === undefined ? {} : { existingSeats }) });
+  return plan.ok ? { member, plan } : plan;
 }
 
 /** 並べる前の予告: 1 本ごとの長さ・端の伸び縮みと角の扱い(置かない)。作れない時は理由。 */
@@ -149,7 +152,7 @@ export function frameMembersDocument(assembly: AssemblyDocument, request: FrameM
 { readonly ok: true; readonly document: AssemblyDocument; readonly componentIds: readonly string[] } | Rejected {
   const resolved = resolvePlan(request, existing);
   if ('ok' in resolved) return resolved;
-  const { member, plan, seated } = resolved;
+  const { member, plan } = resolved;
   let document = assembly;
   const componentIds: string[] = [];
   for (const planned of plan.members) {
@@ -163,7 +166,7 @@ export function frameMembersDocument(assembly: AssemblyDocument, request: FrameM
     document = addComponent(document, part.materialId === undefined ? component : { ...component, materialId: part.materialId });
     componentIds.push(component.id);
   }
-  const accessorized = request.accessory === undefined ? null : withFrameAccessories(document, request.lines, plan, componentIds, request.accessory, seated);
+  const accessorized = request.accessory === undefined ? null : withFrameAccessories(document, request.lines, plan, componentIds, request.accessory);
   if (accessorized !== null && !accessorized.ok) return { ok: false, reason: accessorized.reason, lineIndex: accessorized.lineIndex };
   return { ok: true, document: accessorized?.document ?? document, componentIds: [...componentIds, ...(accessorized?.accessoryIds ?? [])] };
 }

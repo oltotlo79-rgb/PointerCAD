@@ -1,3 +1,5 @@
+import { FunctionGeometryInputError } from './functionGeometryInputError.js';
+import { failureMessage } from '../i18n/failureMessage.js';
 /** The preview comes from a revalidated branch; the document stores its defining references. */
 import {expressionValueFromNumber as number,type ExpressionValue} from '@pointercad/expression';
 import {nextFeatureId,nextFeatureName,replaceSketch,FREE_WORK_PLANE_ID,type PartDocument,type FunctionPointReference,type SketchLineFeature} from '@pointercad/model';
@@ -25,17 +27,17 @@ export async function evaluateFunctionDirection(document:PartDocument,documentVe
   const current=()=>!signal.aborted&&isCurrent();if(!current())return null;
   const sketch=document.sketches.find(sketch=>sketch.features.some(item=>item.id===pointId)),point=sketch?.features.find(item=>item.id===pointId);
   if(!sketch||point?.kind!=='point'||point.at.mode!=='relative'||point.at.base.kind!=='functionPoint'||point.at.base.direction){
-    throw new Error(t('functionDirection.choosePoint'));
+    throw new FunctionGeometryInputError(t('functionDirection.choosePoint'));
   }
   const reference=point.at.base;
-  if(!functionDirectionKinds(reference.choice.input).includes(kind))throw new Error(t('functionDirection.chooseKind'));
+  if(!functionDirectionKinds(reference.choice.input).includes(kind))throw new FunctionGeometryInputError(t('functionDirection.chooseKind'));
   const field=(axis:'X'|'Y'|'Z')=>{const value=reference.known.find(item=>item.axis===axis)?.value;
     return value?{source:value.source,angleUnit:value.mathDefinition?.angleUnit??'degree' as const,accepted:value}:null;};
   const fields:FunctionPointFields={X:field('X'),Y:field('Y'),Z:field('Z')};
   const found=await searchFunctionPoints(document,documentVersion,reference.parent,fields,client,points,signal,current);
   if(!current()||found.status==='cancelled')return null;
-  if(found.status==='failed')throw new Error(found.message);
-  if(!found.search.exhaustive||found.search.unresolved!==0)throw new Error(t('functionPoint.completeRequired'));
+  if(found.status==='failed')throw new FunctionGeometryInputError(found.message);
+  if(!found.search.exhaustive||found.search.unresolved!==0)throw new FunctionGeometryInputError(t('functionPoint.completeRequired'));
   const identity={documentId:document.id,documentVersion,editorId:'function-direction',inputRevision:0};
   // the offset/length fields below can reference a coefficient the same way any dimension field
   // does, so this needs the document's current math-geometry outcomes exactly as searchFunctionPoints's own
@@ -44,36 +46,37 @@ export async function evaluateFunctionDirection(document:PartDocument,documentVe
   if(!current())return null;
   const environment=await prepareDocumentMathEnvironment(found.search.document,{identity,client,signal,isCurrent:current,geometry});
   if(!current())return null;
-  if (environment.coefficientProblem !== null) throw new Error(environment.coefficientProblem);
+  if (environment.coefficientProblem !== null) throw new FunctionGeometryInputError(environment.coefficientProblem);
   let revision=0;
   const scalar=async(input:FunctionScalarDraft):Promise<ExpressionValue|null>=>{
     const completion=await client.evaluate({identity:{...identity,inputRevision:++revision},source:input.source,
       notation:input.accepted?.mathDefinition?.inputNotation??'text',angleUnit:input.angleUnit,coefficients:environment.coefficients,
       ...(input.accepted?.mathDefinition?{definition:input.accepted.mathDefinition}:{})},5_000,signal);
     if(!current()||completion.status==='cancelled')return null;
-    if(completion.status!=='result')throw new Error(t('math.workerFailed'));
-    const value=readFunctionFormScalar(completion.result, 'direction');if(!value.ok)throw new Error(value.message);return value.value;
+    if(completion.status!=='result')throw new FunctionGeometryInputError(t('math.workerFailed'));
+    const value=readFunctionFormScalar(completion.result, 'direction');if(!value.ok)throw new FunctionGeometryInputError(value.message);return value.value;
   };
   for(const offset of [point.at.dx,point.at.dy,point.at.dz]){
     const value=await scalar({source:offset.source,angleUnit:offset.mathDefinition?.angleUnit??'degree',accepted:offset});
-    if(value===null)return null;if(value.value!==0)throw new Error(t('functionDirection.offsetPoint'));
+    if(value===null)return null;if(value.value!==0)throw new FunctionGeometryInputError(t('functionDirection.offsetPoint'));
   }
   const value=await scalar(length);if(value===null)return null;
-  if(value.value<=0)throw new Error(t('functionDirection.positiveLength'));
+  if(value.value<=0)throw new FunctionGeometryInputError(t('functionDirection.positiveLength'));
   const direction={kind,length:value.value,reverse};
   const request=decodePointContinuationRequest({identity:{...identity,inputRevision:++revision},previous:reference.choice.input,
     current:savePointCalculationInput(found.search.request),anchor:reference.choice.location,direction});
   const completion=await continuations.evaluate(request,5_000,signal);
   if(!current()||completion.status==='cancelled')return null;
-  if(completion.status!=='result')throw new Error(completion.status==='deadline'?t('functionPoint.deadline'):t('math.workerFailed'));
+  if(completion.status!=='result')throw new FunctionGeometryInputError(completion.status==='deadline'?t('functionPoint.deadline'):t('math.workerFailed'));
   // A stop by the time limit is not a wrong range or accuracy: calculating again may finish.
-  if(completion.result.status!=='ready')throw new Error(completion.result.status==='invalid'?completion.result.message
+  if(completion.result.status!=='ready')throw new FunctionGeometryInputError(completion.result.status==='invalid'?(completion.result.diagnostic === undefined
+    ? completion.result.message : failureMessage(completion.result.diagnostic))
     :completion.result.status==='stopped'&&completion.result.reason==='deadline'?t('functionPoint.deadline'):t('functionPoint.incomplete'));
-  const endpoint=completion.result.endpoint;if(!endpoint)throw new Error(t('functionDirection.unresolved'));
-  const prepared=environment.prepared,owner=prepared.sketches.find(item=>item.id===sketch.id);if(!owner)throw new Error(t('functionDirection.choosePoint'));
+  const endpoint=completion.result.endpoint;if(!endpoint)throw new FunctionGeometryInputError(t('functionDirection.unresolved'));
+  const prepared=environment.prepared,owner=prepared.sketches.find(item=>item.id===sketch.id);if(!owner)throw new FunctionGeometryInputError(t('functionDirection.choosePoint'));
   const previous=lineId===undefined?undefined:owner.features.find(item=>item.id===lineId);
   if(lineId!==undefined&&(previous?.kind!=='line'||previous.to.mode!=='relative'||previous.to.base.kind!=='functionPoint'
-    ||previous.to.base.direction?.sourcePointId!==pointId))throw new Error(t('functionDirection.changedLine'));
+    ||previous.to.base.direction?.sourcePointId!==pointId))throw new FunctionGeometryInputError(t('functionDirection.changedLine'));
   const base:FunctionPointReference={...reference,direction:{kind,length:value,reverse,sourcePointId:pointId}};
   const line:SketchLineFeature={...(previous?.kind==='line'?previous:{}),id:previous?.id??nextFeatureId(owner,'line'),name:previous?.name??nextFeatureName(owner,'line'),kind:'line',planeId:FREE_WORK_PLANE_ID,construction:previous?.kind==='line'?previous.construction:false,
     from:{mode:'relative',base:{kind:'point',pointId},dx:number(0),dy:number(0),dz:number(0)},

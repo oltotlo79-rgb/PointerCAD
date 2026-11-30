@@ -61,7 +61,7 @@ export function evaluateExactMathResult(raw: unknown, source: MathNode, context:
         // Approximate equality is insufficient to decide an original domain obligation.
         const truth = exactMathBoolean(prepared.expression);
         if (truth === null) return missing();
-        if (!truth) return { status: 'invalid', reason: 'domain', detail: '元の式に必要な成立条件を満たしていません。' };
+        if (!truth) return { status: 'invalid', reason: 'domain', detail: '元の式に必要な成立条件を満たしていません。', diagnostic: { key: 'math.error.requiredConditions', parameters: {} } };
       }
       // An indefinite integral's answer is the function F+C (MC-20): kept as its lambda, never evaluated as a number.
       if (result.reportedKind === 'antiderivative') return { status: 'value', kind: 'function', expression: result.expression };

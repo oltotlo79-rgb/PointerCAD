@@ -1,12 +1,13 @@
 /** Classify actual topology, including compounds containing both solids and open faces. */
 import type { OpenCascadeInstance, TopoDS_Shape } from 'opencascade.js/dist/opencascade.full.js';
 import { createAllocations } from './allocations.js';
+import { taggedSolidGeometryError } from './solidGeometryFailure.js';
 
 export type CadBodyKind = 'solid' | 'shell' | 'mixed';
 export const OPEN_FACES_NOT_SUPPORTED = '閉じていない面を含む形には使えません。ソリッドを選び直してください。';
 export function shapeBodyKind(oc: OpenCascadeInstance, shape: TopoDS_Shape): CadBodyKind {
   // ShapeType dereferences a null native TShape; guard before entering that OCCT call.
-  if (shape.IsNull()) throw new Error('形状が空のため、ソリッドか面かを判定できません。');
+  if (shape.IsNull()) throw taggedSolidGeometryError('geometry-internal', '形状が空のため、ソリッドか面かを判定できません。');
   const kind = shape.ShapeType(), types = oc.TopAbs_ShapeEnum;
   if (kind === types.TopAbs_SOLID || kind === types.TopAbs_COMPSOLID) return 'solid';
   if (kind !== types.TopAbs_COMPOUND) return 'shell';

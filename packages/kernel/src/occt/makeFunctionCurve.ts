@@ -20,6 +20,8 @@ const SPLINE_POLE_LIMIT = 200_000;
 export type FunctionCurveGeometryResult = FunctionClipResult | { readonly status: 'cancelled' };
 function array(value: unknown): value is readonly unknown[] { return Array.isArray(value); }
 
+const BEZIER_BOUNDS_MESSAGE = '関数曲線の制御点がXYZ範囲に収まりません。';
+
 function checkedBezier(spec: FunctionCurveGeometrySpec): readonly Vec3Tuple[] | undefined {
   if (spec.bezier === undefined) return undefined;
   if (!array(spec.bezier) || spec.bezier.length !== 4 || spec.components.length !== 0) throw new Error('関数曲線の制御点の指定が不正です。');
@@ -27,22 +29,26 @@ function checkedBezier(spec: FunctionCurveGeometrySpec): readonly Vec3Tuple[] | 
     if (!array(point) || point.length !== 3) throw new Error('関数曲線の制御点にXYZを指定してください。');
     for (let axis = 0; axis < 3; axis++) {
       const coordinate: unknown = point[axis];
-      if (typeof coordinate !== 'number' || !Number.isFinite(coordinate)
-        || coordinate < spec.bounds.minimum[axis] || coordinate > spec.bounds.maximum[axis]) throw new Error('関数曲線の制御点がXYZ範囲に収まりません。');
+      if (typeof coordinate !== 'number' || !Number.isFinite(coordinate)) throw new Error(BEZIER_BOUNDS_MESSAGE);
+      if (coordinate < spec.bounds.minimum[axis] || coordinate > spec.bounds.maximum[axis]) {
+        throw new FunctionCurveInputFailure('bounds', BEZIER_BOUNDS_MESSAGE);
+      }
     }
   }
-  if (spec.bezier[0].every((coordinate, axis) => coordinate === spec.bezier?.[3][axis])) throw new Error('関数曲線の始点と終点が一致しています。');
+  if (spec.bezier[0].every((coordinate, axis) => coordinate === spec.bezier?.[3][axis])) throw new FunctionCurveInputFailure('coincidentEnds', '関数曲線の始点と終点が一致しています。');
   return spec.bezier;
 }
 
 /** Before allocating any WASM object. A large sample buffer cannot bypass the Worker's point budget. */
 function checkedComponents(spec: FunctionCurveGeometrySpec): { readonly components: readonly (readonly Vec3Tuple[])[]; readonly sources: readonly number[] } {
   validateFunctionClipBox(spec.bounds);
-  if (!array(spec.components) || spec.components.length > 4096) throw new Error('関数曲線の成分数が上限を超えています。');
+  if (!array(spec.components)) throw new Error('関数曲線の成分数が上限を超えています。');
+  if (spec.components.length > 4096) throw new FunctionCurveInputFailure('componentLimit', '関数曲線の成分数が上限を超えています。');
   let count = 0;
   const components: Vec3Tuple[][] = [], sources: number[] = [];
   for (const [source, input] of spec.components.entries()) {
-    if (!array(input) || input.length < 2 || (count += input.length) > 200_000) throw new Error('関数曲線の点数を確認してください。');
+    if (!array(input) || input.length < 2) throw new Error('関数曲線の点数を確認してください。');
+    if ((count += input.length) > 200_000) throw new FunctionCurveInputFailure('sampleLimit', '関数曲線の点数を確認してください。');
     const points: Vec3Tuple[] = [];
     for (const entry of input) {
       if (!array(entry) || entry.length !== 3) throw new Error('関数曲線の各点にXYZを指定してください。');
@@ -73,7 +79,7 @@ function checkedSplines(spec: FunctionCurveGeometrySpec): (FunctionCurveSplineSp
     const component: unknown = spec.components[index];
     if (!array(component)) throw new Error('関数曲線の点数を確認してください。');
     const spline = checkedFunctionCurveSpline(value, component);
-    if ((poles += spline.poles.length) > SPLINE_POLE_LIMIT) throw new Error('関数曲線の制御点数が上限を超えています。');
+    if ((poles += spline.poles.length) > SPLINE_POLE_LIMIT) throw new FunctionCurveInputFailure('poleLimit', '関数曲線の制御点数が上限を超えています。');
     return separatedKnots(spline.knots) ? spline : null;
   });
 }
@@ -82,6 +88,14 @@ function checkedSplines(spec: FunctionCurveGeometrySpec): (FunctionCurveSplineSp
  * Certified smooth components become native C1 cubic B-splines; otherwise degree-one B-splines preserve the
  * certified chords. Both are O(n), without an O(n³) global interpolator.
  */
+export type FunctionCurveInputDiagnostic = 'bounds' | 'coincidentEnds' | 'componentLimit' | 'poleLimit' | 'sampleLimit';
+
+export class FunctionCurveInputFailure extends Error {
+  constructor(readonly code: FunctionCurveInputDiagnostic, message: string) {
+    super(message);
+  }
+}
+
 export function makeFunctionCurve(oc: OpenCascadeInstance, spec: FunctionCurveGeometrySpec,
   isCancelled: () => boolean = () => false): FunctionCurveGeometryResult {
   if (isCancelled()) return { status: 'cancelled' };

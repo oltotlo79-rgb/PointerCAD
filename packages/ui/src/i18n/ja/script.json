@@ -121,5 +121,7 @@
   "script.control.editTool": "この登録した自動作図を下書きへ読み込み、編集します。",
   "script.control.deleteTool": "この自動作図を登録一覧から削除します。直前に削除した自動作図は復元できます。",
   "script.control.restoreTool": "直前に削除した、登録した自動作図を戻します。",
-  "script.control.help": "選んだ自動作図・API・登録の説明を開きます。"
+  "script.control.help": "選んだ自動作図・API・登録の説明を開きます。",
+  "script.saveRefused.invalidData": "処理の名前・設定・内容を確認してください。",
+  "script.saveRefused.byteLimit": "処理ファイルの大きさが上限を超えています。"
 }

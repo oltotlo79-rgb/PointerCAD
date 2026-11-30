@@ -1,3 +1,4 @@
+import type { PointWorkInvalid as SamplingWorkInvalid } from './pointWorkFailure.js';
 import type { FunctionPoint } from './functionGeometryBounds.js';
 import type { MathRequestIdentity } from './mathWorkRequest.js';
 import { IMPLICIT_STOP_REASONS } from './functionImplicitProtocol.js';
@@ -10,7 +11,7 @@ export type FunctionImplicitCurveWorkResult = {
 } | {readonly status:'empty';readonly stats:FunctionImplicitCurveStats}
   | {readonly status:'degenerate';readonly stats:FunctionImplicitCurveStats}
   | {readonly status:'stopped';readonly reason:typeof IMPLICIT_CURVE_STOP_REASONS[number];readonly stats:FunctionImplicitCurveStats}
-  | {readonly status:'invalid';readonly message:string};
+  | SamplingWorkInvalid;
 export interface FunctionImplicitCurveWorkReply {
   readonly kind:'function-implicit-curve-result';readonly serial:number;readonly identity:MathRequestIdentity;readonly result:FunctionImplicitCurveWorkResult;
 }

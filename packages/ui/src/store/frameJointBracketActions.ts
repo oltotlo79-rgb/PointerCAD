@@ -21,7 +21,7 @@ import { beginDocumentRequest } from './documentRequestCore.js';
 type SetState = (patch: Partial<AppState>) => void;
 
 /** 遅れて読む族(板 2 つ・溝用のナット・六角穴付きボルト)。 */
-const FAMILY_IDS = ['t-slot-angle-bracket', 't-slot-flat-plate', 't-slot-nut', 'socket-head-cap-screw'];
+const FAMILY_IDS = ['t-slot-angle-bracket', 't-slot-flat-plate', 't-slot-block-bracket', 't-slot-nut', 'socket-head-cap-screw'];
 
 export interface FrameJointBracketSlice {
   readonly assemblyJointBracketDraft: FrameJointBracketDraft | null;
@@ -58,9 +58,10 @@ function previewFor(state: AppState, draft: FrameJointBracketDraft): FrameJointB
 async function loadData(): Promise<FrameJointBracketData | null> {
   const [, records, nutRecords] = await Promise.all([PRODUCT_CATALOG_REGISTRY.ensure(FAMILY_IDS), loadJointBracketRecords(), loadSlotNutRecords()]);
   const angle = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-angle-bracket'), plate = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-flat-plate');
+  const block = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-block-bracket');
   const nutFamily = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-nut');
-  return angle === undefined || plate === undefined || nutFamily === undefined ? null
-    : { records, nutFamily, nutRecords, families: { angle, plate } };
+  return angle === undefined || plate === undefined || block === undefined || nutFamily === undefined ? null
+    : { records, nutFamily, nutRecords, families: { angle, plate, block } };
 }
 
 /** 始められる時か(組立があり、置く・合わせる・動かす・計算の途中でない)。 */

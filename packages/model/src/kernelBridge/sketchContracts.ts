@@ -13,7 +13,7 @@ import type {
 import type {
   Vec3,
 } from '../sketch/vec3.js';
-import type { SketchTessellationFailure, KernelStepFailureCode } from '@pointercad/kernel';
+import type { SketchTessellationFailure, SketchProjectionOutcome, KernelStepFailureCode } from '@pointercad/kernel';
 import type { WorkerBrokenCode } from './bridgeContracts.js';
 
 
@@ -117,6 +117,7 @@ export interface SketchProjectionEntry {
 export interface SketchProjectionFailure {
   readonly featureId: string;
   readonly message: string;
+  readonly reason?: SketchProjectionOutcome['failures'][number]['reason'];
   /** 加工のもとの面・辺が見つからない時の符号(kernel の SketchProjectionFailure の code。0b-1)。 */
   readonly code?: KernelStepFailureCode | WorkerBrokenCode;
 }

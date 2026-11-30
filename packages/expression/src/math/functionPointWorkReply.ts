@@ -1,3 +1,4 @@
+import { decodePointWorkInvalid } from './pointWorkFailure.js';
 /** Malformed, stale or out-of-domain Worker values never become point coordinates. */
 import {MathInputProblem} from './mathInputContract.js';
 import {decodeMathRequestIdentity} from './mathWorkRequest.js';
@@ -32,10 +33,8 @@ export function decodeFunctionPointCandidate(value:unknown,request:FunctionPoint
 }
 function result(value:unknown,request:FunctionPointWorkRequest):FunctionPointWorkResult {
   if(value===null || typeof value!=='object' || !('status' in value)) return invalid();
-  if(value.status==='invalid'){
-    const raw=functionWorkRecord(value,['status','message']);
-    if(typeof raw.message!=='string' || raw.message.length<1 || raw.message.length>2048) return invalid();
-    return Object.freeze({status:'invalid',message:raw.message});
+  if(value.status==='invalid') {
+    return decodePointWorkInvalid(value, invalid);
   }
   if(value.status==='stopped'){
     const raw=functionWorkRecord(value,['status','reason']);

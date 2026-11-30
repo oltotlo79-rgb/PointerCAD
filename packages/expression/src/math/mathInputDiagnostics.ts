@@ -3,6 +3,12 @@ import { isRecord } from './mathRecord.js';
 /** The Worker can send only a known key with its declared argument names. */
 const DIAGNOSTIC_FIELDS = {
   'assembly.error.internal': [],
+  'math.error.backend.coordinateRange': [],
+  'math.error.backend.finiteResult': [],
+  'math.error.backend.rectangularArray': [],
+  'math.error.declarationValueKind': ['label'],
+  'math.error.nonFiniteIntegral': [],
+  'math.error.requiredConditions': [],
   'math.input.functionIndefiniteIntegral': [],
   'math.input.functionPlusMinus': [],
   'math.input.argumentLimit': ['limit'],
@@ -78,6 +84,8 @@ const DIAGNOSTIC_FIELDS = {
   'math.input.systemArguments': ['position', 'name'],
   'math.input.tokenLimit': ['limit'],
   'math.input.transformArguments': ['position', 'name'],
+  'math.input.functionDirectionNotUnique': [],
+  'math.input.functionDirectionEndpointUnconfirmed': [],
   'math.input.unclosedCoefficientQuote': ['position'],
   'math.input.unexpectedOperand': ['position', 'value'],
   'math.input.unknownCoefficient': ['name'],

@@ -368,6 +368,15 @@
   "angled-caps": [
     {"key": "s10-angled45-30", "cells": {"slot": "10", "base mm": "45", "slope edge mm": "45", "plate mm": "3", "angle deg": "30", "material": "PA", "mass g": "7.5", "PDF page": "243"}},
     {"key": "s10-angled45-45", "cells": {"slot": "10", "base mm": "45", "slope edge mm": "45", "plate mm": "3", "angle deg": "45", "material": "PA", "mass g": "7.5", "PDF page": "243"}},
-    {"key": "s10-angled45-60", "cells": {"slot": "10", "base mm": "45", "slope edge mm": "45", "plate mm": "3", "angle deg": "60", "material": "PA", "mass g": "7.5", "PDF page": "243"}}
+    {"key": "s10-angled45-60", "cells": {"slot": "10", "base mm": "45", "slope edge mm": "45", "plate mm": "3", "angle deg": "60", "material": "PA", "mass g": "7.5", "PDF page": "243"}},
+    {"key": "s6-angled20-30", "cells": {"slot": "6", "base mm": "20", "slope edge mm": "20", "plate mm": "3", "angle deg": "30", "material": "PA", "mass g": "1.5", "PDF page": "73"}},
+    {"key": "s6-angled20-45", "cells": {"slot": "6", "base mm": "20", "slope edge mm": "20", "plate mm": "3", "angle deg": "45", "material": "PA", "mass g": "1.5", "PDF page": "73"}},
+    {"key": "s6-angled20-60", "cells": {"slot": "6", "base mm": "20", "slope edge mm": "20", "plate mm": "3", "angle deg": "60", "material": "PA", "mass g": "1.5", "PDF page": "73"}},
+    {"key": "s8-angled30-30", "cells": {"slot": "8", "base mm": "30", "slope edge mm": "30", "plate mm": "3", "angle deg": "30", "material": "PA", "mass g": "3.2", "PDF page": "149"}},
+    {"key": "s8-angled30-45", "cells": {"slot": "8", "base mm": "30", "slope edge mm": "30", "plate mm": "3", "angle deg": "45", "material": "PA", "mass g": "3.2", "PDF page": "149"}},
+    {"key": "s8-angled30-60", "cells": {"slot": "8", "base mm": "30", "slope edge mm": "30", "plate mm": "3", "angle deg": "60", "material": "PA", "mass g": "3.2", "PDF page": "149"}},
+    {"key": "s10-angled40-30", "cells": {"slot": "10", "base mm": "40", "slope edge mm": "40", "plate mm": "3", "angle deg": "30", "material": "PA", "mass g": "5.8", "PDF page": "243"}},
+    {"key": "s10-angled40-45", "cells": {"slot": "10", "base mm": "40", "slope edge mm": "40", "plate mm": "3", "angle deg": "45", "material": "PA", "mass g": "5.8", "PDF page": "243"}},
+    {"key": "s10-angled40-60", "cells": {"slot": "10", "base mm": "40", "slope edge mm": "40", "plate mm": "3", "angle deg": "60", "material": "PA", "mass g": "5.8", "PDF page": "243"}}
   ]
 }

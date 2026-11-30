@@ -8,6 +8,12 @@
   "functionPlot.failure.surfacePrecision": "指定した精度で面を計算しきれませんでした。範囲や精度を見直してください。",
   "functionPlot.failure.implicitCurvePrecision": "指定した範囲・精度で等式の曲線を計算しきれませんでした。",
   "functionPlot.failure.implicitSurfacePrecision": "指定した範囲・精度で等式の面を計算しきれませんでした。XYZの範囲を狭めるか、精度を見直してください。",
+  "functionPlot.failure.nativeCurveBounds": "関数曲線の制御点がXYZ範囲に収まりません。",
+  "functionPlot.failure.nativeCurveCoincidentEnds": "関数曲線の始点と終点が一致しています。",
+  "functionPlot.failure.nativeCurveComponentLimit": "関数曲線の成分数が上限を超えています。",
+  "functionPlot.failure.nativeCurvePoleLimit": "関数曲線の制御点数が上限を超えています。",
+  "functionPlot.failure.nativeCurvePointLimit": "切断後の関数曲線の点数が上限を超えています。範囲または精度を見直してください。",
+  "functionPlot.failure.nativeCurveKnotLimit": "関数曲線の節点数が上限を超えています。",
   "functionPlot.failure.curveDegenerate": "指定範囲の関数は長さのある曲線になりません。",
   "functionPlot.failure.surfaceDegenerate": "指定範囲の関数が面として定まりません。式や範囲を見直してください。",
   "functionPlot.failure.implicitCurveDegenerate": "指定範囲の等式は長さのある曲線として定まりません。",
@@ -19,5 +25,12 @@
   "functionPlot.failure.implicitCurveUnavailable": "等式の曲線の計算部を準備できません。再計算してください。",
   "functionPlot.failure.implicitSurfaceUnavailable": "等式の面の計算部を準備できません。再計算してから作図してください。",
   "functionPlot.failure.coefficientRecompute": "係数の原式を再計算できません: {label}",
-  "functionPlot.failure.coefficientMissing": "係数の原式を確認できません: {label}"
+  "functionPlot.failure.coefficientMissing": "係数の原式を確認できません: {label}",
+  "functionPlot.range.fieldIssue": "{field}: {reason}",
+  "functionPlot.range.positiveTolerance": "精度は0より大きい長さで指定してください。",
+  "functionPlot.range.parameterOrder": "媒介変数の範囲は有限の最小値 < 最大値にしてください。",
+  "functionPlot.range.boundsOrder": "描画範囲は各軸とも有限の最小値 < 最大値にしてください。",
+  "functionPlot.range.finiteReal": "有限な実数を入力してください。",
+  "functionPlot.range.sourceUnavailable": "描画範囲の原式を再計算できません。",
+  "functionPlot.failure.nativeCurveSampleLimit": "関数曲線の点数を確認してください。"
 }

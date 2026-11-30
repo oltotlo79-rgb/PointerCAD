@@ -44,9 +44,9 @@ describe('付属の組: フレームの端のキャップ', () => {
   });
 
   it.each([
-    ['s10-50x100-light-h8.5', 's10-50x100-light', 's10-100x50-m10'],
-    ['s10-100x100-light-h8.5', 's10-100x100-light', 's10-100x100-m10'],
-  ])('端面M10用を専用の支持材%sだけに提示する', (matched, ordinary, cap) => {
+    ['s10-50x100-light-h8.5', 's10-50x100-light', 's10-100x50-m10', 's10-100x50'],
+    ['s10-100x100-light-h8.5', 's10-100x100-light', 's10-100x100-m10', 's10-100x100'],
+  ])('端面M10用を専用の支持材%sだけに提示する', (matched, ordinary, cap, plainCap) => {
     const keys = (frame: string): readonly string[] => {
       const { document, id } = placed('t-slot-frame-s10', frame, '1000');
       const options = accessoryCandidates(document, id, 'frame-end-caps', registry);
@@ -54,8 +54,8 @@ describe('付属の組: フレームの端のキャップ', () => {
       return options.value.map((item) => item.itemKey);
     };
     expect(registry.loaded('t-slot-frame-s10')?.rows.map((row) => row.key)).toEqual(expect.arrayContaining([matched, ordinary]));
-    expect(keys(matched)).toContain(cap);
-    expect(keys(ordinary)).not.toContain(cap);
+    expect(keys(matched)).toEqual([plainCap, cap]);
+    expect(keys(ordinary)).toEqual([plainCap]);
   });
 
   it.each(['s10-90x90', 's10-90x90-htype', 's10-90x90-light'])(
@@ -67,6 +67,27 @@ describe('付属の組: フレームの端のキャップ', () => {
       const keys = result.value.map(({ itemKey }) => itemKey);
       expect(keys).toContain('s10-90x90');
       expect(keys).not.toContain('s10-90x90-m12');
+    },
+  );
+
+  it('restricts the 60 mm cap to the individually documented host s10-60x60', () => {
+    const { document, id } = placed('t-slot-frame-s10', 's10-60x60', '1000');
+    const result = accessoryCandidates(document, id, 'frame-end-caps', registry);
+    expect(result.ok && result.value.map(({ itemKey }) => itemKey)).toEqual(['s10-60x60']);
+  });
+
+  it('restricts the 17.4 g 80 mm cap to its documented host s10-80x80, which also takes the 22.1 g cap by outline and groove width', () => {
+    const { document, id } = placed('t-slot-frame-s10', 's10-80x80', '1000');
+    const result = accessoryCandidates(document, id, 'frame-end-caps', registry);
+    expect(result.ok && result.value.map(({ itemKey }) => itemKey)).toEqual(['s10-80x80-17.4g', 's10-80x80-22.1g']);
+  });
+
+  it.each(['s10-80x80-htype', 's10-80x80-blr-light', 's10-80x80-bl-light'])(
+    'offers only the 22.1 g 80 mm cap to %s by outline and groove width (the 17.4 g cap has its own documented host)',
+    (item) => {
+      const { document, id } = placed('t-slot-frame-s10', item, '1000');
+      const result = accessoryCandidates(document, id, 'frame-end-caps', registry);
+      expect(result.ok && result.value.map(({ itemKey }) => itemKey)).toEqual(['s10-80x80-22.1g']);
     },
   );
 

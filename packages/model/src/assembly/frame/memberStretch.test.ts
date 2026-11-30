@@ -144,6 +144,9 @@ describe('伸縮', () => {
     const across = new Map([...boxes, [bracket, { min: [400, -50, -50], max: [600, 50, 50] }]]);
     expect(planMemberStretch(document, { direction: '+x', plane: 500, amount: 50 }, across))
       .toMatchObject({ ok: false, reason: 'straddling', componentIds: [bracket] });
+    const kitWithStationaryBracket = new Map([...boxes, [bracket, { min: [200, -50, -50], max: [240, 50, 50] }]]);
+    expect(planMemberStretch(document, { direction: '+x', plane: 250, amount: 100 }, kitWithStationaryBracket))
+      .toEqual({ ok: false, reason: 'referenced', componentIds: [], count: 1 });
     const target = (componentId: string): MateTarget => ({ kind: 'origin', componentId, element: 'xy' });
     const mated: AssemblyDocument = { ...document, mates: [
       { id: 'mate-1', name: 'mate-1', kind: 'coincident', a: target('m1'), b: target('m0'), flipped: false, suppressed: false }] };

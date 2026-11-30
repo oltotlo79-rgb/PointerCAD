@@ -1161,7 +1161,7 @@ export type {
 } from './assembly/resolveAssembly.js';
 /** 画面に出す失敗の文の鍵と差し込む値(文は ui の文言の表が持つ。D4)。 */
 export type { FailureText } from './failureText.js';
-export { plainText, plainTextValue } from './failureText.js';
+export { FailureTextError, plainText, plainTextValue } from './failureText.js';
 export {
   assemblyVariables, assemblyExpressionContext, MISSING_PART_MESSAGE,
   MAX_SUB_ASSEMBLY_DEPTH, partKeyOf, resolveAssembly,
@@ -1229,7 +1229,7 @@ export { CATALOG_ITEM_REJECTION_CODES } from './assembly/catalog/rejection.js';
 export { CatalogDefinitionError, PRODUCT_CATALOG_REGISTRY } from './assembly/catalog/registry.js';
 export type { CatalogRegistry } from './assembly/catalog/registry.js';
 /** 読み込んだ族と行から、置く族の部品の保存の形を作る(ui の選ぶ画面が使う。版の書き忘れを起こさない)。 */
-export { createCatalogItemSource } from './assembly/catalog/source.js';
+export { catalogItemRejection, createCatalogItemSource } from './assembly/catalog/source.js';
 /** フレームの一括配置(J-01): 線の列から、長さを持つ部材 1 本ごとの長さと配置を出す(ui の店の動作が使う)。 */
 export { planFrameMembers } from './assembly/frame/frameMembers.js';
 /** 芯・内側・外側の寸法(配置の補助 P-B): 閉じた形の角の点を、部材の断面に合わせて芯の点へ換える(ui の一括配置の窓が使う)。 */
@@ -1447,7 +1447,7 @@ export type { FeatureFolder, FeatureFolderMember, FeatureFolderProblem } from '.
 export { compareDocuments, DocumentComparisonLimit, type DocumentRelationship, type DocumentDefinitionComparison, type DocumentDefinitionChange } from './diff/compareDocuments.js';
 export { compareAssemblyDocuments, compareDrawingDocuments, type AssemblyLibraryDigest } from './diff/compareAssemblyDrawing.js';
 export type { DefinitionDifference } from './diff/definitionValues.js';
-export { readUnresolvedMathProblems, setUnresolvedMathProblem, removeUnresolvedMathProblem,
+export { UnresolvedMathProblemInputError, readUnresolvedMathProblems, setUnresolvedMathProblem, removeUnresolvedMathProblem,
   UNRESOLVED_MATH_PROBLEM_LIMIT, type UnresolvedMathProblem } from './part/unresolvedMathProblems.js';
 export type {
   SubShapeOrigin,

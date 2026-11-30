@@ -168,7 +168,25 @@ export const MOVABLE_PART_BOX_FAMILY: CatalogFamily = boxFamily('movable-part-bo
   MOVABLE_PART_BOX_RECORDS);
 
 /** 資料 2 のアクセサリ(溝の補助具・部品入れ・ケーブルの留め具など。外形を包む箱。統括の指示 2026-11-18 21:45)。 */
-export const ACCESSORY_BOX_FAMILY: CatalogFamily = boxFamily('accessory-box', 'catalog.frame.kind.accessoryBox', 'accessoryBox', ACCESSORY_BOX_RECORDS);
+// 図面の取付け穴。箱の形や付属ねじの呼びには使わない。
+const ACCESSORY_BOX_HOLES = new Map<string, Readonly<Record<string, number>>>([
+  ['folding-plate-240x27x40-resin-fe', { holeDiameter: 6.2, holeCount: 12 }],
+  ['folding-plate-240x32x40-resin-fe', { holeDiameter: 6.2, holeCount: 12 }],
+  ['folding-plate-240x38x40-resin-fe', { holeDiameter: 6.2, holeCount: 12 }],
+  ['single-saddle-49.5x20x32.5-al', { holeDiameter: 4.5 }],
+  ['double-saddle-65x20x31.5-al', { holeDiameter: 4.5, holeCount: 2, holePitch: 50 }],
+  ['double-saddle-55x15x22.2-al', { holeDiameter: 4.5, holeCount: 2, holePitch: 40 }],
+]);
+const accessoryBox = boxFamily('accessory-box', 'catalog.frame.kind.accessoryBox', 'accessoryBox', ACCESSORY_BOX_RECORDS);
+
+export const ACCESSORY_BOX_FAMILY: CatalogFamily = {
+  ...accessoryBox,
+  rows: accessoryBox.rows.map((row) => {
+    const holes = ACCESSORY_BOX_HOLES.get(row.key);
+    return holes === undefined ? row : { ...row, dims: { ...row.dims, ...holes },
+      simplified: [...(row.simplified ?? []), '図面の取付け穴は形に作っていない'] };
+  }),
+};
 
 const frameSection = (row: CatalogItemRow): { readonly width: number; readonly height: number; readonly thickness: number } => ({
   width: row.dims.width ?? NaN, height: row.dims.height ?? NaN, thickness: 1 });

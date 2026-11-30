@@ -41,7 +41,8 @@ export interface RoundNutDimensions {
 
 export interface FrameCapDimensions {
   /** 長方形・L 形・1 つの角が大きな R の形(四角の左上の角を半径 largeRadius の円弧にした板。1 つの角が R のフレームの外周と同じ向き)。 */
-  readonly shape: 'rect' | 'l' | 'r';
+  readonly shape: 'rect' | 'l' | 'r' | 'angled';
+  readonly angleDegrees?: 30 | 45 | 60;
   readonly width: number;
   readonly height: number;
   readonly thickness: number;
@@ -137,6 +138,8 @@ export function roundNutVolume(dims: RoundNutDimensions): number | null {
 
 function capValid(dims: FrameCapDimensions): boolean {
   if (!positive([dims.width, dims.height, dims.thickness])) return false;
+  if (dims.shape === 'angled') return dims.width === 45 && dims.height === 45
+    && (dims.angleDegrees === 30 || dims.angleDegrees === 45 || dims.angleDegrees === 60);
   if (dims.shape === 'l') return positive([dims.armWidth]) && dims.armWidth < dims.width && dims.armWidth < dims.height;
   if (dims.shape === 'r') {
     const radius = dims.largeRadius ?? NaN;
@@ -172,10 +175,30 @@ function roundedRectangle(width: number, height: number, rc: number): readonly S
   ];
 }
 
+/**
+ * Two perpendicular 45 mm edges are rotated around the centre of the 45 mm base square.
+ * The vertical base sides meet the two outer inclined edges. The drawing gives no corner radii or retaining leg geometry.
+ */
+function angledCapVertices(angle: 30 | 45 | 60): readonly SteelProfilePoint[] {
+  const half = 22.5;
+  const radians = angle * Math.PI / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  const upper: SteelProfilePoint = [half * (sine - cosine), half * (sine + cosine)];
+  const right: SteelProfilePoint = [upper[1], -upper[0]];
+  const leftY = upper[1] - (upper[0] + half) * cosine / sine;
+  const rightY = right[1] - (right[0] - half) * cosine / sine;
+  return [[-half, -half], [half, -half], [half, rightY], right, upper, [-half, leftY]];
+}
+
 /** キャップの板の輪と面積。形が成り立たない時は null。 */
 export function frameCapProfile(dims: FrameCapDimensions): (ProfileLoops & { readonly areaMm2: number }) | null {
   if (!capValid(dims)) return null;
   const { width: w, height: h } = dims;
+  if (dims.shape === 'angled' && dims.angleDegrees !== undefined) {
+    const vertices = angledCapVertices(dims.angleDegrees);
+    return { segments: polygonLoop(vertices), holes: [], areaMm2: polygonArea(vertices) };
+  }
   if (dims.shape === 'l') {
     const a = dims.armWidth;
     const segments = polygonLoop([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, -h / 2 + a], [-w / 2 + a, -h / 2 + a], [-w / 2 + a, h / 2],

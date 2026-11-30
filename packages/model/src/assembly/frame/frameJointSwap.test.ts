@@ -16,7 +16,7 @@ import { removeComponent } from '../assemblyEdit.js';
 import { createAssemblyDocument } from '../createAssemblyDocument.js';
 import { frameSlotCandidates } from '../fastening/frameSlotRequest.js';
 import type { RigidPlacement } from '../placementMath.js';
-import type { AssemblyComponent, AssemblyDocument } from '../types.js';
+import type { AssemblyComponent, AssemblyDocument, Mate } from '../types.js';
 import { planFrameMembers, type FrameLine } from './frameMembers.js';
 import { applyJointBracket, jointBracketChoices, loadJointBracketRecords, type JointBracketInputs, type JointBracketRecords } from './frameJointBrackets.js';
 import { checkFrameJoints, slotFastenerParts } from './frameJointCheck.js';
@@ -103,7 +103,13 @@ describe('結合の入れ替え', () => {
     const other = jointBracketChoices(detached, inputsFor(detached, joint)).find((choice) => choice.result.ok
       && (choice.bracket.key !== currentKey || choice.bracket.orientation !== before.bracket.orientation));
     if (other === undefined) throw new Error('other');
-    const swapped = swapFrameJointBracket(document, recordId, inputsFor(detached, joint), other);
+    const supportMate: Mate = { id: 'mate-1', name: 'support', kind: 'parallel', flipped: false, suppressed: false,
+      a: { kind: 'origin', componentId: 'm0', element: 'y' }, b: { kind: 'origin', componentId: 'm1', element: 'y' } };
+    const supported = { ...document, mates: [supportMate] };
+    const linked = { ...document, mates: [{ ...supportMate, b: { ...supportMate.b, componentId: before.bracket.componentId } }] };
+    expect(swapFrameJointBracket(linked, recordId, inputsFor(detached, joint), other)).toEqual({ ok: false, reason: 'protectedRelations' });
+    expect(linked.mates[0]?.b.componentId).toBe(before.bracket.componentId);
+    const swapped = swapFrameJointBracket(supported, recordId, inputsFor(detached, joint), other);
     if (!swapped.ok) throw new Error(JSON.stringify(swapped));
     expect(swapped.document.frameJoints?.map((record) => record.id)).toEqual([recordId]);
     // 消した部品の id は新しい部品に使い直されるので、id ではなく数で見る(部材 2 本 + 新しい板 1 + 新しいナット・ボルト)。
@@ -112,6 +118,7 @@ describe('結合の入れ替え', () => {
     expect([swapped.record.bracket.componentId, ...swapped.record.fastenerIds].every((id) => ids.has(id))).toBe(true);
     expect([optionsOf(swapped.document, swapped.record.bracket.componentId).item, swapped.record.bracket.orientation])
       .toEqual([other.bracket.key, other.bracket.orientation]);
+    expect(swapped.document.mates).toEqual([supportMate]);
     expect(fastenings(swapped.document)).toEqual(['recorded']);
   });
 

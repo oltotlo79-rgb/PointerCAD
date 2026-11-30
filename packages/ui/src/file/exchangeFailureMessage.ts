@@ -1,5 +1,6 @@
 import { DxfDataError, ThreeMfDataError, ThreeMfExportLimitError,
-  type DxfDataErrorCode, type ThreeMfDataErrorCode } from '@pointercad/io';
+  THREE_MF_EXPORT_BYTE_LIMIT, THREE_MF_EXPORT_TIME_LIMIT_MS, THREE_MF_EXPORT_TRIANGLE_LIMIT,
+  threeMfReadDiagnosticOf, type DxfDataErrorCode, type ThreeMfDataErrorCode, type ThreeMfReadResult } from '@pointercad/io';
 import { DrawingDxfInputError, type ShapeExportOutcome, type ShapeImportOutcome } from '@pointercad/model';
 import { messageText } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
@@ -44,7 +45,7 @@ export class ExchangeExportError extends Error {
   }
 }
 
-export function shapeExportFailureMessage(format: 'step' | 'iges' | 'stl', error: ExchangeExportError): string {
+export function shapeExportFailureMessage(format: 'step' | 'iges' | 'stl' | '3mf' | 'obj' | 'gltf', error: ExchangeExportError): string {
   const diagnostic = error.diagnostic;
   if (diagnostic === undefined) return error.message;
   switch (diagnostic.code) {
@@ -79,10 +80,11 @@ export class ExchangeImportError extends Error {
   }
 }
 
-export function shapeImportFailureMessage(format: 'step' | 'iges' | 'stl', error: ExchangeImportError): string {
+export function shapeImportFailureMessage(format: 'step' | 'iges' | 'stl' | 'obj' | 'gltf', error: ExchangeImportError): string {
   const diagnostic = error.diagnostic;
   if (diagnostic.code === 'internal') {
-    if (format === 'iges' && diagnostic.detail === '' && error.message === '') return t('assembly.error.internal');
+    if ((format === 'iges' || format === 'obj' || format === 'gltf')
+      && diagnostic.detail === '' && error.message === '') return t('assembly.error.internal');
     return unexpectedExchangeFailure(format.toUpperCase(), { message: error.message, detail: diagnostic.detail });
   }
   if (diagnostic.code === 'triangleLimit') {
@@ -97,10 +99,34 @@ export function dxfFailureMessage(error: unknown): string {
   return unexpectedExchangeFailure('DXF', error);
 }
 
+export function threeMfImportFailureMessage(failure: Extract<ThreeMfReadResult, { readonly ok: false }>): string {
+  const diagnostic = threeMfReadDiagnosticOf(failure);
+  switch (diagnostic?.code) {
+    case 'unreadable': return t('exchangeError.import.unreadable');
+    case 'noFace': return t('exchangeError.import.noFace');
+    case 'tooLarge': return t('exchangeError.import.archiveTooLarge');
+    case 'triangleLimit':
+      return messageText({ key: 'exchangeError.import.triangleLimit', parameters: { count: String(diagnostic.count) } });
+    case 'internal': return unexpectedExchangeFailure('3MF', diagnostic.cause);
+    default: return failure.reason;
+  }
+}
+
+function threeMfExportLimitMessage(reason: ThreeMfExportLimitError['reason']): string {
+  switch (reason) {
+    case 'triangles':
+      return messageText({ key: 'exchangeError.threeMf.triangleLimit', parameters: { limit: String(THREE_MF_EXPORT_TRIANGLE_LIMIT / 10_000) } });
+    case 'bytes':
+      return messageText({ key: 'exchangeError.threeMf.memoryLimit', parameters: { mib: String(THREE_MF_EXPORT_BYTE_LIMIT / 1_048_576) } });
+    case 'deadline':
+      return messageText({ key: 'exchangeError.threeMf.deadline', parameters: { seconds: String(THREE_MF_EXPORT_TIME_LIMIT_MS / 1_000) } });
+  }
+}
+
 export function threeMfFailureMessage(error: unknown): string {
   if (error instanceof PcadSaveWorkerError && error.internal) return t('assembly.error.internal');
   const cause = error instanceof PcadSaveWorkerError && error.cause !== undefined ? error.cause : error;
   if (cause instanceof ThreeMfDataError) return t(THREE_MF_KEYS[cause.code]);
-  if (cause instanceof ThreeMfExportLimitError) return cause.message;
+  if (cause instanceof ThreeMfExportLimitError) return threeMfExportLimitMessage(cause.reason);
   return unexpectedExchangeFailure('3MF', error);
 }

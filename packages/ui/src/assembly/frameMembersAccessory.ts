@@ -22,14 +22,17 @@ export interface FrameAccessoryRequest {
 type FramePlan = Extract<FrameMembersResult, { readonly ok: true }>;
 
 export function withFrameAccessories(document: AssemblyDocument, lines: readonly FrameLine[], plan: FramePlan,
-  componentIds: readonly string[], request: FrameAccessoryRequest):
+  componentIds: readonly string[], request: FrameAccessoryRequest, seated?: { readonly startSeated: boolean; readonly endSeated: boolean } | null):
   | { readonly ok: true; readonly document: AssemblyDocument; readonly accessoryIds: readonly string[] }
   | { readonly ok: false; readonly reason: 'accessoryRefused'; readonly detail: AccessoryRefusal; readonly lineIndex: number } {
   const ends = exposedEnds(lines, plan);
   let next = document;
   const accessoryIds: string[] = [];
   for (const [index, member] of plan.members.entries()) {
-    const memberEnds = ends[index] ?? null;
+    const exposed = ends[index] ?? null;
+    const start = (exposed === 'both' || exposed === 'start') && !seated?.startSeated;
+    const end = (exposed === 'both' || exposed === 'end') && !seated?.endSeated;
+    const memberEnds = start && end ? 'both' : start ? 'start' : end ? 'end' : null;
     const componentId = componentIds[index];
     if (memberEnds === null || componentId === undefined) continue;
     const applied = applyAccessorySet(next, componentId, request.setId, { ends: memberEnds, endReference: request.endReference, itemKey: request.itemKey,

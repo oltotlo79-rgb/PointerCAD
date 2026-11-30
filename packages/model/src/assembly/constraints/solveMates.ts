@@ -417,10 +417,11 @@ function rigidEvaluation(
 
 /** 明示された反転の候補。局所基底を選び直さず、対象点の位置を保った半回転を試す。 */
 interface BranchGeometry {
+  readonly kind?: PreparedMateResidual["kind"];
   readonly componentA: string;
   readonly componentB: string;
-  readonly a: { readonly point: Vec3; readonly frame: { readonly t: Vec3 } | null };
-  readonly b: { readonly point: Vec3; readonly frame: { readonly t: Vec3 } | null };
+  readonly a: { readonly point: Vec3; readonly frame: { readonly t: Vec3; readonly s?: Vec3 } | null };
+  readonly b: { readonly point: Vec3; readonly frame: { readonly t: Vec3; readonly s?: Vec3 } | null };
 }
 function branchCandidates(
   placements: ReadonlyMap<string, RigidPlacement>, violations: readonly string[],
@@ -433,19 +434,24 @@ function branchCandidates(
     for (const [componentId, target] of [[mate.componentA, mate.a], [mate.componentB, mate.b]] as const) {
       const placement = placements.get(componentId);
       if (placement === undefined || target.frame === null || variables.columnOf(componentId, 'tx') === null) continue;
-      const axis = rotateVector(placement.rotation, target.frame.t);
-      const omega = scaleVec3(axis, Math.PI);
       const arm = rotateVector(placement.rotation, target.point);
-      const translation = subVec3(arm, rotateVector(exponentialMap(omega), arm));
-      const step = new Array<number>(variables.variables.length).fill(0);
-      for (const [axisName, value] of [
-        ['tx', translation[0]], ['ty', translation[1]], ['tz', translation[2]],
-        ['rx', omega[0]], ['ry', omega[1]], ['rz', omega[2]],
-      ] as const) {
-        const column = variables.columnOf(componentId, axisName);
-        if (column !== null) step[column] = value;
+      // A half-turn that flips one plane can also flip its orthogonal mate.
+      const tangents = mate.kind === 'coincident' && target.frame.s !== undefined
+        ? [target.frame.t, target.frame.s] : [target.frame.t];
+      for (const tangent of tangents) {
+        const axis = rotateVector(placement.rotation, tangent);
+        const omega = scaleVec3(axis, Math.PI);
+        const translation = subVec3(arm, rotateVector(exponentialMap(omega), arm));
+        const step = new Array<number>(variables.variables.length).fill(0);
+        for (const [axisName, value] of [
+          ['tx', translation[0]], ['ty', translation[1]], ['tz', translation[2]],
+          ['rx', omega[0]], ['ry', omega[1]], ['rz', omega[2]],
+        ] as const) {
+          const column = variables.columnOf(componentId, axisName);
+          if (column !== null) step[column] = value;
+        }
+        candidates.push(step);
       }
-      candidates.push(step);
     }
   }
   return candidates;

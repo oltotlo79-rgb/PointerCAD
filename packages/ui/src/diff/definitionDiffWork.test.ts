@@ -34,6 +34,10 @@ describe('比較Workerの失敗返信', () => {
   it('既知の読込理由と追加診断を受理し、生の例外文を拒否する', () => {
     expect(isDefinitionDiffReply({ kind: 'failed',
       failure: { code: 'documentRead', reason: 'invalidField', diagnostic: 'partAttachmentDigestMismatch' } })).toBe(true);
+    expect(isDefinitionDiffReply({ kind: 'failed',
+      failure: { code: 'documentRead', reason: 'invalidField', diagnostic: 'drawingReadDetailScale' } })).toBe(true);
+    expect(isDefinitionDiffReply({ kind: 'failed',
+      failure: { code: 'documentRead', reason: 'invalidField' } })).toBe(true);
     for (const bad of [
       { kind: 'failed', message: 'raw' },
       { kind: 'failed', failure: { code: 'documentRead', reason: 'other' } },

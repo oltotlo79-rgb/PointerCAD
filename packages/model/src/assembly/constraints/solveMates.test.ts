@@ -821,6 +821,58 @@ describe('P7タスク15の検証表', () => {
     expect(result.diagnosis.components[0].remainingDegreesOfFreedom).toBe(2);
     expect(result.converged).toBe(true);
   });
+  it('取付の明示方向で固定ホストの単発半回転を解き、着座と軸回りの自由を保つ', () => {
+    const host: RigidPlacement = { position: [13, -7, 11], rotation: quaternionFromAxisAngle([1, 0, 0], Math.PI) };
+    const oldMount: RigidPlacement = { position: [0, 0, 30], rotation: host.rotation };
+    const hostAxis = rotateVector(host.rotation, [0, 0, 1]);
+    const seat = applyPlacementToPoint(host, [0, 0, 30]);
+    const placements = new Map([['ground', host], ['moving', oldMount]]);
+    const targets = new Map<string, MateResidualTargetPair>([
+      ['axis', { a: axis(oldMount.position, hostAxis), b: axis(host.position, hostAxis) }],
+      ['seat', { a: point(oldMount.position), b: plane(seat, hostAxis) }],
+    ]);
+    const assembly = { ...createAssemblyDocument('取付'), components: [component('ground', true), component('moving')],
+      mates: [{ ...mate('axis', 'concentric'), alignmentSign: -1 as const }, mate('seat')] };
+
+    const result = solveMates(assembly, targets, placements);
+    expect(result.converged).toBe(true);
+    expect(result.branchViolations).toEqual([]);
+    expect(result.diagnosis.components[0].result?.trace.some((step) => step.linearSolver === 'branch' && step.accepted)).toBe(true);
+    expect(diagnoseMates(assembly, result).remainingDegreesOfFreedom).toBe(1);
+    expect(result.placements.get('ground')).toBe(host);
+    const solved = movingPlacement(result);
+    expect(Math.hypot(...solved.position.map((value, index) => value - seat[index]))).toBeLessThan(1e-8);
+    expect(rotateVector(solved.rotation, [0, 0, 1])[2]).toBeCloseTo(1, 12);
+
+    const legacy = solveMates({ ...assembly, mates: [mate('axis', 'concentric'), mate('seat')] }, targets, placements);
+    expect(legacy.converged).toBe(true);
+    expect(rotateVector(movingPlacement(legacy).rotation, [0, 0, 1])[2]).toBeCloseTo(-1, 12);
+  });
+  it('keeps the side-seat direction and signed station after a fixed parent half-turn', () => {
+    const rotation = quaternionFromAxisAngle([0, 1, 0], Math.PI);
+    const host: RigidPlacement = { position: [10, 5, 8], rotation };
+    const child: RigidPlacement = { position: [25, 3, 0], rotation: IDENTITY_PLACEMENT.rotation };
+    const placements = new Map([['ground', host], ['moving', child]]);
+    const targets = new Map<string, MateResidualTargetPair>([
+      ['seat', { a: plane(child.position, [0, 0, 1]), b: plane(host.position, [0, 0, -1]) }],
+      ['end', { a: plane(child.position, [1, 0, 0]), b: plane(host.position, [1, 0, 0]) }],
+    ]);
+    const assembly = { ...createAssemblyDocument('側面取付'), components: [component('ground', true), component('moving')],
+      mates: [
+        { ...mate('seat'), alignmentSign: 1 as const },
+        { ...mate('end'), alignmentSign: -1 as const, value: expressionValueFromNumber(-25) },
+      ] };
+    const result = solveMates(assembly, targets, placements);
+    expect(result.converged).toBe(true);
+    expect(result.branchViolations).toEqual([]);
+    expect(diagnoseMates(assembly, result).remainingDegreesOfFreedom).toBe(1);
+    const solved = movingPlacement(result);
+    expect(solved.position[0]).toBeCloseTo(-15, 9);
+    expect(solved.position[2]).toBeCloseTo(8, 9);
+    expect(rotateVector(solved.rotation, [0, 0, 1])[2]).toBeCloseTo(-1, 9);
+    expect(rotateVector(solved.rotation, [1, 0, 0])[0]).toBeCloseTo(-1, 9);
+  });
+
   it('傾いた円柱も軸方向が一致する', () => {
     const rotation = quaternionFromAxisAngle([1, 0, 0], 0.2);
     const assembly = { ...createAssemblyDocument('穴'), components: [component('ground', true), component('moving')],

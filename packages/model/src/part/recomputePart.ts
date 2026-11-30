@@ -1027,7 +1027,7 @@ async function measureStages(
       return null;
     }
     const outcomes = await evaluateMathGeometry(definitions, { documentId: document.id, generation,
-      resolved: shapes.build.resolved, bodies: shapes.bodies, failedIds: failedIdsOf(shapes.build), bridge,
+      resolved: shapes.build.resolved, bodies: shapes.bodies, failedIds: failedIdsOf(shapes.build), bridge, reportMeasurementDiagnostics: true,
       shouldCancel: () => options.shouldCancel?.() ?? false });
     if (outcomes === null || options.shouldCancel?.()) {
       return null;
@@ -1329,7 +1329,7 @@ async function finishRecompute(
     : [...document.mathGeometry, ...(options.mathGeometry ?? [])];
   const mathGeometry = geometryRequests === undefined ? undefined
     : await evaluateMathGeometry(geometryRequests, { documentId: document.id, generation,
-      resolved, bodies: build.referenceBodies, failedIds: new Set(errors.map(error => error.featureId)), bridge,
+      resolved, bodies: build.referenceBodies, failedIds: new Set(errors.map(error => error.featureId)), bridge, reportMeasurementDiagnostics: true,
       shouldCancel: () => options.shouldCancel?.() ?? false });
   if (mathGeometry === null || options.shouldCancel?.()) return cancelledResult(generation);
   const importedBodies = importedMeshBodies(resolved, capturedMeshes, options, errors);

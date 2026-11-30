@@ -364,5 +364,10 @@
     {"key": "m8-d20-l15-nylon", "cells": {"種類": "アジャスター", "材質": "PA(座)・鋼(SWCH, ねじ)", "質量_g": "11", "皿の径": "20", "皿の厚さ": "6", "ねじの呼び": "M8", "ねじの長さ": "15", "PDF頁": "326"}},
     {"key": "m8-d30-l34-mixed", "cells": {"種類": "アジャスター", "材質": "ステンレス(ねじ)・POM(座)", "質量_g": "26", "皿の径": "30", "皿の厚さ": "18", "ねじの呼び": "M8", "ねじの長さ": "34", "PDF頁": "326"}},
     {"key": "m8-d40-l24-nylon", "cells": {"種類": "アジャスター", "材質": "軟鋼(線材)・PA(底部)", "質量_g": "35", "皿の径": "40", "皿の厚さ": "23", "ねじの呼び": "M8", "ねじの長さ": "24", "PDF頁": "327"}}
+  ],
+  "angled-caps": [
+    {"key": "s10-angled45-30", "cells": {"slot": "10", "base mm": "45", "slope edge mm": "45", "plate mm": "3", "angle deg": "30", "material": "PA", "mass g": "7.5", "PDF page": "243"}},
+    {"key": "s10-angled45-45", "cells": {"slot": "10", "base mm": "45", "slope edge mm": "45", "plate mm": "3", "angle deg": "45", "material": "PA", "mass g": "7.5", "PDF page": "243"}},
+    {"key": "s10-angled45-60", "cells": {"slot": "10", "base mm": "45", "slope edge mm": "45", "plate mm": "3", "angle deg": "60", "material": "PA", "mass g": "7.5", "PDF page": "243"}}
   ]
 }

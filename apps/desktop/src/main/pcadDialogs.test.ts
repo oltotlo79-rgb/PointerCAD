@@ -19,6 +19,7 @@ const memory = vi.hoisted(() => {
   readFileBuffer: null as Buffer | null,
   statCalls: 0,
   readFileCalls: 0,
+  readError: null as Error | null,
   // 区切って読む「開く」: 開いたままのファイルの記述子で読む回数と、閉じた回数。
   handleReadCalls: 0,
   closedForRead: 0,
@@ -94,6 +95,7 @@ vi.mock('node:fs', async (importOriginal) => {
     },
     readFile() {
       memory.readFileCalls += 1;
+      if (memory.readError !== null) return Promise.reject(memory.readError);
       if (memory.readFileBuffer !== null) return Promise.resolve(memory.readFileBuffer);
       const bytes = memory.readBytes;
       if (bytes === null) return Promise.reject(new Error('ENOENT'));
@@ -126,10 +128,11 @@ const destination = resolve('memory-only', 'model.pcad');
 const originalBytes = Uint8Array.of(1, 2, 3), savedBytes = Uint8Array.of(4, 5, 6);
 let serial = 0;
 let sender = Object.assign(new EventEmitter(), { id: serial });
+let senderFrame = {};
 function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   const callback = native.handle.mock.calls.find(([name]) => name === channel)?.[1];
   if (callback === undefined) throw new Error(`IPC未登録: ${channel}`);
-  return Promise.resolve().then((): unknown => Reflect.apply(callback, undefined, [{ sender }, ...args]));
+  return Promise.resolve().then((): unknown => Reflect.apply(callback, undefined, [{ sender, senderFrame }, ...args]));
 }
 /** 案Bの「保存」を画面と同じ順(開始→分けた回→確定)で通す。置換の手順は書き出しと共通の 1 つ。 */
 async function save(): Promise<unknown> {
@@ -142,6 +145,8 @@ function backups() { return [...memory.files].filter(([path]) => path.includes('
 
 afterEach(() => { sender.emit('destroyed'); });
 beforeEach(() => {
+  senderFrame = {};
+  memory.readError = null;
   serial += 1; sender = Object.assign(new EventEmitter(), { id: serial });
   native.handle.mockClear(); registerPcadIpc();
   memory.files.clear(); memory.files.set(destination, originalBytes.slice()); memory.removed.length = 0;
@@ -150,6 +155,27 @@ beforeEach(() => {
   memory.openPath = null; memory.statSize = null; memory.readBytes = null; memory.readFileBuffer = null;
   memory.statCalls = 0; memory.readFileCalls = 0; memory.handleReadCalls = 0; memory.closedForRead = 0;
 });
+
+it.each([['EACCES', 'permission'], ['EIO', 'io'], [undefined, 'internal']] as const)(
+  '同じ実openAny handlerを旧文字列と新しい%sの原因で使い、原因の詳細を返信に載せない',
+  async (code, reason) => {
+    memory.openPath = 'source.stl';
+    memory.statSize = 1;
+    const cause = Object.assign(new Error('private path'), { code });
+    memory.readError = cause;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(invoke('pcad:openAny', ['stl'])).rejects.toThrow('ファイルを読めませんでした');
+      expect(log).not.toHaveBeenCalled();
+      expect(await invoke('pcad:hasTarget', true)).toBe(false);
+      const reply = structuredClone(await invoke('pcad:openAny', ['stl']));
+      expect(reply).toEqual({ kind: 'nativeFileFailure', reason });
+      expect(log).toHaveBeenCalledExactlyOnceWith('PointerCAD native file operation', expect.objectContaining({ cause }));
+    } finally {
+      log.mockRestore();
+    }
+  },
+);
 
 describe('デスクトップ保存の障害時にも元の内容を失わない（レビュー R01）', () => {
   it('同一フォルダー内の置換が成功すれば新しい内容だけが残る', async () => {

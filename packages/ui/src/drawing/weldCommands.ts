@@ -1,5 +1,6 @@
 import type { WeldSymbol } from '@pointercad/drawing';
 import { drawingDimensionContext, putDrawingWeld } from '@pointercad/model';
+import { drawingManufacturingIssueText, resolveManufacturingEdit } from './manufacturingIssueText.js';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 
@@ -15,8 +16,10 @@ export function commitDrawingWeld(candidate: Omit<WeldSymbol, 'id'>, expected?: 
   if (state.drawing === null || state.drawingSourceResolution === null || state.drawingBusy
     || (expected !== undefined && !state.drawingSelectedIds.includes(expected.id)
       && !(state.drawingEditor?.kind === 'annotation' && state.drawingEditor.elementId === expected.id))) return false;
-  const result = putDrawingWeld(state.drawing, candidate, drawingDimensionContext(state.drawingSourceResolution), expected);
-  if (!result.ok) { state.setDrawingMessage(result.issues.map((issue) => issue.message).join('\n')); return false; }
+  const { drawing, drawingSourceResolution } = state;
+  const result = resolveManufacturingEdit(() => putDrawingWeld(drawing, candidate, drawingDimensionContext(drawingSourceResolution), expected), state.setDrawingMessage);
+  if (result === null) return false;
+  if (!result.ok) { state.setDrawingMessage(result.issues.map(drawingManufacturingIssueText).join('\n')); return false; }
   if (result.document !== state.drawing) state.applyDrawing(result.document);
   state.setDrawingTool('select'); state.selectDrawingIds([result.id]); state.setDrawingMessage(null); return true;
 }

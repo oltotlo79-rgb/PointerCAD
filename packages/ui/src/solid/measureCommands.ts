@@ -52,6 +52,7 @@ import {
   measureLocally,
   measureRejectionMessageKey,
   MEASURE_FAILED_MESSAGE_KEY,
+  measurementFailureKey,
   type LocalMeasureResult,
   type MeasurementProvenance,
   type MeasureBody,
@@ -604,6 +605,7 @@ export type MeasureOutcomeView =
       readonly measurement: NamedMeasurementState;
       /** 立体 1 つを測ったときの質量特性。それ以外は null。 */
       readonly massProperties: MassPropertiesResult | null;
+      readonly massPropertiesErrorKey?: MessageKey;
     }
   | { readonly ok: false; readonly reasonKey: MessageKey };
 
@@ -656,13 +658,14 @@ export async function runMeasure(context: MeasureContext): Promise<MeasureOutcom
     local === null
       ? await measureThroughKernel(context, kind, readiness.targets)
       : measurementOf(local, readiness.targets, context.bodies, context.lengthUnit ?? 'mm');
-  if (measurement === null) {
-    return { ok: false, reasonKey: MEASURE_FAILED_MESSAGE_KEY };
+  if (measurement === null || typeof measurement === 'string') {
+    return { ok: false, reasonKey: measurement ?? MEASURE_FAILED_MESSAGE_KEY };
   }
   const massProperties = readiness.kinds.includes('massProperties')
     ? await measureMassProperties(context, readiness.targets)
     : null;
-  return { ok: true, measurement: { ...measurement, targetNames }, massProperties };
+  return { ok: true, measurement: { ...measurement, targetNames },
+    ...(typeof massProperties === 'string' ? { massProperties: null, massPropertiesErrorKey: massProperties } : { massProperties }) };
 }
 
 /**
@@ -693,11 +696,12 @@ async function measureThroughKernel(
   context: MeasureContext,
   kind: MeasureKind,
   targets: readonly MeasureTarget[],
-): Promise<MeasurementState | null> {
+): Promise<MeasurementState | MessageKey | null> {
   if (context.measurer === null) {
     return null;
   }
   const outcome = await askKernel(context, targets, 'distance');
+  if (outcome?.kind === 'failed') return measurementFailureKey(outcome) ?? null;
   if (outcome === null || outcome.kind !== 'distance') {
     return null;
   }
@@ -717,12 +721,13 @@ async function measureThroughKernel(
 async function measureMassProperties(
   context: MeasureContext,
   targets: readonly MeasureTarget[],
-): Promise<MassPropertiesResult | null> {
+): Promise<MassPropertiesResult | MessageKey | null> {
   const first = targets[0];
   if (context.measurer === null || first === undefined) {
     return null;
   }
   const outcome = await askKernel(context, [first], 'massProperties');
+  if (outcome?.kind === 'failed') return measurementFailureKey(outcome) ?? null;
   if (outcome === null || outcome.kind !== 'massProperties') {
     return null;
   }

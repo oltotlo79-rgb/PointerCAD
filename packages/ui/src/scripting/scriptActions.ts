@@ -129,6 +129,7 @@ export async function runScript(file?: ScriptFile): Promise<void> {
     const script = checked.file;
     const result = await executor({ requestId, documentEpoch: `${start.activeDocumentId}:${start.documentVersion}`, document: start.document,
       program: script.program, lengthUnit: start.displaySettings.lengthUnit, seed: script.seed, timeMs: script.timeMs, importedShapes: start.importedShapes,
+      reportMeasurementDiagnostics: true,
       placeDocument: document => placeNewFeatures(start.document, document, start.timelineIndex).document }, controller.signal,
     phase => { if (useAppStore.getState().scriptRequestId === requestId) useAppStore.setState({ scriptPhase: phase }); });
     if (controller.signal.aborted || stale() || useAppStore.getState().scriptRequestId !== requestId) {

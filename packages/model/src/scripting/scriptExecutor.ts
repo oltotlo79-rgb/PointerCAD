@@ -15,6 +15,7 @@ export interface ScriptRequest {
   readonly program: ScriptProgram; readonly lengthUnit: LengthUnit; readonly seed: number; readonly timeMs: number;
   readonly importedShapes: ImportedShapeBytes;
   readonly placeDocument?: (document: PartDocument) => PartDocument;
+  readonly reportMeasurementDiagnostics?: true;
 }
 export type ScriptPhase = 'running' | 'validating' | 'evaluating';
 export type ScriptRunResult =
@@ -53,7 +54,8 @@ export function createScriptExecutor(bridge: AssemblyKernelBridge, factory?: Scr
       const cadStarted = performance.now();
       const sources = new Map(request.program.modules.map((module) => [module.name, module.source])); sources.set('user-script.js', request.program.source);
       const prepared = await prepareScriptTransaction({ requestId: request.requestId, document: request.document, commandNamespace,
-        commands: result.commands, references: snapshot.references, lengthUnit: request.lengthUnit, sources, importedShapes: request.importedShapes, placeDocument: request.placeDocument },
+        commands: result.commands, references: snapshot.references, lengthUnit: request.lengthUnit, sources, importedShapes: request.importedShapes, placeDocument: request.placeDocument,
+        ...(request.reportMeasurementDiagnostics === true ? { reportMeasurementDiagnostics: true } : {}) },
       bridge, () => controller.signal.aborted,undefined,calculate,compile);
       if (controller.signal.aborted) {
         if (prepared.ok) {

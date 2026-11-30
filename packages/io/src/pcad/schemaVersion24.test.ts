@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { absoluteCoordinate, appendFeature, createEmptyPartDocument, replaceSketch, type PartDocument, type SketchElementRef,
   type SketchFeature, type SolidFeature } from '@pointercad/model';
 import { parseDocument, serializeDocument } from './documentJson.js';
+import { PCAD_MAX_SCHEMA_VERSION } from './schema.js';
 
 /**
  * 保存形式の版 24(次の版の欄を使った文書だけが名乗る。M-02 の辺からの距離の穴が最初)の守りと、今の版 22・23 の文書の互換。
@@ -83,10 +84,12 @@ describe('保存形式の版 24 の守り(M-02)', () => {
     }
   });
 
-  it('封筒と本文の版の食い違いと、版 25 以上は断る', () => {
+  it('封筒と本文の版の食い違いと、読める版の上限を超える版は断る', () => {
     const encoded = serializeDocument({ ...withSolid(createEmptyPartDocument(), edgeDistance), schemaVersion: 24 }, { savedAt });
     expect(parseDocument(encoded.replace('"schemaVersion": 24', '"schemaVersion": 23'))).toMatchObject({ ok: false, error: { code: 'versionMismatch' } });
-    expect(parseDocument(encoded.replace('"schema": 24', '"schema": 25').replace('"schemaVersion": 24', '"schemaVersion": 25')))
+    // 読める版の上限(schema.ts の PCAD_MAX_SCHEMA_VERSION)は保存形式を足すたびに上がるので、上限の 1 つ上で断る事を確かめる。
+    const future = String(PCAD_MAX_SCHEMA_VERSION + 1);
+    expect(parseDocument(encoded.replace('"schema": 24', `"schema": ${future}`).replace('"schemaVersion": 24', `"schemaVersion": ${future}`)))
       .toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
   });
 });

@@ -25,6 +25,16 @@ describe('read Worker transport ownership', () => {
         expect(isPcadReadReplyFor({ id: 'one', kind, result: { ok: false, error: { code, message: code } } }, kind)).toBe(true);
       }
     }
+    for (const diagnostic of ['drawingSourceMissing', 'drawingSourceReference', 'drawingSourceFlatReference', 'drawingSourceInternal']) {
+      const result = { ok: false, error: { code: 'invalidField', message: 'old detail', diagnostic } };
+      const reply = structuredClone({ id: 'one', kind: 'drawing', result });
+      expect(isPcadReadReplyFor(reply, 'drawing')).toBe(true);
+    }
+    const drawingError = { code: 'invalidField', message: 'legacy', diagnostic: 'drawingReadDirection' };
+    const drawingFailure = { id: 'one', kind: 'drawing', result: { ok: false,
+      error: { ...drawingError, drawingField: 'views[0].direction/xDir' } } };
+    expect(isPcadReadReplyFor(structuredClone(drawingFailure), 'drawing')).toBe(true);
+    expect(isPcadReadReplyFor({ ...drawingFailure, result: { ok: false, error: drawingError } }, 'drawing')).toBe(false);
     expect(isPcadReadReplyFor({ id: 'one', kind: 'part', result: { ok: true, savedAt: '', document: {} } }, 'part')).toBe(false);
     expect(isPcadReadReplyFor({ id: 'one', kind: 'part', result: { ok: false, error: { code: 'unknown', message: '' } } }, 'part')).toBe(false);
   });

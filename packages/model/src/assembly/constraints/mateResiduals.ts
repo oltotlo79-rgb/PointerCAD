@@ -215,8 +215,15 @@ export function prepareMateResiduals(input: MateResidualPreparationInput): MateR
       skipped.push(refusal(mate.id, 'angleNearParallel'));
       continue;
     }
-    const alignmentSign = a.direction === null || b.direction === null ? 1
-      : mateAlignmentSign(a.direction, b.direction, mate.flipped);
+    const explicitSign = mate.alignmentSign;
+    if (explicitSign !== undefined && ((mate.kind !== 'concentric'
+      && !(mate.kind === 'coincident' && a.kind === 'plane' && b.kind === 'plane'))
+      || (explicitSign !== 1 && explicitSign !== -1) || a.direction === null || b.direction === null)) {
+      skipped.push(refusal(mate.id, 'invalidValue'));
+      continue;
+    }
+    const alignmentSign = explicitSign !== undefined ? (mate.flipped ? (explicitSign === 1 ? -1 : 1) : explicitSign)
+      : a.direction === null || b.direction === null ? 1 : mateAlignmentSign(a.direction, b.direction, mate.flipped);
     const signedHeight = b.direction === null ? 0
       : dotVec3(subVec3(a.axisOrigin ?? a.point, b.point), b.direction);
     const side = signedHeight < 0 ? -1 : 1;

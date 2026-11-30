@@ -7,6 +7,7 @@ import { frameCenterPoints, type FrameCornerRule, type FrameDimensionBasis, type
 
 import { t, type MessageKey } from '../i18n/t.js';
 import type { FrameEdgeChoice, FrameEdgeFilter, FrameEdgeOrder } from './frameEdgeChoices.js';
+import type { slottedPlacementHosts } from './slottedPlacementPriority.js';
 import {
   frameMemberSection, frameMembersPreview, type FrameMemberChoice, type FrameMembersPlacement, type FrameMembersRequest,
 } from './frameMembersPlacement.js';
@@ -171,7 +172,8 @@ const endCell = (adjustment: number, miter: string | null): string => signed(adj
   + (miter === null ? '' : t('catalog.frameLayout.miterMark'));
 
 /** 欄の値と部材から予告を作る(点が無い時は空、読めない・作れない時は理由の文字)。 */
-export function frameLayoutView(state: FrameLayoutState, member: FrameMemberChoice): FrameLayoutView {
+export function frameLayoutView(state: FrameLayoutState, member: FrameMemberChoice,
+  existing: ReturnType<typeof slottedPlacementHosts> = []): FrameLayoutView {
   const fromPoints = state.source !== 'edges';
   if (fromPoints ? state.pointsText.trim() === '' : state.checkedEdges.length === 0) return { kind: 'empty' };
   const parsed: ParsedLines = fromPoints ? parseFrameLines(state.pointsText, state.closed, centerPointsFor(state, member))
@@ -179,16 +181,18 @@ export function frameLayoutView(state: FrameLayoutState, member: FrameMemberChoi
   if (!parsed.ok) return { kind: 'error', message: parsed.message };
   const start = evaluateExpression(state.startExtension), end = evaluateExpression(state.endExtension);
   if (!start.ok || !end.ok) return { kind: 'error', message: t('catalog.frameLayout.error.badExtension') };
+  const retain = parsed.lines.length === 1 && state.source === 'stroke' && member.kind === 'catalogItem' && member.familyId === 't-slot-frame-series'
+    && state.corners === 'butt';
   const request: FrameMembersRequest = { member, lines: parsed.lines, up: UP_VECTORS[state.up], quarterTurns: state.quarterTurns,
-    startExtension: start.value.value, endExtension: end.value.value, corners: state.corners, swapThrough: state.swapThrough };
-  const preview = frameMembersPreview(request);
+    startExtension: start.value.value, endExtension: end.value.value, corners: state.corners, swapThrough: state.swapThrough, ...(retain ? { retainPlacedSlottedMembers: true } : {}) };
+  const preview = frameMembersPreview(request, existing);
   if (!preview.ok) return { kind: 'error', message: frameRejectionText(preview) };
   return {
     kind: 'ready', request,
     rows: preview.members.map((planned) => ({ line: planned.lineIndex, cells: [fill('catalog.frameLayout.lineName', { n: planned.lineIndex + 1 }),
       String(planned.lengthMm), endCell(planned.startAdjustment, planned.startMiter), endCell(planned.endAdjustment, planned.endMiter)] })),
     corners: preview.corners.map((corner, index) => ({ index, text: cornerText(corner, index),
-      swappable: corner.treatment === 'butt' })),
+      swappable: corner.treatment === 'butt' && !retain })),
     centers: parsed.centers.map((point, index) => fill('catalog.frameLayout.centerPoint',
       { n: index + 1, x: shownMm(point[0]), y: shownMm(point[1]), z: shownMm(point[2]) })),
   };

@@ -63,7 +63,7 @@ import {
 } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
-import { dxfFailureMessage, ExchangeExportError, ExchangeImportError, shapeExportFailureMessage, shapeImportFailureMessage, threeMfFailureMessage } from './exchangeFailureMessage.js';
+import { dxfFailureMessage, ExchangeExportError, ExchangeImportError, shapeExportFailureMessage, shapeImportFailureMessage, threeMfFailureMessage, threeMfImportFailureMessage } from './exchangeFailureMessage.js';
 import { hasSaveRecoveryCopy } from './saveFailure.js';
 import type { ThreeMfWorkControl } from './pcadSaveWorker.js';
 import {
@@ -590,6 +590,17 @@ export async function prepareExport(
       if (error instanceof DOMException && error.name === 'AbortError') return { ok: false, cancelled: true };
       if (error instanceof ExchangeExportError) return { ok: false, message: shapeExportFailureMessage(request.format, error) };
     }
+    if (request.format === 'obj' || request.format === 'glb') {
+      if (error instanceof Error && error.name === 'AbortError') return { ok: false, cancelled: true };
+      if (error instanceof ExchangeExportError) {
+        return { ok: false, message: shapeExportFailureMessage(request.format === 'glb' ? 'gltf' : 'obj', error) };
+      }
+    }
+    if (request.format === '3mf') {
+      if (error instanceof Error && error.name === 'AbortError') return { ok: false, cancelled: true };
+      if (error instanceof ExchangeExportError) return { ok: false, message: shapeExportFailureMessage('3mf', error) };
+      if (error instanceof ThreeMfExportLimitError) return { ok: false, message: threeMfFailureMessage(error) };
+    }
     return { ok: false, message: messageOfError(error) };
   }
   if (request.format === '3mf' && outcome.meshes !== undefined && outcome.meshes.length > 0) {
@@ -600,7 +611,7 @@ export async function prepareExport(
         ? admitted.triangleCount : undefined };
     } catch (error) {
       if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
-      return { ok: false, message: messageOfError(error) };
+      return { ok: false, message: threeMfFailureMessage(error) };
     }
   } else if (request.format === '3mf') {
     outcome = { ...outcome, triangleCount: undefined };
@@ -608,9 +619,22 @@ export async function prepareExport(
   if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
   const computationMs = Math.max(0, performance.now() - startedAt);
   if (request.format === '3mf' && computationMs >= THREE_MF_EXPORT_TIME_LIMIT_MS) {
-    return { ok: false, message: messageOfError(new ThreeMfExportLimitError('deadline')) };
+    return { ok: false, message: threeMfFailureMessage(new ThreeMfExportLimitError('deadline')) };
   }
   return { ok: true, prepared: { request, outcome, notices, computationMs } };
+}
+
+function exchangeSaveFailure(
+  error: unknown,
+  deps: ExchangeDeps,
+  control?: ExportSaveControl,
+): Extract<ExchangeOutcome, { readonly ok: false }> {
+  if (hasSaveRecoveryCopy(error)) {
+    control?.onRecoveryCopyRetained?.();
+    return { ok: false, message: deps.messageOf('file.saveRecoveryCopyRetained') };
+  }
+  if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
+  return { ok: false, message: messageOfError(error) };
 }
 
 /** Save exactly the result returned by prepareExport; never run the kernel again. */
@@ -652,8 +676,7 @@ export async function consumePreparedExport(
       saved = result.saved;
       if (files.length === 1) handoff = result.handoff;
     } catch (error) {
-      if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
-      return { ok: false, message: hasSaveRecoveryCopy(error) ? deps.messageOf('file.saveRecoveryCopyRetained') : messageOfError(error) };
+      return exchangeSaveFailure(error, deps, control);
     }
     if (!saved) return { ok: false, cancelled: true };
   }
@@ -688,22 +711,18 @@ export async function runExport(
  */
 export const DXF_EXPORT_EMPTY_KEY: MessageKey = 'exchange.dxfNothingToExport';
 
-/**
- * **押す前の断り**(NFR-UX-5)。DXF に書き出せないときだけ**日本語の 1 文**を返す。
- *
- * 立体の側(`exportRefusalKey`)が文言のキーを返すのに対してこちらが文を返すのは、
- * 断りの理由の一方(「この形は平らではないので DXF に書き出せません。」)を
- * **model が文として持っている**ため(「文言の正本の層」)。キーへ直す表を
- * ここに作ると、同じ文が 2 か所に住むことになる。
- */
+/** Render-time refusal. Unexpected conversion failures are reported by the export command. */
 export function dxfExportRefusal(
   input: SketchToDxfInput,
   messageOf: (key: MessageKey) => string,
 ): string | null {
-  const converted = sketchToDxf(input);
-  if (!converted.ok) {
-    return converted.reason;
+  let converted;
+  try {
+    converted = sketchToDxf(input);
+  } catch {
+    return null;
   }
+  if (!converted.ok) return t('exchangeError.dxf.notPlanar');
   return converted.entities.length === 0 ? messageOf(DXF_EXPORT_EMPTY_KEY) : null;
 }
 
@@ -727,16 +746,11 @@ export async function runExportDxf(
   control?: ExportSaveControl,
 ): Promise<ExchangeOutcome> {
   if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
-  const converted = sketchToDxf(input);
-  if (!converted.ok) {
-    return { ok: false, message: converted.reason };
-  }
-  if (converted.entities.length === 0) {
-    return { ok: false, message: deps.messageOf(DXF_EXPORT_EMPTY_KEY) };
-  }
-
   let written: DxfWriteResult;
   try {
+    const converted = sketchToDxf(input);
+    if (!converted.ok) return { ok: false, message: t('exchangeError.dxf.notPlanar') };
+    if (converted.entities.length === 0) return { ok: false, message: deps.messageOf(DXF_EXPORT_EMPTY_KEY) };
     written = writeDxfDocument(converted.entities);
   } catch (error) {
     if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
@@ -757,8 +771,7 @@ export async function runExportDxf(
     if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
     saved = result.saved;
   } catch (error) {
-    if (!mayStartExportSave(control)) return { ok: false, cancelled: true };
-    return { ok: false, message: hasSaveRecoveryCopy(error) ? deps.messageOf('file.saveRecoveryCopyRetained') : messageOfError(error) };
+    return exchangeSaveFailure(error, deps, control);
   }
   if (!saved) {
     return { ok: false, cancelled: true };
@@ -895,7 +908,7 @@ async function resolveImportUnit(
 function readThreeMfBodies(bytes: Uint8Array): ExchangeImportOutcome | string {
   const result = readThreeMf(bytes);
   if (!result.ok) {
-    return result.reason;
+    return threeMfImportFailureMessage(result);
   }
   const bodies: ExchangeImportedBody[] = result.meshes.map((mesh) => ({
     bodyKind: 'mesh',
@@ -950,23 +963,22 @@ export async function importPickedBody(
   if (igesIsStale()) return { ok: false, cancelled: true };
   let outcome: ExchangeImportOutcome;
   if (format === '3mf') {
-    const read = readThreeMfBodies(picked.bytes);
-    if (typeof read === 'string') {
-      return { ok: false, message: read };
+    try {
+      const read = readThreeMfBodies(picked.bytes);
+      if (typeof read === 'string') return { ok: false, message: read };
+      outcome = read;
+    } catch (error) {
+      return threeMfImportException(error);
     }
-    outcome = read;
   } else {
     try {
       outcome = await deps.kernel.importShape(format, picked.fileName, picked.bytes);
     } catch (error) {
-      if (igesIsStale()) return { ok: false, cancelled: true };
-      if (format === 'step' || format === 'iges' || format === 'stl') {
-        if (deps.importIsCurrent?.() === false || (error instanceof Error && error.name === 'AbortError')) {
-          return { ok: false, cancelled: true };
-        }
-        if (error instanceof ExchangeImportError) {
-          return { ok: false, message: shapeImportFailureMessage(format, error) };
-        }
+      if (deps.importIsCurrent?.() === false || (error instanceof Error && error.name === 'AbortError')) {
+        return { ok: false, cancelled: true };
+      }
+      if (error instanceof ExchangeImportError) {
+        return { ok: false, message: shapeImportFailureMessage(format, error) };
       }
       return { ok: false, message: messageOfError(error) };
     }
@@ -982,17 +994,23 @@ export async function importPickedBody(
     return { ok: false, cancelled: true };
   }
 
-  const appended = appendImportedBodies(
-    document,
-    outcome.bodies,
-    {
-      format,
-      fileName: picked.fileName,
-      byteLength: picked.bytes.byteLength,
-      importedAt: deps.now?.(),
-    },
-    unit,
-  );
+  let appended: ImportedFeaturesResult;
+  try {
+    appended = appendImportedBodies(
+      document,
+      outcome.bodies,
+      {
+        format,
+        fileName: picked.fileName,
+        byteLength: picked.bytes.byteLength,
+        importedAt: deps.now?.(),
+      },
+      unit,
+    );
+  } catch (error) {
+    if (format !== '3mf') throw error;
+    return threeMfImportException(error);
+  }
   return {
     ok: true,
     document: appended.document,
@@ -1001,6 +1019,11 @@ export async function importPickedBody(
     notices: [],
   };
 }
+function threeMfImportException(error: unknown): ImportOutcome {
+  if (error instanceof Error && error.name === 'AbortError') return { ok: false, cancelled: true };
+  return { ok: false, message: threeMfFailureMessage(error) };
+}
+
 
 // ---------------------------------------------------------------------------
 // DXF の読み込み(FR-813)
@@ -1048,31 +1071,27 @@ export async function importPickedDxf(
     return { ok: false, message: t('exchangeError.dxf.notText') };
   }
 
-  let read;
   try {
-    read = readDxf(parseDxfTags(text));
+    const read = readDxf(parseDxfTags(text));
+    const unit = await resolveImportUnit(deps, read.unit);
+    if (unit === null) return { ok: false, cancelled: true };
+    const written = dxfToSketch(dxfEntitiesOf(read.entities), plane, {
+      unit: read.unit,
+      // Only unknown document units need the old numeric override.
+      unitOverrideMm: read.unit === 'other' && unit === 'inch' ? MM_PER_INCH_FOR_DXF : undefined,
+      offPlaneCount: read.offPlaneCount,
+      skippedEntityCount: read.skippedEntityCount,
+      existingFeatures: sketch.features,
+    });
+    let next = sketch;
+    for (const feature of written.features) {
+      next = appendFeature(next, feature);
+    }
+    return { ok: true, sketch: next, notices: written.notices };
   } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') return { ok: false, cancelled: true };
     return { ok: false, message: dxfFailureMessage(error) };
   }
-
-  const unit = await resolveImportUnit(deps, read.unit);
-  if (unit === null) {
-    return { ok: false, cancelled: true };
-  }
-  const written = dxfToSketch(dxfEntitiesOf(read.entities), plane, {
-    unit: read.unit,
-    // 単位が分からなかったときだけ、訊いた答えを 1 単位あたりの mm として渡す。
-    unitOverrideMm: read.unit === 'other' && unit === 'inch' ? MM_PER_INCH_FOR_DXF : undefined,
-    offPlaneCount: read.offPlaneCount,
-    skippedEntityCount: read.skippedEntityCount,
-    existingFeatures: sketch.features,
-  });
-
-  let next = sketch;
-  for (const feature of written.features) {
-    next = appendFeature(next, feature);
-  }
-  return { ok: true, sketch: next, notices: written.notices };
 }
 
 /** インチの DXF を mm へ直す倍率(国際インチの定義値)。model の `MM_PER_INCH` と同じ値。 */

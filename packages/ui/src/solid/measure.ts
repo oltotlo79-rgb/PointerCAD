@@ -26,6 +26,7 @@ import {
   INCH_DISPLAY_DIGITS,
   MM_PER_INCH,
   type LengthUnit,
+  type MeasureOutcome,
   type SolidBodyKind,
   type SubShapeRef,
   type Vec3,
@@ -220,6 +221,22 @@ export function measureRejectionMessageKey(reason: MeasureRejectionReason): Mess
  * どちらの経路でも同じになる。
  */
 export const MEASURE_FAILED_MESSAGE_KEY: MessageKey = 'measureError.failed';
+
+type MeasureFailure = Extract<MeasureOutcome, { kind: 'failed' }>;
+const MEASURE_DIAGNOSTIC_KEYS = {
+  missingBody: 'measureError.failed',
+  missingSubShape: 'measureError.missingSubShape',
+  needsTwo: 'measureError.needTwo',
+  needsOne: 'measureError.needOneSolid',
+  distanceUnavailable: 'measureError.distanceUnavailable',
+  massUnavailable: 'measureError.massUnavailable',
+  internal: 'assembly.error.internal',
+} satisfies Record<NonNullable<MeasureFailure['diagnostic']>, MessageKey>;
+
+export function measurementFailureKey(failure: MeasureFailure): MessageKey | undefined {
+  if (failure.code === 'workerBroken') return 'partError.sketchKernel.workerBroken';
+  return failure.diagnostic === undefined ? undefined : MEASURE_DIAGNOSTIC_KEYS[failure.diagnostic];
+}
 
 /**
  * 測定の返事を待つ上限(ms)。組立の隙間の実測(2026-11-17、溝つきの 20 角の部材 2 本・

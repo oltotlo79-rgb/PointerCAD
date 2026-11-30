@@ -1,5 +1,5 @@
 import { addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, embedPart, EMPTY_PART_LIBRARY,
-  resolveAssembly, resolvePart, type PartDocument, type SolidBody } from '@pointercad/model';
+  PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, type PartDocument, type SolidBody } from '@pointercad/model';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachAssemblyInteraction, mateTargetFromFaceHit, pickAssemblyMateTarget } from './attachAssemblyInteraction.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
@@ -257,6 +257,229 @@ describe('assemblyの実listener', () => {
       expect(useAppStore.getState().assemblyUndoStack).toBe(before.assemblyUndoStack);
     } finally { f.interaction.detach(); }
   });
+  it.each([
+    ['wrapped-bush', 'd15-L8', false, [0, 0, 0, 1], 0],
+    ['angular-contact-ball-bearing', '7205B', true, [1, 0, 0, 0], 0],
+    ['cylindrical-roller-bearing-nu', 'NU1005', false, [0, 0, 0, 1], 0],
+    ['cylindrical-roller-bearing-nj', 'NJ207', true, [1, 0, 0, 0], 0],
+    ['cylindrical-roller-bearing-nup', 'NUP206', true, [1, 0, 0, 0], 0],
+    ['cylindrical-roller-bearing-n', 'N205', false, [0, 0, 0, 1], 0],
+    ['cylindrical-roller-bearing-nf', 'NF204', true, [1, 0, 0, 0], 0],
+    ['cam-follower-stud-metric', 'D19', false, [1, 0, 0, 0], 11],
+    ['t-slot-adjuster', 'm12-d55-l68-h8-steel', false, [1, 0, 0, 0], 22],
+  ] as const)('mounts %s through the viewport as one undoable part and two mates', async (familyId, itemKey, reversed, rotation, shoulderHeight) => {
+    await PRODUCT_CATALOG_REGISTRY.ensure([familyId]);
+    const f = interactionFixture();
+    const invalid = -1, axis = 0, seat = 30, remote = 60, other = 90;
+    try {
+      const plane = { ...body().faces[0], boundaryEdgeIndices: [8] };
+      const host: SolidBody = { ...body(), faces: [plane, { ...plane, index: 4, surfaceKind: 'cylinder',
+        radius: 6.5, axis: [0, 0, 1], axisOrigin: [4, 5, 0] },
+      { ...plane, index: 5, centroid: [20, 20, 25], boundaryEdgeIndices: [] }],
+      edges: [{ index: 8, curveKind: 'circle', radius: 6.5, axis: [0, 0, 1], axisOrigin: [4, 5, 3],
+        length: 13 * Math.PI, start: [10.5, 5, 3], end: [10.5, 5, 3], midpoint: [-2.5, 5, 3], segmentOffset: 0, segmentCount: 0 }] };
+      f.scene.pickAssemblyFace.mockImplementation(x => ({ componentId: x === invalid ? 'missing'
+        : x === other ? 'component-2' : 'component-1', partKey: 'part', bodyFeatureId: 'box',
+      faceIndex: x === axis ? 4 : x === remote ? 5 : 3 }));
+      useAppStore.setState({ assemblyView: { ...f.view, bodies: new Map([['part', [host]]]) }, selectionKind: 'body' });
+      const state = useAppStore.getState();
+      expect(state.openStandardPartPicker()).toBe(true);
+      const arm = () => useAppStore.getState().toggleComponentPick('placementMount', [], {
+        kind: 'catalogItem', familyId, itemKey, values: undefined, accessory: undefined, mountReversed: reversed,
+        recent: { kind: 'family', group: 'mechanical', start: { familyId, itemKey, material: '', values: {} } },
+      });
+      arm();
+      f.send('pointerdown', { clientX: invalid });
+      f.send('pointerdown', { clientX: axis });
+      expect(useAppStore.getState().assemblyComponentPick?.mountAxis?.componentId).toBe('component-1');
+      f.send('pointerdown', { clientX: other });
+      f.send('keydown', { key: 'Escape' });
+      expect(useAppStore.getState().assembly).toBe(f.document);
+      expect(useAppStore.getState().assemblyComponentPick).toBeNull();
+      arm();
+      f.send('pointerdown', { clientX: axis });
+      if (familyId === 't-slot-adjuster') {
+        f.send('pointerdown', { clientX: remote });
+        expect(useAppStore.getState().assembly).toBe(f.document);
+        expect(useAppStore.getState().assemblyComponentPick?.notice).toBe('notPlaced');
+      }
+      f.send('pointerdown', { clientX: seat });
+      const mounted = useAppStore.getState().assembly;
+      expect(mounted?.components).toHaveLength(3);
+      expect(mounted?.components[2]).toMatchObject({ source: { kind: 'standardPart', options: { family: familyId, item: itemKey } },
+        placement: { position: [{ value: 4 }, { value: 5 }, { value: 3 + shoulderHeight }], rotation } });
+      expect(mounted?.mates).toMatchObject([
+        { kind: 'concentric', a: { element: 'z' }, b: { componentId: 'component-1', ref: { index: 4 } } },
+        { kind: shoulderHeight === 0 ? 'coincident' : 'distance',
+          a: { element: 'origin' }, b: { componentId: 'component-1', ref: { index: 3 } } },
+      ]);
+      if (shoulderHeight > 0) {
+        expect(mounted?.mates[0]).toMatchObject({ alignmentSign: -1 });
+        expect(mounted?.mates[1]).toMatchObject({ value: { value: shoulderHeight }, flipped: false });
+      }
+      useAppStore.getState().undoAssembly();
+      expect(useAppStore.getState().assembly).toEqual(f.document);
+      useAppStore.getState().redoAssembly();
+      expect(useAppStore.getState().assembly).toEqual(mounted);
+    } finally { f.interaction.detach(); }
+  });
+
+  it.each([[10, 25], [20, 75]])('previews a planar seat from either end (%i)', async (endX, station) => {
+    const familyId = 't-slot-foot-base';
+    const itemKey = 'foot-59x25x12-h2-d9-steel-130g';
+    await PRODUCT_CATALOG_REGISTRY.ensure([familyId]);
+    const f = interactionFixture();
+    try {
+      const face = body().faces[0];
+      const host: SolidBody = { ...body(), faces: [
+        { ...face, centroid: [50, 10, 3], boundaryEdgeIndices: [1, 2] },
+        { ...face, index: 4, centroid: [0, 10, 0], axis: [-1, 0, 0], boundaryEdgeIndices: [1] },
+        { ...face, index: 5, centroid: [100, 10, 0], axis: [1, 0, 0], boundaryEdgeIndices: [2] },
+        { ...face, index: 6, centroid: [20, 0, 0], axis: [0, -1, 0], boundaryEdgeIndices: [] },
+      ], edges: ([0, 100] as const).map((x, index) => ({ index: index + 1, curveKind: 'line',
+        length: 20, start: [x, 0, 3], midpoint: [x, 10, 3], end: [x, 20, 3], axis: [0, 1, 0],
+        radius: null, segmentOffset: 0, segmentCount: 1 })) };
+      f.scene.pickAssemblyFace.mockImplementation((x) => ({ componentId: x === 90 ? 'component-2' : 'component-1',
+        partKey: 'part', bodyFeatureId: 'box', faceIndex: x === 0 ? 3 : x === 20 ? 5 : x === 30 ? 6 : 4 }));
+      useAppStore.setState({ assemblyView: { ...f.view, bodies: new Map([['part', [host]]]) } });
+      expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
+      const arm = () => useAppStore.getState().toggleComponentPick('placementMount', [], {
+        kind: 'catalogItem', familyId, itemKey, values: undefined, accessory: undefined, mountSideDistance: 25,
+        recent: { kind: 'family', group: 'aluminumFrame', start: { familyId, itemKey, material: '', values: {} } },
+      });
+      const click = (clientX: number) => f.send('pointerdown', { clientX });
+      const confirm = () => useAppStore.getState().confirmSideSeatMount();
+      arm();
+      click(0);
+      click(90);
+      expect(confirm()).toBe(false);
+      click(30);
+      expect(confirm()).toBe(false);
+      click(endX);
+      expect(useAppStore.getState().assemblyComponentPick?.mountSideOrigin).toEqual([station, 10, 3]);
+      expect(useAppStore.getState().assembly).toBe(f.document);
+      f.send('keydown', { key: 'Escape' });
+      expect(confirm()).toBe(false);
+      arm();
+      click(0);
+      click(endX);
+      expect(confirm()).toBe(true);
+      expect(useAppStore.getState().assembly?.components[2]).toMatchObject({
+        source: { kind: 'standardPart', options: { family: familyId, item: itemKey } },
+        placement: { position: [{ value: station }, { value: 10 }, { value: 3 }] },
+      });
+      expect(useAppStore.getState().assembly?.mates).toMatchObject([
+        { kind: 'coincident', alignmentSign: 1, a: { element: 'xy' }, b: { ref: { index: 3 } }, value: { value: 0 } },
+        { kind: 'coincident', alignmentSign: -1, a: { element: 'yz' },
+          b: { ref: { index: endX === 10 ? 4 : 5 } }, value: { value: -25 } },
+      ]);
+      useAppStore.getState().undoAssembly();
+      expect(useAppStore.getState().assembly).toEqual(f.document);
+    } finally { f.interaction.detach(); }
+  });
+
+  it('places the existing JIS deep-groove source at two reviewed seats and undoes both together', () => {
+    const f = interactionFixture();
+    try {
+      const face = body().faces[0];
+      const host: SolidBody = { ...body(), faces: [
+        face, { ...face, index: 4, surfaceKind: 'cylinder', radius: 8, axisOrigin: [4, 5, 0] },
+        { ...face, index: 5, centroid: [1, 2, 23] },
+      ] };
+      f.scene.pickAssemblyFace.mockImplementation(x => ({ componentId: 'component-1', partKey: 'part',
+        bodyFeatureId: 'box', faceIndex: x === 0 ? 4 : x === 20 ? 5 : 3 }));
+      useAppStore.setState({ assemblyView: { ...f.view, bodies: new Map([['part', [host]]]) } });
+      expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
+      const choiceKey = 'deepGrooveBallBearing:JIS-B-1521:2012:6206';
+      useAppStore.getState().toggleComponentPick('placementMount', [], {
+        kind: 'standardPart', category: 'deepGrooveBallBearing', choiceKey,
+        lengthSource: '', dimensionSeries: 'annexJA', threadSeries: 'coarse', mountReversed: true, mountMultiple: true,
+        accessory: undefined, recent: { kind: 'standard', category: 'deepGrooveBallBearing', choiceKey, dimensionSeries: null, lengthSource: null },
+      });
+      for (const clientX of [0, 10, 0, 20]) f.send('pointerdown', { clientX });
+      expect(useAppStore.getState().assemblyComponentPick?.mountBatch?.map(site => site.contact)).toEqual([[4, 5, 3], [4, 5, 23]]);
+      expect(useAppStore.getState().assembly).toBe(f.document);
+      expect(useAppStore.getState().confirmMechanicalMountBatch()).toBe(true);
+      expect(useAppStore.getState().assembly?.components.slice(2)).toMatchObject([3, 23].map(z => ({
+        source: { kind: 'standardPart', catalog: 'deepGrooveBallBearing', size: '6206' },
+        placement: { position: [{ value: 4 }, { value: 5 }, { value: z }], rotation: [1, 0, 0, 0] },
+      })));
+      expect(useAppStore.getState().assembly?.mates).toMatchObject([
+        { kind: 'concentric', alignmentSign: -1 }, { kind: 'coincident', b: { ref: { index: 3 } } },
+        { kind: 'concentric', alignmentSign: -1 }, { kind: 'coincident', b: { ref: { index: 5 } } },
+      ]);
+      useAppStore.getState().undoAssembly();
+      expect(useAppStore.getState().assembly).toEqual(f.document);
+    } finally { f.interaction.detach(); }
+  });
+
+  it('queues different seats on one axis and commits both signed adjuster offsets in one undo', async () => {
+    const familyId = 't-slot-adjuster';
+    const itemKey = 'm12-d55-l68-h8-steel';
+    await PRODUCT_CATALOG_REGISTRY.ensure([familyId]);
+    const f = interactionFixture();
+    const face = body().faces[0];
+    // The bore and each seat share a circular mouth edge (the 80's adjuster seat rule, mechanicalMount.ts isAdjusterBoreSeat).
+    const mouth = (index: number, z: number) => ({ index, curveKind: 'circle' as const, radius: 5, axis: [0, 0, 1] as const,
+      axisOrigin: [4, 5, z] as const, length: 10 * Math.PI, start: [9, 5, z] as const, end: [9, 5, z] as const,
+      midpoint: [-1, 5, z] as const, segmentOffset: 0, segmentCount: 0 });
+    const primary = { ...face, index: 4, surfaceKind: 'cylinder' as const, radius: 5,
+      axisOrigin: [4, 5, 0] as const, boundaryEdgeIndices: [8, 9] };
+    const host: SolidBody = { ...body(), faces: [
+      { ...face, boundaryEdgeIndices: [8] }, primary, { ...primary, index: 5, radius: 6, boundaryEdgeIndices: [] },
+      { ...face, index: 6, centroid: [1, 2, 23], boundaryEdgeIndices: [9] },
+    ], edges: [mouth(8, 3), mouth(9, 23)] };
+    const faceByX = new Map([[0, 4], [10, 5], [20, 3], [30, 6]]);
+    f.scene.pickAssemblyFace.mockImplementation(x => ({ componentId: 'component-1',
+      partKey: 'part', bodyFeatureId: 'box', faceIndex: faceByX.get(x) ?? 3 }));
+    useAppStore.setState({ assemblyView: { ...f.view, bodies: new Map([['part', [host]]]) }, selectionKind: 'body' });
+    try {
+      const arm = (mountReversed: boolean) => useAppStore.getState().toggleComponentPick('placementMount', [], {
+        kind: 'catalogItem', familyId, itemKey, values: undefined, accessory: undefined, mountReversed,
+        mountMultiple: true, recent: { kind: 'family', group: 'aluminumFrame',
+          start: { familyId, itemKey, material: '', values: {} } },
+      });
+      const click = (clientX: number) => f.send('pointerdown', { clientX });
+      const pick = () => useAppStore.getState().assemblyComponentPick;
+      const current = () => useAppStore.getState().assembly;
+      const confirm = () => useAppStore.getState().confirmMechanicalMountBatch();
+      for (const reversed of [false, true]) {
+        // Undo invalidates the view; reattach the real saved references to its restored source document.
+        const sourceDocument = current();
+        if (sourceDocument === null) throw new Error('Restored assembly is absent');
+        useAppStore.setState({ isComputing: false, assemblyView: { ...f.view, sourceDocument, bodies: new Map([['part', [host]]]) } });
+        expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
+        arm(reversed);
+        click(0);
+        click(20);
+        expect(pick()?.mountBatch).toHaveLength(1);
+        expect(confirm()).toBe(false);
+        click(10);
+        click(20);
+        expect(pick()?.notice).toBe('notPlaced');
+        expect(pick()?.mountBatch).toHaveLength(1);
+        useAppStore.getState().resetMechanicalMountAxis();
+        click(0);
+        click(30);
+        expect(pick()?.mountBatch?.map(site => site.contact)).toEqual([[4, 5, 3], [4, 5, 23]]);
+        expect(current()).toEqual(f.document);
+        expect(confirm()).toBe(true);
+        const mounted = current();
+        const offset = reversed ? -22 : 22;
+        expect(mounted?.components.map(component => component.placement.position[2].value).slice(2))
+          .toEqual([3 + offset, 23 + offset]);
+        expect(mounted?.mates).toMatchObject([
+          { kind: 'concentric', alignmentSign: reversed ? 1 : -1, b: { ref: { index: 4 } } },
+          { kind: 'distance', value: { value: 22 }, flipped: reversed, b: { ref: { index: 3 } } },
+          { kind: 'concentric', alignmentSign: reversed ? 1 : -1, b: { ref: { index: 4 } } },
+          { kind: 'distance', value: { value: 22 }, flipped: reversed, b: { ref: { index: 6 } } },
+        ]);
+        useAppStore.getState().undoAssembly();
+        expect(current()).toEqual(f.document);
+      }
+    } finally { f.interaction.detach(); }
+  });
+
   it('円筒面は解析軸のある実対象へ解決し、同心候補として確定できる', () => {
     const f = interactionFixture();
     try {

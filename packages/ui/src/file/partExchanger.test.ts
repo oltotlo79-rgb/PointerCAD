@@ -36,7 +36,7 @@ import {
   type ShapeImportOutcome,
   type SubShapeRef,
 } from '@pointercad/model';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createPartExchanger,
@@ -329,6 +329,22 @@ describe('createPartExchanger(タスク32 が空けた口を埋める)', () => {
       withColors: false, ascii: false, baseName: 'model', signal: controller.signal }))
       .rejects.toMatchObject({ name: 'AbortError' });
     expect(seen).toBe(controller.signal);
+  });
+
+  it.each(['obj', 'gltf'] as const)('%sの通常入口を診断付きで呼び、制限値を渡す', async (format) => {
+    const exportShapes = vi.fn<PartExchangerDeps['exportShapes']>().mockResolvedValue({
+      kind: 'failed', message: '', diagnostic: { code: 'triangleLimit', limit: 150 },
+    });
+    const exchanger = createPartExchanger({
+      ...caches(), snapshot: () => snapshotOf(DOCUMENT), exportShapes,
+      importShape: () => Promise.reject(new Error('unused')),
+    });
+    await expect(exchanger.exportShapes({ format, featureIds: ['sphere-1'],
+      meshQuality: { deviationMm: 0.1, angularDeflectionRad: 0.2 },
+      withColors: false, ascii: false, baseName: 'model' }))
+      .rejects.toMatchObject({ diagnostic: { code: 'triangleLimit', limit: 150 } });
+    expect(exportShapes).toHaveBeenCalledTimes(1);
+    expect(exportShapes.mock.calls[0]?.[1]).toMatchObject({ format, reportDiagnostics: true });
   });
 
   it('現行STLの実枚数を一度のbridge呼出しで公開結果まで渡す', async () => {

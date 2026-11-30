@@ -52,12 +52,34 @@ const ERROR_CODES = {
 } satisfies Readonly<Record<ReadPcadFileErrorCode, true>>;
 
 const DIAGNOSTICS: Readonly<Record<NonNullable<ReadPcadFileError['diagnostic']>, true>> = {
-  embeddedDocument: true, partAttachmentInvalid: true, partAttachmentMissing: true,
+  embeddedDocument: true, drawingSourceMissing: true, drawingSourceReference: true,
+  drawingSourceFlatReference: true, drawingSourceInternal: true, partAttachmentInvalid: true, partAttachmentMissing: true,
   partAttachmentDigestMissing: true, partAttachmentDigestMismatch: true,
+  drawingReadDirection: true,
+  drawingReadDetailRadius: true,
+  drawingReadDetailScale: true,
+  drawingReadTextHeight: true,
+  drawingReadLineWidth: true,
+  drawingReadNonFinite: true,
+  drawingReadStockVersion: true,
+  drawingReadParameterVersion: true,
 };
 
 function attachments(value: unknown): boolean {
   return record(value) && value.shapes instanceof Map && value.meshes instanceof Map && value.canvases instanceof Map;
+}
+
+const DRAWING_NUMBER_DIAGNOSTICS = new Set([
+  'drawingReadDirection', 'drawingReadDetailRadius', 'drawingReadDetailScale', 'drawingReadTextHeight', 'drawingReadLineWidth',
+]);
+function validDrawingContentFailure(kind: PcadReadKind, error: Record<string, unknown>): boolean {
+  const code = typeof error.diagnostic === 'string' ? error.diagnostic : '';
+  if (code === 'drawingReadNonFinite' || code === 'drawingReadStockVersion' || code === 'drawingReadParameterVersion') {
+    return kind === 'drawing' && error.drawingField === undefined;
+  }
+  if (!DRAWING_NUMBER_DIAGNOSTICS.has(code)) return error.drawingField === undefined;
+  return kind === 'drawing' && typeof error.drawingField === 'string'
+    && /^(?:views|dimensions|annotations|tables|balloons|datums|gdtFrames|weldSymbols|layers)\[[0-9]{1,10}\]\.(?:direction\/xDir|detail\.(?:radius|scale)|height|(?:style\.)?lineWidth)$/u.test(error.drawingField);
 }
 
 /** The strict IO reader owns document validation; the host checks the transport envelope, never parses ZIP/JSON again. */
@@ -70,6 +92,7 @@ export function isPcadReadReplyFor<K extends PcadReadKind>(
   const result = value.result;
   if (result.ok === false) return record(result.error) && typeof result.error.code === 'string'
     && Object.hasOwn(ERROR_CODES, result.error.code) && typeof result.error.message === 'string'
+    && validDrawingContentFailure(kind, result.error)
     && (result.error.diagnostic === undefined || (typeof result.error.diagnostic === 'string'
       && Object.hasOwn(DIAGNOSTICS, result.error.diagnostic)));
   if (result.ok !== true || typeof result.savedAt !== 'string'

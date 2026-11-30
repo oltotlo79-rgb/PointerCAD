@@ -1,4 +1,7 @@
-import type { Vec3, WorkPlane } from '@pointercad/model';
+import {
+  addComponent, createAssemblyDocument, createComponentFor, createStandardPartSource, steelProductOptions, steelProducts, type Vec3,
+  type WorkPlane,
+} from '@pointercad/model';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SubShapeBody } from '../solid/subShapeSelection.js';
@@ -54,5 +57,31 @@ describe('一筆書きの押下の当たり', () => {
   it('面と視線が平行(面の上の点が無い)・面の口が無い時は null', () => {
     expect(frameStrokeHitAt(source(), { ...scene, screenToPlanePoint: () => null }, [120, 30], STROKE)).toBeNull();
     expect(frameStrokeHitAt(source(), { worldToScreen: scene.worldToScreen }, [120, 30], STROKE)).toBeNull();
+  });
+
+
+  it('keeps a reversed steel section midpoint in world space and only with a visible body', () => {
+    const empty = createAssemblyDocument('stroke-midpoint');
+    // The steel picker places a steel product (its options), the same as the other placement tests.
+    const product = steelProducts('SS400', 'equalAngle').find((row) => row.size === 'L 50×50×6');
+    if (product === undefined) throw new Error('L 50×50×6 is not a steel product');
+    const component = createComponentFor(empty,
+      createStandardPartSource(product.catalog, product.size, { ...steelProductOptions(product), length: '150*2' }));
+    const document = addComponent(empty, component);
+    const viewport: FrameStrokePickSource = { components: document.components,
+      placements: new Map([[component.id, { position: [35, 65, 200], rotation: [0, 1, 0, 0] }]]),
+      partKeys: new Map([[component.id, 'steel']]), bodies: new Map([['steel', [plate([])]]]) };
+    const snap = { document, radiusPixels: 6 };
+    const grid = { spacing: 10, radiusPixels: 6, extent: 100 };
+    const pointer = [10, 90] as const;
+    expect(frameStrokeHitAt({ ...viewport, midpointSnap: snap }, scene, pointer, STROKE, 6, grid))
+      .toEqual({ kind: 'midpoint', point: [10, 90, 50] });
+    const withVertex = { ...viewport, bodies: new Map([['steel', [plate([[25, 25, 10]])]]]) };
+    expect(frameStrokeHitAt({ ...withVertex, midpointSnap: snap }, scene, pointer, STROKE, 6, grid))
+      .toEqual({ kind: 'vertex', point: [10, 90, 190] });
+    expect(frameStrokeHitAt({ ...viewport, bodies: new Map(), midpointSnap: snap }, scene, pointer, STROKE, 6, grid))
+      .toEqual({ kind: 'grid', point: [10, 90, 40] });
+    expect(frameStrokeHitAt(viewport, scene, pointer, STROKE, 6, grid))
+      .toEqual({ kind: 'grid', point: [10, 90, 40] });
   });
 });

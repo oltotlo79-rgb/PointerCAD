@@ -3,6 +3,8 @@ import type {
   AssemblyInterferenceInput, AssemblyInterferenceOptions, AssemblyInterferenceResult,
   InterferenceKernelBridge, LengthUnit,
 } from '@pointercad/model';
+import { measurementFailureKey } from '../solid/measure.js';
+import type { MessageKey } from '../i18n/t.js';
 import { measurementFromDistance } from '../solid/measureCommands.js';
 import type { MeasurementState } from '../viewport/createMeasureLayer.js';
 
@@ -16,6 +18,7 @@ export interface AssemblyInterferenceRunner {
     aComponentId: string,
     bComponentId: string,
     unit: LengthUnit,
+    reportFailure?: (reason: MessageKey) => void,
   ): Promise<MeasurementState | null>;
 }
 
@@ -52,6 +55,7 @@ export async function measureAssemblyGap(
   aComponentId: string,
   bComponentId: string,
   unit: LengthUnit,
+  reportFailure?: (reason: MessageKey) => void,
 ): Promise<MeasurementState | null> {
   if (aComponentId === bComponentId) return null;
   const bodiesA = componentBodies(input, aComponentId);
@@ -60,6 +64,7 @@ export async function measureAssemblyGap(
   const placementB = input.placements.get(bComponentId);
   if (bodiesA === null || bodiesB === null || placementA === undefined || placementB === undefined) return null;
 
+  const diagnostics = reportFailure === undefined ? [] as const : [true] as const;
   let closest: { readonly distance: number; readonly pointA: readonly [number, number, number];
     readonly pointB: readonly [number, number, number] } | null = null;
   for (const bodyA of bodiesA) {
@@ -67,7 +72,11 @@ export async function measureAssemblyGap(
       const outcome = await bridge.measure([], [
         { bodyFeatureId: bodyA.featureId, bodyKey: bodyA.bodyKey, subShape: null, placement: placementA },
         { bodyFeatureId: bodyB.featureId, bodyKey: bodyB.bodyKey, subShape: null, placement: placementB },
-      ], 'distance');
+      ], 'distance', ...diagnostics);
+      if (outcome.kind === 'failed' && reportFailure !== undefined) {
+        const reason = measurementFailureKey(outcome);
+        if (reason !== undefined) reportFailure(reason);
+      }
       if (outcome.kind !== 'distance' || !Number.isFinite(outcome.distance) || outcome.distance < 0) return null;
       if (closest === null || outcome.distance < closest.distance) {
         closest = { distance: outcome.distance, pointA: outcome.pointA, pointB: outcome.pointB };
@@ -86,6 +95,6 @@ export function createAssemblyInterferenceRunner(
 ): AssemblyInterferenceRunner {
   return {
     check: (input, options) => bridge.checkInterference(input, options),
-    measureGap: (input, a, b, unit) => measureAssemblyGap(bridge, input, a, b, unit),
+    measureGap: (input, a, b, unit, reportFailure) => measureAssemblyGap(bridge, input, a, b, unit, reportFailure),
   };
 }

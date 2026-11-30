@@ -1,5 +1,5 @@
 /** Point searches use the same scalar editor and finite parent bounds as function plotting. */
-import {collectMathCoefficients,mathScalarExpression,type ExpressionValue} from '@pointercad/expression';
+import {collectMathCoefficients,type ExpressionValue} from '@pointercad/expression';
 import {FunctionPlotBounds,functionPointRequest,createPointFeature,replaceSketch,FREE_WORK_PLANE_ID,readFunctionPointChoice,
   type PartDocument,type FunctionPointParent,type FunctionPointReference,type MathGeometryOutcome} from '@pointercad/model';
 import {expressionValueFromNumber as number} from '@pointercad/expression';
@@ -15,6 +15,7 @@ import {
 } from '@pointercad/expression/math/contracts';
 
 import {prepareDocumentMathEnvironment,waitForMathEditorGeometry} from '../math/prepareDocumentMathEditor.js';
+import { readFunctionFormScalar } from '../math/mathScalarIssueText.js';
 import {evaluateFunctionPlotDraft,functionPlotDraft,type FunctionScalarDraft,FUNCTION_AXES} from './functionPlotDraft.js';
 import {t} from '../i18n/t.js';
 
@@ -53,6 +54,7 @@ export async function searchFunctionPoints(document:PartDocument,documentVersion
   const identity={documentId:document.id,documentVersion,editorId:'function-point-form',inputRevision:0};
   const environment=await prepareDocumentMathEnvironment(evaluated.prepared,{client,identity,signal,isCurrent:current,geometry});
   if(!current()) return {status:'cancelled'};
+  if (environment.coefficientProblem !== null) return {status:'failed',message:environment.coefficientProblem};
   const known:{axis:typeof FUNCTION_AXES[number];value:ExpressionValue}[]=[];
   for(const axis of axes) {
     const input=fields[axis];if(input===null) continue;
@@ -62,7 +64,7 @@ export async function searchFunctionPoints(document:PartDocument,documentVersion
       ...(input.accepted?.mathDefinition?{definition:input.accepted.mathDefinition}:{})},5_000,signal);
     if(!current() || completion.status==='cancelled') return {status:'cancelled'};
     if(completion.status!=='result') return {status:'failed',message:t('math.workerFailed')};
-    const scalar=mathScalarExpression(completion.result);
+    const scalar=readFunctionFormScalar(completion.result, 'point');
     if(!scalar.ok) return {status:'failed',message:`${axis}: ${scalar.message}`};
     known.push({axis,value:scalar.value});
   }

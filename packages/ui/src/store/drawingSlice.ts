@@ -53,7 +53,7 @@ export type DrawingTool = 'select' | 'dimension' | 'dimensionSeries' | 'annotati
 export type DrawingEditor = { readonly kind: 'view'; readonly cameraId?: string; readonly constructionKind?: DrawingViewConstruction['kind'];
   readonly sourceViewId?: string; readonly targets?: readonly DimensionTarget[] }
   | { readonly kind: 'table'; readonly tableKind?: DrawingTable['kind'] }
-  | { readonly kind: 'dimension'; readonly seriesKind: DimensionSeriesInput['kind']; readonly axis: 'x' | 'y'; readonly baseIndex: number; readonly offset: string }
+  | { readonly kind: 'dimension'; readonly seriesKind: DimensionSeriesInput['kind'] | 'inside'; readonly axis: 'x' | 'y'; readonly baseIndex: number; readonly offset: string }
   | { readonly kind: 'annotation'; readonly manufacturingKind: 'datum' | 'gdt' | 'weld'; readonly elementId?: string }
   | { readonly kind: 'layer' };
 

@@ -1112,7 +1112,7 @@ export type {
   Joint, JointKind, MechanismCamCoupling, MechanismGearCoupling, Mate, MateKind, MateTarget, OriginElement, Placement, PresentationStep,
   StandardCatalogId,
 } from './assembly/types.js';
-export { MECHANISM_COUPLING_KINDS } from './assembly/types.js';
+export { MECHANISM_COUPLING_KINDS, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from './assembly/types.js';
 export * from './assembly/joints/mechanismCoupling.js';
 export * from './assembly/joints/camFollower.js';
 export * from './assembly/joints/camCouplingDocument.js';
@@ -1175,6 +1175,9 @@ export type {
   ReplacementPlan,
 } from './assembly/replaceComponent.js';
 export { applyReplacement, planReplacement } from './assembly/replaceComponent.js';
+export {
+  ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement, type CatalogVariantReplacement,
+} from './assembly/catalogVariantReplacement.js';
 export { placedPartName, type ReplacementPartNames } from './assembly/componentNames.js';
 
 export type {
@@ -1246,7 +1249,7 @@ export {
 export {
   classifyFrameJoints, placedFrameMembers, recordedFrameJoint, splitCrossJoints, type FrameJoint, type FrameJointKind,
 } from './assembly/frame/frameJoints.js';
-export { detachFrameJointRecord, swapFrameJointBracket } from './assembly/frame/frameJointSwap.js';
+export { detachFrameJointRecord, frameJointBracketReplacementBase, swapFrameJointBracket } from './assembly/frame/frameJointSwap.js';
 export { planMemberStretch, type MemberStretchDirection, type MemberStretchPlan } from './assembly/frame/memberStretch.js';
 /**
  * 寸法で動かす(配置の補助 P-A): 選んだ部品を、世界の軸か斜めの向きに、基準からの寸法が打った数になるように 1 回動かす
@@ -1272,6 +1275,10 @@ export {
   type JointBracketInputs, type JointBracketRecords,
 } from './assembly/frame/frameJointBrackets.js';
 export type { FrameJointRecord } from './assembly/frame/frameJointRecord.js';
+export {
+  MANUAL_ORTHOGONAL_JOINT_SCHEMA, planManualOrthogonalJoint, registerManualOrthogonalJoint,
+  swapManualOrthogonalJoint, type ManualOrthogonalEnd, type ManualOrthogonalJoint, type ManualOrthogonalJointPlan,
+} from './assembly/frame/manualOrthogonalJoint.js';
 export {
   ACCESSORY_SET_IDS, accessoryCandidates, accessoryCandidatesForPart, accessoryCandidatesForSource, applyAccessorySet,
   type AccessoryCandidate, type AccessoryChoices, type AccessoryRefusal,

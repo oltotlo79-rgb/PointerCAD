@@ -140,6 +140,9 @@ export const K6_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [
   { id: 'accessory-box', group: 'aluminumFrame', kindKey: 'catalog.frame.kind.accessoryBox',
     hint: { key: 'catalog.frame.accessoryBox.hint', rowLabel: 'simplified' },
     load: async () => (await import('../families/panelPartCatalog.js')).ACCESSORY_BOX_FAMILY },
+  { id: 'resin-pipe', group: 'aluminumFrame', kindKey: 'catalog.frame.kind.resinPipe',
+    hint: { key: 'catalog.mechanical.freeLengthPlain', rowLabel: 'default' },
+    load: async () => (await import('../families/resinPipeCatalog.js')).RESIN_PIPE_FAMILY },
   // 資料 1 の溝に付ける部品(外形を包む形。統括の決定 2026-11-19 15:5x の 1)。
   { id: 'slider-box', group: 'aluminumFrame', kindKey: 'catalog.frame.kind.sliderBox',
     hint: { key: 'catalog.frame.sliderBox.hint', rowLabel: 'simplified' },

@@ -11,6 +11,7 @@ import type { DocumentRequest } from '../store/documentRequest.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { prepareDocumentSession, SecurePartIdentityError, type PreparedDocumentSession } from '../store/fileSlice.js';
 import { t } from '../i18n/t.js';
+import { openFailureMessageKey } from './saveFailure.js';
 import { beginOpenRequest, finishOpenRequest, mayOpenAfterRead, mayReportOpenFailure, pickForOpen, readPickedForOpen } from './documentOpenGuard.js';
 import { savePcadThrough, withPcadaExtension, type PickedNativeFile } from './fileGateway.js';
 import type { PartFileDeps } from './partFile.js';
@@ -123,8 +124,8 @@ export async function openAssembly(deps: PartFileDeps): Promise<void> {
   try {
     const picked = await pickForOpen(request, 'assembly');
     if (picked !== null) await applyPickedAssembly(picked, deps, request);
-  } catch {
-    if (mayReportOpenFailure(request)) useAppStore.getState().setFileMessage({ key: 'file.openFailed', failed: true });
+  } catch (error) {
+    if (mayReportOpenFailure(request)) useAppStore.getState().setFileMessage({ key: openFailureMessageKey(error), failed: true });
   } finally { finishOpenRequest(request); }
 }
 

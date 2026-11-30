@@ -1,5 +1,6 @@
 import { pcadWriteErrorFromDiagnostic } from './writeDiagnostic.js';
 import { parseFailure as failure } from './codedFailure.js';
+import type { DrawingContentDiagnostic } from './readDiagnostics.js';
 /** 図面文書と `.pcadd` の `document.json` の相互変換。 */
 
 import type {
@@ -644,7 +645,10 @@ function isDrawingDocument(value: unknown): value is DrawingDocument {
     && isUnknownArray(value['parameters']) && value['parameters'].every(isParameter);
 }
 
-function readCurrentEnvelope(raw: Record<string, unknown>): ParseDrawingResult {
+type DrawingReadResult = Extract<ParseDrawingResult, { readonly ok: true }>
+  | { readonly ok: false; readonly error: ParseError & { readonly diagnostic?: DrawingContentDiagnostic; readonly drawingField?: string } };
+
+function readCurrentEnvelope(raw: Record<string, unknown>): DrawingReadResult {
   if (raw['app'] !== PCAD_APP_NAME || typeof raw['savedAt'] !== 'string') {
     return failure('notPcad', NOT_DRAWING_MESSAGE);
   }
@@ -660,8 +664,11 @@ function readCurrentEnvelope(raw: Record<string, unknown>): ParseDrawingResult {
       `ファイルの版の記録が食い違っています(封筒 ${String(raw['schema'])} / 文書 ${String(raw['document'].schemaVersion)})。`,
     );
   }
-  const numberIssue = drawingNumberIssue(raw['document']);
-  if (numberIssue !== null) return failure('invalidField', numberIssue.message);
+  const numberIssue = drawingNumberIssue(raw['document'], true);
+  if (numberIssue !== null) {
+    return { ok: false, error: { code: 'invalidField', message: numberIssue.message,
+      diagnostic: numberIssue.diagnostic, drawingField: numberIssue.path } };
+  }
   return {
     ok: true,
     document: cleanDrawingDocument(raw['document']),
@@ -672,13 +679,21 @@ function readCurrentEnvelope(raw: Record<string, unknown>): ParseDrawingResult {
 
 /** 壊れた入力でも例外を外へ出さず、部品・アセンブリと共通のエラー形を返す。 */
 export function parseDrawing(text: string): ParseDrawingResult {
+  const result = parseDrawingWithDiagnostic(text);
+  return result.ok || result.error.diagnostic === undefined ? result : failure(result.error.code, result.error.message);
+}
+
+/** Archive/Worker path. Keep the existing public JSON-only failure shape above. */
+export function parseDrawingWithDiagnostic(text: string): DrawingReadResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
   } catch {
     return failure('invalidJson', '図面ファイルの中身を読み取れませんでした。');
   }
-  if (!hasOnlyFiniteJsonNumbers(parsed)) return failure('invalidField', '図面に有限でない数値が含まれています。');
+  if (!hasOnlyFiniteJsonNumbers(parsed)) {
+    return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingReadNonFinite', message: '図面に有限でない数値が含まれています。' } };
+  }
   if (!isRecord(parsed) || typeof parsed['schema'] !== 'number') {
     return failure('notPcad', NOT_DRAWING_MESSAGE);
   }
@@ -699,11 +714,13 @@ export function parseDrawing(text: string): ParseDrawingResult {
   }
   if (schema < 19 && isRecord(parsed['document']) && isUnknownArray(parsed['document']['tables'])
     && parsed['document']['tables'].some((table) => isRecord(table) && isRecord(table['options']) && table['options']['stockList'] === true)) {
-    return failure('invalidField', 'Steel stock drawing tables require schema19');
+    return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingReadStockVersion',
+      message: 'Steel stock drawing tables require schema19' } };
   }
   if (schema < 24 && isRecord(parsed['document']) && isUnknownArray(parsed['document']['tables'])
     && parsed['document']['tables'].some((table) => isRecord(table) && table['kind'] === 'parameter')) {
-    return failure('notPcad', '係数の表を読むには保存形式の版24が必要です。');
+    return { ok: false, error: { code: 'notPcad', diagnostic: 'drawingReadParameterVersion',
+      message: '係数の表を読むには保存形式の版24が必要です。' } };
   }
   if (schema < PCAD_SCHEMA_VERSION) {
     const migrated = migrateToCurrentSchema(parsed, schema);

@@ -1,0 +1,20 @@
+{
+  "assembly.manualJoint.title": "手動直交接合",
+  "assembly.manualJoint.first": "通し材の接合端",
+  "assembly.manualJoint.second": "挿入材の接合端",
+  "assembly.manualJoint.start": "始端",
+  "assembly.manualJoint.end": "終端",
+  "assembly.manualJoint.endGuide": "この材のどちらの端で接合するかを選びます。",
+  "assembly.manualJoint.setback": "挿入側になったときの着座距離 (mm)",
+  "assembly.manualJoint.setbackGuide": "この材が挿入側になったとき、角から端面までの距離を mm で入力します。",
+  "assembly.manualJoint.firstGuide": "通し材にする材を選びます。もう一方が挿入材になります。",
+  "assembly.manualJoint.instructions": "角に達している材を通し材に指定し、それぞれの材が挿入側になったときの角から端面までの距離を入力します。選択した2本の角パイプに適用します。",
+  "assembly.manualJoint.register": "接合を登録",
+  "assembly.manualJoint.registerGuide": "入力した端と距離で、選んだ 2 本の角パイプの接合を登録します。",
+  "assembly.manualJoint.makeThrough": "選択材を通し材にする",
+  "assembly.manualJoint.swap": "通し材と挿入材を切り替え",
+  "assembly.manualJoint.swapGuide": "通し材と挿入材を入れ替え、一覧の長さに切り直します。",
+  "assembly.manualJoint.remove": "接合の登録を解除",
+  "assembly.manualJoint.removeGuide": "この接合の登録だけを解除します。材の長さと位置は変えません。",
+  "assembly.manualJoint.invalid": "端・寸法・拘束を確認してください。この組では切り替えできません。"
+}

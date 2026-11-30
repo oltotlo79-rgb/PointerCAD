@@ -19,6 +19,7 @@ import {
   ALUMINUM_FRAME_PICKER_CATEGORY, catalogFamilyEntries, catalogRowLabel, commitCatalogItemChoice, familyKindKey,
   MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
+import { familyFigurePart } from './dimensionTable.js';
 import { CatalogStockTable } from './CatalogStockTable.js';
 import { FramePanelDetails } from './FramePanelDetails.js';
 import { FrameMemberTools } from './FrameMemberTools.js';
@@ -272,7 +273,12 @@ describe('選ぶ窓の機械要素', () => {
     nodes = change(select(nodes, 'catalog.mechanical.kindGuide'), 'cam-follower-stud-metric');
     // 材質の違う行が無い族では、材質の欄も長さの欄も出さない。
     expect(nodes.some((item) => item.type === 'select' && item.props.title === t('catalog.mechanical.materialGuide'))).toBe(false);
-    expect(nodes.some((item) => item.type === 'input')).toBe(false);
+    expect(nodes.some((item) => (item.type === 'input' || item.type === 'select')
+      && item.props.title === t('catalog.mechanical.optionGuide'))).toBe(false);
+    const reverse = one(nodes, (item) => item.type === 'input');
+    expect(reverse.props).toMatchObject({ type: 'checkbox', checked: false });
+    one(nodes, (item) => item.type === 'label' && elements(item.props.children as ReactNode).includes(reverse)
+      && React.Children.toArray(item.props.children as ReactNode).includes(t('assembly.mechanicalMount.reverse')));
     const sizes = options(select(nodes, 'catalog.mechanical.sizeGuide'));
     expect(sizes).toHaveLength(17);
     expect(sizes[2]?.props.children).toBe('外径 16（ねじ M6×1.0、全長 28）');
@@ -622,5 +628,19 @@ describe('選ぶ窓の配管(K-28)', () => {
     expect(label('pipe-fitting-nipple', 'nipple-50A')).toBe('50A (R2)（長さ 66 × 二面幅 63）');
     expect(label('pipe-fitting-bushing', 'bushing-25x15A')).toBe('25A×15A (R1×Rc1/2)（長さ 27 × 二面幅 38）');
     expect(label('pipe-flange-10k', 'flange-10k-25A')).toBe('25A（外径 125 × 厚さ 14、ボルト穴 4-φ19、M16）');
+  });
+});
+
+describe('アクセサリの図面の取付け穴', () => {
+  it('既存の選択行から穴数とmmを出し、箱の形には穴を作らないと表示する', async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(['accessory-box']);
+    const family = PRODUCT_CATALOG_REGISTRY.loaded('accessory-box');
+    const row = family?.rows.find((candidate) => candidate.key === 'double-saddle-65x20x31.5-al');
+    if (family === undefined || row === undefined) throw new Error('既存のサドルの行がない');
+    const figure = familyFigurePart(family, row, {});
+    expect(Object.fromEntries(figure.rows.filter((item) => item.key.startsWith('hole'))
+      .map((item) => [item.key, [item.value, item.unit]]))).toEqual({ holeDiameter: [4.5, 'mm'], holeCount: [2, ''], holePitch: [50, 'mm'] });
+    expect(figure.marks).toContainEqual({ kind: 'simplified', parts: ['外形を包む形で、細部は作っていない', '図面の取付け穴は形に作っていない'] });
+    expect(commitCatalogItemChoice(family.id, row.key).ok).toBe(true);
   });
 });

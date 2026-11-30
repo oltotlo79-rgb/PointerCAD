@@ -2,6 +2,7 @@ import { drawingPrintOptions, paperSizeOf, toSvg, type DrawingPrintOptions } fro
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { prepareDrawingOutput } from '../drawing/exportDrawing.js';
+import { drawingOutputFailure, drawingOutputFailureText, isDrawingOutputCancelled } from './drawingOutputFailure.js';
 
 export { drawingPrintOptions } from '@pointercad/drawing';
 
@@ -33,13 +34,20 @@ export async function printDrawing(copies = 1): Promise<boolean> {
   if (options === null) { state.setDrawingMessage(t('drawing.error.printOptions')); return false; }
   printing = true;
   let cleanup: (() => void) | null = null;
+  let submitting = false;
+  let canNotify = (): boolean => useAppStore.getState().drawing === drawing;
   try {
     const prepared = await prepareDrawingOutput();
     if (prepared === null) return false;
+    canNotify = prepared.isCurrent;
     const svg = toSvg(prepared.render);
-    if (svg === null) throw new Error(t('drawing.error.outputFailed'));
+    if (svg === null) throw drawingOutputFailure('render');
     if (!prepared.isCurrent()) return false;
-    if (state.fileGateway.print !== undefined) return await state.fileGateway.print(new TextEncoder().encode(svg), options);
+    if (state.fileGateway.print !== undefined) {
+      const bytes = new TextEncoder().encode(svg);
+      submitting = true;
+      return await state.fileGateway.print(bytes, options);
+    }
     const sheet = document.createElement('section');
     sheet.className = 'pcad-drawing-print-sheet';
     const style = document.createElement('style');
@@ -56,7 +64,11 @@ export async function printDrawing(copies = 1): Promise<boolean> {
     window.print();
     return true;
   } catch (error) {
-    if (useAppStore.getState().drawing === drawing) state.setDrawingMessage(error instanceof Error ? error.message : t('drawing.error.printFailed'));
+    if (!isDrawingOutputCancelled(error) && (submitting ? useAppStore.getState().drawing === drawing : canNotify())) {
+      state.setDrawingMessage(submitting
+        ? error instanceof Error ? error.message : t('drawing.error.printFailed')
+        : drawingOutputFailureText(error));
+    }
     return false;
   } finally { cleanup?.(); printing = false; }
 }

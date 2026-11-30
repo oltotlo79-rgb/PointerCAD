@@ -22,6 +22,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PickedFile, PickedTypedFile, FileGateway } from './fileGateway.js';
 import type { ExportSaveControl } from './saveExportFile.js';
+import { SaveRecoveryCopyError } from './saveFailure.js';
 import {
   appendImportedBodies,
   droppedTriangleNotice,
@@ -210,10 +211,15 @@ function oneFileOutcome(fileName: string): ExchangeExportOutcome {
   return { files: [{ fileName, bytes: Uint8Array.from([1, 2]) }], droppedTriangleCount: 0 };
 }
 
-function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
+function deferred<T>(): {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (error: unknown) => void;
+} {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((reply) => { resolve = reply; });
-  return { promise, resolve };
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((reply, refuse) => { resolve = reply; reject = refuse; });
+  return { promise, resolve, reject };
 }
 
 // ---------------------------------------------------------------------------
@@ -807,6 +813,28 @@ describe('書き出し試行の現行性', () => {
     await expect(runExportDxf(createDeps(fake, createForbiddenKernel()), dxfInputOf([DXF_LINE]), '部品.pcad', control))
       .resolves.toEqual({ ok: false, cancelled: true });
     expect(fake.saved).toHaveLength(1);
+  });
+
+  it.each(['dxf', 'stl'] as const)('reports a retained backup after a cancelled %s write', async (format) => {
+    const pending = deferred<boolean>();
+    const started = deferred<void>();
+    const fake = createFakeGateway();
+    const save = vi.fn(() => { started.resolve(undefined); return pending.promise; });
+    const gateway: FileGateway = { ...fake.gateway, saveFileAs: save };
+    const controller = new AbortController();
+    const onRecoveryCopyRetained = vi.fn();
+    const control: ExportSaveControl = { signal: controller.signal, isCurrent: () => true, onRecoveryCopyRetained };
+    const kernel = format === 'dxf' ? createForbiddenKernel() : createFakeKernel(oneFileOutcome('part.stl')).kernel;
+    const deps = createDeps({ ...fake, gateway }, kernel);
+    const result = format === 'dxf'
+      ? runExportDxf(deps, dxfInputOf([DXF_LINE]), 'part.pcad', control)
+      : runExport(deps, ONE_SOLID, createExportRequest('stl'), 'part.pcad', control);
+    await started.promise;
+    controller.abort();
+    pending.reject(new SaveRecoveryCopyError([new Error('copy'), new Error('restore')]));
+    await expect(result).resolves.toEqual({ ok: false, message: '[file.saveRecoveryCopyRetained]' });
+    expect(onRecoveryCopyRetained).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('DXF保存待ちで失効した返信は旧成功案内へ進めない', async () => {

@@ -6,12 +6,35 @@ import { useAppStore } from '../store/useAppStore.js';
 import type { DrawingEditor } from '../store/drawingSlice.js';
 import { drawingCreationLayer } from './drawingCreationLayer.js';
 import { drawingFont } from './drawingFont.js';
+import { insideDimensionPlan } from './insideDimensionSeries.js';
 import type { OutlineDrawingText } from './dimensionDisplay.js';
 import { snapshotDrawingToolDefaults } from './useDrawingToolDefaults.js';
 
-type Options = Pick<DimensionSeriesInput, 'kind' | 'axis' | 'baseIndex'> & { readonly offset: number };
+type Options = Pick<DimensionSeriesInput, 'axis' | 'baseIndex'> & {
+  readonly kind: DimensionSeriesInput['kind'] | 'inside';
+  readonly offset: number;
+};
+
+function createInsideDimensions(document: DrawingDocument, source: DrawingSourceResolution, target: DimensionTarget,
+  options: Options): { readonly document: DrawingDocument; readonly ids: readonly string[] } | null {
+  const plan = insideDimensionPlan(document, source, target, options.axis ?? 'x', options.offset);
+  const layerId = drawingCreationLayer(document, 'layer-4');
+  if (plan === null || layerId === null) return null;
+  let next = document;
+  const dimensions: Dimension[] = [];
+  for (const targets of plan.targets) {
+    const dimension: Dimension = { id: nextDrawingDimensionId(next), kind: 'length', measurement: plan.measurement,
+      targets, placement: { commonNormalCoordinate: plan.commonNormalCoordinate, textPosition: null },
+      reference: false, origin: 'manual', layerId };
+    dimensions.push(dimension);
+    next = { ...next, dimensions: [...next.dimensions, dimension] };
+  }
+  const resolved = resolveDrawingDimensions({ ...next, dimensions }, drawingDimensionContext(source));
+  return resolved.some((dimension) => dimension.status !== 'resolved') ? null : { document: next, ids: dimensions.map(({ id }) => id) };
+}
 export function createDrawingDimensionSeries(document: DrawingDocument, source: DrawingSourceResolution, targets: readonly DimensionTarget[],
   options: Options, outline: OutlineDrawingText): { readonly document: DrawingDocument; readonly ids: readonly string[] } | null {
+  if (options.kind === 'inside') return targets.length === 1 ? createInsideDimensions(document, source, targets[0], options) : null;
   const context = drawingDimensionContext(source), viewId = targets[0]?.viewId;
   const view = resolvedDimensionView(viewId ?? '', document, context), layerId = drawingCreationLayer(document, 'layer-4');
   if (view === undefined || layerId === null || targets.length < 2 || targets.some((target) => target.viewId !== viewId)
@@ -26,7 +49,7 @@ export function createDrawingDimensionSeries(document: DrawingDocument, source: 
   const reference = axis === 'x' ? view.position[1] : -view.position[0];
   const outside = normals.reduce((sum, value) => sum + value, 0) / normals.length < reference ? -1 : 1;
   const h = (outside < 0 ? Math.min(...normals) : Math.max(...normals)) + outside * options.offset;
-  const result = dimensionSeries({ ...options, points: resolved, view: { normal: view.direction, xDir: view.xDir }, commonNormalCoordinate: h,
+  const result = dimensionSeries({ ...options, kind: options.kind, points: resolved, view: { normal: view.direction, xDir: view.xDir }, commonNormalCoordinate: h,
     textWidth: (value) => outline(formatDimension({ value, kind: 'length' }), document.sheet.textHeight ?? 3.5).metrics?.advanceMm ?? null });
   if (!result.ok) return null;
   let next = document;
@@ -52,7 +75,7 @@ export function createDrawingDimensionSeries(document: DrawingDocument, source: 
   return checked.some((dimension) => dimension.status !== 'resolved') ? null : { document: next, ids };
 }
 
-export function startDrawingDimensionSeries(kind: DimensionSeriesInput['kind']): void {
+export function startDrawingDimensionSeries(kind: Options['kind']): void {
   const state = useAppStore.getState(), targets = state.drawingTargets;
   state.openDrawingEditor({ kind: 'dimension', seriesKind: kind, axis: 'x', baseIndex: 0, offset: snapshotDrawingToolDefaults().number('seriesOffset') });
   if (useAppStore.getState().drawingEditor?.kind === 'dimension') state.setDrawingTargets(targets);
@@ -69,6 +92,6 @@ export async function commitDrawingDimensionSeries(): Promise<boolean> {
   if (ready !== 'ready') { state.setDrawingMessage(t('drawing.error.fontFailed')); return false; }
   const result = createDrawingDimensionSeries(document, source, targets, { kind: editor.seriesKind, axis: editor.axis,
     baseIndex: editor.baseIndex, offset: editor.offset.trim() === '' ? NaN : Number(editor.offset) }, drawingFont.outline);
-  if (result === null) { state.setDrawingMessage(t('drawing.series.invalid')); return false; }
+  if (result === null) { state.setDrawingMessage(t(editor.seriesKind === 'inside' ? 'drawing.series.insideInvalid' : 'drawing.series.invalid')); return false; }
   state.applyDrawing(result.document); state.setDrawingTool('select'); state.selectDrawingIds(result.ids); return true;
 }

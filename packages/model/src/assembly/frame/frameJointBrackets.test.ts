@@ -38,9 +38,9 @@ beforeAll(async () => {
 });
 
 /** 線に沿って 20×20 を置いた組立と、表示の配置・部材・接続・溝の候補。 */
-function assemble(lines: readonly FrameLine[], corners: 'none' | 'butt'): { readonly document: AssemblyDocument; readonly inputs: (joint: FrameJoint)
+function assemble(lines: readonly FrameLine[], corners: 'none' | 'butt', frameKey = 's6-20x20'): { readonly document: AssemblyDocument; readonly inputs: (joint: FrameJoint)
   => JointBracketInputs; readonly joints: readonly FrameJoint[] } {
-  const row = SERIES.rows.find((candidate) => candidate.key === 's6-20x20');
+  const row = SERIES.rows.find((candidate) => candidate.key === frameKey);
   const bounds = row === undefined ? null : SERIES.sectionBounds?.(row, { length: '500' }) ?? null;
   if (row === undefined || bounds === null) throw new Error('row');
   const plan = planFrameMembers(lines, { section: bounds, up: [0, 0, 1], startExtension: 0, endExtension: 0, corners });
@@ -84,6 +84,33 @@ describe('締結部品の自動判別', () => {
     expect(applied.document.schemaVersion).toBe(23);
     expect(applied.document.frameJoints?.map((record) => [record.kind, record.bracket.componentId, record.fastenerIds.length]))
       .toEqual([['L', applied.componentIds[0], 2 * holes]]);
+  });
+
+  it('fits all four offset holes to the two measured groove lattices only when both faces fit', () => {
+    const key = 's6-20x20x50-t3-h4-aluminum';
+    const build = (offset: number) => assemble([
+      { start: [0, 0, 0], end: [500, 0, 0] },
+      { start: [250, 10, offset], end: [250, 500, offset] },
+    ], 'none', 's6-20x60');
+    const fit = (offset: number) => {
+      const built = build(offset);
+      const joint = built.joints.find((candidate) => candidate.kind === 'T');
+      if (joint === undefined) throw new Error('T');
+      const inputs = built.inputs(joint);
+      const choices = jointBracketChoices(built.document, inputs).filter((choice) => choice.bracket.key === key && choice.result.ok);
+      return { built, inputs, choices };
+    };
+    const { built, inputs, choices } = fit(10);
+    expect(choices.length).toBeGreaterThan(0);
+    const choice = choices[0];
+    if (choice === undefined || !choice.result.ok) throw new Error(key);
+    expect(choice.result.entries.map((entry) => entry.frameComponentId).sort()).toEqual(['m0', 'm0', 'm1', 'm1']);
+    expect(Math.abs(choice.bracket.placement.position[2] - 5)).toBeCloseTo(25);
+    const applied = applyJointBracket(built.document, inputs, choice);
+    if (!applied.ok) throw new Error(key);
+    expect(applied.record.fastenerIds).toHaveLength(8);
+    expect(applied.record.bracket.faces).toEqual(choice.bracket.faces);
+    expect(fit(8).choices).toEqual([]);
   });
 
   it('T 字: 通す部材の両側(当てる部材の 2 つの面)に内側の角がある', () => {

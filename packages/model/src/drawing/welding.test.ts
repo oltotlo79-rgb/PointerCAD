@@ -61,6 +61,12 @@ describe('Z3021溶接指示の意味・式・実形状参照', () => {
     const result = resolve(symbol([{ ...side, kind: 'spot', side: 'center', size: { kind: 'diameter', value: length('6') }, count: expression('3'), pitch: length('30') }]));
     expect(result.issues).toEqual([]); expect(weldDisplaySides(result)).toMatchObject([{ size: '6', length: '(3)-30' }]);
     expect(codes(symbol([{ ...side, side: 'center' }]))).toContain('side');
+    const invalid = resolve(symbol([{ ...side, side: 'center' }])).issues[0];
+    expect(invalid.diagnostic).toEqual({ key: 'drawing.weld.issue.centerKind', parameters: {} });
+    expect(Object.keys(invalid)).toEqual(['code', 'message', 'sideIndex']);
+    expect(structuredClone(invalid)).toEqual({
+      code: 'side', sideIndex: 0, message: '基線の中央への指定は、側に関係しないスポットまたはシーム溶接に使います。',
+    });
   });
   it('全周と断続・部分長・スポットの矛盾、仕上げだけの指示を断る', () => {
     expect(codes(symbol([{ ...side, length: length('20') }], { allAround: true }))).toContain('allAround');

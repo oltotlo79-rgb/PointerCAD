@@ -65,7 +65,8 @@ contextBridge.exposeInMainWorld('pointercadDesktop', {
   /** 途中の保存を捨てる(本体の一時ファイルを消す。保存先には触れない)。 */
   abortPcadSave: (transferId: string): Promise<unknown> => ipcRenderer.invoke('pcad:saveAbort', transferId),
   /** 上書き先を覚えているか。答えは真偽。 */
-  hasSaveTarget: (): Promise<unknown> => ipcRenderer.invoke('pcad:hasTarget'),
+  hasSaveTarget: (diagnostics?: true): Promise<unknown> => diagnostics === true
+    ? ipcRenderer.invoke('pcad:hasTarget', true) : ipcRenderer.invoke('pcad:hasTarget'),
   /**
    * 種類を選んで「開く」(P6 計画書 タスク4)。答えは `{ name, kind, bytes }` か null。
    * **パスは含まれない**(NFR-SE-1)。

@@ -31,7 +31,9 @@ describe('板皿のアジャスター', () => {
     if (family === undefined || row === undefined) throw new Error(record.key);
     const plate = record.platePad;
     expect(row.dims).toEqual({ padWidth: plate.width, padDepth: plate.depth, holeCount: plate.holes.length, shaftCenterX: x, shaftCenterY: y,
-      padThickness: record.padThickness, threadLength: record.threadLength, ...('hexHeight' in record ? { hexHeight: hex } : {}), massG: record.massG });
+      padThickness: record.padThickness, threadLength: record.threadLength, ...('hexHeight' in record ? { hexHeight: hex } : {}), massG: record.massG,
+      // 試験片のおねじ M12 の呼び径(製品の行は形と同じ findMetricThread(record.thread) の径を持つ)。
+      nominalDiameter: 12 });
     const height = record.threadLength + hex;
     const holesArea = plate.holes.reduce((sum, [, , diameter]) => sum + Math.PI * (diameter / 2) ** 2, 0);
     const volume = (plate.width * plate.depth - cutArea - holesArea) * record.padThickness + Math.PI * 6 ** 2 * height;

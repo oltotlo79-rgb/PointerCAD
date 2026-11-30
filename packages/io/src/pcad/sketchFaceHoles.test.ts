@@ -54,19 +54,19 @@ describe('穴つきの面の保存形式23', () => {
     expect(result.error.message).toContain('23');
   });
 
-  it('版24は読み(次の版の欄を使った文書の版)、版25は更新を促して断る(M-02 で読める上限を 24 にした)', () => {
+  it('版24は従来どおり読み、版28は更新を促して断る', () => {
     const version24 = parseDocument(serializeDocument({ ...faceDocument(holes), schemaVersion: 24 }, { savedAt }));
     expect(version24).toMatchObject({ ok: true, document: { schemaVersion: 24 } });
-    const result = parseDocument(serializeDocument({ ...faceDocument(), schemaVersion: 25 }, { savedAt }));
+    const result = parseDocument(serializeDocument({ ...faceDocument(), schemaVersion: 28 }, { savedAt }));
     expect(result).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
     if (result.ok) throw new Error('新しい版が読めました');
     expect(result.error.message).toContain('アプリを更新');
   });
 
-  it('移行表は2から23まで揃い、22から23・23から24は番号以外を変えない', () => {
+  it('移行表は2から26まで揃い、22以降の移行は番号以外を変えない', () => {
     expect(Object.keys(SCHEMA_MIGRATIONS).map(Number).sort((a, b) => a - b))
-      .toEqual(Array.from({ length: 22 }, (_, index) => index + 2));
-    for (const from of [22, 23]) {
+      .toEqual(Array.from({ length: 25 }, (_, index) => index + 2));
+    for (const from of [22, 23, 24, 25, 26]) {
       const migrate = SCHEMA_MIGRATIONS[from];
       if (migrate === undefined) throw new Error(`移行${String(from)}がありません`);
       const raw = { schema: from, document: { schemaVersion: from, custom: ['unchanged'] } };
@@ -75,17 +75,17 @@ describe('穴つきの面の保存形式23', () => {
     }
   });
 
-  it('アセンブリと図面も版23・24を読み、版25を断る', () => {
+  it('アセンブリと図面は版23〜27を読み、版28を断る', () => {
     const assembly = createAssemblyDocument('assembly');
     const drawing = createDrawingDocument('drawing', { sourceRef: 'source', sourceKind: 'part',
       fileName: 'part.pcad', path: '', contentHash: '', importedAt: '' });
-    for (const schemaVersion of [23, 24, 25]) {
+    for (const schemaVersion of [23, 24, 25, 26, 27, 28]) {
       const results = [
         readAssemblyDocument(writeAssemblyDocument({ ...assembly, schemaVersion }, { savedAt })),
         parseDrawing(serializeDrawing({ ...drawing, schemaVersion }, { savedAt })),
       ];
       for (const result of results) {
-        if (schemaVersion <= 24) expect(result).toMatchObject({ ok: true, document: { schemaVersion } });
+        if (schemaVersion <= 27) expect(result).toMatchObject({ ok: true, document: { schemaVersion } });
         else expect(result).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
       }
     }

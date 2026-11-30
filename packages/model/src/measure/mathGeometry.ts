@@ -1,12 +1,13 @@
 /** Called only with this recomputation's final geometry; saved fingerprints never supply values. */
 import { withinMagnitude } from '../numericTolerance.js';
 import { plainText, type FailureText } from '../failureText.js';
-import { resolveSubShapeReference, type KernelBridge, type MeasureTarget, type SolidBody } from '../kernelBridge.js';
+import { resolveSubShapeReference, type KernelBridge, type MeasureOutcome, type MeasureTarget, type SolidBody } from '../kernelBridge.js';
 import type { ResolvedPart } from '../part/resolvePart.js';
 import { readReferenceBodies } from '../part/readReferenceBodies.js';
 import type { ResolvedCurve } from '../sketch/types.js';
 import { crossVec3, dotVec3, type Vec3 } from '../sketch/vec3.js';
 import { compareMathGeometryCongruence, type MathGeometryComparisonShape } from './mathGeometryCongruence.js';
+import { measurementFailureText } from './measurementFailureText.js';
 import type { WorkerBrokenCode } from '../kernelBridge/bridgeContracts.js';
 import type { MathGeometryCurve, MathGeometryFace, MathGeometryOutcome, MathGeometryPoint, MathGeometryQuantity, MathGeometryRequest,
   MathGeometryShape } from './mathGeometryTypes.js';
@@ -19,6 +20,7 @@ export interface MathGeometryContext {
   readonly failedIds: ReadonlySet<string>;
   readonly bridge: Pick<KernelBridge, 'measure' | 'readCachedBodies'>;
   readonly shouldCancel: () => boolean;
+  readonly reportMeasurementDiagnostics?: true;
 }
 
 /** 既存の公開名を保ち、曖昧さの基準は図面と共通の1か所から使う。 */
@@ -234,6 +236,23 @@ function measureTarget(context: MathGeometryContext, target: MathGeometryShape):
   // No caller-provided bodyKey or placement can override the current part's identity.
   return { bodyFeatureId: target.reference.bodyFeatureId, subShape: target.reference };
 }
+async function measureGeometry(context: MathGeometryContext, targets: readonly MeasureTarget[], kind: 'distance' | 'massProperties') {
+  if (context.reportMeasurementDiagnostics !== true) return context.bridge.measure(context.resolved.steps, targets, kind);
+  let outcome: MeasureOutcome;
+  try {
+    outcome = await context.bridge.measure(context.resolved.steps, targets, kind, true);
+  } catch (error) {
+    if (!context.shouldCancel()) console.error('PointerCAD geometry measurement', kind, error);
+    throw new GeometryProblem('failed-geometry', { key: 'assembly.error.internal', parameters: {} });
+  }
+  if (outcome.kind !== 'failed') return outcome;
+  // Existing coefficient readers use the worker-stopped text and code verbatim.
+  if (outcome.code === 'workerBroken') throw new GeometryProblem('failed-geometry', plainText(outcome.message), outcome.code);
+  const missingTarget = outcome.diagnostic === 'missingBody' || outcome.diagnostic === 'missingSubShape';
+  throw new GeometryProblem(missingTarget ? 'missing-reference' : 'failed-geometry',
+    measurementFailureText(outcome) ?? plainText(outcome.message), outcome.code);
+}
+
 async function evaluate(context: MathGeometryContext, request: MathGeometryRequest): Promise<Scalar | boolean> {
   const quantity = request.quantity;
   switch (quantity.kind) {
@@ -260,13 +279,13 @@ async function evaluate(context: MathGeometryContext, request: MathGeometryReque
         return face.kind === 'face' ? { value: face.area, unit: 'mm2' } : missing();
       }
       const target = measureTarget(context, quantity.shape);
-      const outcome = await context.bridge.measure(context.resolved.steps, [target], 'massProperties');
+      const outcome = await measureGeometry(context, [target], 'massProperties');
       if (outcome.kind === 'failed') throw new GeometryProblem('failed-geometry', plainText(outcome.message), outcome.code);
       return outcome.kind === 'massProperties' ? { value: outcome.area, unit: 'mm2' } : missing();
     }
     case 'shape-distance': {
       const targets = [measureTarget(context, quantity.first), measureTarget(context, quantity.second)];
-      const outcome = await context.bridge.measure(context.resolved.steps, targets, 'distance');
+      const outcome = await measureGeometry(context, targets, 'distance');
       if (outcome.kind === 'failed') throw new GeometryProblem('failed-geometry', plainText(outcome.message), outcome.code);
       return outcome.kind === 'distance' ? { value: outcome.distance, unit: 'mm' } : missing();
     }

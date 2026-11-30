@@ -9,8 +9,9 @@ import { useAppStore } from '../store/useAppStore.js';
 import { EmptyBoxIcon } from '../shell/icons.js';
 import { JointSliderControls } from './AssemblyMotionControls.js';
 import { BomTable } from './BomTable.js';
+import { catalogSourceLabel } from './catalogFamilyChoices.js';
 import { AssemblyContextReferenceForm } from './AssemblyContextReferenceForm.js';
-import { interferenceRows } from './interferenceView.js';
+import { emptyInterferenceMessageKey, interferenceRootFailureKey, interferenceRows } from './interferenceView.js';
 import { propertySectionKey } from '../shell/propertySectionKeys.js';
 import { AssemblyParameterPanel } from '../parameters/AssemblyParameterPanel.js';
 import { AssemblyCamCouplingForm } from './AssemblyCamCouplingForm.js';
@@ -236,7 +237,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
         <dt>{t('assembly.property.sourceFile')}</dt><dd>{component.source.kind === 'part'
           ? partFileOf(library, component.source.partRef)?.fileName ?? component.source.partRef
           : component.source.kind === 'standardPart'
-            ? `${component.source.catalog} ${component.source.size}`
+            ? catalogSourceLabel(component.source)
             : library.assemblies?.get(component.source.assemblyRef)?.name ?? component.source.assemblyRef}</dd>
       </dl>
       {component.source.kind === 'part'
@@ -246,10 +247,13 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
         ? <SubAssemblyJointControls key={`subJoints:${component.id}`} path={[component.id]} /> : null}
     </section>
   );
+  const interferenceEmptyKey = interference === null ? null : emptyInterferenceMessageKey(interference)
+    ?? (interference.failure === null ? null : interferenceRootFailureKey(interference.failure.code));
   const interferenceSection = interference === null ? null : (
     <section key={propertySectionKey('interference')} className="pcad-section">
       <h3 className="pcad-section__title">{t('assembly.property.interferenceSection')}</h3>
-      {interference.pairs.length === 0 ? <p>{t('assembly.interference.none')}</p> : (
+      {interferenceEmptyKey === null ? null : <p>{t(interferenceEmptyKey)}</p>}
+      {interference.pairs.length === 0 ? null : (
         <dl className="pcad-property-list">
           {interferenceRows(interference, componentName).map((row) => (
             <div key={row.key} className="pcad-property-list__pair">

@@ -49,7 +49,7 @@ const TOLERANCE = 1e-6;
 const ROUNDING = 1e6;
 /** 部材を指しうる文書の欄(部品の id をどこかに持つ記録の並び)。名前を付けた視点と部品表の設定は数えない。 */
 const REFERENCE_FIELDS = ['mates', 'joints', 'mechanismCouplings', 'camCouplings', 'crossLevelGearCouplings', 'crossLevelCamCouplings',
-  'contextReferences', 'presentation', 'jointOccurrenceConnections', 'boltedJoints', 'beamAnalysisInputs'] as const;
+  'manualOrthogonalJoints', 'contextReferences', 'presentation', 'jointOccurrenceConnections', 'boltedJoints', 'beamAnalysisInputs'] as const;
 
 const round = (value: number): number => Math.round(value * ROUNDING) / ROUNDING;
 const refused = (reason: MemberSplitMergeRejection, count: number | null = null): MemberSplitMergeResult => ({ ok: false, reason, count });

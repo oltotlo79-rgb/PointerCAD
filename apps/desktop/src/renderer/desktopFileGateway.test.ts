@@ -1,4 +1,4 @@
-import { SAVE_RECOVERY_COPY_RECEIPT, SaveRecoveryCopyError, hasSaveRecoveryCopy } from '@pointercad/ui/save-errors';
+import { openFailureMessageKey, saveFailureMessageKey, SAVE_RECOVERY_COPY_RECEIPT, SaveRecoveryCopyError, hasSaveRecoveryCopy } from '@pointercad/ui/save-errors';
 import { describe, expect, it, vi } from 'vitest';
 import { createDesktopFileGateway } from './desktopFileGateway.js';
 
@@ -224,6 +224,15 @@ describe('パラメータCSVの画面側口', () => {
     await expect(wrong?.openParameterCsv?.()).rejects.toThrow('file.openFailed');
   });
 
+  it('構造化された権限拒否は翻訳済みで返し、旧来の取消とは区別する', async () => {
+    const gateway = createDesktopFileGateway({ pointercadDesktop: base(() => Promise.resolve(
+      structuredClone({ kind: 'nativeFileFailure', reason: 'permission' }))) });
+    const failure = await gateway?.openParameterCsv?.().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(openFailureMessageKey(failure)).toBe('file.error.permissionDenied');
+    expect(saveFailureMessageKey(failure)).toBe('file.error.permissionDenied');
+  });
+
   it('IPC後の1MiB超過を拒否する', async () => {
     const gateway = createDesktopFileGateway({ pointercadDesktop: base(() => Promise.resolve({
       name: '係数.csv', kind: 'csv', bytes: new Uint8Array(1024 * 1024 + 1),
@@ -331,7 +340,7 @@ describe('「保存」のバイト列は本体が決めた大きさに分けて�
     ['大きさが整数でない', { transferId: 'transfer-1', chunkBytes: 1.5 }],
   ])('開始の答えの形が違えば(%s)送らずに保存の失敗にする', async (_label, receipt) => {
     const { sent, gateway } = transferApi({ begin: () => Promise.resolve(receipt) });
-    await expect(gateway.savePcad('A.pcad', whole, true)).rejects.toThrow('file.saveFailed');
+    await expect(gateway.savePcad('A.pcad', whole, true)).rejects.toThrow('assembly.error.internal');
     expect(sent).toEqual([]);
   });
 
@@ -425,7 +434,7 @@ describe('「開く」のバイト列は本体が決めた大きさに区切っ�
     ['バイト列でない', ['not-bytes']],
   ])('区切りの長さが期待と違えば(%s)残りを読まず、取消を呼んで開く失敗にする', async (_label, pieces) => {
     const { api, gateway } = openApi({ pieces });
-    await expect(gateway.openPcad('part')).rejects.toThrow('file.openFailed');
+    await expect(gateway.openPcad('part')).rejects.toThrow('assembly.error.internal');
     expect(api.readPcadOpenChunk).toHaveBeenCalledTimes(1);
     expect(api.finishPcadOpen).not.toHaveBeenCalled();
     expect(api.abortPcadOpen).toHaveBeenCalledExactlyOnceWith('read-1');
@@ -448,7 +457,7 @@ describe('「開く」のバイト列は本体が決めた大きさに区切っ�
 
   it('終わりの答えが文字列でなければ開く失敗にする', async () => {
     const { gateway } = openApi({ finish: () => Promise.resolve(null) });
-    await expect(gateway.openPcad('part')).rejects.toThrow('file.openFailed');
+    await expect(gateway.openPcad('part')).rejects.toThrow('assembly.error.internal');
   });
 
   it('窓を取り消したら(開始がnull)読まず、終わりも取消も呼ばない', async () => {
@@ -467,7 +476,7 @@ describe('「開く」のバイト列は本体が決めた大きさに区切っ�
     ['分ける大きさが0', { readId: 'read-1', name: 'A.pcad', size: 3, chunkBytes: 0 }, true],
   ])('開始の答えの形が違えば(%s)読まずに開く失敗にし、識別子があれば取消を呼ぶ', async (_label, receipt, aborts) => {
     const { api, gateway } = openApi({ begin: () => Promise.resolve(receipt) });
-    await expect(gateway.openPcad('part')).rejects.toThrow('file.openFailed');
+    await expect(gateway.openPcad('part')).rejects.toThrow('assembly.error.internal');
     expect(api.readPcadOpenChunk).not.toHaveBeenCalled();
     expect(api.abortPcadOpen).toHaveBeenCalledTimes(aborts ? 1 : 0);
   });

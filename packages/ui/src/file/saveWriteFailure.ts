@@ -27,6 +27,9 @@ const FEATURE_KEYS = {
   thicken: 'file.saveFeature.thicken',
   sheetConvert: 'file.saveFeature.sheetConvert',
   surfaceOffset: 'file.saveFeature.surfaceOffset',
+  orientedMate: 'file.saveFeature.orientedMate',
+  orientedPlaneMate: 'file.saveFeature.orientedPlaneMate',
+  manualOrthogonalJoints: 'file.saveFeature.manualOrthogonalJoints',
 } as const satisfies Record<PcadVersionField, MessageKey>;
 
 const DRAWING_INPUT_KEYS = {

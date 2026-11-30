@@ -200,6 +200,7 @@
   "controlGuide.button.interferencePair": "重なっているこの2つの部品を選び、重なりを確認します。",
   "controlGuide.button.replacementApply": "確認中の部品への置換を確定します。",
   "controlGuide.button.replacementCancel": "置換を取り消し、元の部品を保持します。",
+  "controlGuide.button.replacementFromFile": "この置換をやめ、部品ファイルを選んで差し替えます。",
   "controlGuide.button.unresolvedDrawing": "参照を解決できていないこの注記を選び、内容を確認します。",
   "controlGuide.button.handoffClose": "受渡しの案内を閉じます。保存済みのファイルは残ります。",
   "controlGuide.button.importChoose": "取り込むファイルを選択します。",

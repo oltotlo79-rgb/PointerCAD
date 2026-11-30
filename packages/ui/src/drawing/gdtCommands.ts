@@ -1,6 +1,7 @@
 import type { DatumDefinition, DimensionTarget, DrawingDocument, GdtFeature, GdtShapeTarget, GeometricToleranceFrame } from '@pointercad/drawing';
 import { drawingDimensionContext, drawingMedianPlaneFeature, duplicateDrawingGdt, putDrawingDatum, putDrawingGdtFrame,
   type DimensionResolveContext, type DrawingGdtEditResult } from '@pointercad/model';
+import { drawingManufacturingIssueText, resolveManufacturingEdit } from './manufacturingIssueText.js';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 
@@ -22,7 +23,7 @@ export function startDrawingGdt(kind: 'datum' | 'gdt', elementId?: string): bool
 }
 function finish(result: DrawingGdtEditResult): boolean {
   const state = useAppStore.getState();
-  if (!result.ok) { state.setDrawingMessage(result.issues.map((issue) => issue.message).join('\n')); return false; }
+  if (!result.ok) { state.setDrawingMessage(result.issues.map(drawingManufacturingIssueText).join('\n')); return false; }
   if (result.document !== state.drawing) state.applyDrawing(result.document);
   state.setDrawingTool('select'); state.selectDrawingIds([result.id]); state.setDrawingMessage(null); return true;
 }
@@ -34,18 +35,25 @@ function canEdit(id: string | undefined): boolean {
 export function commitDrawingDatum(candidate: Omit<DatumDefinition, 'id'>, expected?: DatumDefinition): boolean {
   const state = useAppStore.getState();
   if (state.drawing === null || state.drawingSourceResolution === null || state.drawingBusy || !canEdit(expected?.id)) return false;
-  return finish(putDrawingDatum(state.drawing, candidate, drawingDimensionContext(state.drawingSourceResolution), expected));
+  const { drawing, drawingSourceResolution } = state;
+  const result = resolveManufacturingEdit(() => putDrawingDatum(drawing, candidate, drawingDimensionContext(drawingSourceResolution), expected), state.setDrawingMessage);
+  return result !== null && finish(result);
 }
 export function commitDrawingGdtFrame(candidate: Omit<GeometricToleranceFrame, 'id'>, expected?: GeometricToleranceFrame): boolean {
   const state = useAppStore.getState();
   if (state.drawing === null || state.drawingSourceResolution === null || state.drawingBusy || !canEdit(expected?.id)) return false;
-  return finish(putDrawingGdtFrame(state.drawing, candidate, drawingDimensionContext(state.drawingSourceResolution), expected));
+  const { drawing, drawingSourceResolution } = state;
+  const result = resolveManufacturingEdit(() => putDrawingGdtFrame(drawing, candidate, drawingDimensionContext(drawingSourceResolution), expected), state.setDrawingMessage);
+  return result !== null && finish(result);
 }
 export function duplicateSelectedDrawingGdt(): boolean {
   const state = useAppStore.getState();
   if (state.drawing === null || state.drawingSourceResolution === null || state.drawingBusy) return false;
-  const result = duplicateDrawingGdt(state.drawing, new Set(state.drawingSelectedIds), [10, 10], drawingDimensionContext(state.drawingSourceResolution));
-  if (!result.ok) { state.setDrawingMessage(result.issues.map((issue) => issue.message).join('\n')); return false; }
+  const { drawing, drawingSourceResolution } = state;
+  const result = resolveManufacturingEdit(() => duplicateDrawingGdt(drawing, new Set(state.drawingSelectedIds),
+    [10, 10], drawingDimensionContext(drawingSourceResolution)), state.setDrawingMessage);
+  if (result === null) return false;
+  if (!result.ok) { state.setDrawingMessage(result.issues.map(drawingManufacturingIssueText).join('\n')); return false; }
   if (result.ids.length === 0) { state.setDrawingMessage(t('drawing.gdt.selectCopy')); return false; }
   state.applyDrawing(result.document); state.setDrawingTool('select'); state.selectDrawingIds(result.ids); return true;
 }

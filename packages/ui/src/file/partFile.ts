@@ -41,6 +41,7 @@ import { activeDocument } from '../store/documentKind.js';
 import { activeHasUnsavedChanges, applyPickedAssembly, newAssembly, saveAssembly } from './assemblyFile.js';
 import { beginOpenRequest, finishOpenRequest, mayOpenAfterRead, mayReportOpenFailure, mayTransferPickedBytes,
   pickForOpen, readPickedCheckpoint, readPickedForOpen } from './documentOpenGuard.js';
+import { openFailureMessageKey } from './saveFailure.js';
 import { savePcadThrough, withPcadExtension, type PickedNativeFile } from './fileGateway.js';
 import { recordRecentFile, type RecentFilesStorage } from './recentFiles.js';
 import { completeDocumentSave, queueDocumentSave, reportDocumentSaveFailure } from './documentSaveQueue.js';
@@ -287,8 +288,8 @@ export async function openPart(deps: PartFileDeps): Promise<void> {
   let picked: PickedNativeFile | null;
   try {
     picked = await pickForOpen(request, 'all');
-  } catch {
-    if (mayReportOpenFailure(request)) useAppStore.getState().setFileMessage({ key: 'file.openFailed', failed: true });
+  } catch (error) {
+    if (mayReportOpenFailure(request)) useAppStore.getState().setFileMessage({ key: openFailureMessageKey(error), failed: true });
     return;
   }
   if (picked === null) {

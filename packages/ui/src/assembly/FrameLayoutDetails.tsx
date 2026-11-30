@@ -14,6 +14,7 @@ import {
   withPickedEdges, type FrameLayoutState,
   type FrameLayoutView, type FrameUp,
 } from './frameLayoutInput.js';
+import { slottedPlacementHosts } from './slottedPlacementPriority.js';
 import { frameMemberMiterSupported, type FrameMemberChoice } from './frameMembersPlacement.js';
 import { framePointsOrNull, frameStrokeFromLayout, withStrokePoints } from './frameStroke.js';
 import { AccessoryFields } from './AccessoryFields.js';
@@ -218,7 +219,12 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
   // 辺から選ぶ形では、読み込んだ辺に 3D の画面で押して足した辺を重ねた一覧で読む(B-10)。
   const state = local.source === 'edges' ? withPickedEdges(withAddedEdges(local, pick?.added ?? []), pick?.checked ?? [])
     : local.source === 'stroke' && stroke !== null ? withStrokePoints(local, stroke) : local;
-  const view = frameLayoutView(state, member);
+  const assembly = useAppStore((app) => app.assembly);
+  const placementView = useAppStore((app) => app.assemblyView);
+  const current = assembly && placementView?.sourceDocument === assembly && state.source === 'stroke'
+    && member.kind === 'catalogItem' && member.familyId === 't-slot-frame-series'
+    ? slottedPlacementHosts(assembly, placementView.resolved.placements) : [];
+  const view = frameLayoutView(state, member, current);
   // 点・閉じる・角の扱いを変えると角の並びが変わるので、入れ替えは初めに戻す。辺から以外に替えたら辺を選ぶ途中をやめ、
   // 3D で点を打つ形に替えたら、点の欄の点から打ち始める(ほかに替えたらやめる)。
   const update = (patch: Partial<FrameLayoutState>, resetSwap = false): void => {

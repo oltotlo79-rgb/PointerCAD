@@ -6,6 +6,7 @@ import {
   resolveMateTarget,
   resolveSubShapeReference,
   nextMateId,
+  ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION,
   nextJointId,
   type AssemblyDocument,
   type Mate,
@@ -26,6 +27,7 @@ export interface AssemblyMateDraft {
   readonly targetKinds: readonly MateTargetKind[];
   readonly source: string;
   readonly flipped: boolean;
+  readonly alignmentSign?: Mate['alignmentSign'];
   readonly editingMateId: string | null;
   readonly mode?: 'selection' | 'command';
   readonly alignmentChosen?: boolean;
@@ -59,6 +61,7 @@ export function editMateDraft(documentId: string, mate: Mate): AssemblyMateDraft
     targetKinds: [],
     source: mate.value?.source ?? '',
     flipped: mate.flipped,
+    ...(mate.alignmentSign === undefined ? {} : { alignmentSign: mate.alignmentSign }),
     editingMateId: mate.id,
     mode: 'command',
     alignmentChosen: true,
@@ -169,6 +172,10 @@ export function commitMate(document: AssemblyDocument, draft: AssemblyMateDraft)
   if (!evaluated.ok) return { ok: false, reason: 'value', error: evaluated.error };
   const previous = draft.editingMateId === null ? undefined : document.mates.find((mate) => mate.id === draft.editingMateId);
   if (draft.editingMateId !== null && previous === undefined) return { ok: false, reason: 'stale' };
+  const oriented = draft.kind === 'concentric'
+    || (draft.kind === 'coincident' && draft.targetKinds.length === 2 && draft.targetKinds.every((kind) => kind === 'plane'));
+  const alignmentSign = oriented ? draft.alignmentSign : undefined;
+  if (alignmentSign !== undefined && alignmentSign !== 1 && alignmentSign !== -1) return { ok: false, reason: 'value' };
   const mate: Mate = {
     id: previous?.id ?? nextMateId(document),
     name: previous?.name ?? t('assembly.mate.defaultName').replace('{count}', String(document.mates.length + 1)),
@@ -177,12 +184,15 @@ export function commitMate(document: AssemblyDocument, draft: AssemblyMateDraft)
     b,
     ...(evaluated.value === undefined ? {} : { value: evaluated.value }),
     flipped: draft.flipped,
+    ...(alignmentSign === undefined ? {} : { alignmentSign }),
     suppressed: previous?.suppressed ?? false,
   };
   const mates = previous === undefined
     ? [...document.mates, mate]
     : document.mates.map((item) => item.id === previous.id ? mate : item);
-  return { ok: true, document: { ...document, mates }, mate };
+  const schemaVersion = alignmentSign === undefined
+    ? document.schemaVersion : Math.max(document.schemaVersion, draft.kind === 'coincident' ? ORIENTED_PLANE_MATE_SCHEMA_VERSION : ORIENTED_MATE_SCHEMA_VERSION);
+  return { ok: true, document: { ...document, schemaVersion, mates }, mate };
 }
 
 /** 合致と同じ2対象から、残す動きの種類を持つジョイントを作る。 */

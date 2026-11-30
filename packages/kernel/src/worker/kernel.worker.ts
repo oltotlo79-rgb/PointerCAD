@@ -1,7 +1,7 @@
 import * as Comlink from 'comlink';
 
 import { loadOcctForBrowser } from '../occt/loadOcct.browser.js';
-import { ShapeImportError } from '../occt/exchangeShared.js';
+import { cafMeshImportDiagnosticOf, ShapeImportError } from '../occt/exchangeShared.js';
 import { createKernelApi, type WorkerKernelApi } from './kernelApi.js';
 import { OcctModulePort } from './occtModulePort.js';
 
@@ -17,6 +17,15 @@ const workerApi: WorkerKernelApi = {
     } catch (error) {
       if (error instanceof ShapeImportError) {
         return { kind: 'failed', message: error.message, diagnostic: error.diagnostic };
+      }
+      if (request.format === 'obj' || request.format === 'gltf') {
+        if (error instanceof Error && error.name === 'AbortError') throw error;
+        const diagnostic = cafMeshImportDiagnosticOf(error);
+        if (diagnostic !== undefined && error instanceof Error) {
+          return { kind: 'failed', message: error.message, diagnostic };
+        }
+        console.error('PointerCAD exchange', request.format.toUpperCase(), error);
+        return { kind: 'failed', message: '', diagnostic: { code: 'internal', detail: '' } };
       }
       throw error;
     }

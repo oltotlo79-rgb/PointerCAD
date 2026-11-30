@@ -1,9 +1,11 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { FIXED_ENTRY_MTIME } from '../pcad/pcadFile.js';
 
 import {
   readAttributes,
   readThreeMf,
+  threeMfReadDiagnosticOf,
   THREE_MF_MAX_TRIANGLE_COUNT,
   THREE_MF_NO_FACE_MESSAGE,
   THREE_MF_READ_FAILED_MESSAGE,
@@ -57,7 +59,7 @@ function packThreeMf(modelXml: string): Uint8Array {
     [THREE_MF_CONTENT_TYPES_ENTRY]: strToU8('<?xml version="1.0" encoding="UTF-8"?><Types/>'),
     [THREE_MF_RELS_ENTRY]: strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships/>'),
     [THREE_MF_MODEL_ENTRY]: strToU8(modelXml),
-  });
+  }, { mtime: FIXED_ENTRY_MTIME });
 }
 
 /** 箱 1 つの `<object>` の中身(`<mesh>` の行)を組み立てる。 */
@@ -410,6 +412,8 @@ describe('壊れたファイルの断り(§0.a-0.27、NFR-RE-1)', () => {
   it('ZIP でないバイト列は断る', () => {
     const result = readThreeMf(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
     expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    if (result.ok) throw new Error('invalid 3MF was accepted');
+    expect(threeMfReadDiagnosticOf(result)).toEqual({ code: 'unreadable' });
   });
 
   it('空のバイト列でも例外を投げない', () => {
@@ -417,7 +421,7 @@ describe('壊れたファイルの断り(§0.a-0.27、NFR-RE-1)', () => {
   });
 
   it('3D/3dmodel.model の無い ZIP は断る', () => {
-    const bytes = zipSync({ 'readme.txt': strToU8('ZIP ではあるが 3MF ではない') });
+    const bytes = zipSync({ 'readme.txt': strToU8('ZIP ではあるが 3MF ではない') }, { mtime: FIXED_ENTRY_MTIME });
     const result = readThreeMf(bytes);
     expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
   });
@@ -508,6 +512,8 @@ describe('大きすぎる形の門(§2.8 の断りの表)', () => {
     );
     const result = readThreeMf(packThreeMf(tripled), { maximumTriangleCount: 24 });
     expect(result).toEqual({ ok: false, reason: threeMfTooLargeMessage(36) });
+    if (result.ok) throw new Error('3MF beyond the triangle limit was accepted');
+    expect(threeMfReadDiagnosticOf(result)).toEqual({ code: 'triangleLimit', count: 36 });
   });
 });
 

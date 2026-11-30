@@ -1,9 +1,10 @@
 /** The preview comes from a revalidated branch; the document stores its defining references. */
-import {expressionValueFromNumber as number,mathScalarExpression,type ExpressionValue} from '@pointercad/expression';
+import {expressionValueFromNumber as number,type ExpressionValue} from '@pointercad/expression';
 import {nextFeatureId,nextFeatureName,replaceSketch,FREE_WORK_PLANE_ID,type PartDocument,type FunctionPointReference,type SketchLineFeature} from '@pointercad/model';
 import {decodePointContinuationRequest,savePointCalculationInput,type FunctionPointDirectionKind,type PointCalculationSavedInput} from '@pointercad/expression/math/contracts';
 import type {MathWorkerClient,PointCalculationWorkerClient,PointContinuationWorkerClient} from '@pointercad/expression/math/client';
 import {prepareDocumentMathEnvironment,waitForMathEditorGeometry} from '../math/prepareDocumentMathEditor.js';
+import { readFunctionFormScalar } from '../math/mathScalarIssueText.js';
 import {searchFunctionPoints,type FunctionPointFields} from './functionPointDraft.js';
 import type {FunctionScalarDraft} from './functionPlotDraft.js';
 import {t} from '../i18n/t.js';
@@ -43,6 +44,7 @@ export async function evaluateFunctionDirection(document:PartDocument,documentVe
   if(!current())return null;
   const environment=await prepareDocumentMathEnvironment(found.search.document,{identity,client,signal,isCurrent:current,geometry});
   if(!current())return null;
+  if (environment.coefficientProblem !== null) throw new Error(environment.coefficientProblem);
   let revision=0;
   const scalar=async(input:FunctionScalarDraft):Promise<ExpressionValue|null>=>{
     const completion=await client.evaluate({identity:{...identity,inputRevision:++revision},source:input.source,
@@ -50,7 +52,7 @@ export async function evaluateFunctionDirection(document:PartDocument,documentVe
       ...(input.accepted?.mathDefinition?{definition:input.accepted.mathDefinition}:{})},5_000,signal);
     if(!current()||completion.status==='cancelled')return null;
     if(completion.status!=='result')throw new Error(t('math.workerFailed'));
-    const value=mathScalarExpression(completion.result);if(!value.ok)throw new Error(value.message);return value.value;
+    const value=readFunctionFormScalar(completion.result, 'direction');if(!value.ok)throw new Error(value.message);return value.value;
   };
   for(const offset of [point.at.dx,point.at.dy,point.at.dz]){
     const value=await scalar({source:offset.source,angleUnit:offset.mathDefinition?.angleUnit??'degree',accepted:offset});

@@ -1,5 +1,23 @@
 {
   "drawing.error.unsupportedPaper": "この図面の用紙サイズは使えません。用紙と向きを選び直してください。",
   "drawing.error.breakIntervalCount": "破断区間は{count}つだけ指定してください。",
-  "drawing.error.breakIntervalInvalid": "破断区間の端と、残す隙間を正しく指定してください。"
+  "drawing.error.breakIntervalInvalid": "破断区間の端と、残す隙間を正しく指定してください。",
+  "drawing.error.projectionDirection": "この向きでは図を作れません。",
+  "drawing.error.auxiliaryDirection": "この面からは向きが決まりません。",
+  "drawing.error.sectionDirection": "切断面の向きを決められません。",
+  "drawing.error.sectionPosition": "切断面の位置を決められません。",
+  "drawing.error.projectionScale": "図の縮尺を正しく指定してください。",
+  "drawing.error.breakOutside": "破断区間が図の外にあります。区間を図の中へ移してください。",
+  "drawing.error.sectionOpenOutline": "切り口の輪郭を閉じられません。切断面の位置を確認してください。",
+  "drawing.error.sectionHatchBudget": "ハッチングが細かすぎます。図の縮尺や切断面の位置を調整してください。",
+  "drawing.error.sectionHatchCoordinates": "切り口の座標を計算できません。切断面の位置を確認してください。",
+  "drawing.error.duplicateViewId": "図の識別が重複しています。図面を確認してください。",
+  "drawing.error.missingParentView": "もとにする図が見つかりません。図を選び直してください。",
+  "drawing.error.cyclicParentView": "図どうしの参照が循環しています。もとの図を選び直してください。",
+  "drawing.error.viewConstructionKind": "図の種類と作成条件が一致しません。",
+  "drawing.error.sectionLabel": "断面の符号を入力してください。",
+  "drawing.error.auxiliaryParentDirection": "補助投影図のもとの向きを決められません。",
+  "drawing.error.parentViewDirection": "もとの図の向きを決められません。",
+  "drawing.error.detailConstructionValues": "詳細図の中心・半径・縮尺・符号を確認してください。",
+  "drawing.error.partialCircleValues": "表示する円の中心と半径を確認してください。"
 }

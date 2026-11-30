@@ -47,6 +47,19 @@ export const DISTANCE_FAILED_MESSAGE = '2 つの形の間の距離を測れま�
 /** 質量特性を測れなかったとき(FR-504、NFR-RE-1)。 */
 export const MASS_PROPERTIES_FAILED_MESSAGE = '体積と重心を測れませんでした。';
 
+type MeasureShapeRefusal = 'distanceUnavailable' | 'massUnavailable';
+const measureRefusals = new WeakMap<Error, MeasureShapeRefusal>();
+
+function measureShapeRefusal(code: MeasureShapeRefusal, message: string): Error {
+  const error = new Error(message);
+  measureRefusals.set(error, code);
+  return error;
+}
+
+export function measureShapeRefusalOf(error: unknown): MeasureShapeRefusal | undefined {
+  return error instanceof Error ? measureRefusals.get(error) : undefined;
+}
+
 /** 2 つの形の最短距離と、その距離を与える点(FR-1102)。 */
 export interface ShapeDistance {
   /** 最短距離(mm)。交わっているときは 0。 */
@@ -114,7 +127,7 @@ export function distanceBetween(
     // 個数を返すメソッドの戻り型 Graphic3d_ZLayerId はどこにも定義が無いので
     // Number() で整数へ直してから比べる。
     if (!extrema.IsDone() || Number(extrema.NbSolution()) === 0) {
-      throw new Error(DISTANCE_FAILED_MESSAGE);
+      throw measureShapeRefusal('distanceUnavailable', DISTANCE_FAILED_MESSAGE);
     }
     // 解の番号は 1 始まり。最短の組は 1 番に入る。
     const pointA = pointToTuple(keep(extrema.PointOnShape1(1)));
@@ -238,7 +251,7 @@ function momentAboutAxis(
   const axis = vectorToUnitTuple(vector);
   if (axis === null) {
     // 主軸の向きが取れない形(体積 0 など)。理由をつけて断る(FR-504)。
-    throw new Error(MASS_PROPERTIES_FAILED_MESSAGE);
+    throw measureShapeRefusal('massUnavailable', MASS_PROPERTIES_FAILED_MESSAGE);
   }
   const direction = keep(new oc.gp_Dir_2(vector));
   const line = keep(new oc.gp_Ax1_2(centre, direction));

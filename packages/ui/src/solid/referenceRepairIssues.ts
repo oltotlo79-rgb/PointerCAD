@@ -1,6 +1,7 @@
 import { drawingDimensionContext, resolveDrawingGdt, resolveDrawingWelds } from '@pointercad/model';
 import type { AppState } from '../store/appState.js';
 import { activeDocument } from '../store/documentKind.js';
+import { drawingManufacturingIssueText } from '../drawing/manufacturingIssueText.js';
 import { t } from '../i18n/t.js';
 import { partErrorMessage } from './surfaceBodyFailureText.js';
 
@@ -21,9 +22,9 @@ export function repairConsumerIssues(state: AppState): ReadonlyMap<string, strin
         : result.reason === 'measurement' ? 'propertyPanel.repair.dimensionMeasurement' : 'propertyPanel.repair.dimensionTarget')]);
     const context = drawingDimensionContext(state.drawingSourceResolution);
     const gdt = resolveDrawingGdt(active.document, context);
-    for (const result of gdt.datums) add(result.datum.id, result.issues.map(issue => issue.message));
-    for (const result of gdt.frames) add(result.frame.id, result.issues.map(issue => issue.message));
-    for (const result of resolveDrawingWelds(active.document, context)) add(result.symbol.id, result.issues.map(issue => issue.message));
+    for (const result of gdt.datums) add(result.datum.id, result.issues.map(drawingManufacturingIssueText));
+    for (const result of gdt.frames) add(result.frame.id, result.issues.map(drawingManufacturingIssueText));
+    for (const result of resolveDrawingWelds(active.document, context)) add(result.symbol.id, result.issues.map(drawingManufacturingIssueText));
   }
   return issues;
 }

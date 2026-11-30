@@ -1,3 +1,5 @@
+import type { FailureText } from '../failureText.js';
+import { manufacturingIssue, type DrawingManufacturingIssueKey } from './manufacturingIssue.js';
 import type { DrawingDocument, WeldKind, WeldLengthValue, WeldSideSpec, WeldSymbol } from '@pointercad/drawing';
 import { collectVariableNames, evaluateExpression } from '@pointercad/expression';
 import { analyzeParameters } from '../parameters/parameterTable.js';
@@ -8,7 +10,7 @@ import { resolveGdtFeature, type ResolvedGdtFeature } from './gdt.js';
 import { drawingManufacturingIds } from './gdtEdit.js';
 import { nextSerialId } from '../sketch/createSketchDocument.js';
 
-export interface WeldIssue { readonly code: 'target' | 'side' | 'size' | 'length' | 'pitch' | 'count' | 'groove' | 'finish' | 'allAround' | 'placement' | 'linkedWeld'; readonly message: string; readonly sideIndex?: number }
+export interface WeldIssue { readonly code: 'target' | 'side' | 'size' | 'length' | 'pitch' | 'count' | 'groove' | 'finish' | 'allAround' | 'placement' | 'linkedWeld'; readonly message: string; readonly diagnostic?: FailureText; readonly sideIndex?: number }
 export interface ResolvedWeldSide {
   readonly spec: WeldSideSpec;
   readonly sizeMm: number | null;
@@ -53,42 +55,44 @@ export function resolveWeldSymbol(symbol: WeldSymbol, document: DrawingDocument,
   const target = symbol.target;
   const feature = target.kind !== 'subShape' || target.ref.fingerprint.kind === 'vertex' ? null
     : resolveGdtFeature({ kind: target.ref.fingerprint.kind === 'face' ? 'surface' : 'line', target }, document, context);
-  if (feature === null) issues.push({ code: 'target', message: '溶接する面または継手の線が見つかりません。対象を選び直してください。' });
+  if (feature === null) issues.push(manufacturingIssue('target', 'drawing.weld.issue.target'));
   if (!symbol.position.every(Number.isFinite) || !Number.isFinite(symbol.height) || symbol.height < 1 || symbol.height > 100
     || !document.layers.some((layer) => layer.id === symbol.layerId) || symbol.tail.length > 2000
     || (symbol.arrowBendOffset !== undefined && !symbol.arrowBendOffset.every(Number.isFinite)) || (symbol.closedTail === true && symbol.tail.trim() === ''))
-    issues.push({ code: 'placement', message: '紙上位置、文字高1〜100mm、レイヤーと尾の文章を確認してください。' });
+    issues.push(manufacturingIssue('placement', 'drawing.weld.issue.placement'));
   if (symbol.sides.length < 1 || symbol.sides.length > 2 || new Set(symbol.sides.map((side) => side.side)).size !== symbol.sides.length
     || (symbol.sides.some((side) => side.side === 'center') && symbol.sides.length !== 1))
-    issues.push({ code: 'side', message: '矢の側と反対側は各1組、側に関係しない指定は1組で記入してください。' });
+    issues.push(manufacturingIssue('side', 'drawing.weld.issue.sideCount'));
   const sides = symbol.sides.slice(0, 2).map((spec, sideIndex): ResolvedWeldSide => {
-    const issue = (code: WeldIssue['code'], message: string): void => { issues.push({ code, message, sideIndex }); };
+    const issue = (code: WeldIssue['code'], issueKey: DrawingManufacturingIssueKey): void => {
+      issues.push(manufacturingIssue(code, issueKey, { sideIndex }));
+    };
     const sizeMm = length(spec.size?.value, document), lengthMm = length(spec.length, document), pitchMm = length(spec.pitch, document);
     const rootGapMm = length(spec.rootGap, document), count = spec.count === undefined ? null : evaluate(spec.count.source, document, 'none');
     const grooveDepthMm = length(spec.grooveDepth, document);
     const grooveAngleDeg = spec.grooveAngle === undefined ? null : evaluate(spec.grooveAngle.source, document, 'degree');
     const positive = (value: number | null): boolean => value === null || Number.isFinite(value) && value > 0;
-    if (spec.side === 'center' && spec.kind !== 'spot' && spec.kind !== 'seam') issue('side', '基線の中央への指定は、側に関係しないスポットまたはシーム溶接に使います。');
+    if (spec.side === 'center' && spec.kind !== 'spot' && spec.kind !== 'seam') issue('side', 'drawing.weld.issue.centerKind');
     if (!positive(sizeMm) || (spec.size !== undefined && !sizes[spec.kind].includes(spec.size.kind))
       || (['fillet', 'spot', 'seam'].includes(spec.kind) && sizeMm === null))
-      issue('size', 'すみ肉は脚長またはのど厚、スポットは直径、シームは幅を正の長さで指定してください。開先溶接の部分溶込みは溶接深さを指定します。');
-    if (!positive(lengthMm) || (spec.kind === 'spot' && lengthMm !== null)) issue('length', '溶接長は正の長さで指定してください。スポットには長さを指定しません。');
-    if (!positive(pitchMm) || (pitchMm !== null && lengthMm !== null && pitchMm <= lengthMm)) issue('pitch', '中心間隔は正の長さで、断続する溶接の長さより大きくしてください。');
-    if (count !== null && (!Number.isSafeInteger(count) || count < 1 || count > 10000)) issue('count', '溶接の個数は単位のない1〜10000の整数で指定してください。');
+      issue('size', 'drawing.weld.issue.size');
+    if (!positive(lengthMm) || (spec.kind === 'spot' && lengthMm !== null)) issue('length', 'drawing.weld.issue.length');
+    if (!positive(pitchMm) || (pitchMm !== null && lengthMm !== null && pitchMm <= lengthMm)) issue('pitch', 'drawing.weld.issue.pitchDistance');
+    if (count !== null && (!Number.isSafeInteger(count) || count < 1 || count > 10000)) issue('count', 'drawing.weld.issue.count');
     if ((pitchMm === null) !== (count === null) || (pitchMm !== null && spec.kind !== 'spot' && lengthMm === null))
-      issue('pitch', '断続溶接は個数と中心間隔を組にし、スポット以外は溶接長も指定してください。');
+      issue('pitch', 'drawing.weld.issue.intermittent');
     const groove = ['squareButt', 'vButt', 'bevelButt', 'uButt', 'jButt'].includes(spec.kind);
-    if (rootGapMm !== null && (!groove || !Number.isFinite(rootGapMm) || rootGapMm < 0)) issue('groove', 'ルート間隔は開先溶接に0以上の長さで指定してください。');
-    if (grooveDepthMm !== null && (!groove || !Number.isFinite(grooveDepthMm) || grooveDepthMm <= 0)) issue('groove', '開先深さは開先溶接に正の長さで指定してください。');
+    if (rootGapMm !== null && (!groove || !Number.isFinite(rootGapMm) || rootGapMm < 0)) issue('groove', 'drawing.weld.issue.rootGap');
+    if (grooveDepthMm !== null && (!groove || !Number.isFinite(grooveDepthMm) || grooveDepthMm <= 0)) issue('groove', 'drawing.weld.issue.grooveDepth');
     if (grooveAngleDeg !== null && (!groove || spec.kind === 'squareButt' || !Number.isFinite(grooveAngleDeg) || grooveAngleDeg <= 0 || grooveAngleDeg >= 180))
-      issue('groove', '開先角度はI形以外の開先溶接に0度より大きく180度より小さい角度で指定してください。');
-    if (spec.finish !== 'none' && spec.contour === 'none') issue('finish', '仕上げ方法とともに、平ら・凸形・凹形の表面形状を指定してください。');
+      issue('groove', 'drawing.weld.issue.grooveAngle');
+    if (spec.finish !== 'none' && spec.contour === 'none') issue('finish', 'drawing.weld.issue.contourRequired');
     if ((spec.kind === 'spot' || spec.kind === 'seam') && spec.side === 'center' && (spec.contour !== 'none' || spec.finish !== 'none'))
-      issue('finish', '部材の接触面に行う抵抗溶接には、表面の仕上げ記号を併用しません。');
+      issue('finish', 'drawing.weld.issue.contactFinish');
     return { spec, sizeMm, lengthMm, pitchMm, count, rootGapMm, grooveDepthMm, grooveAngleDeg };
   });
   if (symbol.allAround && sides.some((side) => side.spec.kind === 'spot' || side.pitchMm !== null || side.lengthMm !== null))
-    issues.push({ code: 'allAround', message: '全周記号は閉じた継手を連続して溶接する指定に使います。部分長さや断続・スポットとは併用しません。' });
+    issues.push(manufacturingIssue('allAround', 'drawing.weld.issue.allAround'));
   return { symbol, feature, sides, issues };
 }
 
@@ -98,7 +102,7 @@ export function resolveDrawingWelds(document: DrawingDocument, context: Dimensio
 export function putDrawingWeld(document: DrawingDocument, candidate: Omit<WeldSymbol, 'id'>, context: DimensionResolveContext, expected?: WeldSymbol):
   { readonly ok: true; readonly document: DrawingDocument; readonly id: string } | { readonly ok: false; readonly issues: readonly WeldIssue[] } {
   if (expected !== undefined && document.weldSymbols.find((item) => item.id === expected.id) !== expected)
-    return { ok: false, issues: [{ code: 'target', message: '編集対象が変わりました。溶接記号を選び直してください。' }] };
+    return { ok: false, issues: [manufacturingIssue('target', 'drawing.weld.issue.changed')] };
   const id = expected?.id ?? nextSerialId(drawingManufacturingIds(document), 'weld-'), symbol = { ...candidate, id };
   const next = { ...document, weldSymbols: expected === undefined ? [...document.weldSymbols, symbol] : document.weldSymbols.map((item) => item === expected ? symbol : item) };
   const result = resolveWeldSymbol(symbol, next, context);

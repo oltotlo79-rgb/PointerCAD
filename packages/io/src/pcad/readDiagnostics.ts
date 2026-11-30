@@ -1,11 +1,27 @@
-export type ArchiveDocumentDiagnostic =
+type FormattedArchiveDocumentDiagnostic =
   | 'embeddedDocument'
   | 'partAttachmentInvalid'
   | 'partAttachmentMissing'
   | 'partAttachmentDigestMissing'
   | 'partAttachmentDigestMismatch';
 
-type ReadDiagnostic = ArchiveDocumentDiagnostic | 'missingField' | 'invalidField'
+export type DrawingContentDiagnostic =
+  | 'drawingReadDirection'
+  | 'drawingReadDetailRadius'
+  | 'drawingReadDetailScale'
+  | 'drawingReadTextHeight'
+  | 'drawingReadLineWidth'
+  | 'drawingReadNonFinite'
+  | 'drawingReadStockVersion'
+  | 'drawingReadParameterVersion';
+
+export type ArchiveDocumentDiagnostic = FormattedArchiveDocumentDiagnostic | DrawingContentDiagnostic
+  | 'drawingSourceMissing'
+  | 'drawingSourceReference'
+  | 'drawingSourceFlatReference'
+  | 'drawingSourceInternal';
+
+type ReadDiagnostic = FormattedArchiveDocumentDiagnostic | 'missingField' | 'invalidField'
   | 'drawingTemplateMissingDocument' | 'drawingTemplateInvalidUtf8';
 
 /** Legacy message for API callers and developer records. UI text is selected by the reason code. */

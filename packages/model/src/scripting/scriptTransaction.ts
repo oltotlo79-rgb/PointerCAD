@@ -1,4 +1,5 @@
-import type { AssemblyKernelBridge, PartProgressCallback } from '../kernelBridge.js';
+import { measurementFailureText } from '../measure/measurementFailureText.js';
+import type { AssemblyKernelBridge, MeasureOutcome, PartProgressCallback } from '../kernelBridge.js';
 import { recomputePart, type PartRecomputeResult } from '../part/recomputePart.js';
 import type { ImportedShapeBytes, ResolvedSolidStep } from '../part/resolvePart.js';
 import type { PartDocument } from '../part/types.js';
@@ -15,6 +16,7 @@ export interface ScriptTransactionInput {
   readonly lengthUnit: LengthUnit; readonly sources: ReadonlyMap<string, string>; readonly importedShapes: ImportedShapeBytes;
   /** Pure host placement (e.g. the current timeline position), applied before validation. */
   readonly placeDocument?: (document: PartDocument) => PartDocument;
+  readonly reportMeasurementDiagnostics?: true;
 }
 export interface PreparedScriptTransaction {
   readonly base: PartDocument; readonly document: PartDocument; readonly result: PartRecomputeResult;
@@ -23,6 +25,13 @@ export interface PreparedScriptTransaction {
 }
 export type ScriptPreparation = { readonly ok: true; readonly prepared: PreparedScriptTransaction }
   | { readonly ok: false; readonly error: ScriptFailure };
+function scriptMeasurementFailure(outcome: MeasureOutcome, location: ScriptLocation | null): ScriptFailure | undefined {
+  if (outcome.kind !== 'failed') return undefined;
+  if (outcome.diagnostic === 'internal') return scriptFailure('internal', location);
+  const text = measurementFailureText(outcome);
+  return text === undefined ? undefined : { kind: 'command', text, location };
+}
+
 function cancelled(): ScriptPreparation {
   return { ok: false, error: scriptFailure('cancelled') };
 }
@@ -71,15 +80,30 @@ export async function prepareScriptTransaction(input: ScriptTransactionInput, br
       location: locateScriptError(batch.locations.get(firstError.featureId) ?? '', input.sources) } };
     // A cylinder outside its target must not report that a hole was created.
     const previousIds = new Set(input.document.solids.map((solid) => solid.id));
+    const measureVolume = (bodyFeatureId: string): Promise<MeasureOutcome> => {
+      const targets = [{ bodyFeatureId, subShape: null }];
+      return input.reportMeasurementDiagnostics === true
+        ? bridge.measure(steps, targets, 'massProperties', true)
+        : bridge.measure(steps, targets, 'massProperties');
+    };
     for (const solid of batch.document.solids) {
       if (solid.kind !== 'boolean' || solid.operation !== 'subtract' || previousIds.has(solid.id)) continue;
       location = locateScriptError(batch.locations.get(solid.id) ?? '', input.sources);
-      const before = await bridge.measure(steps, [{ bodyFeatureId: solid.targetFeatureId, subShape: null }], 'massProperties');
+      const before = await measureVolume(solid.targetFeatureId);
       if (shouldCancel()) return cancelled();
-      const after = await bridge.measure(steps, [{ bodyFeatureId: solid.id, subShape: null }], 'massProperties');
+      if (input.reportMeasurementDiagnostics === true) {
+        const failure = scriptMeasurementFailure(before, location);
+        if (failure !== undefined) return { ok: false, error: failure };
+      }
+      const after = await measureVolume(solid.id);
       if (shouldCancel()) return cancelled();
-      if (before.kind !== 'massProperties' || after.kind !== 'massProperties')
+      if (before.kind !== 'massProperties' || after.kind !== 'massProperties') {
+        if (input.reportMeasurementDiagnostics === true) {
+          const failure = scriptMeasurementFailure(after, location);
+          if (failure !== undefined) return { ok: false, error: failure };
+        }
         throw new Error('Script hole volume measurement failed', { cause: { before, after } });
+      }
       if (!(after.volume > 0 && after.volume < before.volume))
         return { ok: false, error: scriptFailure('holeOutside', location) };
     }

@@ -1,6 +1,7 @@
 import { SAVE_RECOVERY_COPY_RECEIPT, SaveRecoveryCopyError } from '@pointercad/ui/save-errors';
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 import { CAM_TOOL_URLS, isCamFormat, isCamTool, type CamFormat } from '@pointercad/ui/open-with';
+import { nativeFileReply } from './nativeFileRejection.js';
 import { validateAppSender } from './appSender.js';
 import { ExportHandoffRegistry } from './exportHandoffRegistry.js';
 
@@ -92,10 +93,12 @@ export function registerExportHandoffIpc(save: (window: BrowserWindow | null, na
     const attempt = beginExportWrite(event, requestId);
     if (attempt === null) return null;
     try {
-      const path = await save(BrowserWindow.fromWebContents(event.sender), name, format, bytes, attempt.signal);
-      if (path === null || attempt.signal?.aborted) return null;
-      const token = handoffs.complete(event.sender.id, revision, format, path);
-      return token === null ? null : { token };
+      return await nativeFileReply(event, async () => {
+        const path = await save(BrowserWindow.fromWebContents(event.sender), name, format, bytes, attempt.signal);
+        if (path === null || attempt.signal?.aborted) return null;
+        const token = handoffs.complete(event.sender.id, revision, format, path);
+        return token === null ? null : { token };
+      });
     } catch (error) {
       if (error instanceof SaveRecoveryCopyError) return SAVE_RECOVERY_COPY_RECEIPT;
       throw error;

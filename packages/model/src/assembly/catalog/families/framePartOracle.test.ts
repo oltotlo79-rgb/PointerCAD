@@ -18,7 +18,7 @@ type Cells = Readonly<Record<string, string>>;
 type Alignment = Readonly<Record<'reader' | 'field' | 'raw' | 'value' | 'rule', string>>;
 interface FixtureRow { readonly key: string; readonly cells: Cells; readonly alignment: readonly Alignment[] }
 interface RawRow { readonly key: string; readonly cells: Cells; readonly alignment?: readonly Alignment[] }
-type Kind = 'nut-bars' | 'nuts' | 'round-nuts' | 'caps' | 'brackets' | 'shaped-plates' | 'angle-brackets' | 'foot-bases' | 'adjusters';
+type Kind = 'nut-bars' | 'nuts' | 'round-nuts' | 'caps' | 'angled-caps' | 'brackets' | 'shaped-plates' | 'angle-brackets' | 'foot-bases' | 'adjusters';
 
 const isCells = (value: unknown): value is Cells => typeof value === 'object' && value !== null
   && Object.values(value).every((cell: unknown) => typeof cell === 'string');
@@ -37,7 +37,8 @@ function readFixture(): Readonly<Record<Kind, readonly FixtureRow[]>> {
     if (!Array.isArray(list) || !list.every(isRow)) throw new Error(`fixture の ${kind} の形が違う`);
     return list.map((row: RawRow): FixtureRow => ({ key: row.key, cells: row.cells, alignment: row.alignment ?? [] }));
   };
-  return { 'nut-bars': rows('nut-bars'), nuts: rows('nuts'), 'round-nuts': rows('round-nuts'), caps: rows('caps'), brackets: rows('brackets'),
+  return { 'nut-bars': rows('nut-bars'), nuts: rows('nuts'), 'round-nuts': rows('round-nuts'), caps: rows('caps'),
+    'angled-caps': rows('angled-caps'), brackets: rows('brackets'),
     'shaped-plates': rows('shaped-plates'), 'angle-brackets': rows('angle-brackets'), 'foot-bases': rows('foot-bases'), adjusters: rows('adjusters') };
 }
 
@@ -90,7 +91,8 @@ describe('資料 1 のフレームの部品の 2 回目の読みとの照らし'
     expect(FIXTURE['nut-bars'].map((row) => row.key)).toEqual(T_SLOT_NUT_BAR_RECORDS.map((record) => record.key));
     expect(FIXTURE.nuts.map((row) => row.key)).toEqual(T_SLOT_NUT_RECORDS.map((record) => record.key));
     expect(FIXTURE['round-nuts'].map((row) => row.key)).toEqual(ROUND_NUT_RECORDS.map((record) => record.key));
-    expect(FIXTURE.caps.map((row) => row.key)).toEqual(FRAME_CAP_RECORDS.map((record) => record.key));
+    expect([...FIXTURE.caps, ...FIXTURE['angled-caps']].map((row) => row.key))
+      .toEqual(FRAME_CAP_RECORDS.map((record) => record.key));
   });
 
   it('ナットの素材の行は、溝幅・入れ方・材質・頭の幅・首の幅・首の高さ・全高・単位質量(g/m)が 2 回目の文字と一致', () => {
@@ -182,7 +184,7 @@ describe('資料 1 のフレームの部品の 2 回目の読みとの照らし'
   });
 
   it('キャップの行は、溝幅・形・材質・質量・外形・板の厚さ(L 形は腕の幅)が一致し、角の丸みは 2 回目に 4 隅同じ半径の記入がある時だけ', () => {
-    for (const record of FRAME_CAP_RECORDS) {
+    for (const record of FRAME_CAP_RECORDS.filter((record) => record.shape !== 'angled')) {
       const cells = cellsOf('caps', record.key);
       const arms = (cells['Lの腕の幅'] ?? '').split(';').map(numberOf);
       expect([record.slot, record.shape, record.material, record.page, record.massG, record.width, record.height, record.thickness], record.key)
@@ -193,6 +195,18 @@ describe('資料 1 のフレームの部品の 2 回目の読みとの照らし'
       expect(record.cornerRadius, record.key).toBe(radius === undefined ? 0 : Number(radius));
       expect(record.simplified, record.key).toEqual(record.cornerRadius > 0 ? ['取付けの脚と穴'] : ['取付けの脚と穴', '角の形']);
     }
+  });
+
+  it('matches the separate published angled-cap plate dimensions in row order', () => {
+    const actual = FRAME_CAP_RECORDS.filter((record) => record.shape === 'angled');
+    expect(actual.map(({ key, shape, slot, width, height, thickness, angleDegrees, material, massG, page, armWidth, cornerRadius,
+      fitsFrameKeys, simplified }) => [
+      key, shape, slot, width, height, thickness, angleDegrees, material, massG, page, armWidth, cornerRadius, fitsFrameKeys, simplified,
+    ])).toEqual(FIXTURE['angled-caps'].map(({ key, cells }) => [
+      key, 'angled', numberOf(cells['slot']), numberOf(cells['base mm']), numberOf(cells['slope edge mm']), numberOf(cells['plate mm']),
+      numberOf(cells['angle deg']), materialOf(cells['material']), numberOf(cells['mass g']), numberOf(cells['PDF page']), null, 0, [],
+      ['取付けの脚と穴', '角の丸み', '断面への装着は未対応'],
+    ]));
   });
 
   it('平板のブラケットの行は、溝幅・材質・頁・外形・厚さ・面取り・穴の径・穴の位置の列・穴の数が照らす側の読みと一致', () => {

@@ -21,6 +21,19 @@ export function mathScalarIssueText(issue: MathScalarIssue): string {
   return t(SCALAR_ISSUE_KEYS[issue.code]);
 }
 
+/** Accept a scalar for a function form and translate a structured refusal only at the UI boundary. */
+export function readFunctionFormScalar(output: Parameters<typeof inspectMathScalarExpression>[0],
+  stage: 'point' | 'direction' | 'section'):
+  Extract<ReturnType<typeof inspectMathScalarExpression>, { readonly ok: true }>
+  | { readonly ok: false; readonly message: string } {
+  const scalar = inspectMathScalarExpression(output);
+  if (scalar.ok) return scalar;
+  if (scalar.issue.code === 'internal') {
+    console.error('PointerCAD function form scalar', stage, scalar.issue.reason, scalar.issue.cause);
+  }
+  return { ok: false, message: mathScalarIssueText(scalar.issue) } as const;
+}
+
 export function canApplyMathScalar(output: MathEditorOutput): boolean {
   const scalar = inspectMathScalarExpression(output);
   if (!scalar.ok && scalar.issue.code === 'internal' && import.meta.env.DEV) {

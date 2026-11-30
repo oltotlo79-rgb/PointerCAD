@@ -18,7 +18,7 @@ import {
   type PrintabilityProgressCallback,
 } from '../occt/inspectPrintability.js';
 import { makeOffsetWire } from '../occt/makeOffsetWire.js';
-import { distanceBetween, measureMassProperties } from '../occt/measureShape.js';
+import { distanceBetween, measureMassProperties, measureShapeRefusalOf } from '../occt/measureShape.js';
 import { sketchInputReason } from '../occt/kernelStepError.js';
 import { makePlanarFace } from '../occt/makePlanarFace.js';
 import { hiddenLineViewForBodies, type HiddenLineSource } from '../occt/makeHiddenLineViews.js';
@@ -1324,6 +1324,8 @@ function createWorkerMeasurement(geometry: CachedWorkerGeometry): Pick<AnalysisB
   const { cache, loadOcct, withAcquiredKeys } = geometry;
   return {
     async measure(request): Promise<MeasureResult> {
+      const fail = (message: string, diagnostic: NonNullable<Extract<MeasureResult, { kind: 'failed' }>['diagnostic']>): MeasureResult =>
+        ({ kind: 'failed', message, ...(request.reportDiagnostics === true ? { diagnostic } : {}) });
       return withAcquiredKeys(request.targets.map((target) => target.bodyKey), async () => {
         const oc = await loadOcct();
         // 選び直した面・辺・頂点は「新しく作られた形」なので、測り終えたら手放す。
@@ -1335,13 +1337,13 @@ function createWorkerMeasurement(geometry: CachedWorkerGeometry): Pick<AnalysisB
           for (const target of request.targets) {
             const cached = cache.get(target.bodyKey);
             if (cached === undefined) {
-              return { kind: 'failed', message: MEASURE_MISSING_SHAPE_MESSAGE };
+              return fail(MEASURE_MISSING_SHAPE_MESSAGE, 'missingBody');
             }
             let source = cached.shape;
             if (target.subShape !== null) {
               const subShape = pickSubShape(oc, cached.shape, cached.mesh, target.subShape);
               if (subShape === null) {
-                return { kind: 'failed', message: MISSING_SUB_SHAPE_MESSAGE };
+                return fail(MISSING_SUB_SHAPE_MESSAGE, 'missingSubShape');
               }
               owned.keep(subShape);
               source = subShape;
@@ -1359,7 +1361,7 @@ function createWorkerMeasurement(geometry: CachedWorkerGeometry): Pick<AnalysisB
             if (request.kind === 'distance') {
               const [first, second] = shapes;
               if (shapes.length !== 2 || first === undefined || second === undefined) {
-                return { kind: 'failed', message: MEASURE_NEEDS_TWO_MESSAGE };
+                return fail(MEASURE_NEEDS_TWO_MESSAGE, 'needsTwo');
               }
               const found = distanceBetween(oc, first, second);
               return {
@@ -1372,7 +1374,7 @@ function createWorkerMeasurement(geometry: CachedWorkerGeometry): Pick<AnalysisB
             }
             const [only] = shapes;
             if (shapes.length !== 1 || only === undefined) {
-              return { kind: 'failed', message: MEASURE_NEEDS_ONE_MESSAGE };
+              return fail(MEASURE_NEEDS_ONE_MESSAGE, 'needsOne');
             }
             const properties = measureMassProperties(oc, only);
             return {
@@ -1384,11 +1386,12 @@ function createWorkerMeasurement(geometry: CachedWorkerGeometry): Pick<AnalysisB
               principalAxes: properties.principalAxes,
             };
           } catch (error) {
-            // OCCT が測れなかった理由はそのまま画面に出せる日本語にしてある(FR-504)。
-            return {
-              kind: 'failed',
-              message: error instanceof Error ? error.message : String(error),
-            };
+            const message = error instanceof Error ? error.message : String(error);
+            if (request.reportDiagnostics !== true) return { kind: 'failed', message };
+            const refusal = measureShapeRefusalOf(error);
+            if (refusal !== undefined) return fail(message, refusal);
+            console.error('PointerCAD measurement', request.kind, error);
+            return fail(MEASURE_MISSING_SHAPE_MESSAGE, 'internal');
           }
         } finally {
           owned.release();
@@ -1497,7 +1500,7 @@ function createWorkerShapeExport(geometry: CachedWorkerGeometry, exportTriangleL
           };
         }
         case 'mesh': {
-          const meshes = buildExportMeshes(oc, shapes, request, work);
+          const meshes = buildExportMeshes(oc, shapes, request, work, reportLimits);
           work.checkDeadline();
           const bodies: ShapeExportMeshBody[] = request.bodies.map((item, index) => ({
             bodyKey: item.bodyKey,
@@ -1526,12 +1529,14 @@ function createWorkerShapeExport(geometry: CachedWorkerGeometry, exportTriangleL
   async function exportShapes(request: ShapeExportRequest | ShapeExportDiagnosticRequest): Promise<ShapeExportReply>;
   async function exportShapes(request: ShapeExportRequest | ShapeExportDiagnosticRequest): Promise<ShapeExportReply> {
     const reportDiagnostics = 'reportDiagnostics' in request && request.reportDiagnostics === true
-      && (request.format === 'step' || request.format === 'iges' || request.format === 'stl');
+      && (request.format === 'step' || request.format === 'iges' || request.format === 'stl'
+        || request.format === 'mesh' || request.format === 'obj' || request.format === 'gltf');
     try {
       return await writeShapes(request, reportDiagnostics);
     } catch (error) {
       if (!reportDiagnostics
-        || (request.format === 'iges' && error instanceof Error && error.name === 'AbortError')) throw error;
+        || ((request.format === 'iges' || request.format === 'mesh' || request.format === 'obj' || request.format === 'gltf')
+          && error instanceof Error && error.name === 'AbortError')) throw error;
       if (error instanceof MissingBodiesError) {
         return { kind: 'failed', message: error.message, diagnostic: { code: 'missingShape' } };
       }

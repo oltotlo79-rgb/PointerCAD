@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DimensionTarget, DrawingDocument, OutlinedText } from '@pointercad/drawing';
-import { createDrawingDocument, resolveDrawingDimensions, type DrawingSourceResolution } from '@pointercad/model';
+import { readPcaddFile, writePcaddFile } from '@pointercad/io';
+import { createAssemblyDocument, createDrawingDocument, createSubShapeReference, drawingDimensionContext, IDENTITY_PLACEMENT,
+  resolveDrawingDimensions, type DrawingDimensionInstance, type DrawingSourceResolution, type SolidBody } from '@pointercad/model';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { createDrawingDimensionSeries, startDrawingDimensionSeries, commitDrawingDimensionSeries } from './dimensionSeriesCommands.js';
@@ -20,7 +22,56 @@ beforeEach(() => { resetTestStore(); useAppStore.getState().openDrawing(initial)
   vi.spyOn(drawingFont, 'load').mockResolvedValue('ready'); vi.spyOn(drawingFont, 'outline').mockImplementation(outline); });
 afterEach(() => vi.restoreAllMocks());
 
+function boundedSolid(componentId: string, low: number, high: number): DrawingDimensionInstance {
+  const featureId = 'box';
+  const faces = ([{ index: 1, x: low, sign: -1 }, { index: 2, x: high, sign: 1 }] as const)
+    .map(({ index, x, sign }) => ({ index, surfaceKind: 'plane' as const, area: 8, centroid: [x, 0, 0] as const,
+      axis: [sign, 0, 0] as const, radius: null, triangleOffset: 0, triangleCount: 0 }));
+  const body: SolidBody = { featureId, isValid: true, volume: (high - low) * 8, faces,
+    vertices: [{ index: 1, position: [low, -1, -2] }, { index: 2, position: [high, 1, 2] }], edges: [], threadMarks: [],
+    mesh: { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(),
+      edgePositions: new Float32Array(), triangleCount: 0 },
+    origins: { version: 1, state: 'tracked', bindings: ([{ index: 1, role: 'left' }, { index: 2, role: 'right' }] as const)
+      .map(({ index, role }) => ({ state: 'unique', current: { kind: 'face', index },
+        origin: { version: 1, shapeKind: 'face', identity: { kind: 'box-face', featureId, role } } })) } };
+  return { sourceRef: 's', componentId, bodyId: componentId, placement: IDENTITY_PLACEMENT, body };
+}
+
 describe('寸法列を保存参照からまとめて作る', () => {
+  it('支持材一つから端面の間隔を記入し、選択・Undo・RedoとPCADD再読込を保つ', async () => {
+    const frame = boundedSolid('frame', 0, 100);
+    const fixture: DrawingSourceResolution = { ...source,
+      dimensionInstances: [frame, boundedSolid('a', 17, 27), boundedSolid('b', 58, 76)],
+      frameDimensionGroups: [{ frameId: 'frame', axis: [100, 0, 0], mountedIds: ['b', 'a'] }] };
+    const document: DrawingDocument = { ...initial, source: { ...initial.source, sourceKind: 'assembly' } };
+    useAppStore.getState().openDrawing(document);
+    useAppStore.setState({ drawingSourceResolution: fixture });
+    const ref = createSubShapeReference(frame.body, 'face', 1);
+    if (ref === null) throw new Error('missing frame reference');
+    startDrawingDimensionSeries('inside');
+    expect(pickDrawingTarget({ kind: 'subShape', sourceRef: 's', componentId: 'frame', viewId: 'front', ref }, true)).toBe(true);
+    useAppStore.getState().updateDrawingSeriesEditor({ axis: 'y' });
+    expect(await commitDrawingDimensionSeries()).toBe(false);
+    expect(useAppStore.getState().drawing).toBe(document);
+    useAppStore.getState().updateDrawingSeriesEditor({ axis: 'x' });
+    expect(await commitDrawingDimensionSeries()).toBe(true);
+    const result = useAppStore.getState().drawing;
+    if (result === null) throw new Error('missing drawing');
+    expect(resolveDrawingDimensions(result, drawingDimensionContext(fixture)).map(({ value }) => value)).toEqual([17, 31, 24]);
+    const second = result.dimensions[1].id;
+    useAppStore.getState().selectDrawingIds([second]);
+    expect(useAppStore.getState().drawingSelectedIds).toEqual([second]);
+    useAppStore.getState().undoDrawing();
+    expect(useAppStore.getState().drawing).toBe(document);
+    useAppStore.getState().redoDrawing();
+    expect(useAppStore.getState().drawing).toEqual(result);
+    const saved = writePcaddFile(result, { source: { sourceKind: 'assembly', document: createAssemblyDocument('Frame') } });
+    const reopened = readPcaddFile(saved);
+    if (!reopened.ok) throw new Error('could not reopen drawing');
+    expect(reopened.document.dimensions).toEqual(result.dimensions);
+    expect(resolveDrawingDimensions(reopened.document, drawingDimensionContext(fixture)).map(({ value }) => value)).toEqual([17, 31, 24]);
+  });
+
   it.each([['chain', [20, 30, 40], [108, 108, 108]], ['parallel', [20, 50, 90], [108, 116, 124]]] as const)('%sは縮尺1/2でも実寸で測り、選択順と間隔を保つ', (kind, values, offsets) => {
     const result = createDrawingDimensionSeries(initial, source, targets, { kind, axis: 'x', offset: 8 }, outline);
     if (result === null) throw new Error('寸法列なし');

@@ -100,6 +100,7 @@ export async function readDrawingBundle(bytes: Uint8Array, options: ReadDrawingB
   if (!drawing.ok) return drawing;
   try {
     const ref = drawing.document.source.sourceRef;
+    if (!/^[A-Za-z0-9_-]+$/u.test(ref)) return invalidDrawingSourceReference();
     const prefix = sourcePrefix(ref);
     const sourceEntry = sourceEntryName(ref);
     const archive = readArchive(bytes, { shouldExtract: (name) => name === sourceEntry || name.startsWith(prefix),
@@ -112,7 +113,12 @@ export async function readDrawingBundle(bytes: Uint8Array, options: ReadDrawingB
 }
 
 function drawingSourceFailure(error: unknown): ReadPcaddFileResult {
-  return { ok: false, error: { code: 'invalidField', message: error instanceof Error ? error.message : 'Invalid drawing source' } };
+  return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceInternal',
+    message: error instanceof Error ? error.message : 'Invalid drawing source' } };
+}
+
+function invalidDrawingSourceReference(): ReadPcaddFileResult {
+  return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceReference', message: 'Invalid drawing source reference' } };
 }
 
 async function applyDrawingSource(drawing: Extract<ReadPcaddFileResult, { ok: true }>,
@@ -140,9 +146,7 @@ export async function readDrawingFromSource(source: ArchiveReadSource): Promise<
   const drawing = readPcaddEntries(envelopes.entries);
   if (!drawing.ok) return drawing;
   const ref = drawing.document.source.sourceRef;
-  if (!/^[A-Za-z0-9_-]+$/u.test(ref)) {
-    return { ok: false, error: { code: 'invalidField', message: 'Invalid drawing source reference' } };
-  }
+  if (!/^[A-Za-z0-9_-]+$/u.test(ref)) return invalidDrawingSourceReference();
   const prefix = sourcePrefix(ref), sourceEntry = sourceEntryName(ref);
   const attachments = await opened.archive.extract({ shouldExtract: (name) => name.startsWith(prefix) });
   if (!attachments.ok) return nativeArchiveFailure(attachments.error);

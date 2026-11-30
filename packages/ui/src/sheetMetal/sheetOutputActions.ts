@@ -29,7 +29,7 @@ export async function exportSheet(preview: SheetMetalPreview, format: SheetOutpu
       if (saved && current() && sameDocument()) before.setFileMessage({ key: 'sheetMetal.exported', failed: false });
     });
   } catch (error) {
-    if (current()) useAppStore.setState({ sheetMetalError: hasSaveRecoveryCopy(error) ? t('file.saveRecoveryCopyRetained')
+    if (current() && !(error instanceof Error && error.name === 'AbortError')) useAppStore.setState({ sheetMetalError: hasSaveRecoveryCopy(error) ? t('file.saveRecoveryCopyRetained')
       : error instanceof Error ? error.message : t('sheetMetal.exportFailed') });
   } finally { if (current()) useAppStore.setState({ sheetMetalRequestId: null }); }
 }

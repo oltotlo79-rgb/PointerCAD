@@ -17,6 +17,7 @@ const IMPORT_DIAGNOSTICS = [
   ['exchangeError.import.assemblyCycle', 'この STEP ファイルのアセンブリ参照が循環しているため、読み込めません。'],
   ['exchangeError.import.noFace', 'この形には面がありません。'],
   ['exchangeError.import.triangleLimit', 'この形は大きすぎて開けません(三角形が {count} 個)。'],
+  ['exchangeError.import.archiveTooLarge', 'ファイルが大きすぎるため開けません。'],
 ] as const satisfies readonly (readonly [MessageKey, string])[];
 
 const EXPORT_DIAGNOSTICS = [
@@ -39,6 +40,7 @@ const DXF_DIAGNOSTICS = [
   ['exchangeError.dxf.invalidString', 'DXFの文字列が正しくありません。'],
   ['exchangeError.dxf.invalidPaperOrLayer', '図面の用紙またはレイヤーが正しくありません。'],
   ['exchangeError.dxf.notText', 'このファイルを読めませんでした。ファイルが壊れているか、対応していない形式です。'],
+  ['exchangeError.dxf.notPlanar', 'この形は平らではないので DXF に書き出せません。'],
 ] as const satisfies readonly (readonly [MessageKey, string])[];
 
 const THREE_MF_DIAGNOSTICS = [
@@ -46,6 +48,9 @@ const THREE_MF_DIAGNOSTICS = [
   ['exchangeError.threeMf.positions', '書き出す三角形の頂点の並びが正しくありません。'],
   ['exchangeError.threeMf.indices', '書き出す三角形の添字の並びが正しくありません。'],
   ['exchangeError.threeMf.color', '書き出しの色の値が正しくありません。'],
+  ['exchangeError.threeMf.triangleLimit', '3MFの三角形は{limit}万枚までです。'],
+  ['exchangeError.threeMf.memoryLimit', '3MF書き出しの追加メモリは{mib}MiBまでです。'],
+  ['exchangeError.threeMf.deadline', '3MF書き出しの計算時間は{seconds}秒までです。'],
 ] as const satisfies readonly (readonly [MessageKey, string])[];
 
 

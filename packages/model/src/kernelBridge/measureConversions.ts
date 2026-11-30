@@ -13,6 +13,7 @@ export function toMeasureRequest(
   steps: readonly ResolvedSolidStep[],
   targets: readonly MeasureTarget[],
   kind: 'distance' | 'massProperties',
+  reportDiagnostics?: true,
 ): MeasureRequest | null {
   const keyByFeatureId = new Map(steps.map((step) => [step.featureId, step.key]));
   const specs: MeasureTargetSpec[] = [];
@@ -29,7 +30,7 @@ export function toMeasureRequest(
       } }),
     });
   }
-  return { targets: specs, kind };
+  return { targets: specs, kind, ...(reportDiagnostics === true ? { reportDiagnostics } : {}) };
 }
 
 /** 測定の結果を model の言葉へ詰め替える(kernel の型を外へ出さない、NFR-MA-1)。 */
@@ -53,6 +54,6 @@ export function toMeasureOutcome(result: MeasureResult): MeasureOutcome {
         principalAxes: result.principalAxes,
       };
     case 'failed':
-      return { kind: 'failed', message: result.message };
+      return { kind: 'failed', message: result.message, ...(result.diagnostic === undefined ? {} : { diagnostic: result.diagnostic }) };
   }
 }

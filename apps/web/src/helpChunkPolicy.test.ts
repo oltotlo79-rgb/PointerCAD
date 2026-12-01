@@ -27,8 +27,10 @@ describe('Deferred help packaging preserves the complete edition within the exis
     for (const id of ['/packages/ui/src/help/HelpHost.tsx', '/packages/kernel/src/kernel.worker.ts',
       '/packages/help-content/docs/ja/bom.md', '/packages/help-content/docs/ja/bom.md?url',
       '/packages/help-content/docs/ja/bom.md?raw&import', '/packages/help-content/docs/ja/bom.md?rawx',
-      '/packages/help-content/docs/ja/images/bom.png?url', '/packages/help-content/docs/ja/assembly.md?raw',
+      '/packages/help-content/docs/ja/images/bom.png?url',
       '/packages/help-content/docs/ja/nested/bom.md?raw']) expect(smallHelpChunk(id)).toBeUndefined();
+    // 2 群に名前の無い本文は、2 群ではなく残りの群へ入る(下の「残りの本文」の検査)。
+    expect(smallHelpChunk('/packages/help-content/docs/ja/assembly.md?raw')).toBe('help-other-topics');
     expect(() => assertDeferredSmallHelp(fixture())).not.toThrow();
   });
   it('rejects the actual old separate-document shape and preserves all source documents', () => {
@@ -226,5 +228,36 @@ describe('追加の小本文も内容を欠かさず遅延した一群にする'
     expect(() => assertDeferredSmallHelp({ ...base.emitted, 'additional.js': extra }, true)).not.toThrow();
     const fake = { ...base.runtime, modules: { '/packages/ui/src/help/HelpHost.tsx': {} } };
     expect(() => assertDeferredSmallHelp({ ...base.emitted, 'assets/rolldown-runtime-hePW80VL.js': fake, 'additional.js': extra }, true)).toThrow('no dependencies');
+  });
+});
+
+// 2 群に名前の無い本文(置き場の規則で残りの群)。実在する 2 本で確かめる。
+const otherTopics = ['assembly', 'tutorial'];
+function threeGroups() {
+  return { ...twoGroups(), 'other.js': {
+    type: 'chunk' as const, name: 'help-other-topics', imports: [] as string[],
+    modules: Object.fromEntries(otherTopics.map(topic => [moduleId(topic), {}])),
+  } };
+}
+describe('残りの本文は置き場の規則で 1 つの遅延した群にする', () => {
+  it('2 群に名前の無い直下の本文を残りの群へ入れ、元の 2 群と混同しない', () => {
+    for (const topic of otherTopics) {
+      expect(readFileSync(new URL(`../../../packages/help-content/docs/ja/${topic}.md`, import.meta.url), 'utf8').length).toBeGreaterThan(0);
+      expect(topics.includes(topic) || additionalTopics.includes(topic)).toBe(false);
+      expect(smallHelpChunk(moduleId(topic))).toBe('help-other-topics');
+      expect(smallHelpChunk(moduleId(topic).replaceAll('/', '\\'))).toBe('help-other-topics');
+      for (const suffix of ['?url', '?raw&import', '?rawx']) expect(smallHelpChunk(moduleId(topic).replace('?raw', suffix))).toBeUndefined();
+    }
+    expect(() => assertDeferredSmallHelp(threeGroups(), true)).not.toThrow();
+  });
+  it('残りの群も分かれ・初期の静的依存・UIの吸収を拒否する', () => {
+    const split = threeGroups(); delete split['other.js'].modules[moduleId('tutorial')];
+    const alone = { ...split, 'tutorial.js': { type: 'chunk' as const, name: 'tutorial', imports: [] as string[],
+      modules: { [moduleId('tutorial')]: {} } } };
+    expect(() => assertDeferredSmallHelp(alone, true)).toThrow('one deferred chunk');
+    const eager = threeGroups(); eager['main.js'].imports.push('other.js');
+    expect(() => assertDeferredSmallHelp(eager, true)).toThrow('initial static dependency');
+    const absorbed = threeGroups(); absorbed['other.js'].modules['/packages/ui/src/help/HelpHost.tsx'] = {};
+    expect(() => assertDeferredSmallHelp(absorbed, true)).toThrow('exactly');
   });
 });

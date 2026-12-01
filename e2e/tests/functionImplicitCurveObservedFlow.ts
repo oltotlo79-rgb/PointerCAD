@@ -10,12 +10,14 @@ import {uiMessage} from './uiMessages.js';
 import {observeMathWorkers} from './mathWorkerDiagnostics.js';
 import {waitForStartupReady} from './startupHealth.js';
 import type { FunctionPlotCommitArm } from '@pointercad/ui/testing/function-plot-commit';
+import { expectClickReachedButton, waitForSettledWindow } from './functionCommitClick.js';
 
 const text = functionPlotMessage;
 
 async function confirmImplicitCurve(page: Page, dialog: Locator, info: TestInfo, label: string): Promise<string> {
   const confirm = dialog.getByRole('button', { name: text('apply'), exact: true });
   await expect(confirm).toBeEnabled();
+  await waitForSettledWindow(confirm);
   const observation = await confirm.evaluateHandle(node => {
     const view = node.ownerDocument.defaultView;
     if (view === null || !(node instanceof view.HTMLButtonElement)) return () => null;
@@ -30,6 +32,8 @@ async function confirmImplicitCurve(page: Page, dialog: Locator, info: TestInfo,
     expect(armed?.points[0], 'curve confirmation observation').toMatchObject({ phase: 'armed' });
     const token = await beginRecompute(page);
     await confirm.click();
+    // A click that missed the button cannot close the dialog; report it now instead of after the expect timeout.
+    expectClickReachedButton(await observation.evaluate(read => read(false)));
     await expect(dialog, 'the real confirmation dismisses the plot dialog').toHaveCount(0);
     const report = await observation.evaluate(read => read(false));
     const target = report?.points.find(point => point.phase === 'target');

@@ -11,8 +11,21 @@ function plotFeature(state: StoreState, kind: PlotKind, id: string) {
   }
   return undefined;
 }
-type Phase = 'armed' | 'pointerdown' | 'click' | 'target' | 'published' | 'requested' | 'completed' | 'contextlost';
+type Phase = 'armed' | 'pointerdown' | 'pointerout' | 'pointerup' | 'click' | 'target' | 'published' | 'requested' | 'completed'
+  | 'contextlost';
 type End = 'collected' | 'cancelled' | 'pagehide' | 'document-changed' | 'completed';
+
+/** Where a trusted pointer event landed, with the armed button's box and its window's scroll and translation then. */
+interface PointerLanding {
+  readonly target: string;
+  readonly x: number;
+  readonly y: number;
+  /** left, top, width, height */
+  readonly button: readonly number[];
+  /** scrollLeft, scrollTop */
+  readonly scroll: readonly number[];
+  readonly translate: string;
+}
 
 interface ObservationPoint {
   readonly phase: Phase;
@@ -22,6 +35,7 @@ interface ObservationPoint {
   readonly completed: number;
   readonly outcome: StoreState['lastOutcome'];
   readonly onButton?: boolean;
+  readonly landing?: PointerLanding;
   readonly featureId?: string;
   readonly undoDepth?: number;
 }
@@ -71,6 +85,16 @@ export function listenForFunctionPlotCommit(dialog: HTMLDialogElement | null): (
   };
 }
 
+const tenths = (value: number): number => Math.round(value * 10) / 10;
+
+function landingOf(dialog: HTMLDialogElement, button: HTMLButtonElement, event: MouseEvent): PointerLanding {
+  const box = button.getBoundingClientRect(), target = event.target;
+  const name = target instanceof Element ? [target.tagName, ...target.classList].join('.') : target?.constructor.name ?? 'null';
+  return { target: name, x: tenths(event.clientX), y: tenths(event.clientY),
+    button: [box.left, box.top, box.width, box.height].map(tenths), scroll: [dialog.scrollLeft, dialog.scrollTop].map(tenths),
+    translate: dialog.style.translate };
+}
+
 function beginObservation(dialog: HTMLDialogElement, button: HTMLButtonElement, kind: PlotKind):
   (finish?: boolean) => FunctionPlotCommitObservation {
   const initial = useAppStore.getState();
@@ -81,8 +105,9 @@ function beginObservation(dialog: HTMLDialogElement, button: HTMLButtonElement, 
   let observedGeneration: number | undefined;
   let end: End | undefined;
 
-  const add = (phase: Phase, state: StoreState, detail?: Pick<ObservationPoint, 'onButton' | 'featureId' | 'undoDepth'>): void => {
-    if (points.some(point => point.phase === phase)) return;
+  const seen = (phase: Phase): boolean => points.some(point => point.phase === phase);
+  const add = (phase: Phase, state: StoreState, detail?: Pick<ObservationPoint, 'onButton' | 'landing' | 'featureId' | 'undoDepth'>): void => {
+    if (seen(phase)) return;
     points.push({ phase, ms: performance.now() - started, documentVersion: state.documentVersion,
       requested: state.requestedGeneration, completed: state.completedGeneration, outcome: state.lastOutcome, ...detail });
   };
@@ -123,11 +148,17 @@ function beginObservation(dialog: HTMLDialogElement, button: HTMLButtonElement, 
   const dialogClosed = (): void => { if (featureId === undefined) stop('cancelled'); };
   activeObservations.set(dialog, { markTarget, dialogClosed });
   const options = { capture: true, signal: signals.signal };
-  for (const phase of ['pointerdown', 'click'] as const) {
+  // The release and the click show where the press ended; a pointer leaving the button between them is kept too.
+  for (const phase of ['pointerdown', 'pointerup', 'click'] as const) {
     document.addEventListener(phase, event => {
-      if (event.isTrusted) add(phase, useAppStore.getState(), { onButton: event.composedPath().includes(button) });
+      if (!event.isTrusted || seen(phase)) return;
+      add(phase, useAppStore.getState(), { onButton: event.composedPath().includes(button), landing: landingOf(dialog, button, event) });
     }, options);
   }
+  document.addEventListener('pointerout', event => {
+    if (!event.isTrusted || seen('pointerout') || !seen('pointerdown') || !event.composedPath().includes(button)) return;
+    add('pointerout', useAppStore.getState(), { onButton: true, landing: landingOf(dialog, button, event) });
+  }, options);
   dialog.addEventListener('webglcontextlost', () => add('contextlost', useAppStore.getState()), options);
   dialog.addEventListener('cancel', () => stop('cancelled'), options);
   dialog.addEventListener('close', dialogClosed, options);

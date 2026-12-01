@@ -9,19 +9,29 @@ const CHUNK = 'help-small-topics';
 // 既存の本文・遅延入口を保ち、配布時の物理ファイルだけをもう一群へまとめる。
 const ADDITIONAL_HELP_TOPICS = ['dimension-tolerance', 'component-licenses', 'work-plane', 'ellipse', 'spline', 'snap', 'section-view', 'print-save-as', 'help-reader', 'web-version', 'dimension-series', 'face-and-color', 'edit-sketch', 'drawing-export', 'mate', 'drawing-scale', 'spring', 'script-tools', 'tracking', 'drawing-table', 'replace-subassembly', 'appearance-color', 'sphere-grid', 'origin', 'pattern', 'drawing-section', 'scripts', 'sheet-metal-flange', 'sheet-metal-bend-relief', 'shapes', 'local-data', 'fillet-chamfer', 'offline-use', 'project-intersect', 'startup-checks', 'work-plane-custom', 'radial-menu', 'sketch-intersections', 'reference-geometry', 'history-notes', 'units', 'edit-curves', 'cam', 'mass-properties', 'primitive', 'solid-combine', 'template', 'drawing-views', 'copy-array', 'drawing-bom', 'sketch-fillet', 'sheet-metal-flat', 'dimension', 'font-licenses', 'import', 'command-line', 'dxf', 'selection', 'select-subshape', 'print-check', 'numeric-input', 'shortcuts'] as const;
 const ADDITIONAL_CHUNK = 'help-small-topics-additional';
+// 上の 2 群に名前の無い本文(docs/ja の直下の *.md)は全部この群へ入れる。置き場の規則で決まるので、
+// 話題を足しても配布の物理ファイルは増えない(配る先の 1 回 1,000 ファイルの上限。2026-12-01)。
+const OTHER_CHUNK = 'help-other-topics';
+const DOCUMENT = /^([^/]+)\.md\?raw$/u;
 
-function selectedTopic(id: string, topics: readonly string[] = SMALL_HELP_TOPICS): string | undefined {
+/** ヘルプの本文(docs/ja の直下の *.md を ?raw で読む物)なら話題の名前。 */
+function documentTopic(id: string): string | undefined {
   const path = id.replaceAll('\\', '/');
   const marker = '/packages/help-content/docs/ja/';
   const position = path.lastIndexOf(marker);
   if (position < 0) return undefined;
-  const suffix = path.slice(position + marker.length);
-  return topics.find(topic => suffix === `${topic}.md?raw`);
+  return DOCUMENT.exec(path.slice(position + marker.length))?.[1];
+}
+
+function selectedTopic(id: string, topics: readonly string[] = SMALL_HELP_TOPICS): string | undefined {
+  const topic = documentTopic(id);
+  return topic !== undefined && topics.includes(topic) ? topic : undefined;
 }
 
 export function smallHelpChunk(id: string): string | undefined {
   if (selectedTopic(id) !== undefined) return CHUNK;
-  return selectedTopic(id, ADDITIONAL_HELP_TOPICS) === undefined ? undefined : ADDITIONAL_CHUNK;
+  if (selectedTopic(id, ADDITIONAL_HELP_TOPICS) !== undefined) return ADDITIONAL_CHUNK;
+  return documentTopic(id) === undefined ? undefined : OTHER_CHUNK;
 }
 
 interface ChunkEntry {
@@ -76,10 +86,25 @@ function assertDeferredHelpGroup(bundle: Readonly<Record<string, ChunkEntry>>, t
   for (const [file] of entries) visit(file);
 }
 
-/** 実Webビルドは追加群も必須。従来の単群fixtureでも元の厳密条件を維持する。 */
+/** 組み立てた中に在る本文のうち、上の 2 群に名前の無い物(残りの群の中身)。 */
+function otherTopics(bundle: Readonly<Record<string, ChunkEntry>>): string[] {
+  const named = new Set<string>([...SMALL_HELP_TOPICS, ...ADDITIONAL_HELP_TOPICS]);
+  const found = new Set<string>();
+  for (const chunk of Object.values(bundle)) {
+    for (const id of Object.keys(chunk.modules ?? {})) {
+      const topic = documentTopic(id);
+      if (topic !== undefined && !named.has(topic)) found.add(topic);
+    }
+  }
+  return [...found].sort();
+}
+
+/** 実Webビルドは追加群も必須。従来の単群fixtureでも元の厳密条件を維持する。残りの本文が在れば、その群も同じ条件で照らす。 */
 export function assertDeferredSmallHelp(bundle: Readonly<Record<string, ChunkEntry>>, requireAdditional = false): void {
   assertDeferredHelpGroup(bundle, SMALL_HELP_TOPICS, CHUNK);
   const hasAdditional = Object.values(bundle).some(chunk => chunk.type === 'chunk'
     && Object.keys(chunk.modules ?? {}).some(id => selectedTopic(id, ADDITIONAL_HELP_TOPICS) !== undefined));
   if (requireAdditional || hasAdditional) assertDeferredHelpGroup(bundle, ADDITIONAL_HELP_TOPICS, ADDITIONAL_CHUNK);
+  const others = otherTopics(bundle);
+  if (others.length > 0) assertDeferredHelpGroup(bundle, others, OTHER_CHUNK);
 }

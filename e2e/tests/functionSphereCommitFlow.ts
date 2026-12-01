@@ -10,6 +10,7 @@ import { openTarget } from './electronAppFlow.js';
 import type { FunctionPlotCommitArm } from '@pointercad/ui/testing/function-plot-commit';
 import { functionClosedSurfaceFlow } from './functionClosedSurfaceFlow.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute, type RecomputeToken } from './recompute.js';
+import { expectClickReachedButton, waitForSettledWindow } from './functionCommitClick.js';
 
 const label = 'function-sphere-initial-commit';
 type ReadObservation = Parameters<FunctionPlotCommitArm['accept']>[0];
@@ -71,10 +72,11 @@ async function runObservedSphere(
   await expect(dialog.getByText(text('closedSurface'), { exact: false })).toBeInViewport();
   await expect(dialog.locator('canvas')).toBeInViewport({ ratio: 1 });
   await waitForSpherePreview(page);
+  await waitForSettledWindow(confirm);
   const first = await beginRecompute(page);
-  const observedId = await observeInitialCommit(confirm, first, async () => {
-    await confirm.click();
-    await waitForRecompute(page, first);
+  const observedId = await observeInitialCommit(confirm, first, {
+    press: () => confirm.click(),
+    settle: () => waitForRecompute(page, first),
   }, record);
   const saved = await savePart(page, info, fileName, app);
   const feature = saved.solids.find(item => item.kind === 'functionSurface');
@@ -107,7 +109,8 @@ async function runObservedSphere(
 }
 
 async function observeInitialCommit(
-  confirm: Locator, token: RecomputeToken, commit: () => Promise<void>, record: (report: Report) => void,
+  confirm: Locator, token: RecomputeToken, commit: { press: () => Promise<void>; settle: () => Promise<void> },
+  record: (report: Report) => void,
 ): Promise<string> {
   let stage: FailureStage = 'arm-renderer';
   let latest: Observation | null = null;
@@ -128,7 +131,10 @@ async function observeInitialCommit(
     stage = 'not-armed';
     expect(latest?.points[0], 'sphere confirmation observation').toMatchObject({ phase: 'armed' });
     stage = 'commit';
-    await commit();
+    await commit.press();
+    // A click that missed the button cannot publish; report it now instead of after the recompute limit.
+    expectClickReachedButton(await observation.evaluate(read => read(false)));
+    await commit.settle();
     stage = 'read-renderer';
     const settled = await observation.evaluate(read => read(false));
     if (settled === null) throw new Error('Sphere confirmation observation disappeared');

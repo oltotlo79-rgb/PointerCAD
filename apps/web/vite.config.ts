@@ -18,6 +18,7 @@ import { FEM_WORKER_CONTENT_SECURITY_POLICY } from '@pointercad/ui/security-poli
 import { offlineServiceWorker } from '../../scripts/vite/offlineServiceWorker.mjs';
 import { startupGuard } from '../../scripts/vite/startupGuard.mjs';
 import { appVersionDefine } from '../../scripts/vite/appVersion.mjs';
+import { workerOutputOptions } from '../../scripts/vite/workerChunks.mjs';
 import { assertDeferredSmallHelp, smallHelpChunk } from './src/helpChunkPolicy.js';
 
 const OCCT_WASM_IMPORT = 'opencascade.js/dist/opencascade.full.wasm?url';
@@ -173,7 +174,9 @@ export default defineConfig({
   optimizeDeps: { exclude: ['opencascade.js'] },
   // 幾何カーネルの Worker は ES モジュールとして出力する。
   // Worker の中で実行時 import() を使うため(packages/kernel/src/occt/loadOcct.browser.ts)。
-  worker: { format: 'es', plugins: () => [occtAssets(false), previewStartup?.workerPlugin()] },
+  // Worker の出力は入口と後から読む物の 2 本まで(族を足してもファイルを増やさない。理由は workerChunks.mjs)。
+  worker: { format: 'es', plugins: () => [occtAssets(false), previewStartup?.workerPlugin()],
+    rolldownOptions: { output: workerOutputOptions() } },
   build: {
     target: 'esnext',
     // 50MB の WASM が誤って埋め込まれないよう、資産の埋め込みを無効にする。

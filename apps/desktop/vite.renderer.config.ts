@@ -12,6 +12,7 @@ import { exactMathAssets } from '../../scripts/vite/exactMathAssets.mjs';
 import { femRuntimeAssets } from '../../scripts/vite/femRuntimeAssets.mjs';
 import { startupGuard } from '../../scripts/vite/startupGuard.mjs';
 import { appVersionDefine } from '../../scripts/vite/appVersion.mjs';
+import { workerOutputOptions } from '../../scripts/vite/workerChunks.mjs';
 
 /** WASM の並列実行に必要な隔離状態を作る(FR-1003)。配信時は app:// の応答ヘッダーで付ける。 */
 const crossOriginIsolationHeaders = {
@@ -135,7 +136,8 @@ export default defineConfig({
   optimizeDeps: { exclude: ['opencascade.js'] },
   // 幾何カーネルの Worker は ES モジュールとして出力する。
   // Worker の中で実行時 import() を使うため(packages/kernel/src/occt/loadOcct.browser.ts)。
-  worker: { format: 'es' },
+  // Worker の出力の分け方(入口と後から読む物の 2 本まで)は Web と同じ(scripts/vite/workerChunks.mjs)。
+  worker: { format: 'es', rolldownOptions: { output: workerOutputOptions() } },
   build: {
     outDir: 'dist/renderer',
     emptyOutDir: true,

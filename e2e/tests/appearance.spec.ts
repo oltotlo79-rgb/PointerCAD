@@ -220,8 +220,13 @@ async function drawRectangle(
   await cancelPopover(page);
 }
 
-/** 線分を順に選んで面を張る(FR-106、FR-309)。 */
+/**
+ * 線分を順に選んで面を張る(FR-106、FR-309)。張る前に、いまの文書の再計算が終わるのを待つ
+ * (境界の種類は再計算の後に届く解決済みのスケッチから決まり、届く前の Enter は製品が
+ * 「まだ計算が終わっていません」と断って面を作らない。sketchCommands.ts の commitFace)。
+ */
 async function makeFace(page: Page, lineNames: readonly string[]): Promise<void> {
+  await waitForRecompute(page);
   await treeRow(page, lineNames[0]).click();
   for (const name of lineNames.slice(1)) {
     await treeRow(page, name).click({ modifiers: ['Shift'] });

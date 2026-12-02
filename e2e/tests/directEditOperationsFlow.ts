@@ -10,6 +10,7 @@ import { disableFilePickers } from './filePickers.js';
 import { openToolMenu } from './toolMenus.js';
 import { fillFields, popover, popoverInputs } from './popoverFields.js';
 import { fieldByLabel } from './fieldByLabel.js';
+import { waitForRecompute } from './recompute.js';
 
 /** Real UI gestures and the product file gateway; geometry and document state are never injected.
  * Helpers follow faceOffsetFlow.ts and solid.spec.ts. Root runs the three hosts headlessly. */
@@ -137,7 +138,9 @@ async function drawRectangle(
   await cancelPopover(page);
 }
 
+/** 張る前に、いまの文書の再計算が終わるのを待つ(届く前の Enter は製品が「まだ計算が終わっていません」と断る)。 */
 async function makeFace(page: Page, lineNames: readonly string[]): Promise<void> {
+  await waitForRecompute(page);
   await treeRow(page, lineNames[0]).click();
   for (const name of lineNames.slice(1)) {
     await treeRow(page, name).click({ modifiers: ['Shift'] });

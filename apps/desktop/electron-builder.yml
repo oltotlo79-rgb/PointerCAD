@@ -25,6 +25,8 @@ win:
   signAndEditExecutable: true
   # 製品の印(ツールバーの立方体)。16〜256pxを1つの.icoに収め、本体・導入・削除の画面で使う。
   icon: icon.ico
+  # 使わない言語のファイル(locales)を外す。ja(日本語)と en-US(Chromiumの既定の言語の落ち先)だけを残し、起動のたびに展開する量を減らす。
+  electronLanguages: [ja, en-US]
   artifactName: PointerCAD-${version}-windows-${arch}-setup.${ext}
 nsis:
   include: installer.nsh

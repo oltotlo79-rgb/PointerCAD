@@ -2,12 +2,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectErrors } from './runtimeErrors.js';
 import { fillFields, popover, popoverInputs } from './popoverFields.js';
+import { waitForRecompute } from './recompute.js';
 
 /**
  * 要件§9 P1 の完了条件「座標入力で 2D/3D の下書きが描け、面が張れる」を、実際のブラウザで
  * 通しで確かめる(計画書 docs/plans/P1-式とスケッチ.md タスク23)。**ヘッドレスで実行する。**
  *
- * 待ちは Playwright の自動待機(toBeVisible / toHaveText / toHaveCount)だけで行い、
+ * 待ちは Playwright の自動待機(toBeVisible / toHaveText / toHaveCount)と、再計算の終わりの共通の待ち
+ * (recompute.ts の waitForRecompute)だけで行い、
  * 固定の sleep は置かない。面を張るときだけは幾何カーネル(Worker + OCCT)の読み込みが
  * 挟まるので、その待ちにだけ長めの上限を渡す。
  */
@@ -146,6 +148,9 @@ test('座標と式で点・線分をかき、面を張れる(要件§9 P1 の完
 
   // 4) 4 本を順に選んでから面の道具にして Enter で面を張る(FR-106、FR-309)。
   //    面の道具を選ぶとビューポートへ焦点が戻るので、選択はその前に済ませる。
+  //    張る前に、いまの文書の再計算が終わるのを待つ(届く前の Enter は製品が
+  //    「まだ計算が終わっていません」と断って面を作らない。sketchCommands.ts の commitFace)。
+  await waitForRecompute(page);
   await treeRow(page, '線分1').click();
   await treeRow(page, '線分2').click({ modifiers: ['Shift'] });
   await treeRow(page, '線分3').click({ modifiers: ['Shift'] });

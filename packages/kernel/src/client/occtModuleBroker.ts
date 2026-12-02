@@ -1,4 +1,5 @@
 import { compileVerifiedOcctResponse, type VerifiedOcctResponse } from '../occt/compiledOcctModule.js';
+import { startDesktopOcctPreparation } from '../occt/desktopOcctPreparation.js';
 
 type VerifiedLoader = (signal: AbortSignal) => Promise<VerifiedOcctResponse | undefined>;
 type Compiler = (verified: VerifiedOcctResponse) => Promise<WebAssembly.Module>;
@@ -7,10 +8,12 @@ type Compiler = (verified: VerifiedOcctResponse) => Promise<WebAssembly.Module>;
 const SHARED_FETCH_TIMEOUT_MS = 150_000;
 
 async function loadVerifiedInBrowser(signal: AbortSignal): Promise<VerifiedOcctResponse | undefined> {
+  // Desktop: send main's preparation request before the import below yields, so it leaves with the first request.
+  const started = startDesktopOcctPreparation(signal);
   // This module is imported by Node's direct bridge tests too. Keep Vite's
   // browser-only ?url assets behind the first real parent request.
   const { fetchVerifiedOcctForBroker } = await import('../occt/loadOcct.browser.js');
-  return fetchVerifiedOcctForBroker(signal);
+  return fetchVerifiedOcctForBroker(signal, undefined, started);
 }
 
 export interface OcctBrokerObservation {
@@ -32,11 +35,14 @@ interface Lease {
   closed: boolean;
   requested: boolean;
   requestId: number;
+  /** The acquisition begun with its creator's first OCCT request; the Worker's next module request receives it once. */
+  begun: Promise<WebAssembly.Module | undefined> | undefined;
 }
 
 /** Only this parent owns the HTTP verification and the resulting compile promise. */
 export class OcctModuleBroker {
   private readonly leases = new Set<Lease>();
+  private readonly workerLeases = new WeakMap<Worker, Lease>();
   private generation = 0;
   private shared: Promise<WebAssembly.Module | undefined> | undefined;
   private sharedReady = false;
@@ -68,6 +74,7 @@ export class OcctModuleBroker {
       closed: false,
       requested: false,
       requestId: 0,
+      begun: undefined,
     };
     const close = (): void => {
       if (lease.closed) return;
@@ -85,6 +92,7 @@ export class OcctModuleBroker {
       }
     };
     this.leases.add(lease);
+    this.workerLeases.set(worker, lease);
     this.observe('lease-open', { generation: lease.generation });
     lease.port.onmessage = (event: MessageEvent<unknown>): void => {
       const message = event.data;
@@ -115,6 +123,20 @@ export class OcctModuleBroker {
       close();
     }
     return close;
+  }
+
+  /**
+   * The creator is sending this Worker a request for which the Worker loads OCCT. Start the one shared acquisition
+   * now instead of on the Worker's later module request (never earlier than such a request). Nothing starts for an
+   * unknown or closed lease, or while a shared acquisition already exists. The Worker's next module request receives
+   * this outcome once, so a failure reaches it exactly as a failure seen on its own request would.
+   */
+  begin(worker: Worker): void {
+    const lease = this.workerLeases.get(worker);
+    if (lease === undefined || lease.closed || this.shared !== undefined) return;
+    const begun = this.getShared();
+    lease.begun = begun;
+    void begun.catch(() => undefined);
   }
 
   private getShared(): Promise<WebAssembly.Module | undefined> {
@@ -160,10 +182,10 @@ export class OcctModuleBroker {
       const timer = setTimeout(() => controller.abort(), SHARED_FETCH_TIMEOUT_MS);
       controller.signal.addEventListener('abort', aborted, { once: true });
       if (controller.signal.aborted) { aborted(); return; }
-      // Consume both late outcomes even when a loader ignores AbortSignal.
-      void Promise.resolve().then(() => {
-        if (controller.signal.aborted) throw new DOMException('OCCT shared fetch was closed', 'AbortError');
-        return this.loadVerified(controller.signal);
+      // The loader starts synchronously (its Desktop preparation request leaves in this task); a synchronous throw
+      // becomes this rejection. Consume both late outcomes even when a loader ignores AbortSignal.
+      void new Promise<VerifiedOcctResponse | undefined>(start => {
+        start(this.loadVerified(controller.signal));
       }).then(verified => {
         if (settled) return;
         cleanup();
@@ -178,8 +200,10 @@ export class OcctModuleBroker {
 
   private async deliver(lease: Lease): Promise<void> {
     const requestId = lease.requestId;
+    const begun = lease.begun;
+    lease.begun = undefined;
     try {
-      const module = await this.getShared();
+      const module = await (begun ?? this.getShared());
       if (lease.closed || !lease.requested || lease.requestId !== requestId) return;
       if (module === undefined) {
         lease.port.postMessage({ kind: 'occt-module-fallback', generation: lease.generation, requestId });
@@ -222,4 +246,9 @@ export function attachOcctModuleBroker(worker: Worker): void {
 export function closeOcctModuleBroker(worker: Worker): void {
   closes.get(worker)?.();
   closes.delete(worker);
+}
+
+/** The kernel bridge calls this as it sends `worker` a request for which the Worker loads OCCT. */
+export function beginOcctModuleAcquisition(worker: Worker): void {
+  broker.begin(worker);
 }

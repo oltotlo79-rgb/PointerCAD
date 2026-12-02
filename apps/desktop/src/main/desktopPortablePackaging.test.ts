@@ -49,7 +49,7 @@ function packagingFixture(targetName: 'nsis' | 'portable') {
   const targetConstructor = member(requireAppBuilder('./out/targets/nsis/NsisTarget.js'), 'NsisTarget');
   if (typeof targetConstructor !== 'function') throw new Error('Missing NsisTarget');
   const target: unknown = Reflect.construct(targetConstructor, [packager, projectDir, targetName, { refCount: 0, packArch }]);
-  return { target, packArch, effectiveOptionComputed };
+  return { target, packArch, effectiveOptionComputed, config };
 }
 
 describe('ポータブル版に導入版のZIPを7zとして埋め込まない', () => {
@@ -64,6 +64,11 @@ describe('ポータブル版に導入版のZIPを7zとして埋め込まない',
     expect(member(installerOptions, 'useZip')).toBe(true);
     expect(member(installerOptions, 'differentialPackage')).toBe(false);
     expect(member(installerOptions, 'deleteAppDataOnUninstall')).toBe(false);
+  });
+
+  it('展開する量を減らすため、Windowsの配布物から日本語と英語(US)以外の言語のファイルを外す', () => {
+    const { config } = packagingFixture('portable');
+    expect(member(member(config, 'win'), 'electronLanguages')).toEqual(['ja', 'en-US']);
   });
 
   it('実際のNSIS定義は展開済みのx64フォルダーを指し、共有されたZIPを要求しない', async () => {

@@ -153,6 +153,10 @@ const silentWorkers = vi.hoisted(() => {
       const connect = nextCreated; nextCreated = undefined; connect?.();
       return worker;
     },
+    /** いま使われている(最後に作られた)Worker。 */
+    current(): SilentWorker | undefined {
+      return created[created.length - 1];
+    },
     /** いま使われている(最後に作られた)Worker が壊れたことにする。 */
     breakCurrent(): void {
       const worker = created[created.length - 1];
@@ -171,6 +175,9 @@ const silentWorkers = vi.hoisted(() => {
     },
   };
 });
+
+/** 親の OCCT の取得を始めた Worker と、依頼の送信との順(本物の口へもそのまま渡す)。 */
+const occtAcquisitions = vi.hoisted(() => ({ workers: new Array<unknown>(), events: new Array<string>() }));
 
 describe('G2 JS receipt through real Comlink and direct dispatch', () => {
   beforeEach(() => silentWorkers.clear());
@@ -426,7 +433,82 @@ describe.each([false, true])('G2 terminal facts through actual conversion, Worke
 vi.mock('@pointercad/kernel', async (importOriginal) => {
   const actual = await importOriginal<typeof ImportedKernelTypes>();
   // 差し替えるのは Worker の起動だけ。詰め替えの純関数(matchFace 等)は本物のまま使う。
-  return { ...actual, createKernelWorker: () => silentWorkers.create() };
+  // 取得の開始は記録してから本物へ渡す(偽の Worker は貸し出しを持たないので本物は何もしない)。
+  return { ...actual, createKernelWorker: () => silentWorkers.create(),
+    beginOcctModuleAcquisition: (worker: Worker): void => {
+      occtAcquisitions.workers.push(worker); occtAcquisitions.events.push('begin');
+      actual.beginOcctModuleAcquisition(worker);
+    } };
+});
+
+/** Comlink が Worker へ送った呼び出しの名前(呼び出しでなければ undefined)。 */
+function appliedName(message: unknown): unknown {
+  return typeof message === 'object' && message !== null && 'type' in message && message.type === 'APPLY'
+    && 'path' in message && Array.isArray(message.path) ? message.path[0] : undefined;
+}
+
+describe('Worker が OCCT を読む依頼と同時に、親の照合済みの取得を始める', () => {
+  beforeEach(() => { silentWorkers.clear(); occtAcquisitions.workers.length = 0; occtAcquisitions.events.length = 0; });
+
+  function postedCall(name: string): Promise<void> {
+    return new Promise(resolve => {
+      silentWorkers.observePostedRequests(message => {
+        if (appliedName(message) !== name) return;
+        occtAcquisitions.events.push(`post:${name}`);
+        resolve();
+      });
+    });
+  }
+
+  it('段のある再計算は、依頼を送る前に、その依頼を受ける Worker で 1 回だけ始める', async () => {
+    const posted = postedCall('recomputeSolids');
+    const bridge = createKernelBridge();
+    try {
+      const running = bridge.recomputeSolids([fakeStep('shape', 'shape-key')]);
+      await posted;
+      expect(occtAcquisitions.events).toEqual(['begin', 'post:recomputeSolids']);
+      expect(occtAcquisitions.workers).toHaveLength(1);
+      expect(occtAcquisitions.workers[0]).toBe(silentWorkers.current());
+      bridge.dispose();
+      await running;
+    } finally { bridge.dispose(); }
+  });
+
+  it('段の無い再計算は、表示の会計のために送っても始めない', async () => {
+    const posted = postedCall('recomputeSolids');
+    const bridge = createKernelBridge();
+    try {
+      const running = bridge.recomputeSolids([], { partId: 'acquisition-empty', generation: 1,
+        localMesh: { maximumFloat32ErrorMm: 1e-4, maximumLiveMeshBytes: 1000 } });
+      await posted;
+      expect(occtAcquisitions.events).toEqual(['post:recomputeSolids']);
+      bridge.dispose();
+      await running;
+    } finally { bridge.dispose(); }
+  });
+
+  it('送らない再計算と面の無い分割では始めない', async () => {
+    const bridge = createKernelBridge();
+    try {
+      await bridge.recomputeSolids([]);
+      await bridge.tessellateSketchFaces([]);
+      expect(occtAcquisitions.events).toEqual([]);
+    } finally { bridge.dispose(); }
+  });
+
+  it('面の分割は、依頼を送る前に、その依頼を受ける Worker で 1 回だけ始める', async () => {
+    const posted = postedCall('tessellateSketch');
+    const bridge = createKernelBridge();
+    try {
+      const running = bridge.tessellateSketchFaces([FACE]);
+      await posted;
+      expect(occtAcquisitions.events).toEqual(['begin', 'post:tessellateSketch']);
+      expect(occtAcquisitions.workers).toHaveLength(1);
+      expect(occtAcquisitions.workers[0]).toBe(silentWorkers.current());
+      bridge.dispose();
+      await running;
+    } finally { bridge.dispose(); }
+  });
 });
 
 /** 面 1 枚。カーネルへは渡らない(黙ったまま壊れる)ので、型を満たすだけの値。 */

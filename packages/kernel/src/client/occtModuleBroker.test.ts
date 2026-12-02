@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { compileVerifiedOcctResponse, verifyOcctStreamingResponse } from '../occt/compiledOcctModule.js';
+import { desktopOcctTransportUrl } from '../occt/desktopOcctTransportContract.js';
 import { OcctModulePort } from '../worker/occtModulePort.js';
 import { createKernelWorker } from './createKernelWorker.js';
-import { OcctModuleBroker, type OcctBrokerObservation } from './occtModuleBroker.js';
+import { beginOcctModuleAcquisition, OcctModuleBroker, type OcctBrokerObservation } from './occtModuleBroker.js';
 
 const wasm42 = new Uint8Array([
   0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127,
@@ -522,5 +523,164 @@ describe('parent compile observations', () => {
       expect(await answer(await second.getModule())).toBe(42);
       expect(compile).toHaveBeenCalledTimes(1);
     } finally { closeFirst(); closeSecond(); first.close(); second.close(); }
+  });
+});
+
+
+/** All pending promise reactions have run (a timer callback runs only after the microtask queue drains). */
+function drainReactions(): Promise<void> {
+  return new Promise(resolve => { setTimeout(resolve, 0); });
+}
+
+function desktopResponse(transportUrl: string): Response {
+  const result = new Response(Uint8Array.from(wasm42).buffer, {
+    status: 200, headers: { 'Content-Type': 'application/wasm', 'Content-Encoding': 'gzip' },
+  });
+  Object.defineProperty(result, 'url', { value: transportUrl });
+  return result;
+}
+
+describe('the parent acquisition begun with the first OCCT request', () => {
+  it('starts within the same call and the Worker request receives that module without a second load', async () => {
+    const responses: Response[] = [], events: OcctBrokerObservation[] = [];
+    const load = vi.fn(() => verified42(responses));
+    const compile = vi.fn(compileVerifiedOcctResponse);
+    const broker = new OcctModuleBroker(load, compile, 0, event => { events.push(event); });
+    const receiver = new OcctModulePort(), target = worker(receiver);
+    const close = broker.attach(target);
+    try {
+      broker.begin(target);
+      expect(load).toHaveBeenCalledTimes(1);
+      broker.begin(target);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(await answer(await receiver.getModule())).toBe(42);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(compile).toHaveBeenCalledTimes(1);
+      // Same phases as an acquisition started by the Worker request: one fetch-verify-start, no shared-hit.
+      expect(events.map(event => event.phase))
+        .toEqual(['lease-open', 'fetch-verify-start', 'verified', 'compile-start', 'compile-end', 'module-delivered']);
+    } finally { close(); receiver.close(); }
+  });
+
+  it('starts nothing for an unknown Worker, a closed lease or an existing shared acquisition', async () => {
+    const responses: Response[] = [];
+    const load = vi.fn(() => verified42(responses));
+    const broker = new OcctModuleBroker(load, compileVerifiedOcctResponse, 0);
+    broker.begin(worker(new OcctModulePort()));
+    const closedReceiver = new OcctModulePort(), closedTarget = worker(closedReceiver);
+    const closeClosed = broker.attach(closedTarget);
+    closeClosed(); closedReceiver.close();
+    broker.begin(closedTarget);
+    expect(load).not.toHaveBeenCalled();
+    const first = new OcctModulePort(), second = new OcctModulePort();
+    const secondTarget = worker(second);
+    const closeFirst = broker.attach(worker(first)), closeSecond = broker.attach(secondTarget);
+    try {
+      expect(await answer(await first.getModule())).toBe(42);
+      broker.begin(secondTarget);
+      expect(await answer(await second.getModule())).toBe(42);
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally { closeFirst(); closeSecond(); first.close(); second.close(); }
+  });
+
+  it('delivers an early failure to that Worker request exactly once; its next request retries', async () => {
+    const responses: Response[] = [];
+    const load = vi.fn<() => ReturnType<typeof verified42>>()
+      .mockImplementationOnce(() => Promise.reject(new Error('temporary network failure')))
+      .mockImplementation(() => verified42(responses));
+    const broker = new OcctModuleBroker(load, compileVerifiedOcctResponse, 0);
+    const receiver = new OcctModulePort(), target = worker(receiver);
+    const close = broker.attach(target);
+    try {
+      broker.begin(target);
+      await drainReactions();
+      // The failure settled before the Worker asked; it is not silently replaced by a new load.
+      await expect(receiver.getModule()).rejects.toThrow('検証に失敗');
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(await answer(await receiver.getModule())).toBe(42);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally { close(); receiver.close(); }
+  });
+
+  it('replaces an unconsumed failed acquisition when the next OCCT request begins again', async () => {
+    const responses: Response[] = [];
+    const load = vi.fn<() => ReturnType<typeof verified42>>()
+      .mockImplementationOnce(() => Promise.reject(new Error('temporary network failure')))
+      .mockImplementation(() => verified42(responses));
+    const broker = new OcctModuleBroker(load, compileVerifiedOcctResponse, 0);
+    const receiver = new OcctModulePort(), target = worker(receiver);
+    const close = broker.attach(target);
+    try {
+      broker.begin(target);
+      await drainReactions();
+      broker.begin(target);
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(await answer(await receiver.getModule())).toBe(42);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally { close(); receiver.close(); }
+  });
+
+  it('turns a synchronously throwing loader into the shared failure', async () => {
+    const load = vi.fn((): ReturnType<typeof verified42> => { throw new Error('synchronous loader failure'); });
+    const broker = new OcctModuleBroker(load, compileVerifiedOcctResponse, 0);
+    const receiver = new OcctModulePort(), target = worker(receiver);
+    const close = broker.attach(target);
+    try {
+      broker.begin(target);
+      expect(load).toHaveBeenCalledTimes(1);
+      await expect(receiver.getModule()).rejects.toThrow('検証に失敗');
+    } finally { close(); receiver.close(); }
+  });
+
+  it('the default loader sends the Desktop preparation request inside begin, before its import, then verifies', async () => {
+    const identity = { sha256: hash42, byteLength: wasm42.byteLength };
+    const transportUrl = desktopOcctTransportUrl(hash42);
+    vi.stubGlobal('location', new URL('app://pointercad/index.html'));
+    vi.stubGlobal('__PCAD_DESKTOP_OCCT_IDENTITY__', identity);
+    const prepare = vi.fn(() => Promise.resolve({ kind: 'http', url: transportUrl, ...identity }));
+    vi.stubGlobal('window', { pointercadDesktop: { prepareOcctTransport: prepare } });
+    const fetchMock = vi.fn(() => Promise.resolve(desktopResponse(transportUrl)));
+    vi.stubGlobal('fetch', fetchMock);
+    const broker = new OcctModuleBroker();
+    const receiver = new OcctModulePort(), target = worker(receiver);
+    const close = broker.attach(target);
+    try {
+      broker.begin(target);
+      expect(prepare).toHaveBeenCalledExactlyOnceWith();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await answer(await receiver.getModule())).toBe(42);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally { close(); receiver.close(); }
+  });
+
+  it('the exported entry reaches the lease made with the kernel Worker, once, and not after it closes', async () => {
+    const receiver = new OcctModulePort();
+    class FakeWorker {
+      postMessage(message: unknown, ports: Transferable[]): void {
+        receiver.handleBootstrap(new MessageEvent('message', {
+          data: message,
+          ports: ports.filter((port): port is MessagePort => port instanceof MessagePort),
+        }));
+      }
+      terminate(): void { /* No native Worker. */ }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('location', new URL('app://pointercad/index.html'));
+    vi.stubGlobal('__PCAD_DESKTOP_OCCT_IDENTITY__', { sha256: hash42, byteLength: wasm42.byteLength });
+    const prepare = vi.fn(() => new Promise<unknown>(() => undefined));
+    vi.stubGlobal('window', { pointercadDesktop: { prepareOcctTransport: prepare } });
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
+    const kernelWorker = createKernelWorker();
+    beginOcctModuleAcquisition(kernelWorker);
+    expect(prepare).toHaveBeenCalledExactlyOnceWith();
+    beginOcctModuleAcquisition(kernelWorker);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const rejection = expect(receiver.getModule()).rejects.toThrow('閉じられました');
+    kernelWorker.terminate();
+    await rejection;
+    beginOcctModuleAcquisition(kernelWorker);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -71,15 +71,26 @@ function length(value: unknown): number {
 }
 export interface OcctHttpAsset { sha256: string; byteLength: number; gzip: Buffer; transportSha256: string }
 
-/** Only build-produced fixed names are accepted; metadata cannot choose arbitrary paths. */
-export async function readOcctHttpAsset(rendererRoot: string): Promise<OcctHttpAsset> {
-  return readObservedOcctHttpAsset(rendererRoot, ignoreTransportMark);
+/** The validated manifest: the fixed bundled file name and the identities both later checks compare against. */
+interface OcctManifestFacts {
+  readonly sha256: string;
+  readonly byteLength: number;
+  readonly file: string;
+  readonly transportSha256: string;
+  readonly transportLength: number;
 }
 
-/** 元の資産検証を保ち、読取り・復号・照合の区間だけを記録する。 */
-async function readObservedOcctHttpAsset(
-  rendererRoot: string, mark: TransportMark, verifyDecoded = true,
-): Promise<OcctHttpAsset> {
+/** Only build-produced fixed names are accepted; metadata cannot choose arbitrary paths. */
+export async function readOcctHttpAsset(rendererRoot: string): Promise<OcctHttpAsset> {
+  const facts = await readOcctManifest(rendererRoot, ignoreTransportMark);
+  const asset = await readBundledGzip(rendererRoot, facts, ignoreTransportMark);
+  const decoded = gunzipSync(asset.gzip, { maxOutputLength: asset.byteLength });
+  if (decoded.length !== asset.byteLength || sha(decoded) !== asset.sha256) throw new Error('Corrupt decoded OCCT asset');
+  return asset;
+}
+
+/** 名簿の形だけを確かめる。読むファイルの名前は組み立ての固定の名前に限る。 */
+async function readOcctManifest(rendererRoot: string, mark: TransportMark): Promise<OcctManifestFacts> {
   mark('manifest-start');
   const manifest = record(JSON.parse(await readFile(join(rendererRoot, 'occt/manifest.json'), 'utf8')));
   const stream = record(manifest['stream']);
@@ -98,16 +109,16 @@ async function readObservedOcctHttpAsset(
     throw new Error('OCCT transport metadata differs from decoded asset');
   }
   mark('manifest-validated');
-  const gzip = await readFile(join(rendererRoot, 'occt', file));
+  return { sha256, byteLength, file, transportSha256, transportLength };
+}
+
+/** 同梱 gzip を読み、名簿の長さと SHA に照らす(復号の照合は別)。 */
+async function readBundledGzip(rendererRoot: string, facts: OcctManifestFacts, mark: TransportMark): Promise<OcctHttpAsset> {
+  const gzip = await readFile(join(rendererRoot, 'occt', facts.file));
   mark('gzip-read', gzip.length);
-  if (gzip.length !== transportLength || sha(gzip) !== transportSha256) throw new Error('Corrupt OCCT gzip asset');
+  if (gzip.length !== facts.transportLength || sha(gzip) !== facts.transportSha256) throw new Error('Corrupt OCCT gzip asset');
   mark('transport-verified', gzip.length);
-  if (!verifyDecoded) return { sha256, byteLength, gzip, transportSha256 };
-  const decoded = gunzipSync(gzip, { maxOutputLength: byteLength });
-  mark('decoded-inflated', decoded.length);
-  if (decoded.length !== byteLength || sha(decoded) !== sha256) throw new Error('Corrupt decoded OCCT asset');
-  mark('decoded-verified', decoded.length);
-  return { sha256, byteLength, gzip, transportSha256 };
+  return { sha256: facts.sha256, byteLength: facts.byteLength, gzip, transportSha256: facts.transportSha256 };
 }
 
 /** The cache is not evidence about bundled gzip. Both independent checks must finish. */
@@ -249,30 +260,30 @@ export function createOcctHttpTransport(rendererRoot: string, targetSession: Ses
   prepare: () => Promise<DesktopOcctTransportReply>; close: () => Promise<void>;
 } {
   let owned: Server | undefined;
+  let closing: Promise<void> | undefined;
   let pending: Promise<DesktopOcctTransportReply> | undefined;
   let closed = false;
   const preparationAbort = new AbortController();
-  async function prepare(mark: TransportMark): Promise<DesktopOcctTransportReply> {
-    mark('prepare-start');
-    if (closed) throw new Error('OCCT transport closed');
-    const asset = await readObservedOcctHttpAsset(rendererRoot, mark, false);
-    if (closed) throw new Error('OCCT transport closed');
-    // Binding is ownership only. No asset is served until both verifications succeed.
-    let ready = false;
-    let transportOrigin = DESKTOP_OCCT_TRANSPORT_ORIGIN;
-    const server = createServer((request, response) => {
-      if (!ready || closed) { response.writeHead(503, { 'Cache-Control': 'no-store' }); response.end(); return; }
-      serveOcctHttpAsset(asset, request, response, transportOrigin);
-    });
-    server.requestTimeout = TIMEOUT_MS;
-    server.headersTimeout = TIMEOUT_MS;
-    server.setTimeout(TIMEOUT_MS, socket => { socket.destroy(); });
+  /** Resolves true once this server owns the port (recorded at once), false when another owner or the OS denies it. */
+  function listen(server: Server, mark: TransportMark): Promise<boolean> {
     const listenerAbort = new AbortController();
-    mark('listener-start');
-    const listening = await new Promise<boolean>((resolve, reject) => {
-      const timer = setTimeout(() => { listenerAbort.abort(); reject(new Error('OCCT listener timeout')); }, TIMEOUT_MS);
-      server.once('error', error => {
+    const signal = preparationAbort.signal;
+    return new Promise<boolean>((resolve, reject) => {
+      const finish = (): void => {
         clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+      };
+      const stop = (error: Error): void => {
+        finish();
+        reject(error);
+        listenerAbort.abort();
+      };
+      const onAbort = (): void => { stop(new Error('OCCT transport closed')); };
+      const timer = setTimeout(() => { stop(new Error('OCCT listener timeout')); }, TIMEOUT_MS);
+      signal.addEventListener('abort', onAbort, { once: true });
+      server.once('error', error => {
+        finish();
+        if (listenerAbort.signal.aborted) return;
         // Both codes mean this process cannot own the fixed port. Windows can report
         // a reserved or exclusively bound port as EACCES. Other listener errors still reject.
         const code = 'code' in error ? error.code : undefined;
@@ -280,19 +291,61 @@ export function createOcctHttpTransport(rendererRoot: string, targetSession: Ses
         if (code === 'EADDRINUSE' || code === 'EACCES') resolve(false);
         else reject(error);
       });
-      server.listen({ port: ephemeralPort ? 0 : Number(endpoint.port), host: endpoint.hostname, signal: listenerAbort.signal },
-        () => { clearTimeout(timer); resolve(true); });
+      try {
+        server.listen({ port: ephemeralPort ? 0 : Number(endpoint.port), host: endpoint.hostname, signal: listenerAbort.signal },
+          () => {
+            finish();
+            server.unref();
+            if (listenerAbort.signal.aborted) {
+              // This callback owns any late socket. Preparation and close do not wait for a pending bind.
+              if (server.listening) void closeListener(server).catch(error => {
+                console.error('OCCT late listener close failed', error);
+              });
+              return;
+            }
+            mark('listener-ready');
+            owned = server;
+            resolve(true);
+          });
+      } catch (error: unknown) {
+        finish();
+        throw error;
+      }
     });
-    if (!listening) {
-      await verifyBundledDecodedAsset(asset, mark, preparationAbort.signal);
+  }
+  async function prepare(mark: TransportMark): Promise<DesktopOcctTransportReply> {
+    mark('prepare-start');
+    if (closed) throw new Error('OCCT transport closed');
+    const facts = await readOcctManifest(rendererRoot, mark);
+    if (closed) throw new Error('OCCT transport closed');
+    // Binding is ownership only. It runs beside the bundled read; the session cache is read only after the port is
+    // owned and the bundled gzip is verified, and nothing is served until both full-body verifications succeed.
+    let served: OcctHttpAsset | undefined = undefined;
+    let transportOrigin = DESKTOP_OCCT_TRANSPORT_ORIGIN;
+    const server = createServer((request, response) => {
+      if (served === undefined || closed) { response.writeHead(503, { 'Cache-Control': 'no-store' }); response.end(); return; }
+      serveOcctHttpAsset(served, request, response, transportOrigin);
+    });
+    server.requestTimeout = TIMEOUT_MS;
+    server.headersTimeout = TIMEOUT_MS;
+    server.setTimeout(TIMEOUT_MS, socket => { socket.destroy(); });
+    mark('listener-start');
+    const binding = listen(server, mark);
+    // Observe an early bind rejection while the bundled read retains priority.
+    void binding.catch(() => undefined);
+    const bundled = readBundledGzip(rendererRoot, facts, mark);
+    // The bundled decode check starts as soon as the gzip is verified; every successful path awaits it below.
+    const decoded = bundled.then(asset => verifyBundledDecodedAsset(asset, mark, preparationAbort.signal));
+    void decoded.catch(() => undefined);
+    // A gzip failure must reach the caller even if bind has not completed.
+    const asset = await bundled;
+    if (!(await binding)) {
+      await decoded;
       if (closed) throw new Error('OCCT transport closed');
       mark('prepare-direct-port-unavailable');
       return { kind: 'direct', reason: 'port-unavailable' };
     }
-    mark('listener-ready');
-    owned = server;
-    server.unref();
-    if (closed) { await close(); throw new Error('OCCT transport closed'); }
+    if (closed) throw new Error('OCCT transport closed');
     if (ephemeralPort) {
       // The number this server already owns; Host, cache, fill and the reply all use this one origin.
       const address = server.address();
@@ -303,11 +356,11 @@ export function createOcctHttpTransport(rendererRoot: string, targetSession: Ses
     }
     const url = desktopOcctTransportUrl(asset.sha256, transportOrigin);
     const [, cache] = await Promise.all([
-      verifyBundledDecodedAsset(asset, mark, preparationAbort.signal),
+      decoded,
       readObservedSessionOcctCache(targetSession, url, asset, mark, preparationAbort.signal),
     ]);
     if (closed) throw new Error('OCCT transport closed');
-    ready = true;
+    served = asset;
     if (cache === 'miss') {
       mark('fill-start');
       const response = await targetSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -328,17 +381,22 @@ export function createOcctHttpTransport(rendererRoot: string, targetSession: Ses
     mark('prepare-http');
     return { kind: 'http', url, sha256: asset.sha256, byteLength: asset.byteLength };
   }
-  async function close(): Promise<void> {
-    closed = true;
-    preparationAbort.abort();
-    const server = owned;
-    owned = undefined;
-    if (server === undefined) return;
+  function closeListener(server: Server): Promise<void> {
     server.closeAllConnections();
-    await new Promise<void>((resolve, reject) => {
+    return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => { reject(new Error('OCCT listener close timeout')); }, TIMEOUT_MS);
       server.close(error => { clearTimeout(timer); if (error) reject(error); else resolve(); });
     });
+  }
+  function close(): Promise<void> {
+    closed = true;
+    preparationAbort.abort();
+    if (owned !== undefined) {
+      const server = owned;
+      owned = undefined;
+      closing = closeListener(server);
+    }
+    return closing ?? Promise.resolve();
   }
   return { prepare: () => {
     if (closed) return Promise.reject(new Error('OCCT transport closed'));

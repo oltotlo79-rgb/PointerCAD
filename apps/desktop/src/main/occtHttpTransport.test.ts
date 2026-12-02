@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { get } from 'node:http';
 import type { Server } from 'node:http';
 import type { ListenOptions } from 'node:net';
@@ -13,14 +13,32 @@ import { createOcctHttpTransport, readOcctHttpAsset, readSessionOcctCache } from
 import { desktopOcctTransportOrigin, desktopOcctTransportUrl } from '@pointercad/ui/desktop-occt-transport';
 import type * as ImportedNodeZlibTypes from 'node:zlib';
 import type * as ImportedNodeHttpTypes from 'node:http';
+import type * as ImportedNodeFsTypes from 'node:fs/promises';
 
 const native = vi.hoisted(() => ({
   holdDecode: false, throwDecode: false, pendingDecodes: new Set<() => void>(),
   decodeOptions: new Array<{ maxOutputLength?: number; chunkSize?: number }>(),
   decodeQueued: (): void => undefined, decodeCompleted: (): void => undefined,
+  // Event-order holds for the bind and the bundled gzip read (no wall-clock waits).
+  holdListen: false, pendingListens: new Set<(completeAfterAbort?: boolean) => void>(), listenQueued: (): void => undefined,
+  holdGzipRead: false, pendingReads: new Set<() => void>(), readQueued: (): void => undefined,
+  readCompleted: (): void => undefined,
   request: vi.fn(), fetch: vi.fn<(url: string, options: RequestInit) => Promise<Response>>(),
 }));
 vi.mock('electron', () => ({ net: { request: native.request }, session: { defaultSession: { fetch: native.fetch } } }));
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof ImportedNodeFsTypes>();
+  return { ...fs, readFile: (...args: Parameters<typeof fs.readFile>) => {
+    const [path] = args;
+    if (!native.holdGzipRead || typeof path !== 'string' || !path.endsWith('.wasm')) return fs.readFile(...args);
+    return new Promise<Awaited<ReturnType<typeof fs.readFile>>>((resolve, reject) => {
+      native.pendingReads.add(() => {
+        fs.readFile(...args).then(value => { resolve(value); native.readCompleted(); }, reject);
+      });
+      native.readQueued();
+    });
+  } };
+});
 vi.mock('node:zlib', async importOriginal => {
   const zlib = await importOriginal<typeof ImportedNodeZlibTypes>();
   return { ...zlib, gunzip: (...args: Parameters<typeof zlib.gunzip>) => {
@@ -66,28 +84,37 @@ function isolateListener(server: Server): Server {
     listenRequests.push({ server, options: requested, events });
     expect({ port: requested.port, host: requested.host }).toEqual({ port: requestedPort, host: '127.0.0.1' });
     expect(requested.signal).toBeInstanceOf(AbortSignal);
-    if (listenerError !== undefined) {
-      const error = listenerError;
-      queueMicrotask(() => { server.emit('error', error); });
-      return server;
-    }
-    const start = (port: number): Server => {
+    const start = (port: number, completeAfterAbort: boolean): Server => {
       expect(port).not.toBe(49721);
-      const physical = { ...requested, port };
+      // A forced late success models a bind that completes despite cancellation.
+      const physical = completeAfterAbort ? { port, host: requested.host } : { ...requested, port };
       physicalListens.push(physical);
       return listen(physical, () => {
         const address = server.address();
         if (address === null || typeof address === 'string') throw new Error('Missing test listener address');
         // An ephemeral allocation may itself pick 49721; never reuse it explicitly.
         if (address.port === 49721) {
-          server.close(error => { if (error) throw error; start(0); });
+          server.close(error => { if (error) throw error; start(0, completeAfterAbort); });
           return;
         }
         testPort = address.port;
         callback();
       });
     };
-    return start(testPort);
+    const proceed = (completeAfterAbort = false): void => {
+      if (listenerError !== undefined) {
+        const error = listenerError;
+        queueMicrotask(() => { server.emit('error', error); });
+        return;
+      }
+      start(testPort, completeAfterAbort);
+    };
+    // A held bind keeps the product's request pending until the test releases it (event order, not time).
+    if (native.holdListen) {
+      native.pendingListens.add(proceed);
+      native.listenQueued();
+    } else proceed();
+    return server;
   });
   return server;
 }
@@ -141,6 +168,10 @@ afterEach(async () => {
   native.pendingDecodes.clear();
   native.decodeOptions.splice(0);
   native.decodeQueued = () => undefined; native.decodeCompleted = () => undefined;
+  // Every test releases its holds; one still held here (a failed test) is dropped and never binds or reads.
+  native.holdListen = false; native.pendingListens.clear(); native.listenQueued = () => undefined;
+  native.holdGzipRead = false; native.pendingReads.clear(); native.readQueued = () => undefined;
+  native.readCompleted = () => undefined;
   vi.unstubAllEnvs();
   for (const transport of transports.splice(0)) await transport.close();
   const remaining = ownedServers.filter(server => server.listening);
@@ -358,9 +389,10 @@ describe('fixed owned Desktop OCCT HTTP transport', () => {
     }
     const phases: unknown[] = trace.events.map((event: unknown) =>
       typeof event === 'object' && event !== null && 'phase' in event ? event.phase : undefined);
-    // The bundled decoded asset is still verified before the direct reply.
-    expect(phases).toEqual(['prepare-start', 'manifest-start', 'manifest-validated', 'gzip-read', 'transport-verified',
-      'listener-start', 'listener-denied', 'decoded-inflated', 'decoded-verified', 'prepare-direct-port-unavailable',
+    // The bind starts beside the bundled read (its denial arrives first here); the bundled gzip and its decoded asset
+    // are still verified before the direct reply.
+    expect(phases).toEqual(['prepare-start', 'manifest-start', 'manifest-validated', 'listener-start', 'listener-denied',
+      'gzip-read', 'transport-verified', 'decoded-inflated', 'decoded-verified', 'prepare-direct-port-unavailable',
       'prepare-settled']);
     expect(listenRequests).toHaveLength(1);
     expect(ownedServers).toHaveLength(1);
@@ -468,9 +500,13 @@ describe('OCCT取得の段階記録', () => {
       const positions = order.map(phase => actualPhases.indexOf(phase));
       expect(positions).toEqual([...positions].sort((a, b) => a - b));
     };
-    assertOrder(['prepare-start', 'manifest-start', 'manifest-validated', 'gzip-read', 'transport-verified',
-      'listener-start', 'listener-ready', 'decoded-inflated', 'decoded-verified', 'prepare-http', 'prepare-settled']);
+    // The bind and the bundled checks run side by side after the manifest; each chain keeps its own order.
+    assertOrder(['prepare-start', 'manifest-start', 'manifest-validated', 'listener-start', 'listener-ready']);
+    assertOrder(['manifest-validated', 'gzip-read', 'transport-verified', 'decoded-inflated', 'decoded-verified',
+      'prepare-http', 'prepare-settled']);
+    // The session cache is read only after the port is owned and the bundled gzip is verified.
     assertOrder(['listener-ready', 'cache-start', 'cache-headers', 'cache-body-end', 'cache-hit', 'prepare-http']);
+    assertOrder(['transport-verified', 'cache-start']);
     expect(evidence(log)).toMatchObject({ events: arrayContaining([
       objectContaining({ phase: 'gzip-read', byteLength: gzipSync(bytes).length }),
       objectContaining({ phase: 'cache-body-end', byteLength: bytes.length }),
@@ -719,4 +755,135 @@ describe('固定decoded長を使う復号bufferの境界', () => {
     expect(native.fetch).not.toHaveBeenCalled();
     expect(ownedServers.every(server => !server.listening)).toBe(true);
   });
+});
+
+
+/** Hold the product's bind request until released (event order, never wall-clock sleeps). */
+function heldBind(): { queued: Promise<void>; release: (completeAfterAbort?: boolean) => void } {
+  native.holdListen = true;
+  const queued = new Promise<void>(resolve => { native.listenQueued = resolve; });
+  return { queued, release: completeAfterAbort => {
+    expect(native.pendingListens.size).toBe(1);
+    for (const run of native.pendingListens) run(completeAfterAbort);
+    native.pendingListens.clear();
+  } };
+}
+
+/** Hold the bundled gzip read; `completed` settles after the held read has handed its bytes to the product. */
+function heldGzipRead(): { queued: Promise<void>; completed: Promise<void>; release: () => void } {
+  native.holdGzipRead = true;
+  const queued = new Promise<void>(resolve => { native.readQueued = resolve; });
+  const completed = new Promise<void>(resolve => { native.readCompleted = resolve; });
+  return { queued, completed, release: () => {
+    expect(native.pendingReads.size).toBe(1);
+    for (const run of native.pendingReads) run();
+    native.pendingReads.clear();
+  } };
+}
+
+/** The product's listener after its bind callback has run (the test listener is added after the product's). */
+async function boundListener(): Promise<Server> {
+  const server = listenRequests[0]?.server;
+  if (server === undefined) throw new Error('Missing OCCT listener request');
+  if (!server.listening) await once(server, 'listening');
+  return server;
+}
+
+describe('受け口・同梱の照合・写しの照合を並べる時の順と失敗', () => {
+  it('受け口が保留の間に同梱 gzip と復号の照合が進み、写しは受け口を持つまで読まず、両方の照合まで配らない', async () => {
+    const bind = heldBind(), decoded = pausedDecode(), cache = pausedCache();
+    const value = transport(await fixture()); const prepared = value.prepare();
+    let settled = false;
+    void prepared.then(() => { settled = true; }, () => { settled = true; });
+    await Promise.all([bind.queued, decoded.queued]);
+    expect(physicalListens).toEqual([]);
+    expect(native.request).not.toHaveBeenCalled(); expect(settled).toBe(false);
+    bind.release();
+    await cache.started;
+    expect(native.request).toHaveBeenCalledOnce();
+    const pending = await raw(`/occt/${asset.sha256}.wasm`);
+    expect(pending.status).toBe(503); expect(pending.body.byteLength).toBe(0); expect(settled).toBe(false);
+    cache.release(); decoded.release(); await decoded.completed;
+    await expect(prepared).resolves.toEqual({ kind: 'http', url: desktopOcctTransportUrl(asset.sha256),
+      sha256: digest(bytes), byteLength: bytes.length });
+    expect(native.fetch).not.toHaveBeenCalled();
+    expect((await raw(`/occt/${asset.sha256}.wasm`)).status).toBe(200);
+  });
+
+  it('同梱 gzip の読みより先に受け口を持っても、写しは同梱の照合の後に読み、それまで配らない', async () => {
+    const read = heldGzipRead(); requests('hit');
+    const value = transport(await fixture()); const prepared = value.prepare();
+    await read.queued; await boundListener();
+    expect(native.request).not.toHaveBeenCalled();
+    const early = await raw(`/occt/${asset.sha256}.wasm`);
+    expect(early.status).toBe(503); expect(early.body.byteLength).toBe(0);
+    read.release();
+    await expect(prepared).resolves.toEqual({ kind: 'http', url: desktopOcctTransportUrl(asset.sha256),
+      sha256: digest(bytes), byteLength: bytes.length });
+    expect(native.request).toHaveBeenCalledOnce(); expect(native.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['bind-first', 'read-first'] as const)(
+    '壊れた同梱 gzip は(%s)受け口の完了を待たずに拒み、成功した受け口は閉じる', async order => {
+      const bind = heldBind(), read = heldGzipRead();
+      const value = transport(await fixture(true)); const prepared = value.prepare();
+      expect(value.prepare()).toBe(prepared);
+      const rejected = expect(prepared).rejects.toThrow('Corrupt OCCT gzip asset');
+      await Promise.all([bind.queued, read.queued]);
+      const request = listenRequests[0];
+      if (request === undefined) throw new Error('Missing OCCT listener request');
+      if (order === 'bind-first') { bind.release(); await boundListener(); }
+      read.release();
+      await rejected;
+      if (order === 'read-first') {
+        expect(physicalListens).toEqual([]);
+        expect(request.options.signal?.aborted).toBe(true);
+        const closed = once(request.server, 'close');
+        bind.release(true);
+        await closed;
+        expect(physicalListens.length).toBeGreaterThan(0);
+      }
+      await expect(value.prepare()).rejects.toThrow('OCCT transport closed');
+      expect(native.request).not.toHaveBeenCalled(); expect(native.fetch).not.toHaveBeenCalled();
+      expect(listenRequests).toHaveLength(1);
+      expect(ownedServers.every(server => !server.listening && server.address() === null)).toBe(true);
+    },
+  );
+
+  it('壊れた同梱 gzip は受け口の誤りより先に報告する(同梱を先に照らしていた時と同じ)', async () => {
+    const error = Object.assign(new Error('listen EIO 127.0.0.1:49721'), {
+      code: 'EIO', syscall: 'listen', address: '127.0.0.1', port: 49721,
+    });
+    listenerError = error;
+    await expect(transport(await fixture(true)).prepare()).rejects.toThrow('Corrupt OCCT gzip asset');
+    expect(listenRequests[0]?.events).toHaveBeenCalledWith('error', error);
+    expect(physicalListens).toEqual([]);
+    expect(native.request).not.toHaveBeenCalled(); expect(native.fetch).not.toHaveBeenCalled();
+  });
+
+  it('受け口の誤りは壊れた復号より先に報告する(復号を受け口の後に照らしていた時と同じ)', async () => {
+    const error = Object.assign(new Error('listen EIO 127.0.0.1:49721'), {
+      code: 'EIO', syscall: 'listen', address: '127.0.0.1', port: 49721,
+    });
+    listenerError = error;
+    await expect(transport(await fixture(false, gzipSync(new Uint8Array(bytes.length).fill(120)))).prepare()).rejects.toBe(error);
+    expect(physicalListens).toEqual([]);
+    expect(native.request).not.toHaveBeenCalled(); expect(native.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['local-first', 'cache-first'] as const)(
+    '復号と写しの両方が壊れていても(%s)、先に分かった誤りで拒み、配らず取りに行かない', async order => {
+      const compressed = gzipSync(new Uint8Array(bytes.length).fill(120));
+      const decoded = pausedDecode(), cache = pausedCache(compressed.length + 1);
+      const prepared = transport(await fixture(false, compressed)).prepare();
+      const rejected = expect(prepared).rejects.toThrow(order === 'local-first'
+        ? 'Corrupt decoded OCCT asset' : 'Cached OCCT response integrity mismatch');
+      await Promise.all([decoded.queued, cache.started]);
+      expect((await raw(`/occt/${asset.sha256}.wasm`)).status).toBe(503);
+      if (order === 'local-first') { decoded.release(); await decoded.completed; await rejected; cache.release(); }
+      else { cache.release(); await rejected; decoded.release(); await decoded.completed; }
+      expect(native.fetch).not.toHaveBeenCalled();
+      expect(ownedServers.every(server => !server.listening)).toBe(true);
+    },
+  );
 });

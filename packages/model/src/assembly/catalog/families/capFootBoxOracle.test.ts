@@ -7,10 +7,12 @@ import { readFileSync } from 'node:fs';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import type { StackSegment } from '../profiles/stackedPart.js';
 import { PRODUCT_CATALOG_REGISTRY } from '../registry.js';
-import { catalogItemRejection, createCatalogItemSource } from '../source.js';
+import { buildCatalogItemPart, catalogItemRejection, createCatalogItemSource } from '../source.js';
 import { CAP_FOOT_BOX_RECORDS } from './capFootBoxRows.js';
 import { CAP_FOOT_BOX_FAMILY } from './panelPartCatalog.js';
+import { PIPE_FRAME_FOOT_RECORDS } from './pipeFramePartRows.js';
 
 type Cells = Readonly<Record<string, string>>;
 interface FixtureRow { readonly key: string; readonly cells: Cells }
@@ -111,6 +113,39 @@ describe('鋼の記号を含む材質の行(パイプのスタンド)', () => {
       const former = row.size.replace('（外形を包む形・鉄・樹脂）', '（外形を包む形・樹脂）');
       expect([row.size === former, row.formerSizes], key).toEqual([false, [former]]);
       expect(catalogItemRejection({ ...createCatalogItemSource(CAP_FOOT_BOX_FAMILY, row), size: former }), key).toBeNull();
+    }
+  });
+});
+
+/**
+ * 選ぶ窓から隠す行(利用者の回答 2026-12-01 14:3x「隠す」)。同じ品(資料の同じ頁・同じ外形・同じ質量)が、パイプ形のフレームの足の族の段の形の行に在る。
+ * 箱の行は選ぶ窓(呼びの欄・材質の欄・検索)に出さず、鍵は前に保存したファイルのために残す。代わりの行は別の族なので listedAs は持たない。
+ */
+const HIDDEN_KEY = 'pipe-stand-170x37x104-resin';
+const SAME_ITEM_KEY = 'p28-foot-q170x37x4-r33x100-mix-285g';
+
+/** 段の形の外形(幅と奥行は段の大きい方、高さは段の高さの和。おねじの無い行に使う)。 */
+function stackEnvelope(segments: readonly StackSegment[]): readonly number[] {
+  const spans = segments.map((segment): readonly [number, number] =>
+    segment.shape === 'circle' ? [segment.diameter, segment.diameter] : [segment.width, segment.depth]);
+  return [Math.max(...spans.map(([width]) => width)), Math.max(...spans.map(([, depth]) => depth)),
+    segments.reduce((sum, segment) => sum + segment.height, 0)];
+}
+
+describe('選ぶ窓から隠す行(同じ品がパイプ形のフレームの足の族に在る)', () => {
+  beforeAll(async () => { await PRODUCT_CATALOG_REGISTRY.ensure([CAP_FOOT_BOX_FAMILY.id]); });
+
+  it('隠す行は族の中でこの 1 行で、印は listed: false だけ。足の族の行と頁・外形・質量が同じで、今の呼びと前の呼びで保存した部品は組める', () => {
+    expect(CAP_FOOT_BOX_FAMILY.rows.filter((row) => row.listed === false).map((row) => [row.key, row.listedAs])).toEqual([[HIDDEN_KEY, undefined]]);
+    const record = CAP_FOOT_BOX_RECORDS.find((candidate) => candidate.key === HIDDEN_KEY);
+    const same = PIPE_FRAME_FOOT_RECORDS.find((candidate) => candidate.key === SAME_ITEM_KEY);
+    const row = CAP_FOOT_BOX_FAMILY.rows.find((candidate) => candidate.key === HIDDEN_KEY);
+    if (record === undefined || same === undefined || row === undefined) throw new Error('行が無い');
+    expect([same.page, same.massG, same.thread, stackEnvelope(same.segments)])
+      .toEqual([record.page, record.massG, null, [record.width, record.depth, record.height]]);
+    for (const size of [row.size, ...(row.formerSizes ?? [])]) {
+      const saved = { ...createCatalogItemSource(CAP_FOOT_BOX_FAMILY, row), size };
+      expect([catalogItemRejection(saved), buildCatalogItemPart(saved)?.name], size).toEqual([null, row.size]);
     }
   });
 });

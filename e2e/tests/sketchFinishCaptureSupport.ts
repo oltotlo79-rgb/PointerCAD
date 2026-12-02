@@ -3,7 +3,7 @@ import { openToolMenu, toolMenuPanel } from './toolMenus.js';
 export { openToolMenu } from './toolMenus.js';
 import { worldToCanvas } from './homeViewProjection.js';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { waitForSettledRecompute } from './recompute.js';
+import { waitForRecompute, waitForSettledRecompute } from './recompute.js';
 
 /**
  * 「線の角を丸める・面取りする」(sketch-fillet.md)・「立体から線を取り込む」
@@ -115,8 +115,10 @@ export async function drawRectangle(page: Page, corner1: readonly [string, strin
   await commitPopover(page);
   await cancelPopover(page);
 }
-/** 要素を順に選んでから面の道具で Enter を押し、面を張る。 */
+/** 要素を順に選んでから面の道具で Enter を押し、面を張る。張る前に、いまの文書の再計算が終わるのを待つ
+ * (届く前の Enter は製品が「まだ計算が終わっていません」と断る。sketchCommands.ts の commitFace)。 */
 export async function makeFace(page: Page, elementNames: readonly string[]): Promise<void> {
+  await waitForRecompute(page);
   await treeRow(page, elementNames[0]).click();
   for (const name of elementNames.slice(1)) await treeRow(page, name).click({ modifiers: ['Shift'] });
   await sketchTool(page, '面').click();

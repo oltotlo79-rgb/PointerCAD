@@ -19,6 +19,12 @@ import {
 } from './compiledOcctModule.js';
 import { OcctCompilationCache } from './occtCompilationCache.js';
 import { validateDesktopOcctTransportReply } from './desktopOcctTransportContract.js';
+import {
+  desktopIdentity,
+  diagnosticObserver,
+  isDesktopOcctBridge,
+  type StartedDesktopOcctPreparation,
+} from './desktopOcctPreparation.js';
 
 /**
  * Emscripten が出力したグルーコードのファクトリ。
@@ -57,30 +63,6 @@ function isOcctGlueModule(value: unknown): value is OcctGlueModule {
 let cached: Promise<OpenCascadeInstance> | undefined;
 const compiledModules = new OcctCompilationCache();
 
-declare const __PCAD_DESKTOP_OCCT_IDENTITY__: unknown;
-
-function diagnosticObserver(owner: 'parent-fetch' | 'worker'): (phase: string) => void {
-  const started = performance.now(), instanceId = crypto.randomUUID();
-  return phase => {
-    if (import.meta.env.VITE_PCAD_E2E === '1') console.debug('[pcad:kernel-startup]', JSON.stringify({
-      owner, instanceId, phase, atEpochMs: Date.now(), timeOrigin: performance.timeOrigin,
-      elapsedMs: performance.now() - started,
-    }));
-  };
-}
-
-function desktopIdentity(): { readonly sha256: string; readonly byteLength: number } | undefined {
-  if (typeof __PCAD_DESKTOP_OCCT_IDENTITY__ === 'undefined') return undefined;
-  const value = __PCAD_DESKTOP_OCCT_IDENTITY__;
-  if (typeof value !== 'object' || value === null || !('sha256' in value) ||
-      !('byteLength' in value) || typeof value.sha256 !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(value.sha256) || typeof value.byteLength !== 'number' ||
-      !Number.isSafeInteger(value.byteLength) || value.byteLength <= 0 || value.byteLength > 64 * 1024 * 1024) {
-    throw new Error('Desktop OCCT build identity is invalid.');
-  }
-  return { sha256: value.sha256, byteLength: value.byteLength };
-}
-
 async function fetchVerifiedDirectOcct(
   wasmUrl: string, signal?: AbortSignal, observe?: (phase: string) => void,
   fetchStarted = false,
@@ -111,13 +93,9 @@ function launchSelectedTransportOrigin(reply: unknown): string | undefined {
   return /^(http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4})\/occt\/[a-f0-9]{64}\.wasm$/.exec(reply.url)?.[1];
 }
 
-function isDesktopOcctBridge(value: unknown): value is { prepareOcctTransport: () => unknown } {
-  return typeof value === 'object' && value !== null &&
-    'prepareOcctTransport' in value && typeof value.prepareOcctTransport === 'function';
-}
-
 async function fetchVerifiedDesktopOcct(
   wasmUrl: string, signal?: AbortSignal, observe?: (phase: string) => void,
+  started?: StartedDesktopOcctPreparation,
 ): Promise<VerifiedOcctResponse> {
   // Workers have no preload bridge; the normal broker supplies their compiled module.
   if (typeof window === 'undefined') return fetchVerifiedDirectOcct(wasmUrl, signal, observe);
@@ -128,9 +106,10 @@ async function fetchVerifiedDesktopOcct(
     throw new Error('Desktop OCCT transport bridge is missing.');
   }
   signal?.throwIfAborted();
-  // Preparation, cache reads and any cache fill belong to the original fetch interval.
-  observe?.('fetch-start');
-  const preparation: Promise<unknown> = Promise.resolve(bridge.prepareOcctTransport());
+  // Preparation, cache reads and any cache fill belong to the original fetch interval. A preparation the parent
+  // already sent with the first OCCT request (same preconditions, fetch-start recorded then) is the one awaited.
+  if (started === undefined) observe?.('fetch-start');
+  const preparation: Promise<unknown> = started?.preparation ?? Promise.resolve(bridge.prepareOcctTransport());
   const reply = await awaitDesktopPreparation(preparation, signal);
   signal?.throwIfAborted();
   const transport = validateDesktopOcctTransportReply(reply, identity, launchSelectedTransportOrigin(reply));
@@ -244,9 +223,10 @@ async function fetchCompressedWasm(
 export async function fetchVerifiedOcctForBroker(
   signal?: AbortSignal,
   directWasmUrl = ocWasmUrl,
+  started?: StartedDesktopOcctPreparation,
 ): Promise<VerifiedOcctResponse | undefined> {
-  const observe = diagnosticObserver('parent-fetch');
-  if (location.protocol === 'app:') return fetchVerifiedDesktopOcct(directWasmUrl, signal, observe);
+  const observe = started?.observe ?? diagnosticObserver('parent-fetch');
+  if (location.protocol === 'app:') return fetchVerifiedDesktopOcct(directWasmUrl, signal, observe, started);
   // The desktop app's direct ?url WASM has no HTTP manifest/stream response.
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return undefined;
   // Vite's development server serves the direct ?url asset and may answer a

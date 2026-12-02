@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { RECOMPUTE_TIMEOUT_MS } from '../../packages/test-utils/src/releasePerformance.js';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { EXACT_MATH_ENGINE_LIMITS } from '../../packages/expression/src/math/publicClient.js';
 import { recomputeTerminalOutcome } from '../../packages/test-utils/src/recomputeState.js';
 import type { RecomputeStats } from '../../packages/ui/src/app/PointerCadApp.js';
@@ -275,5 +275,20 @@ export async function waitForRecomputeOutcome(
         `\n帯の文: ${statusLine}\nカーネルの段: ${kernelPhases}\n組立のビューの入力: ${viewportInput}`,
       { cause: error },
     );
+  }
+}
+
+/**
+ * 確定の後に木へ増える行(面を張った後の「面1」など)を待つ。出なかった時は、失敗の文に帯の文を添える。
+ * 製品が確定を断った時は理由が帯に残り(面なら「面を作れませんでした: まだ計算が終わっていません…」)、
+ * Enter が届かなかった時は道具の案内が出たままなので、どちらだったかを 1 回の失敗で分けられる。
+ * 待ちの上限は呼び出し元が渡す物のまま(省いた時は expect の既定)。
+ */
+export async function expectRowWithStatusLine(page: Page, row: Locator, timeoutMs?: number): Promise<void> {
+  try {
+    await expect(row).toBeVisible(timeoutMs === undefined ? {} : { timeout: timeoutMs });
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${reason}\n帯の文: ${await readStatusLine(page)}`, { cause: error });
   }
 }

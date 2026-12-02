@@ -8,7 +8,7 @@ import { disableFilePickers } from './filePickers.js';
 import { igesRoundTripFlow, plainIgesRoundTripFlow, prepareIgesInput } from './igesRoundTripFlow.js';
 import { openToolMenu, toolMenuPanel } from './toolMenus.js';
 
-import { KERNEL_TIMEOUT_MS, waitForRecompute } from './recompute.js';
+import { expectRowWithStatusLine, KERNEL_TIMEOUT_MS, waitForRecompute } from './recompute.js';
 
 /**
  * P6(入出力)の完了条件のうち、**ファイルの往復**を実際のブラウザで通しで確かめる
@@ -544,12 +544,15 @@ await expect(panel.getByRole('checkbox')).not.toBeChecked();
     await expect(treeRow(page, '線分1')).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
     await expect(treeRow(page, '円弧1')).toBeVisible();
 
-    // 2) その 2 つで面を張って 10 押し出す。
+    // 2) その 2 つで面を張って 10 押し出す。張る前に、読み込んだ文書の再計算が終わるのを待つ
+    //    (境界の種類は再計算の後に届く解決済みのスケッチから決まり、届く前の Enter は製品が
+    //    「まだ計算が終わっていません」と断って面を作らない。sketchCommands.ts の commitFace)。
+    await waitForRecompute(page);
     await treeRow(page, '線分1').click();
     await treeRow(page, '円弧1').click({ modifiers: ['Shift'] });
     await sketchTool(page, '面').click();
     await page.locator('canvas.pcad-viewport__canvas').press('Enter');
-    await expect(treeRow(page, '面1')).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
+    await expectRowWithStatusLine(page, treeRow(page, '面1'), KERNEL_TIMEOUT_MS);
 
     await treeRow(page, '面1').click();
     await openToolMenu(page, '作る');
@@ -608,13 +611,14 @@ await expect(panel.getByRole('checkbox')).not.toBeChecked();
 
     /*
       4) **形が同じことは寸法で確かめる。** 名前だけでは半径や端点のずれを拾えないので、
-      (d) と同じように面を張って 10 押し出し、半円柱の体積になることを見る。
+      (d) と同じように面を張って 10 押し出し、半円柱の体積になることを見る。張る前の再計算の待ちも (d) と同じ。
     */
+    await waitForRecompute(page);
     await treeRow(page, '線分1').click();
     await treeRow(page, '円弧1').click({ modifiers: ['Shift'] });
     await sketchTool(page, '面').click();
     await page.locator('canvas.pcad-viewport__canvas').press('Enter');
-    await expect(treeRow(page, '面1')).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
+    await expectRowWithStatusLine(page, treeRow(page, '面1'), KERNEL_TIMEOUT_MS);
 
     await treeRow(page, '面1').click();
     await openToolMenu(page, '作る');

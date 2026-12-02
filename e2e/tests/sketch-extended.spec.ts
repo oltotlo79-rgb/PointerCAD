@@ -10,6 +10,7 @@ import { fillFields, popover, popoverInputs } from './popoverFields.js';
 import { clickWorldPoint } from './homeViewProjection.js';
 import { answerDiscardConfirm } from './discardDialogSupport.js';
 import { fieldByLabel } from './fieldByLabel.js';
+import { expectRowWithStatusLine, waitForRecompute } from './recompute.js';
 
 /**
  * P4「スケッチ拡張」の完了条件のうち、**作図面の上でかく新しい図形と、その編集**を
@@ -238,8 +239,16 @@ async function drawRectangle(
   await cancelPopover(page);
 }
 
-/** 要素を順に選んでから面の道具にして Enter で面を張る(FR-106、FR-309)。 */
+/**
+ * 要素を順に選んでから面の道具にして Enter で面を張る(FR-106、FR-309)。
+ * 張る前に、いまの文書の再計算が終わるのを待つ。境界にする要素の種類は再計算(Worker との往復)の
+ * 後に届く解決済みのスケッチから決まり、届く前に Enter を押すと製品は「まだ計算が終わっていません」
+ * (face.error.pendingElement、sketchCommands.ts の commitFace)と断って面を作らない。負荷のある
+ * 外部検査で、保存して開き直す検査の 1 回目に面 1 が作られず、面 1 の行の待ちが上限で落ちた。
+ * solid.spec.ts・workplane-3d.spec.ts の makeFace が張る前に待つのと同じ理由。
+ */
 async function makeFace(page: Page, elementNames: readonly string[]): Promise<void> {
+  await waitForRecompute(page);
   await treeRow(page, elementNames[0]).click();
   for (const name of elementNames.slice(1)) {
     await treeRow(page, name).click({ modifiers: ['Shift'] });
@@ -669,7 +678,7 @@ test.describe('P4 スケッチ拡張(作図面の上の図形と編集)', () => 
     // 4) その構築線を境界にして面を張ろうとすると、赤い印と理由が出る(押し出しの材料に
     //    できない、FR-504)。アプリは落ちない。
     await makeFace(page, ['円弧1']);
-    await expect(treeRow(page, '面1')).toBeVisible();
+    await expectRowWithStatusLine(page, treeRow(page, '面1'));
     await expect(
       treeSection(page, 'スケッチ')
         .locator('.pcad-tree__row--child')
@@ -705,7 +714,7 @@ test.describe('P4 スケッチ拡張(作図面の上の図形と編集)', () => 
 
     // その輪郭で面を張って 10 押し出す。
     await makeFace(page, ['オフセット1']);
-    await expect(treeRow(page, '面1')).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
+    await expectRowWithStatusLine(page, treeRow(page, '面1'), KERNEL_TIMEOUT_MS);
     await extrudeFace(page, '面1', '10');
     await treeRow(page, '押し出し1').click();
 
@@ -894,7 +903,7 @@ test.describe('P4 スケッチ拡張(作図面の上の図形と編集)', () => 
      *    もとの矩形を広げると複製の形も変わり、体積が変わる(= 追従の証拠)。
      */
     await makeFace(page, ['複製1']);
-    await expect(treeRow(page, '面1')).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
+    await expectRowWithStatusLine(page, treeRow(page, '面1'), KERNEL_TIMEOUT_MS);
     await extrudeFace(page, '面1', '10');
     await treeRow(page, '押し出し1').click();
     await expectVolume(page, 40 * 30 * 10);
@@ -948,7 +957,7 @@ test.describe('P4 スケッチ拡張(作図面の上の図形と編集)', () => 
     await commitPopover(page);
     await cancelPopover(page);
     await makeFace(page, ['矩形1']);
-    await expect(treeRow(page, '面1')).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
+    await expectRowWithStatusLine(page, treeRow(page, '面1'), KERNEL_TIMEOUT_MS);
     await extrudeFace(page, '面1', '10');
     await treeRow(page, '押し出し1').click();
     await expectVolume(page, 40 * 30 * 10);

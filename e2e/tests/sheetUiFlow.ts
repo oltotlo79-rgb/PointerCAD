@@ -27,6 +27,8 @@ export async function rectangleFace(page: Page, width = 50, height = 30) {
   for (const [i, value] of [String(width), String(height), '0'].entries()) await fields.nth(i).fill(value);
   await fields.first().press('Enter');
   await fields.first().press('Escape');
+  // 面を張る前に、いまの文書の再計算が終わるのを待つ(届く前の Enter は製品が「まだ計算が終わっていません」と断る)。
+  await waitForRecompute(page);
   await tree(page, '矩形1').click();
   await sketch.getByRole('button', { name: '面', exact: true }).click();
   const faceRecompute = await beginRecompute(page);

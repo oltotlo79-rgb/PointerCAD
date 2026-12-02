@@ -6,6 +6,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectErrors } from './runtimeErrors.js';
 import { fillFields, popover, popoverInputs } from './popoverFields.js';
 import { fieldByLabel } from './fieldByLabel.js';
+import { waitForRecompute } from './recompute.js';
 
 /**
  * P4b(スケッチの仕上げ)完了済み機能のうち、**パラメータ表**(FR-207、FR-201、FR-502)を
@@ -132,7 +133,9 @@ async function drawRectangle(
   await cancelPopover(page);
 }
 
+/** 張る前に、いまの文書の再計算が終わるのを待つ(届く前の Enter は製品が「まだ計算が終わっていません」と断る)。 */
 async function makeFace(page: Page, elementNames: readonly string[]): Promise<void> {
+  await waitForRecompute(page);
   await treeRow(page, elementNames[0]).click();
   for (const name of elementNames.slice(1)) {
     await treeRow(page, name).click({ modifiers: ['Shift'] });

@@ -17,7 +17,7 @@ export const CAP_FOOT_BOX_RECORDS: readonly PanelPartRecord[] = [
     materialText: '鉄・樹脂', width: 170, depth: 103.5, height: 104, massG: 372, simplified: ['外形を包む形で、細部は作っていない'],
     formerSizes: ['パイプのスタンド 170×103.5×104（外形を包む形・樹脂）'] },
   { key: 'pipe-stand-170x37x104-resin', size: 'パイプのスタンド 170×37×104（外形を包む形・鉄・樹脂）', page: 96, kind: 'パイプのスタンド', material: 'mixed',
-    materialText: '鉄・樹脂', width: 170, depth: 37, height: 104, massG: 285, simplified: ['外形を包む形で、細部は作っていない'],
+    materialText: '鉄・樹脂', width: 170, depth: 37, height: 104, massG: 285, simplified: ['外形を包む形で、細部は作っていない'], listed: false,
     formerSizes: ['パイプのスタンド 170×37×104（外形を包む形・樹脂）'] },
   { key: 'anchor-bracket-105.4x38x150-al', size: '床留めのブラケット 105.4×38×150（外形を包む形・アルミ）', page: 97, kind: '床留めのブラケット', material: 'aluminum',
     width: 105.4, depth: 38, height: 150, massG: 271, simplified: ['外形を包む形で、細部は作っていない'] },

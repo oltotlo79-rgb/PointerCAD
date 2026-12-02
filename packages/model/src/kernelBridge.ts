@@ -9,6 +9,7 @@
 
 import { exceedsMagnitude } from './numericTolerance.js';
 import {
+  beginOcctModuleAcquisition,
   createKernelWorker,
   createRuntimePhaseJournal,
   DEFAULT_ANGULAR_DEFLECTION,
@@ -1668,12 +1669,16 @@ function createBridgeDisplayRecompute(transport: BridgeTransport, ownership: Bri
       // (マウス操作のたびに Worker を往復させないため、NFR-PF-1)。
       return raceWithBroken(
         active,
-        () => active.remote
-          .tessellateSketch({
-            curves: [],
-            faces: faces.map((face) => toFaceRequest(face)),
-          })
-          .then((result) => toOutcome(faces, result.faces, result.failures)),
+        () => {
+          // Worker は面の分割で必ず OCCT を読む。親の照合済みの取得をこの依頼と同時に始める(先には読まない)。
+          beginOcctModuleAcquisition(active.worker);
+          return active.remote
+            .tessellateSketch({
+              curves: [],
+              faces: faces.map((face) => toFaceRequest(face)),
+            })
+            .then((result) => toOutcome(faces, result.faces, result.failures));
+        },
         // 面は 1 枚も作れていないので、頼んだ全部を壊れた理由の失敗にする(FR-504)。
         () => ({ mesh: { faces: [] }, failures: brokenFailures(faces) }),
       );
@@ -1725,6 +1730,8 @@ function createBridgeDisplayRecompute(transport: BridgeTransport, ownership: Bri
           inFlightParts.set(owner, active);
           try {
           observe('dispatch', owner, active);
+          // Worker は段のある依頼でだけ OCCT を読む(kernelApi の recomputeSolids)。その依頼と同時に親の取得を始める。
+          if (request.steps.length > 0) beginOcctModuleAcquisition(active.worker);
           return await active.remote
           .recomputeSolids(
             request,

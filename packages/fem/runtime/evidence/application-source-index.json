@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-01T12:21:29.667377+09:00",
+  "actualTime": "2026-12-02T15:49:14.140102+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -18,8 +18,8 @@
       "source": "README.md"
     },
     "apps/desktop/electron-builder.yml": {
-      "sha256": "bad45a53e14ba467e9f82aba972b8cb5632191e88dfa093f5724c20d66026987",
-      "bytes": 2066,
+      "sha256": "400ca24d88f7a0f79c28db2e4a4732eb2a7cf0e6ef97a2efe14d2d78fa75ec0a",
+      "bytes": 2286,
       "source": "apps/desktop/electron-builder.yml"
     },
     "apps/desktop/index.html": {
@@ -93,8 +93,8 @@
       "source": "apps/desktop/src/main/desktopPackageTargets.test.ts"
     },
     "apps/desktop/src/main/desktopPortablePackaging.test.ts": {
-      "sha256": "dae73435f652f32e0382689ae6d813992b650b8a8f06772bee63a6bebaba1580",
-      "bytes": 5052,
+      "sha256": "33ff16cfebba9986751c565e1330422f282e2315883e8c992576c75c8dc88200",
+      "bytes": 5348,
       "source": "apps/desktop/src/main/desktopPortablePackaging.test.ts"
     },
     "apps/desktop/src/main/desktopUninstall.test.ts": {
@@ -198,13 +198,13 @@
       "source": "apps/desktop/src/main/noEncodedPowerShell.test.ts"
     },
     "apps/desktop/src/main/occtHttpTransport.test.ts": {
-      "sha256": "7cb2495c5d6a26f6427685697c4534a3b1468cfa82d48aab3e4838c306d1b47c",
-      "bytes": 40758,
+      "sha256": "16e0a7b7a4715bbfdeacab5947533e8735375d013b738f17d05bc42e1ff58277",
+      "bytes": 50351,
       "source": "apps/desktop/src/main/occtHttpTransport.test.ts"
     },
     "apps/desktop/src/main/occtHttpTransport.ts": {
-      "sha256": "b97f804165a47895f78956a76a5b3a7aeb1205dfbc363ec8d1186c056a631f67",
-      "bytes": 17613,
+      "sha256": "badb092d2e76e49d8093d76d5da08c9fa454e32712a1023669e5ddafae21a554",
+      "bytes": 20201,
       "source": "apps/desktop/src/main/occtHttpTransport.ts"
     },
     "apps/desktop/src/main/offlineAssets.test.ts": {
@@ -478,8 +478,8 @@
       "source": "apps/desktop/vite.preload.config.ts"
     },
     "apps/desktop/vite.renderer.config.ts": {
-      "sha256": "39fec53c10cb43762fed172804b0f01737b5a76453ad27443c07ed1cffd0beb5",
-      "bytes": 8632,
+      "sha256": "c645fa9080fdc7edeec25fca85cd656413225f72df5d5c6c2fd0d802b6b8ff1a",
+      "bytes": 8783,
       "source": "apps/desktop/vite.renderer.config.ts"
     },
     "apps/desktop/vitest.config.ts": {
@@ -543,13 +543,13 @@
       "source": "apps/web/src/bootstrap.ts"
     },
     "apps/web/src/helpChunkPolicy.test.ts": {
-      "sha256": "8192f8265ee4e0d6d66908d2c85f27adca001c792f273b1a9cc514e88cae77f0",
-      "bytes": 18310,
+      "sha256": "6e661cb420b0a1159208054fd16d76704605aa648a4572fd9868e0113fe4a06f",
+      "bytes": 18573,
       "source": "apps/web/src/helpChunkPolicy.test.ts"
     },
     "apps/web/src/helpChunkPolicy.ts": {
-      "sha256": "63612b9ef0e9801d4267aacd82c4d03f943bd384a1b3d4b0ba8d7c94b29b4bbd",
-      "bytes": 7182,
+      "sha256": "12899510b1b8435711da2f0b3e8f1217a72d49f86867062432b9d23348a7fd39",
+      "bytes": 7292,
       "source": "apps/web/src/helpChunkPolicy.ts"
     },
     "apps/web/src/main.tsx": {
@@ -723,8 +723,8 @@
       "source": "apps/web/src/startupRecovery.ts"
     },
     "apps/web/src/workerChunks.test.ts": {
-      "sha256": "d155afe97e8361513fa3716e0558acc10cc7a0553b983cbf0af1d849b0cb2450",
-      "bytes": 3279,
+      "sha256": "a507ab851f83c39e113aefdd6f94224c2e18b0d3c8837162a8e2d6cad260afbd",
+      "bytes": 3329,
       "source": "apps/web/src/workerChunks.test.ts"
     },
     "apps/web/tsconfig.json": {
@@ -733,8 +733,8 @@
       "source": "apps/web/tsconfig.json"
     },
     "apps/web/vite.config.ts": {
-      "sha256": "4b9d8a15128a88071f63dcd11774e51b7ddc4e26146dc06f1025bbe81b4a51e1",
-      "bytes": 9590,
+      "sha256": "a7ad83cce11ee0cf529ceb89a4b134aeb5e88fa3bea73f37ea92eb6c78d2edda",
+      "bytes": 9779,
       "source": "apps/web/vite.config.ts"
     },
     "apps/web/vitest.config.ts": {
@@ -7958,18 +7958,18 @@
       "source": "packages/kernel/src/client/createKernelWorker.ts"
     },
     "packages/kernel/src/client/occtModuleBroker.test.ts": {
-      "sha256": "39489ed651f9f2db637d518e053667746575c067e8b173637b748bc75cbc3335",
-      "bytes": 25291,
+      "sha256": "e3ef9d83514c2fea27ed41991542131ac61163137892217460d7f9fde29c6f10",
+      "bytes": 33378,
       "source": "packages/kernel/src/client/occtModuleBroker.test.ts"
     },
     "packages/kernel/src/client/occtModuleBroker.ts": {
-      "sha256": "0ac89a24e28f52ab8ad2d6038b232725f388473e61a2368facd644852868597c",
-      "bytes": 9158,
+      "sha256": "4e35eb68c0d2fd2cfa5b0a7645ef771b5d8fa683e1658f4d9d249ea0882c706b",
+      "bytes": 10794,
       "source": "packages/kernel/src/client/occtModuleBroker.ts"
     },
     "packages/kernel/src/index.ts": {
-      "sha256": "5e37c6ed93809cab77d4b31df78aad009562353f20d43ed43d03741c6b480626",
-      "bytes": 21521,
+      "sha256": "93364d3c28fd57b8e1467a51f75a497043ef6ed7498968227be53bd13f8e1309",
+      "bytes": 21045,
       "source": "packages/kernel/src/index.ts"
     },
     "packages/kernel/src/math/magnitude.test.ts": {
@@ -8262,6 +8262,16 @@
       "bytes": 8307,
       "source": "packages/kernel/src/occt/cylindricalFaceSpan.ts"
     },
+    "packages/kernel/src/occt/desktopOcctPreparation.test.ts": {
+      "sha256": "4ea697f9329bc5a13fa47b357c305577cacb607d5d3d6dcb594eb917f1906167",
+      "bytes": 8350,
+      "source": "packages/kernel/src/occt/desktopOcctPreparation.test.ts"
+    },
+    "packages/kernel/src/occt/desktopOcctPreparation.ts": {
+      "sha256": "c58a9c2288fc6ac0374e737a0717183aab0ffa7ae090e0fe0bab4480298b2a77",
+      "bytes": 3636,
+      "source": "packages/kernel/src/occt/desktopOcctPreparation.ts"
+    },
     "packages/kernel/src/occt/desktopOcctTransportContract.test.ts": {
       "sha256": "1b05f58f767be8fd4832d4389e8ff7e4b6f92677ef8339c01acc12adb528d372",
       "bytes": 4572,
@@ -8528,8 +8538,8 @@
       "source": "packages/kernel/src/occt/loadOcct.browser.test.ts"
     },
     "packages/kernel/src/occt/loadOcct.browser.ts": {
-      "sha256": "21044d388a8bfa941fcc7005d30b1a95e83b9f7773408344baea2eb6eb3dd62d",
-      "bytes": 19725,
+      "sha256": "1093499ed5d94a15f6f2e364904b3fe8947db200e4e96e9dfda3b3fc38ad174c",
+      "bytes": 18294,
       "source": "packages/kernel/src/occt/loadOcct.browser.ts"
     },
     "packages/kernel/src/occt/loadOcct.node.test.ts": {
@@ -10718,13 +10728,13 @@
       "source": "packages/model/src/assembly/catalog/families/capFootBoxOracle.fixture.json"
     },
     "packages/model/src/assembly/catalog/families/capFootBoxOracle.test.ts": {
-      "sha256": "75eaff2b416a6ee3fdad4716c18a86d3304d133b972e1c9b174b7ae06ffafdfa",
-      "bytes": 8062,
+      "sha256": "79f5250c96fc4095410eafc20c0367471fb939eba2cbba1bd248c8e92e32b884",
+      "bytes": 10571,
       "source": "packages/model/src/assembly/catalog/families/capFootBoxOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/capFootBoxRows.ts": {
-      "sha256": "2d817a249c126063e1da279898e8f4ed61cff546d137fba9af9e0d9add8cfefe",
-      "bytes": 4452,
+      "sha256": "a766c487c10526e98afab09b00fc014cdb55b620ebe11f4a30bdb7e73e78f60d",
+      "bytes": 4434,
       "source": "packages/model/src/assembly/catalog/families/capFootBoxRows.ts"
     },
     "packages/model/src/assembly/catalog/families/capFootLockOracle.fixture.json": {
@@ -14148,13 +14158,13 @@
       "source": "packages/model/src/kernelBridge.font.test.ts"
     },
     "packages/model/src/kernelBridge.test.ts": {
-      "sha256": "56da5686a7c37f7d75ef2e642512d6e4d48be4a22f26e2a3967bafb6c63d3abc",
-      "bytes": 242926,
+      "sha256": "0ad28a4a3890a96e4701f2530df303ea676dac050d8f5f3e5591034d8fe33231",
+      "bytes": 242996,
       "source": "packages/model/src/kernelBridge.test.ts"
     },
     "packages/model/src/kernelBridge.ts": {
-      "sha256": "2c88ad70befe61ed4ada0ac879149722cdaf5a8fe241e45d249a57e80a27984c",
-      "bytes": 136917,
+      "sha256": "7eadb1637b86a92616e8104825e7e001e5d04ee4d1f29789c2723bd7e2ddc463",
+      "bytes": 134929,
       "source": "packages/model/src/kernelBridge.ts"
     },
     "packages/model/src/kernelBridge/analysisContracts.ts": {
@@ -20283,8 +20293,8 @@
       "source": "packages/ui/src/functionPlot/functionSectionEdit.ts"
     },
     "packages/ui/src/functionPlot/functionSurfaceCommitObservation.ts": {
-      "sha256": "464660846ac2604f04b3b6e8ef3bea95d5070ecea1c39d3eab7791cd5a959914",
-      "bytes": 7816,
+      "sha256": "230596b8756152d6a468becd710b7052b6b4e79937d5a9daf797b980db3f205c",
+      "bytes": 7989,
       "source": "packages/ui/src/functionPlot/functionSurfaceCommitObservation.ts"
     },
     "packages/ui/src/functionPlot/functionSurfaceSummary.ts": {
@@ -26768,8 +26778,8 @@
       "source": "scripts/vite/webBuildSources.mjs"
     },
     "scripts/vite/workerChunks.mjs": {
-      "sha256": "076eda51f6ae9b69056f169e991457610c4b90e3c2df81824f9238eafa799e48",
-      "bytes": 3981,
+      "sha256": "9498d8b4c1bfe78ade6c47635e732a9f9d057ca2d6d2ebd53f9e56b88750ad61",
+      "bytes": 4059,
       "source": "scripts/vite/workerChunks.mjs"
     },
     "scripts/windows-validation-qos.selftest.ps1": {
@@ -26793,7 +26803,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "c2d492c752f8e649325cbd53e4686f2b02e4d59b5e2b19fcab31227c528d7e62",
+  "archiveSha256": "11b8186860c56331a71105eda66e10ecea962cebe846d24ba444cd004b001e91",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -26803,7 +26813,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "20ac18d6c663c1b4347cc46a33e66774625d3ac092bf1ed43e946b2a67356b17",
+  "derivedFrom": "f1e17245245a126c8e4b419fd3ba0f7e8f8369d8a6b2561ccb935fef056e14b2",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -26819,12 +26829,12 @@
       "sha256": "09739bab7fc7a94f6a671022dab4e9a918861cd2474a8a87410b10255a82c66d"
     },
     "previousIndex": {
-      "sha256": "f5c40f24038070bffd446341d2a6055591b0d111c15b4ae565b5c2380ebcf67c",
-      "bytes": 1285273
+      "sha256": "8142f8592a4a9c2e860b5b9406b6f8e5153b1c0b77b7cfb1445cae66dee5d6e4",
+      "bytes": 1285679
     },
     "previousArchive": {
-      "sha256": "bc3bd2d4c69c3020d738625ae4e549f4ff17fd03643e7dc502fe38c4e96101ba",
-      "bytes": 17511854
+      "sha256": "c2d492c752f8e649325cbd53e4686f2b02e4d59b5e2b19fcab31227c528d7e62",
+      "bytes": 17517989
     },
     "r5ProposedUnion": {
       "source": {
@@ -26882,27 +26892,27 @@
         "path": "scratchpad/claude/agents/cl-v103-delivery-env-1101/regen_index.py",
         "sha256": "29f2d2648fe225b8fb1f9f2226f6f0405386c372d0d27e83556bf630da754a97"
       },
-      "actualTime": "2026-12-01T06:39:14.788633+09:00",
-      "derivedFrom": "7bd7cef6ae4226f49aaa7e0a0a7b95b00a61a7b2774f4d941affa89fb7b30650",
+      "actualTime": "2026-12-01T12:21:29.667377+09:00",
+      "derivedFrom": "20ac18d6c663c1b4347cc46a33e66774625d3ac092bf1ed43e946b2a67356b17",
       "delta": {
-        "updated": 58,
-        "new": 17,
+        "updated": 51,
+        "new": 2,
         "removed": 0,
         "sourceFieldChanged": 0
       }
     },
     "domain": {
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
-      "gitHead": "49a4c91908bee13f7ae3c5a99bc3ebcb6b76840e",
-      "members": 5358,
-      "membersSha256": "915a2d17e1a8da080c98d41cf4a4f3ecbbf4d75d169f6777e358fb738a3c6302"
+      "gitHead": "9ee276be0ae393c7be8c5c1963af4a521e0cb552",
+      "members": 5360,
+      "membersSha256": "822d38d98d07cfe17306683f77d6f5dfc84d89bf7d47dc1930a6f516812e0bdd"
     },
     "delta": {
-      "updated": 51,
+      "updated": 19,
       "new": 2,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "2e4005a3b21f7668dd42cb3757a612a9ce287f1d6df76a3b32821e6546f36fcf"
+    "deltaSha256": "f750ddbd31ee763cc90d0f7dcd24f7a2972377eaf36558735f01a86aa31eea46"
   }
 }

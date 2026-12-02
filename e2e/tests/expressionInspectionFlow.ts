@@ -6,6 +6,7 @@ import {
 } from './sketchDrawCaptureSupport.js';
 import { chooseToolMenuItem } from './assemblyTestSupport.js';
 import { uiMessage } from './uiMessages.js';
+import { waitForRecompute } from './recompute.js';
 
 /**
  * R19「数式候補に単位・参照元・影響数・エラー位置」の実画面検査(Web・Electron共通)。
@@ -50,6 +51,8 @@ async function makeExtrudeUsingThickness(page: Page): Promise<void> {
   await fillFields(page, ['40', '30', '0']);
   await commitPopover(page);
   await cancelPopover(page);
+  // 面を張る前に、いまの文書の再計算が終わるのを待つ(届く前の Enter は製品が「まだ計算が終わっていません」と断る)。
+  await waitForRecompute(page);
   await treeRow(page, '矩形1').click();
   await page.getByRole('group', { name: 'スケッチ' }).getByRole('button', { name: '面', exact: true }).click();
   await page.locator('canvas.pcad-viewport__canvas').press('Enter');

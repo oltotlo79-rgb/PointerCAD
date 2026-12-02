@@ -19,6 +19,7 @@ interface OcctWasmExpectation {
 export class OcctStreamingUnavailableError extends Error {}
 
 const verifiedResponses = new WeakSet<VerifiedOcctResponse>();
+const ownedDecodedBytes = new WeakMap<VerifiedOcctResponse, ArrayBuffer>();
 const MAX_OCCT_WASM_BYTES = 64 * 1024 * 1024;
 
 function abortError(): Error {
@@ -34,16 +35,18 @@ function mediaType(header: string | null): string {
 }
 
 /**
- * Copies each decoded chunk of the clone straight into one buffer of the trusted manifest length, so neither
+ * Copies each decoded chunk straight into one buffer of the trusted manifest length, so neither
  * a chunk list nor a second joined copy is retained. expectedLength comes from the pinned manifest and is
  * bounded here again (never from response headers) before it may size an allocation.
  */
-async function readDecodedBytes(response: Response, expectedLength: number, signal?: AbortSignal): Promise<ArrayBuffer> {
+async function readDecodedBytes(response: Response, expectedLength: number,
+  preserveResponse: boolean, signal?: AbortSignal,
+): Promise<ArrayBuffer> {
   if (!Number.isSafeInteger(expectedLength) || expectedLength <= 0 || expectedLength > MAX_OCCT_WASM_BYTES) {
     throw new Error('OCCT streaming の期待する長さが不正です。');
   }
   const bytes = new Uint8Array(expectedLength);
-  const body = response.clone().body;
+  const body = (preserveResponse ? response.clone() : response).body;
   if (body === null) throw new Error('OCCT streaming 資産の本文がありません。');
   const reader = body.getReader();
   let length = 0;
@@ -51,7 +54,7 @@ async function readDecodedBytes(response: Response, expectedLength: number, sign
   const cancelBoth = async (): Promise<void> => {
     await Promise.all([
       reader.cancel().catch(() => undefined),
-      response.body?.cancel().catch(() => undefined),
+      preserveResponse ? response.body?.cancel().catch(() => undefined) : undefined,
     ]);
   };
   const onAbort = (): void => { void cancelBoth(); };
@@ -88,7 +91,7 @@ export async function verifyOcctStreamingResponse(
   signal?: AbortSignal,
   observe?: (phase: string) => void,
 ): Promise<VerifiedOcctResponse> {
-  return verifyOcctResponse(response, expected, 'gzip', signal, observe);
+  return verifyOcctResponse(response, expected, 'gzip', 'http', signal, observe);
 }
 
 /** Direct desktop assets are uncompressed; retain the fetched response for native code caching. */
@@ -98,13 +101,25 @@ export async function verifyOcctDirectResponse(
   signal?: AbortSignal,
   observe?: (phase: string) => void,
 ): Promise<VerifiedOcctResponse> {
-  return verifyOcctResponse(response, expected, 'identity', signal, observe);
+  return verifyOcctResponse(response, expected, 'identity', 'http', signal, observe);
+}
+
+/** Consume a decoded response and compile the exact private buffer whose length and SHA-256 were checked. */
+export async function verifyOcctDecodedResponse(
+  response: Response,
+  expected: OcctWasmExpectation,
+  source: 'storage' | 'offline',
+  signal?: AbortSignal,
+  observe?: (phase: string) => void,
+): Promise<VerifiedOcctResponse> {
+  return verifyOcctResponse(response, expected, 'identity', source, signal, observe);
 }
 
 async function verifyOcctResponse(
   response: Response,
   expected: OcctWasmExpectation,
   encoding: 'gzip' | 'identity',
+  source: 'http' | 'storage' | 'offline',
   signal?: AbortSignal,
   observe?: (phase: string) => void,
 ): Promise<VerifiedOcctResponse> {
@@ -119,7 +134,14 @@ async function verifyOcctResponse(
     throw new Error(`OCCT streaming 資産を取得できませんでした(HTTP ${response.status})。`);
   }
   if (response.redirected) throw new Error('OCCT streaming 資産が redirect されました。');
-  if (response.url !== expected.url) throw new Error('OCCT streaming 資産の URL が一致しません。');
+  // CacheStorage's synthetic response has no HTTP URL. Its caller already matched the exact named slot.
+  if (source !== 'storage' && response.url !== expected.url) {
+    throw new Error('OCCT streaming 資産の URL が一致しません。');
+  }
+  const preserveResponse = source === 'http';
+  if (!preserveResponse && response.headers.get('Content-Length') !== String(expected.byteLength)) {
+    throw new Error('展開済み OCCT 資産の Content-Length が一致しません。');
+  }
   if (mediaType(response.headers.get('Content-Type')) !== 'application/wasm') {
     throw new OcctStreamingUnavailableError('OCCT streaming の MIME が application/wasm ではありません。');
   }
@@ -132,9 +154,9 @@ async function verifyOcctResponse(
   }
   const notify = (phase: string): void => { try { observe?.(phase); } catch { /* Observation is not ownership. */ } };
 
-  // Reading only a clone keeps the fetched HTTP response, including its cache metadata,
-  // available for compileStreaming. No compile/instantiate may precede this digest.
-  const bytes = await readDecodedBytes(response, expected.byteLength, signal);
+  // The genuine HTTP response retains browser code-cache metadata. For decoded inputs the
+  // verifier consumes the body and keeps the buffer private for native compilation.
+  const bytes = await readDecodedBytes(response, expected.byteLength, preserveResponse, signal);
   notify('downloaded');
   requireNotAborted(signal);
   notify('verify-start');
@@ -144,10 +166,11 @@ async function verifyOcctResponse(
     throw new Error(`OCCT streaming 資産の SHA-256 が一致しません(expected ${expected.sha256}, actual ${sha256})。`);
   }
   notify('verified');
-  const verified: VerifiedOcctResponse = Object.freeze({
-    response, bytes, sha256, byteLength: bytes.byteLength,
-  });
+  const verified: VerifiedOcctResponse = preserveResponse
+    ? Object.freeze({ response, bytes, sha256, byteLength: bytes.byteLength })
+    : Object.freeze({ response, get bytes() { return bytes.slice(0); }, sha256, byteLength: bytes.byteLength });
   verifiedResponses.add(verified);
+  if (!preserveResponse) ownedDecodedBytes.set(verified, bytes);
   return verified;
 }
 
@@ -155,6 +178,8 @@ export async function compileVerifiedOcctResponse(
   verified: VerifiedOcctResponse,
 ): Promise<WebAssembly.Module> {
   assertVerifiedOcctResponse(verified);
+  const bytesFromDecodedResponse = ownedDecodedBytes.get(verified);
+  if (bytesFromDecodedResponse !== undefined) return WebAssembly.compile(bytesFromDecodedResponse);
   if (typeof WebAssembly.compileStreaming !== 'function') {
     // A caller can mutate an ArrayBuffer after verification. Compile a stable
     // copy only if its digest still matches the verified HTTP response.

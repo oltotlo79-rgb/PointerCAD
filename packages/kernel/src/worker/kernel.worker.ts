@@ -8,7 +8,7 @@ import { OcctModulePort } from './occtModulePort.js';
 // UI スレッドでは幾何演算をしない(rules/04-設計の規律.md、NFR-PF-4)。
 const occtPort = new OcctModulePort();
 self.addEventListener('message', (event) => occtPort.handleBootstrap(event));
-const api = createKernelApi(() => loadOcctForBrowser(() => occtPort.getModule()));
+const api = createKernelApi(() => loadOcctForBrowser(() => occtPort.getModule(), () => occtPort.reportInitialized()));
 const workerApi: WorkerKernelApi = {
   ...api,
   async importShape(request) {

@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import { executeCommand } from '../../commands/commandRegistry.js';
+import { hasInterferenceComponents, interferenceGeometry, interferenceSelection } from '../../assembly/assemblyInterferenceInput.js';
 import { toolbarCommandId } from '../../commands/toolbarCommandCatalog.js';
 import { jointKindReadiness, mateKindReadiness } from '../../assembly/mateActions.js';
 import { t } from '../../i18n/t.js';
@@ -16,11 +18,17 @@ export { startAssemblyPartPlacement, assemblyActionReadiness, explodeActionReadi
 export function AssemblyGroup(): React.JSX.Element | null {
   const state = useAppStore();
   const { assembly, selection, assemblyMateDraft: draft } = state;
+  const view = state.assemblyView;
+  const resolved = view?.sourceDocument === assembly ? view.resolved : null;
+  const selectionRefusal = useMemo(() => assembly === null || resolved === null ? 'assembly.interference.notReady'
+    : interferenceSelection(selection, () => interferenceGeometry(assembly, resolved)).reasonKey, [assembly, resolved, selection]);
   if (assembly === null) return null;
   const explodeReadiness = explodeActionReadiness(assembly, selection);
   const idle = assemblyToolbarIdle(state);
-  const interferenceReady = assembly.components.filter((component) => component.visible && !component.suppressed).length >= 2
-    && state.assemblyView?.sourceDocument === assembly && state.assemblyInterferenceRunner !== null && idle;
+  const interferenceReady = resolved !== null && state.assemblyInterferenceRunner !== null && idle;
+  const allReady = interferenceReady && hasInterferenceComponents(assembly, view);
+  const selectionReason = interferenceReady ? selectionRefusal : 'assembly.interference.notReady';
+  const requestedPair = state.assemblyInterferenceTarget?.pair;
 
   const buildReadiness = (id: AssemblyMenuActionId): EditToolReadiness => assemblyBuildReadiness(state, id);
 
@@ -53,12 +61,20 @@ export function AssemblyGroup(): React.JSX.Element | null {
         commandGroup="mate"
       />
       <button type="button" className="pcad-button pcad-button--collapsible"
-        title={t(interferenceReady ? 'assembly.interference.tooltip' : 'assembly.interference.notReady')}
+        title={t(allReady ? 'assembly.interference.tooltip' : 'assembly.interference.notReady')}
         data-command-id={toolbarCommandId('assemblyUtility', 'interference')} data-help-topic="interference"
-        aria-label={t('assembly.tool.interference')} aria-disabled={!interferenceReady}
-        aria-pressed={state.assemblyInterferenceOpen}
+        aria-label={t('assembly.tool.interference')} aria-disabled={!allReady}
+        aria-pressed={state.assemblyInterferenceOpen && requestedPair == null}
         onClick={() => { executeCommand(toolbarCommandId('assemblyUtility', 'interference')); }}>
         <IntersectIcon /><span className="pcad-button__label">{t('assembly.tool.interference')}</span>
+      </button>
+      <button type="button" className="pcad-button pcad-button--collapsible"
+        title={t(selectionReason ?? 'assembly.interference.selectionTooltip')}
+        data-command-id={toolbarCommandId('assemblyUtility', 'interferenceSelection')} data-help-topic="interference"
+        aria-label={t('assembly.tool.interferenceSelection')} aria-disabled={selectionReason !== null}
+        aria-pressed={state.assemblyInterferenceOpen && requestedPair != null}
+        onClick={() => { executeCommand(toolbarCommandId('assemblyUtility', 'interferenceSelection')); }}>
+        <strong aria-hidden="true">2</strong><span className="pcad-button__label">{t('assembly.tool.interferenceSelection')}</span>
       </button>
       <button type="button" className="pcad-button pcad-button--collapsible"
         title={t(explodeReadiness.ready ? 'assembly.explode.tooltip'

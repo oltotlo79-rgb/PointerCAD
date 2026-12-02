@@ -30,7 +30,7 @@ function fakeKernel(bodyIds: readonly string[] = ['body-1']) {
   const kernel: DrawingResolveKernel = {
     prepareDrawingSource() { prepareCalls += 1; return Promise.resolve({ bodyIds, center: [5, 0, 0] }); },
     sectionViews(request) {
-      return Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures: [], cancelled: false });
+      return Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures: [], cancelled: false, sectionStatus: 'cut' });
     },
     hiddenLineViews(request) {
       calls.push(request);
@@ -141,6 +141,17 @@ describe('resolveDrawing', () => {
     const secondFake = fakeKernel();
     expect(await resolveDrawing(documentWith([baseView]), firstFake.kernel))
       .toEqual(await resolveDrawing(documentWith([baseView]), secondFake.kernel));
+  });
+
+  it('切り口のない断面を知らせ、同じ図面の通常投影は表示できるようにする', async () => {
+    const fake = fakeKernel();
+    vi.spyOn(fake.kernel, 'sectionViews').mockImplementation((request) => Promise.resolve({
+      viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], cancelled: false,
+      sectionStatus: 'noSection', failures: [{ viewId: request.view.id, bodyId: 'body-1', code: 'noSection', message: 'no section' }],
+    }));
+    const views = [baseView, { ...baseView, id: 'section', kind: 'section' as const }];
+    const result = await resolveDrawing(documentWith(views), fake.kernel, { planeContext, sections: { section } });
+    expect(result).toMatchObject({ ok: true, sectionMissing: true, views: [{ viewId: 'front' }] });
   });
 
   it('断面はHLR通常口へ流さず、解決した平面でsectionViewsを呼ぶ', async () => {

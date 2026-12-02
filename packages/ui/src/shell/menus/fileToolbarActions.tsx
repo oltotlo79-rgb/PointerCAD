@@ -16,7 +16,7 @@ import { queueDocumentSave } from '../../file/documentSaveQueue.js';
 import { captureDocumentIdentity, compareDocumentIdentity } from '../../store/documentRequest.js';
 import { createExchangeDeps } from '../../file/exchangeActions.js';
 import { exportBaseNameOf } from '../../file/exchangeFile.js';
-import { ExchangePanel } from '../../file/ExchangePanel.js';
+import type * as ExchangePanelModule from '../../file/ExchangePanel.js';
 import { hasFileSystemAccess, PCAD_EXTENSION } from '../../file/fileGateway.js';
 import {
   createDefaultPartFileDeps,
@@ -47,6 +47,9 @@ import type { CommandDocumentKind } from '../../commands/commandDefinitions.js';
 import type { ShortcutAssignments } from '../../commands/shortcutAssignments.js';
 import { mergeTemplateToolDefaults, templateToolDefaults } from '../../settings/numericToolDefaults.js';
 import { useAppStore } from '../../store/useAppStore.js';
+import { deferredShell } from '../deferredShell.js';
+import { startupViewState } from '../startupPresentation.js';
+import { watchPageLeaving } from '../startupRecovery.js';
 import { prepareDocumentSession, SecurePartIdentityError, type PreparedDocumentSession } from '../../store/fileSlice.js';
 import {
   type FileMenuActionId,
@@ -359,6 +362,69 @@ function runFileMenuActionId(
   }
 }
 
+let exchangeModule: Promise<typeof ExchangePanelModule> | null = null;
+let cancelPendingPreparation: (() => void) | null = null;
+
+function loadExchangeModule(): Promise<typeof ExchangePanelModule> {
+  // 選んだ時の要求は空き時間を待たない。先行読込中なら、その1本に合流する。
+  cancelExportPanelPreparation();
+  exchangeModule ??= import('../../file/ExchangePanel.js').catch((error: unknown) => {
+    exchangeModule = null;
+    throw error;
+  });
+  return exchangeModule;
+}
+
+export function cancelExportPanelPreparation(): void {
+  cancelPendingPreparation?.();
+}
+
+function canPrepareExportPanel(page: Document): boolean {
+  return page.visibilityState === 'visible' && page.hasFocus()
+    && page.documentElement.dataset['startupStage'] === 'splash-hidden' && startupViewState(page) === 'ready';
+}
+
+/** 最初の編集が使える状態で、実際に書き出しの行を指した後の空き時間だけに1本用意する。 */
+export function prepareFileMenuItem(id: FileMenuItemId, button: HTMLButtonElement): void {
+  if (id !== 'exportShape' || exchangeModule !== null || cancelPendingPreparation !== null) return;
+  const page = button.ownerDocument;
+  const view = page.defaultView;
+  if (view === null || typeof view.requestIdleCallback !== 'function' || !canPrepareExportPanel(page)) return;
+
+  const owner = useAppStore.getState().activeDocumentId;
+  const leaving = watchPageLeaving(view);
+  const listeners = new AbortController();
+  const options = { capture: true, signal: listeners.signal };
+  const cancel = (): void => {
+    cancelPendingPreparation = null;
+    view.cancelIdleCallback(idle);
+    listeners.abort();
+    leaving.dispose();
+    stopWatchingDocument();
+  };
+  const idle = view.requestIdleCallback(deadline => {
+    const wanted = deadline.timeRemaining() > 0 && !leaving.active() && canPrepareExportPanel(page)
+      && button.isConnected && (page.activeElement === button || button.matches(':hover'));
+    cancel();
+    // 任意の準備が失敗した時は表示を変えず、通常の選択が改めて読み込む。
+    if (wanted) void loadExchangeModule().catch(() => undefined);
+  });
+  const stopWatchingDocument = useAppStore.subscribe(state => {
+    if (state.activeDocumentId !== owner) cancel();
+  });
+  cancelPendingPreparation = cancel;
+  view.addEventListener('keydown', cancel, options);
+  view.addEventListener('pointerdown', cancel, options);
+  view.addEventListener('input', cancel, options);
+  view.addEventListener('blur', cancel, options);
+  view.addEventListener('pagehide', cancel, options);
+  page.addEventListener('visibilitychange', cancel, options);
+}
+
+const ExchangePanel = deferredShell<ExchangePanelModule.ExchangePanelProps>(async () => ({
+  default: (await loadExchangeModule()).ExchangePanel,
+}));
+
 /**
  * 書き出しのパネルの入れ物。
  *
@@ -391,7 +457,12 @@ export function ExportPanelHost({
   }, [closePanel]);
 
   return (
-    <div className="pcad-menu pcad-menu--exchange" ref={containerRef}>
+    <div className="pcad-menu pcad-menu--exchange" ref={containerRef} onKeyDown={(event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        closePanel();
+      }
+    }}>
       <ExchangePanel
         onClose={closePanel}
         abortAttemptRef={abortAttemptRef}

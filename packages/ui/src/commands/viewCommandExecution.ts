@@ -1,4 +1,5 @@
 import { FREE_WORK_PLANE_ID } from '@pointercad/model';
+import { hasInterferenceComponents } from '../assembly/assemblyInterferenceInput.js';
 import type { EditToolReadiness } from '../sketch/editCommands.js';
 import { assemblyToolbarIdle, explodeActionReadiness } from '../shell/menus/assemblyToolActions.js';
 import { activateReferenceTool } from '../shell/menus/sketchToolActions.js';
@@ -74,13 +75,14 @@ export function runViewCommand(group: 'view' | 'plane' | 'reference' | 'snap' | 
     if (!readiness.ready) return readiness;
     return state.beginAssemblyExplode() ? ready : unavailable;
   }
-  if (source === 'interference') {
-    if (assembly.components.filter(item => item.visible && !item.suppressed).length < 2) {
+  if (source === 'interference' || source === 'interferenceSelection') {
+    if (source === 'interference' && !hasInterferenceComponents(assembly, state.assemblyView)) {
       return { ready: false, reasonKey: 'command.unavailable.interferenceComponents' };
     }
     if (state.assemblyView?.sourceDocument !== assembly) return { ready: false, reasonKey: 'command.unavailable.geometry' };
     if (state.assemblyInterferenceRunner === null) return { ready: false, reasonKey: 'command.unavailable.interferencePreparing' };
-    state.runAssemblyInterference(); return ready;
+    const reasonKey = state.runAssemblyInterference(source === 'interference' ? 'all' : 'selection');
+    return reasonKey === null ? ready : { ready: false, reasonKey };
   }
   return unavailable;
 }

@@ -28,7 +28,7 @@ function kernel() {
       visible: [{ curve: { kind: 'segment' as const, from: [0, 0] as Point2, to: [10, 0] as Point2 }, provenance: { bodyId: 'box', edgeIndex: 0 } },
         { curve: { kind: 'segment' as const, from: [9, 1] as Point2, to: [10, 1] as Point2 }, provenance: { bodyId: 'box', edgeIndex: 1 } }], hidden: [] })) })),
     sectionViews: vi.fn<DrawingResolveKernel['sectionViews']>((request) => Promise.resolve({ viewId: request.view.id, visible: [], hidden: [],
-      cuttingCurves: [{ kind: 'segment' as const, from: [0, 0] as Point2, to: [10, 0] as Point2 }], cancelled: false, failures: [] })),
+      cuttingCurves: [{ kind: 'segment' as const, from: [0, 0] as Point2, to: [10, 0] as Point2 }], cancelled: false, sectionStatus: 'cut', failures: [] })),
   } satisfies DrawingResolveKernel;
 }
 
@@ -93,7 +93,7 @@ describe('保存条件から投影・寸法を共通に解く派生図', () => {
   it('断面のハッチと面選択用の切り口を同じ紙面座標へ写し、詳細範囲の外へハッチを描かない', async () => {
     const bridge = kernel();
     const curves = [{ kind: 'polyline' as const, closed: true, points: [[0, -10], [10, -10], [10, 10], [0, 10]] as readonly Point2[] }];
-    bridge.sectionViews.mockImplementation((request) => Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: curves,
+    bridge.sectionViews.mockImplementation((request) => Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: curves, sectionStatus: 'cut',
       cuttingAreas: [{ bodyId: 'box', occurrenceId: null, point: [0, 0, 2], normal: [0, 0, -1], curves }], cancelled: false, failures: [] }));
     const result = await resolveDrawing(document([derived('section', section()), derived('detail', detail('section'))]), bridge);
     expect(result.ok).toBe(true); if (!result.ok) return;

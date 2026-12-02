@@ -21,6 +21,7 @@ import {
   type RigidPlacement, type SolidBody, type SubShapeRef, type UndoStack, type WorkPlane,
 } from '@pointercad/model';
 import type { StateCreator } from 'zustand';
+import type { AssemblyPresentationPose } from '../assembly/animation.js';
 import { createCircularWeldActions, type CircularWeldSlice } from './circularWeldActions.js';
 import { createFrameEdgePickActions, type FrameEdgePickSlice } from './frameEdgePickActions.js';
 import { createFrameStrokeActions, type FrameStrokeSlice } from './frameStrokeActions.js';
@@ -45,8 +46,10 @@ import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
 import type { AssemblyDragState, AssemblyDragOverlay, AssemblyDragNotice } from '../assembly/dragComponentActions.js';
 import type { AssemblyExplodeDraft } from '../assembly/explodeCommands.js';
 import type { AssemblyInterferenceRunner } from '../assembly/interferenceActions.js';
+import { interferenceGeometry, interferenceSelection, sameInterferenceInputs,
+  type InterferenceScope, type InterferenceTarget } from '../assembly/assemblyInterferenceInput.js';
 import { interferencePairKey, interferenceRootFailureKey } from '../assembly/interferenceView.js';
-import { t } from '../i18n/t.js';
+import { t, type MessageKey } from '../i18n/t.js';
 import type {
   AssemblyReplacementPreview,
   AssemblyReplacementRunner,
@@ -89,6 +92,8 @@ export interface AssemblyView {
   /** 合致の解と理由。保存・Undoへは入れない。 */
   readonly diagnosis: MateDiagnosis | null;
   readonly mateTargetErrors: ReadonlyMap<string, readonly string[]>;
+  readonly placementFallbackIds?: ReadonlySet<string>;
+  readonly unmeasurableJointIds?: ReadonlySet<string>;
   /** 一時的なジョイント駆動でも同じ解決済み幾何を使う。 */
   readonly mateTargets?: ReadonlyMap<string, MateResidualTargetPair>;
   /** ジョイント対象から一度だけ作った部品局所フレーム。 */
@@ -115,8 +120,11 @@ export type AssemblyPlacementState =
     };
 
 export type AssemblyMotionNotice =
-  | { readonly kind: 'rangeEnd'; readonly min: number | null; readonly max: number | null; readonly value: number }
-  | { readonly kind: 'failed' }
+  | { readonly kind: 'rangeEnd'; readonly min: number | null; readonly max: number | null; readonly value: number;
+      readonly document: AssemblyDocument; readonly jointId: string; readonly coordinate: JointCoordinate;
+      readonly path?: readonly string[];
+      readonly placements: ReadonlyMap<string, RigidPlacement> }
+  | { readonly kind: 'failed'; readonly path?: readonly string[]; readonly jointId?: string }
   | { readonly kind: 'internal'; readonly text: FailureText };
 
 /** アセンブリのスライスが持つ欄と操作。 */
@@ -163,6 +171,7 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   /** カーネルを持つアプリ入口から差し出す、表示専用の干渉解析と隙間測定の口。 */
   readonly assemblyInterferenceRunner: AssemblyInterferenceRunner | null;
   readonly assemblyInterferenceOpen: boolean;
+  readonly assemblyInterferenceTarget: InterferenceTarget | null;
   readonly assemblyInterferenceResult: AssemblyInterferenceResult | null;
   readonly assemblyInterferenceSelectedKey: string | null;
   readonly assemblyInterferenceProgress: AssemblyInterferenceProgress | null;
@@ -171,7 +180,8 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   readonly isCheckingAssemblyInterference: boolean;
   readonly assemblyInterferenceError: string | null;
   readonly setAssemblyInterferenceRunner: (runner: AssemblyInterferenceRunner | null) => void;
-  readonly runAssemblyInterference: () => void;
+  readonly runAssemblyInterference: (scope?: InterferenceScope) => MessageKey | null;
+  readonly invalidateAssemblyInterference: () => void;
   readonly selectAssemblyInterference: (key: string | null) => void;
   readonly closeAssemblyInterference: () => void;
   /** モーダルにしない規格部品の選択パネル。確定後も開いたままなのでEnterで繰り返せる。 */
@@ -195,6 +205,7 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   readonly assemblyMotionPlaying: boolean;
   readonly assemblyMotionPlacements: ReadonlyMap<string, RigidPlacement> | null;
   readonly assemblyMotionSourceDocument: AssemblyDocument | null;
+  readonly assemblyPresentationPose: AssemblyPresentationPose | null;
   readonly assemblyMotionJointValues: ReadonlyMap<string, number>;
   readonly assemblyMotionNotice: AssemblyMotionNotice | null;
   /** 待ちの関節の駆動。持ち主は要求の世代・文書・文書の番号。文書・保存・Undo には含めない。 */
@@ -265,9 +276,9 @@ export type AssemblyOwnedInitialState = Pick<AssemblySlice,
   'assemblyLibrary' | 'assemblyUndoStack' | 'savedAssembly' | 'assemblyFileName'
   | 'assemblyInitialName' | 'assemblyView' | 'assemblyPlacement' | 'assemblyMateDraft'
   | 'assemblyDrag' | 'assemblyDragOverlay' | 'assemblyDragNotice' | 'assemblyMotionTime'
-  | 'assemblyMotionPlaying' | 'assemblyMotionPlacements' | 'assemblyMotionSourceDocument'
+  | 'assemblyMotionPlaying' | 'assemblyMotionPlacements' | 'assemblyMotionSourceDocument' | 'assemblyPresentationPose'
   | 'assemblyMotionJointValues' | 'assemblyMotionNotice' | 'assemblyExplodeDraft'
-  | 'assemblyExplodeError' | 'activeDocumentId' | 'assemblyInterferenceOpen'
+  | 'assemblyExplodeError' | 'activeDocumentId' | 'assemblyInterferenceOpen' | 'assemblyInterferenceTarget'
   | 'assemblyInterferenceResult' | 'assemblyInterferenceSelectedKey'
   | 'assemblyInterferenceProgress' | 'assemblyInterferenceRequestId' | 'assemblyGapRequestId'
   | 'isCheckingAssemblyInterference' | 'assemblyInterferenceError' | 'standardPartPickerOpen'
@@ -295,37 +306,31 @@ export interface AssemblyJointDrive {
   readonly path?: readonly string[];
 }
 
-function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: () => AppState): void {
+function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: () => AppState,
+  scope: InterferenceScope): MessageKey | null {
   const state = get();
-  const document = state.assembly;
-  const view = state.assemblyView;
-  const runner = state.assemblyInterferenceRunner;
+  const { assembly: document, assemblyView: view, assemblyInterferenceRunner: runner } = state;
   if (document === null || view === null || view.sourceDocument !== document || runner === null) {
-    set({ assemblyInterferenceOpen: true, assemblyInterferenceError: t('assembly.interference.notReady') });
-    return;
+    return 'assembly.interference.notReady';
   }
+  let geometry: ReturnType<typeof interferenceGeometry> | undefined;
+  const getGeometry = () => (geometry ??= interferenceGeometry(document, view.resolved, state));
+  const selection = scope === 'selection' ? interferenceSelection(state.selection, getGeometry) : null;
+  if (selection?.reasonKey != null) return selection.reasonKey;
+  const pair = selection?.pair ?? null;
+  const { components: all, placements, partKeys, displayIds } = getGeometry();
+  const components = pair === null ? all : all.filter((component) => pair.includes(component.id));
   const requestId = crypto.randomUUID();
-  const placementSource = state.assemblyMotionPlacements !== null
-    && state.assemblyMotionSourceDocument === document
-    ? state.assemblyMotionPlacements : view.resolved.placements;
-  const inputsCurrent = (current: AppState): boolean => {
-    const currentView = current.assemblyView;
-    const currentPlacements = current.assemblyMotionPlacements !== null
-      && current.assemblyMotionSourceDocument === document
-      ? current.assemblyMotionPlacements : currentView?.resolved.placements;
-    // Mesh-accounting refresh replaces the view wrapper, not these computation inputs.
-    return current.activeDocumentId === state.activeDocumentId
-      && current.documentVersion === state.documentVersion && current.assembly === document
-      && currentView?.sourceDocument === document && currentView.resolved === view.resolved
-      && currentView.bodies === view.bodies && currentPlacements === placementSource;
-  };
-  const input = { requestId, components: [...document.components], resolved: view.resolved,
-    bodies: new Map(view.bodies), placements: new Map(placementSource) };
-  set({ assemblyInterferenceOpen: true, assemblyInterferenceResult: null,
+  const inputsCurrent = (current: AppState): boolean => sameInterferenceInputs(state, current);
+  const input = { requestId, components: [...components], resolved: { ...view.resolved, partKeys },
+    bodies: new Map(view.bodies), placements: new Map(placements) };
+  const target = { pair, displayIds, names: new Map(components.map((component) => [component.id, component.name] as const)) };
+  set({ assemblyInterferenceOpen: true, assemblyInterferenceTarget: target, assemblyInterferenceResult: null,
     assemblyInterferenceSelectedKey: null, assemblyInterferenceProgress: null,
     assemblyInterferenceRequestId: requestId, isCheckingAssemblyInterference: true,
     assemblyInterferenceError: null });
   void runner.check(input, {
+    ...(pair === null ? {} : { pairs: [pair] }),
     onProgress: (progress) => {
       const current = get();
       if (current.assemblyInterferenceRequestId === requestId && inputsCurrent(current)) {
@@ -364,6 +369,7 @@ function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: (
       isCheckingAssemblyInterference: false,
       assemblyInterferenceError: t(stillCurrent ? 'assembly.error.internal' : 'assembly.interference.inputsChanged') });
   });
+  return null;
 }
 
 /** スライスが所有する一時状態を、起動・文書切替・検査で同じ値へ戻す唯一の正本。 */
@@ -385,6 +391,7 @@ export function createAssemblyInitialState(session?: PreparedDocumentSession): A
     assemblyMotionPlaying: false,
     assemblyMotionPlacements: null,
     assemblyMotionSourceDocument: null,
+    assemblyPresentationPose: null,
     assemblyMotionJointValues: new Map<string, number>(),
     assemblyMotionNotice: null,
     assemblyExplodeDraft: null,
@@ -493,7 +500,12 @@ export const createAssemblySlice: StateCreator<
     setAssemblyInterferenceRunner: (assemblyInterferenceRunner) => {
       set({ assemblyInterferenceRunner });
     },
-    runAssemblyInterference: () => runAssemblyInterference(set, get),
+    runAssemblyInterference: (scope = 'all') => runAssemblyInterference(set, get, scope),
+    invalidateAssemblyInterference: () => {
+      set({ assemblyInterferenceResult: null, assemblyInterferenceSelectedKey: null, assemblyInterferenceProgress: null,
+        assemblyInterferenceRequestId: null, isCheckingAssemblyInterference: false,
+        assemblyInterferenceError: t('assembly.interference.inputsChanged') });
+    },
     selectAssemblyInterference: (assemblyInterferenceSelectedKey) => {
       set({ assemblyInterferenceSelectedKey });
     },

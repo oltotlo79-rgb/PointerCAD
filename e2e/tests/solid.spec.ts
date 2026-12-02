@@ -19,6 +19,7 @@ import { readFileSync, statSync } from 'node:fs';
 
 import { expect, test, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { collectErrors } from './runtimeErrors.js';
+import { watchPreviewLoadFailure } from './networkFailureEvidence.js';
 import { disableFilePickers } from './filePickers.js';
 import { openToolMenu, toolMenuPanel, toolMenuTrigger } from './toolMenus.js';
 import { fillFields, popover, popoverInputs } from './popoverFields.js';
@@ -1870,10 +1871,18 @@ async function withR18ColdPage<T>(browser: Browser, info: TestInfo, run: (page: 
 
 test('2つの穴壁で一致からおすすめの同心に切り替えて合致を1本作る', async ({ page }, info) => {
   const errors = collectErrors(page);
-  await disableFilePickers(page);
-  await page.goto('/');
-  await createHoleWallMateFromCandidate(page, info);
-  expect(errors).toEqual([]);
+  const markPhase = watchPreviewLoadFailure(page, info, 'hole-wall-concentric');
+  try {
+    await disableFilePickers(page);
+    markPhase('navigation');
+    await page.goto('/');
+    markPhase('operation');
+    await createHoleWallMateFromCandidate(page, info);
+    markPhase('assertion');
+    expect(errors).toEqual([]);
+  } finally {
+    markPhase('teardown');
+  }
 });
 
 test('R18 actual new hole walls concentric mate survives PCADA full Web process restart', async ({ playwright, browserName }, info) => {

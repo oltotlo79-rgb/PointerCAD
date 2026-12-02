@@ -2,7 +2,7 @@ import {
   type solveDrivenJoint, solveDrivenJointSteps, type JointCoordinate, type SolveDrivenJointOutcome,
   type RigidWorkBudget, type RigidWorkPoint,
 } from '@pointercad/model';
-import { currentJointSliderValue, jointSliderBounds, jointSliderReference } from '../assembly/jointSlider.js';
+import { currentJointSliderValue, jointSliderBounds, jointSliderReference, jointValueKey, measureDrivenPoseJointValues, measurePoseJointValues } from '../assembly/jointSlider.js';
 import type { AssemblySlice } from './assemblySlice.js';
 import type { AppState } from './appState.js';
 import {
@@ -11,7 +11,7 @@ import {
 } from './assemblyOccurrenceDriveSlice.js';
 
 type DriveSource = Pick<AssemblySlice, 'assembly' | 'assemblyView' | 'assemblyMotionJointValues'
-  | 'assemblyMotionPlacements' | 'assemblyMotionSourceDocument' | 'assemblyMotionTime'>;
+  | 'assemblyMotionPlacements' | 'assemblyMotionSourceDocument' | 'assemblyMotionTime' | 'assemblyPresentationPose'>;
 type DriveBounds = Extract<ReturnType<typeof jointSliderBounds>, { readonly ok: true }>['bounds'];
 
 /** One joint drive request, built once from the store; the sync and the cooperative drive solve exactly these inputs. */
@@ -32,7 +32,7 @@ export function prepareJointDrive(
   const joint = document.joints.find((item) => item.id === jointId && !item.suppressed);
   const frames = view.jointFrames?.get(jointId);
   if (joint === undefined || frames === undefined) return null;
-  const key = `${jointId}\u0000${coordinate}`;
+  const key = jointValueKey(jointId, coordinate);
   const bounds = jointSliderBounds(document, joint, coordinate);
   if (!bounds.ok) return null;
   const initialReference = jointSliderReference(bounds.bounds);
@@ -40,10 +40,11 @@ export function prepareJointDrive(
   // this document (time 0 with driven joint values); otherwise from the document's resolved placements. Starting
   // every drive from the resolved placements put the other independently driven members back while their values
   // stayed published (host145 run 20261019-005830: member-0 from z 25 to 0 after driving the second slider).
-  const base = state.assemblyMotionPlacements !== null && state.assemblyMotionSourceDocument === document
-    && state.assemblyMotionTime === 0 && state.assemblyMotionJointValues.size > 0
-    ? state.assemblyMotionPlacements : view.resolved.placements;
-  const reference = state.assemblyMotionJointValues.get(key)
+  const manualPlacements = state.assemblyMotionSourceDocument === document
+    && state.assemblyMotionTime === 0 && state.assemblyPresentationPose === null && state.assemblyMotionJointValues.size > 0
+    ? state.assemblyMotionPlacements : null;
+  const base = manualPlacements ?? view.resolved.placements;
+  const reference = (manualPlacements === null ? undefined : state.assemblyMotionJointValues.get(key))
     ?? currentJointSliderValue({ document, joint, coordinate, placements: base,
       frames, referenceAngle: coordinate === 'angle' ? initialReference : undefined })
     ?? initialReference;
@@ -59,15 +60,21 @@ export function jointDriveUpdate(
 ): Partial<AssemblySlice> {
   if (!driven.ok) {
     const text = driven.outcome?.internalFailure;
-    return { assemblyMotionPlaying: false, assemblyMotionNotice: text === undefined ? { kind: 'failed' }
+    return { assemblyMotionPlaying: false, assemblyMotionNotice: text === undefined ? { kind: 'failed', jointId: prepared.args[3].jointId }
       : { kind: 'internal', text } };
   }
+  const [, , initial, request] = prepared.args;
+  const previous = measurePoseJointValues(prepared.document, prepared.view.jointFrames, initial,
+    initial === prepared.view.resolved.placements ? undefined : values);
   const displayed = driven.atLimit ? driven.target : driven.actual;
   return { assemblyMotionTime: 0, assemblyMotionPlaying: false,
     assemblyMotionPlacements: driven.placements, assemblyMotionSourceDocument: prepared.document,
-    assemblyMotionJointValues: new Map(values).set(prepared.key, displayed),
+    assemblyPresentationPose: null,
+    assemblyMotionJointValues: measureDrivenPoseJointValues(prepared.document, prepared.view.jointFrames, driven, previous,
+      request.jointId, request.coordinate),
     assemblyMotionNotice: driven.atLimit
-      ? { kind: 'rangeEnd', min: prepared.bounds.min, max: prepared.bounds.max, value: displayed }
+      ? { kind: 'rangeEnd', min: prepared.bounds.min, max: prepared.bounds.max, value: displayed,
+        document: prepared.document, jointId: request.jointId, coordinate: request.coordinate, placements: driven.placements }
       : null };
 }
 

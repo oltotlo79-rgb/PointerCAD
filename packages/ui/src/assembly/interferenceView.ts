@@ -1,7 +1,8 @@
 /** 干渉解析の結果を表示専用の一覧へ写す純関数。 */
 import type { AssemblyInterferencePair, AssemblyInterferenceReport, AssemblyInterferenceResult } from '@pointercad/model';
 
-import type { MessageKey } from '../i18n/t.js';
+import { t, type MessageKey } from '../i18n/t.js';
+import type { InterferenceTarget } from './assemblyInterferenceInput.js';
 
 type InterferenceRootCode = NonNullable<AssemblyInterferenceResult['failure']>['code'];
 
@@ -22,11 +23,33 @@ export function interferenceRootFailureKey(code: InterferenceRootCode): MessageK
 
 /** Empty successful, incomplete and cancelled results have different meanings. */
 export function emptyInterferenceMessageKey(result: AssemblyInterferenceResult): MessageKey | null {
-  if (result.pairs.length > 0) return null;
   if (result.cancelled) return 'assembly.interference.cancelled';
   if (result.kind === 'failed') return null;
-  return result.failures.length > 0 || result.pendingPairCount > 0
-    ? 'assembly.interference.incomplete' : 'assembly.interference.none';
+  const incomplete = result.failures.length > 0 || result.pendingPairCount > 0 || result.checkedPairCount === 0;
+  if (result.pairs.length > 0) return incomplete ? 'assembly.interference.partial' : null;
+  return incomplete ? 'assembly.interference.incomplete' : 'assembly.interference.none';
+}
+
+export function interferenceScopeText(target: InterferenceTarget): string {
+  if (target.pair === null) return t('assembly.interference.scopeAll');
+  const pair = target.pair.map((id) => target.names.get(id) ?? id).join(' × ');
+  return t('assembly.interference.scopeSelection').replace('{pair}', () => pair);
+}
+
+type PairFailure = AssemblyInterferenceReport['failures'][number];
+const PAIR_FAILURE_STAGE_KEYS: Readonly<Record<PairFailure['stage'], MessageKey>> = {
+  input: 'assembly.interference.failureGeometry',
+  bounds: 'assembly.interference.failureGeometry',
+  union: 'assembly.interference.failureGeometry',
+  placement: 'assembly.interference.failureGeometry',
+  common: 'assembly.interference.failureCommon',
+  mesh: 'assembly.interference.failureMesh',
+  release: 'assembly.interference.failureRelease',
+};
+
+export function interferencePairFailureText(failure: PairFailure): string {
+  if (failure.stage === 'input' && failure.message !== '') return failure.message;
+  return t(PAIR_FAILURE_STAGE_KEYS[failure.stage]);
 }
 
 export function hasInternalInterferencePairFailure(result: Pick<AssemblyInterferenceReport, 'failures'>): boolean {
@@ -41,11 +64,14 @@ export interface InterferenceRow {
   readonly volumeText: string;
 }
 
-/** 兄弟の行で衝突せず、入力順にも左右されない安定したキー。 */
+/** 兄弟の行で衝突せず、入力順にも左右されない安定したキー。
+ * `%` を先に符号化すると、元からある `%3A` と `:` を区別できる。
+ * 符号化後の各IDに `:` は残らないため、区切りから元の2要素を一意に復元できる。
+ */
 export function interferencePairKey(aComponentId: string, bComponentId: string): string {
-  const [a, b] = aComponentId.localeCompare(bComponentId) <= 0
-    ? [aComponentId, bComponentId] : [bComponentId, aComponentId];
-  return `interference:${a}:${b}`;
+  const [a, b] = aComponentId <= bComponentId ? [aComponentId, bComponentId] : [bComponentId, aComponentId];
+  const escape = (id: string): string => id.replaceAll('%', '%25').replaceAll(':', '%3A');
+  return `interference:${escape(a)}:${escape(b)}`;
 }
 
 export function formatInterferenceVolume(volumeMm3: number): string {

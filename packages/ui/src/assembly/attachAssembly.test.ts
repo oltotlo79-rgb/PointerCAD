@@ -1,5 +1,5 @@
 import { startRefreshPartSource } from './replaceActions.js';
-import { readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
+import { encodeSaveDocument, readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
 import { createPartDocumentBundle, PRODUCT_CATALOG_REGISTRY, replacePartDocument, type ComponentSource } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,8 @@ import { assemblyMateStatus } from '../shell/statusText.js';
 import { beginComponentDrag, cancelComponentDrag, finishComponentDrag, moveComponentDrag } from './dragComponentActions.js';
 import { componentDragPlane } from '../viewport/dragComponent.js';
 import { resolveCurrentMateTarget } from './mateCommands.js';
+import { saveAssembly } from '../file/assemblyFile.js';
+import type { FileGateway } from '../file/fileGateway.js';
 
 type AssemblyConstraintExecution = NonNullable<Parameters<typeof attachAssembly>[3]>;
 
@@ -657,6 +659,91 @@ describe('アセンブリの実経路', () => {
       expect(useAppStore.getState().assemblyView?.resolved.placements.get('component-4')?.position[0]).toBe(36);
     } finally { detach(); }
   });
+
+  it('606変数の拘束群だけを止め、固定部品を共有する独立群の表示・保存・Undoを続ける', async () => {
+    const f = await fixture();
+    let document = createAssemblyDocument('上限を超える組');
+    for (let i = 0; i < 103; i += 1) {
+      const component = createComponentFor(document, { kind: 'part', partRef: f.b }, {
+        placement: {
+          position: [expressionValueFromNumber(i * 12), expressionValueFromNumber(0), expressionValueFromNumber(0)],
+          rotation: [0, 0, 0, 1],
+        },
+      });
+      document = addComponent(document, component);
+    }
+    const [ground, independent, ...chain] = document.components;
+    const independentMate = originMate(document, 'coincident');
+    const chainMates = chain.map((component, index): Mate => ({
+      ...independentMate, id: `chain-mate-${index + 1}`,
+      a: { kind: 'origin', componentId: component.id, element: 'origin' },
+      b: { kind: 'origin', componentId: index === 0 ? ground.id : chain[index - 1].id, element: 'origin' },
+    }));
+    const constrained = { ...document, mates: [...chainMates, independentMate] };
+    const oversizedIds = chain.map((component) => component.id);
+    const { fileGateway } = useAppStore.getState();
+    useAppStore.getState().openAssembly(document, f.library);
+    const detach = attachAssembly(fakeBridge().bridge);
+    try {
+      await settle();
+      const initialPlacements = useAppStore.getState().assemblyView?.resolved.placements;
+      expect(initialPlacements?.size).toBe(103);
+      useAppStore.getState().applyAssembly(constrained);
+      await settle();
+      const { assemblyView } = useAppStore.getState();
+      if (assemblyView?.diagnosis == null || initialPlacements === undefined) throw new Error('assembly solution required');
+      const { diagnosis, resolved, mateTargetErrors } = assemblyView;
+      expect(diagnosis.status).toBe('variableLimit');
+      expect(diagnosis.components.map((group) => group.componentIds)).toEqual([[independent.id], oversizedIds]);
+      expect(resolved.placements.size).toBe(103);
+      expect(resolved.placements.get(independent.id)?.position[0]).toBeCloseTo(0, 9);
+      expect(oversizedIds.map((id) => resolved.placements.get(id))).toEqual(oversizedIds.map((id) => initialPlacements.get(id)));
+      const warnings = diagnosis.messages.filter((message) => message.code === 'variableLimit');
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.severity).toBe('warning');
+      expect(warnings[0]?.mateIds).toEqual(chainMates.map((mate) => mate.id));
+      expect(warnings[0]?.text).toContain(`対象の配置ID: ${oversizedIds.join('、')}。`);
+      const status = assemblyMateStatus(null, diagnosis, mateTargetErrors);
+      expect(status?.failed).toBe(true);
+      expect(status?.text).toContain('606 個あり、上限 600 個');
+      expect(status?.text).toContain('サブアセンブリに分けてください。');
+
+      const savePcad = vi.fn<FileGateway['savePcad']>((name) => Promise.resolve(name));
+      useAppStore.setState({ fileGateway: {
+        openPcad: () => Promise.resolve(null), hasSaveTarget: () => false, savePcad,
+      } });
+      await saveAssembly({
+        captureThumbnail: () => null, confirmDiscard: () => Promise.resolve(true),
+        recentFilesStorage: null, encodeSave: encodeSaveDocument,
+      }, true);
+      expect(savePcad).toHaveBeenCalledExactlyOnceWith('上限を超える組.pcada', expect.any(Uint8Array), true, 'assembly');
+      const loaded = await readDocumentBundle(savePcad.mock.calls[0][1], 'assembly');
+      if (!loaded.ok || loaded.bundle.kind !== 'assembly') throw new Error('PCADA round trip required');
+      expect(loaded.bundle.document.components).toEqual(document.components);
+      expect(loaded.bundle.document.mates).toEqual(constrained.mates);
+
+      useAppStore.getState().undo();
+      await settle();
+      expect(useAppStore.getState().assembly?.mates).toEqual([]);
+      expect(useAppStore.getState().assemblyView?.resolved.placements).toEqual(initialPlacements);
+      expect(useAppStore.getState().assemblyView?.diagnosis).toBeNull();
+
+      const switched = moveComponent(loaded.bundle.document, chain[0].id, {
+        ...chain[0].placement,
+        position: [expressionValueFromNumber(2500), expressionValueFromNumber(0), expressionValueFromNumber(0)],
+      });
+      useAppStore.getState().openAssembly(switched, f.library);
+      await settle();
+      const reopened = useAppStore.getState().assemblyView;
+      expect(reopened?.resolved.placements.get(chain[0].id)?.position[0]).toBe(2500);
+      expect(reopened?.resolved.placements.get(independent.id)?.position[0]).toBeCloseTo(0, 9);
+      expect(reopened?.diagnosis?.status).toBe('variableLimit');
+    } finally {
+      detach();
+      useAppStore.setState({ fileGateway });
+    }
+  });
+
 
   it('既に消失した面を追加しても確定前に拒否し、文書と履歴を変えない', async () => {
     const f = await fixture();

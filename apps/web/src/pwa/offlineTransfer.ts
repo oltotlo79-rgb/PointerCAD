@@ -38,12 +38,13 @@ function validateResponseHeaders(asset: OfflineAssetRecord, response: Response):
 
 /** Verify the supplied body once; the caller decides whether it must keep the response. */
 async function verifyResponse(response: Response, asset: OfflineAssetRecord, signal: AbortSignal,
-  fetchedBytes: (bytes: number) => void): Promise<void> {
+  fetchedBytes: (bytes: number) => void): Promise<Uint8Array<ArrayBuffer>> {
   const bytes = await readBoundedOfflineBody(response, asset.byteLength, asset.url, signal, fetchedBytes, 'exact');
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   signal.throwIfAborted();
   const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   if (hash !== asset.sha256) throw new OfflineTransferError('hash', asset.url);
+  return bytes;
 }
 
 function validateAssetRecord(asset: OfflineAssetRecord): void {
@@ -64,6 +65,24 @@ export async function verifyOfflineAssetResponse(baseUrl: URL, asset: OfflineAss
   validateAssetResponse(baseUrl, asset, response);
   await verifyResponse(response.clone(), asset, signal, fetchedBytes);
   return response;
+}
+
+/** Reply to the OCCT loader with the bytes already checked against its bound edition. */
+export async function verifyOfflineOcctResponse(baseUrl: URL, asset: OfflineAssetRecord, response: Response,
+  signal: AbortSignal): Promise<Response> {
+  validateAssetResponse(baseUrl, asset, response);
+  const bytes = await verifyResponse(response, asset, signal, () => undefined);
+  signal.throwIfAborted();
+  const headers = new Headers(response.headers);
+  headers.delete('Content-Encoding');
+  headers.set('Content-Length', String(bytes.byteLength));
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-PointerCAD-OCCT-Decoded', '1');
+  // The bounded reader already owns these bytes. Hand them to Fetch without a Response clone or a second buffer.
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(bytes); controller.close(); },
+  });
+  return new Response(body, { headers });
 }
 
 /** Consume an inspection-only response without buffering a second branch of its body. */

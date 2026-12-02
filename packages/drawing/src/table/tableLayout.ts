@@ -17,6 +17,7 @@ export interface TableLayoutInput {
   readonly textHeightMm?: number;
   readonly bounds: { readonly left: number; readonly bottom: number; readonly right: number; readonly top: number };
   readonly measureText: (text: string, heightMm: number) => SemanticTextMetrics | null;
+  readonly reportPaperOverflow?: () => void;
 }
 export interface TableGeometry {
   readonly widthMm: number;
@@ -39,7 +40,6 @@ export function tableLayout(input: TableLayoutInput): TableGeometry | null {
     || input.rows.some((row) => row.length !== columns.length)) return null;
   const [left, top] = input.position;
   const widthMm = columns.reduce((sum, column) => sum + column.widthMm, 0);
-  if (left < bounds.left || left + widthMm > bounds.right || top > bounds.top) return null;
   const measure = (text: string): SemanticTextMetrics | null => {
     const value = input.measureText(text, textHeight);
     return value !== null && Number.isFinite(value.advanceMm) && value.advanceMm >= 0
@@ -94,7 +94,11 @@ export function tableLayout(input: TableLayoutInput): TableGeometry | null {
     }
     y -= rowSize;
   }
-  if (y < bounds.bottom) return null;
+  // Text and rows must be valid before an overflow can be attributed to the paper.
+  if (left < bounds.left || top > bounds.top || left + widthMm > bounds.right || y < bounds.bottom) {
+    input.reportPaperOverflow?.();
+    return null;
+  }
   const lines: (DimensionLineSegment & { readonly widthMm: number })[] = [];
   let lineY = top;
   for (let index = 0; index <= rows.length; index += 1) {

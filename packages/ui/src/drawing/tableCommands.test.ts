@@ -13,7 +13,7 @@ import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { displayDrawingTables } from './tableDisplay.js';
 import { drawingTableRowOwner } from './drawingSelection.js';
-import { beginDrawingTableDrag, commitDrawingTable, deleteDrawingTables, finishDrawingTableDrag,
+import { beginDrawingTableDrag, commitDrawingBalloon, commitDrawingTable, deleteDrawingTables, finishDrawingTableDrag,
   previewDrawingTableDrag, startDrawingBalloon } from './tableCommands.js';
 import type { CutFeature } from '@pointercad/model';
 import type { PartDocument } from '@pointercad/model';
@@ -56,6 +56,12 @@ describe('図面の表の確定・保存定義・Undo(P8-54〜57)', () => {
     expect(useAppStore.getState().drawingTool).toBe('balloon');
     expect(useAppStore.getState().drawingTargets).toEqual([target]);
     expect(useAppStore.getState().canUndo).toBe(false);
+    const { drawing, drawingSourceResolution } = useAppStore.getState();
+    if (drawingSourceResolution === null) throw new Error('図面の元の形がありません');
+    useAppStore.setState({ drawingSourceResolution: { ...drawingSourceResolution, bomRows: [] } });
+    expect(commitDrawingBalloon([30, 200], outline)).toBe(false);
+    expect(useAppStore.getState().drawingMessage).toBe(t('drawing.error.itemMissing'));
+    expect(useAppStore.getState().drawing).toBe(drawing);
   });
   it('改訂欄を確定してUndo/Redoすると全行が戻る', () => {
     const { document } = setup();
@@ -84,6 +90,12 @@ describe('図面の表の確定・保存定義・Undo(P8-54〜57)', () => {
     expect(commitDrawingTable({ ...revision(), position: [x, y] }, undefined, outline)).toBe(false);
     expect(useAppStore.getState().drawing).toBe(document);
   });
+  it('用紙幅をはみ出した表には参照先の断りと区別して用紙の知らせを出す', () => {
+    const { document } = setup();
+    expect(commitDrawingTable({ ...bom(), options: { 'width.name': 400 } }, undefined, outline)).toBe(false);
+    expect(useAppStore.getState().drawingMessage).toBe(t('drawing.error.tableOverflow'));
+    expect(useAppStore.getState().drawing).toBe(document);
+  });
   it('小さすぎる列と不正な行・字体欠落を黙って保存しない', () => {
     const { document } = setup();
     expect(commitDrawingTable({ ...bom(), options: { 'width.name': -1 } }, undefined, outline)).toBe(false);
@@ -92,7 +104,14 @@ describe('図面の表の確定・保存定義・Undo(P8-54〜57)', () => {
     expect(useAppStore.getState().drawing).toBe(document);
   });
   it('部品図へ部品表や風船を作らず、組図では入口が働く', () => {
-    setup('part'); expect(commitDrawingTable(bom(), undefined, outline)).toBe(false); expect(startDrawingBalloon()).toBe(false);
+    setup('part');
+    const { drawing, drawingTool, drawingUndoStack } = useAppStore.getState();
+    expect(commitDrawingTable(bom(), undefined, outline)).toBe(false);
+    expect(useAppStore.getState().drawingMessage).toBe('部品表は組図、穴表は部品の図面で使用できます。');
+    expect(startDrawingBalloon()).toBe(false);
+    expect(useAppStore.getState()).toMatchObject({ drawingMessage: '部品表は組図、穴表は部品の図面で使用できます。', drawingTool });
+    expect(useAppStore.getState().drawing).toBe(drawing);
+    expect(useAppStore.getState().drawingUndoStack).toBe(drawingUndoStack);
     setup(); expect(commitDrawingTable(bom(), undefined, outline)).toBe(true); expect(startDrawingBalloon()).toBe(true);
     expect(useAppStore.getState().drawingTool).toBe('balloon');
   });

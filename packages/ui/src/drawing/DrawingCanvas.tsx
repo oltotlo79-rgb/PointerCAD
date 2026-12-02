@@ -16,7 +16,7 @@ import { displayDrawingAnnotations } from './annotationDisplay.js';
 import { DrawingNotePopover } from './DrawingNotePopover.js';
 import { drawingNoteBounds } from './noteDisplay.js';
 import { drawingNoteFields } from './drawingNoteFields.js';
-import { displayDrawingTables } from './tableDisplay.js';
+import { displayDrawingTables, drawingTableNotices } from './tableDisplay.js';
 import { drawingProjectionRenderViews, selectedDrawingProjectionOwners } from './projectionDisplay.js';
 import { selectedDrawingComponents, selectedDrawingTableRows } from './drawingSelection.js';
 import { selectedDrawingElementIds } from './selectedDrawingElementIds.js';
@@ -383,7 +383,8 @@ export function DrawingCanvas(): React.JSX.Element {
       <button type="button" className="pcad-button" title={t('drawing.font.retryHelp')} onClick={() => {
         setFontStatus('loading'); setFontAttempt(attempt => attempt + 1);
       }}>{t('drawing.font.retry')}</button></div> : null}
-    {shown !== null && shown.tables.unresolved.length > 0 ? <p role="alert" className="pcad-drawing-notice">{t('drawing.table.unresolved')}</p> : null}
+    {!busy && shown !== null && tableDrag.current === null ? drawingTableNotices(shown.tables, source).map((notice) =>
+      <p key={notice} role="alert" className="pcad-drawing-notice">{notice}</p>) : null}
     {shown?.manufacturing.some((item) => item.unresolved) === true ? <div role="alert" className="pcad-drawing-notice"><p>{t('drawing.manufacturing.outputUnresolved')}</p>
       <ul>{shown.manufacturing.filter((item) => item.unresolved).map((item) => <li key={item.id}><button title={t('controlGuide.button.unresolvedDrawing')} type="button" className="pcad-button"
         onClick={() => useAppStore.getState().selectDrawingIds([item.id])}>{item.id}: {item.messages.join(' ')}</button></li>)}</ul></div> : null}

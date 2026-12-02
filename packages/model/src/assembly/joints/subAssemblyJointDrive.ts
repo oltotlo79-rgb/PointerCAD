@@ -42,6 +42,8 @@ export type SubAssemblyJointDriveOutcome = {
   /** Collision-free key of the occurrence (the path as JSON), shared by no other placement. */
   readonly occurrenceKey: string;
   readonly childDocument: AssemblyDocument;
+  /** The same local frames used by this drive, for measurement of the published pose. */
+  readonly jointFrames: ReadonlyMap<string, JointFramePair>;
   /** World placements of the child's components for this occurrence only. */
   readonly placements: ReadonlyMap<string, RigidPlacement>;
   readonly driven: Extract<SolveDrivenJointOutcome, { readonly ok: true }>;
@@ -185,5 +187,6 @@ export function* solveSubAssemblyJointDriveSteps(input: SubAssemblyJointDriveInp
     return { ok: false, code: 'solve-failed', index: last,
       ...(internalFailure === undefined ? {} : { internalFailure }) };
   }
-  return { ok: true, path, occurrenceKey: JSON.stringify(path), childDocument: document, placements: driven.placements, driven };
+  return { ok: true, path, occurrenceKey: JSON.stringify(path), childDocument: document,
+    jointFrames: constraints.jointFrames, placements: driven.placements, driven };
 }

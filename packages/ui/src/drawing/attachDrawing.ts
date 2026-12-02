@@ -153,13 +153,18 @@ export function attachDrawing(
     prepared = { partId, shapePartId, entry, document: entry.document, importedShapes, result: output, resolved: part, holes: new Map() };
     return output;
   };
-  const kernel = createDrawingResolveKernel(bridge, prepareDrawingSource);
+  const options = { shouldCancel: () => current === null || obsolete(current) };
+  const kernel = createDrawingResolveKernel({
+    hiddenLineViews: (request) => bridge.hiddenLineViews(request, options),
+    sectionViews: (request) => bridge.sectionViews(request, options),
+  }, prepareDrawingSource);
 
   async function withHoleTables(request: Request, source: DrawingSourceResolution): Promise<DrawingSourceResolution> {
     const part = prepared;
     const tables = request.document.tables.filter((table) => table.kind === 'hole');
     if (tables.length === 0) return source;
     const holeTables = new Map<string, HoleScheduleResult>();
+    const holeTableErrors = new Map<string, string>();
     for (const table of tables) {
       const viewId = table.options.viewId;
       const view = typeof viewId === 'string' ? source.viewFrames?.get(viewId)?.view ?? request.document.views.find((item) => item.id === viewId) : undefined;
@@ -176,12 +181,15 @@ export function attachDrawing(
         { partId: part.partId, shouldCancel: () => obsolete(request) }) : buildSheetFlatHoleSchedule(source.sheetFlat.outline, frame);
       if (obsolete(request)) throw cancelledDrawingRefresh();
       if (!result.ok && result.reason === 'cancelled') throw cancelledDrawingRefresh();
-      if (!result.ok && result.reason === 'kernelFailed') throw new Error(result.message);
-      // cancelled/kernelFailedは上で断り、修正可能な穴の指定不備だけを表示へ渡す。
+      if (!result.ok && result.reason === 'kernelFailed') {
+        holeTableErrors.set(table.id, result.message ?? t('drawing.error.viewFailed'));
+        continue;
+      }
+      // 一つの表の失敗で、同じ文書の別の表や投影の結果を失わない。
       const rows: HoleScheduleResult = result;
       part.holes.set(cacheKey, rows); holeTables.set(table.id, rows);
     }
-    return { ...source, holeTables };
+    return { ...source, holeTables, ...(holeTableErrors.size === 0 ? {} : { holeTableErrors }) };
   }
 
   async function drain(): Promise<void> {
@@ -197,11 +205,11 @@ export function attachDrawing(
               ? { ok: false, message: t('drawing.error.viewFailed') } : drawingRefreshFailure(error),
           });
           const source = prepared?.result ?? preparedAssembly?.output.result ?? null;
-          const output = !obsolete(request) && result.ok && source !== null
+          const output = !obsolete(request) && result.ok && !result.projection.cancelled && source !== null
             ? await withHoleTables(request, { ...source, viewFrames: result.projection.viewFrames }) : null;
-          if (!obsolete(request)) useAppStore.getState().setDrawingResolution(request.document, result, output);
+          if (!obsolete(request)) useAppStore.getState().setDrawingResolution(request.document, result, output, request.documentId);
         } catch (error) {
-          if (!obsolete(request)) useAppStore.getState().setDrawingResolution(request.document, drawingRefreshFailure(error), null);
+          if (!obsolete(request)) useAppStore.getState().setDrawingResolution(request.document, drawingRefreshFailure(error), null, request.documentId);
         }
       }
     } finally {

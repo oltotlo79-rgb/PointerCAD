@@ -10,6 +10,7 @@ import {
 
 import { refreshPartReadiness, startRefreshPartSource } from '../assembly/replaceActions.js';
 import { t } from '../i18n/t.js';
+import { mateDiagnosisText } from '../assembly/mateTargetMessage.js';
 import {
   deleteAssemblyComponents,
   duplicateAssemblyComponent,
@@ -141,7 +142,7 @@ export function assemblyMateRowDetails(rowId: string, view: AssemblyView | null 
   readonly missing: boolean; readonly suspected: boolean; readonly unresolved: boolean; readonly message: string | null;
 } {
   const errors = view?.mateTargetErrors.get(rowId) ?? [];
-  const messages = view?.diagnosis?.messages.filter((message) => message.mateIds.includes(rowId)).map((message) => message.text) ?? [];
+  const messages = view?.diagnosis?.messages.filter((message) => message.mateIds.includes(rowId)).map(mateDiagnosisText) ?? [];
   return { missing: errors.length > 0, suspected: view?.diagnosis?.suspectedConflictMateIds.includes(rowId) ?? false,
     unresolved: view?.diagnosis?.unresolvedMateIds.includes(rowId) ?? false,
     message: errors.length + messages.length === 0 ? null : [...new Set([...errors, ...messages])].join(' ') };

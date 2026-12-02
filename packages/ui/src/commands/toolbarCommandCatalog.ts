@@ -80,7 +80,7 @@ function toolbarDocumentKinds(group: ToolbarCommandGroup, id: string): readonly 
 }
 
 function toolbarHelpTopic(group: ToolbarCommandGroup, id: string): string {
-  if (group === 'assemblyUtility') return id;
+  if (group === 'assemblyUtility') return id === 'interferenceSelection' ? 'interference' : id;
   if (group === 'analysis') return 'strength';
   if (group === 'reference') return id.startsWith('referencePlane') ? 'work-plane-custom' : 'reference-geometry';
   if (group === 'view' && id === 'section') return 'section-view';

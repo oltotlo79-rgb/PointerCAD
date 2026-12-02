@@ -106,5 +106,5 @@ function* resolveConstrainedAssemblySteps(document: AssemblyDocument,
     subAssemblies.set(id, { ...nested, placement: parent, resolved: next.resolved });
   }
   yield* work.boundary();
-  return { ok: true, resolved: { ...resolved, subAssemblies } };
+  return { ok: true, resolved: { ...resolved, subAssemblies, solvedJointFrames: jointFrames } };
 }

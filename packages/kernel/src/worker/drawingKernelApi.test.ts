@@ -143,6 +143,7 @@ describe('KernelApi drawing RPC', () => {
     const api = createKernelApi(loadOcctForNode);
     const result = await api.sectionViews({ bodyIds: ['missing'], view: view('A-A', [0, 0, 1], [1, 0, 0]),
       plane: { origin: [0, 0, 10], axisU: [1, 0, 0], normal: [0, 0, 1] }, keepSide: 'positive' });
+    expect(result.sectionStatus).toBe('failed');
     expect(result.visible).toEqual([]); expect(result.failures.some((failure) => failure.bodyId === 'missing')).toBe(true);
   });
   it('断面の開始前の中止で切り口も返さない', async () => {
@@ -173,8 +174,31 @@ describe('KernelApi drawing RPC', () => {
       const result = await api.sectionViews({ bodyIds: ['miss-box'], view: view('A-A', [0, 0, 1], [1, 0, 0]),
         plane: { origin: [0, 0, 30], axisU: [1, 0, 0], normal: [0, 0, 1] }, keepSide: 'positive' });
       expect(result.visible).toEqual([]);
-      expect(result.failures.some((failure) => failure.message === 'この位置では切り口ができません。切断線を動かしてください。')).toBe(true);
+      expect(result.sectionStatus).toBe('noSection');
+      expect(result.failures).toContainEqual({ viewId: 'A-A', bodyId: 'miss-box', code: 'noSection',
+        message: 'この位置では切り口ができません。切断線を動かしてください。' });
     } finally { await api.releasePart('miss'); }
+  });
+  it('描画面に背を向けた切り口と無交差の個体が混在しても成立する', async () => {
+    const api = createKernelApi(loadOcctForNode);
+    await api.recomputeSolids({ partId: 'mixed-section', generation: 1, steps: [boxStep('mixed-box')] });
+    const request = { bodyIds: ['mixed-box'], view: view('A-A', [0, 0, 1], [1, 0, 0]), keepSide: 'positive' as const,
+      plane: { origin: [0, 0, 10] as const, axisU: [1, 0, 0] as const, normal: [0, 0, 1] as const },
+      instances: [
+        { bodyId: 'mixed-box', occurrenceId: 'cut', placement: { position: [0, 0, 0] as const, rotation: [0, 0, 0, 1] as const } },
+        { bodyId: 'mixed-box', occurrenceId: 'miss',
+        placement: { position: [0, 0, 40] as const, rotation: [0, 0, 0, 1] as const } }] };
+    try {
+      const cut = await api.sectionViews(request);
+      expect(cut).toMatchObject({ sectionStatus: 'cut', cancelled: false, cuttingCurves: [], failures: [{ code: 'noSection' }] });
+      const projectionFailure = await api.sectionViews({ ...request, view: view('A-A', [0, 0, 0], [1, 0, 0]) });
+      expect(projectionFailure).toMatchObject({ sectionStatus: 'cut', cancelled: false, cuttingCurves: [] });
+      expect(projectionFailure.failures.some(failure => failure.code === 'sectionProjection')).toBe(true);
+      let stop = false;
+      const cancelled = await api.sectionViews(request, () => { stop = true; }, () => stop);
+      expect(cancelled.cancelled).toBe(true);
+      expect(cancelled.sectionStatus).toBeUndefined();
+    } finally { await api.releasePart('mixed-section'); }
   });
   it('同じ部品の配置2個を別々の位置・発生元IDで投影する', async () => {
     const api = createKernelApi(loadOcctForNode);

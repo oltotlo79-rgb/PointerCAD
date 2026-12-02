@@ -12,6 +12,7 @@ import { collectDesktopFiles } from './desktopFileInventory.mjs';
 import { desktopJson, sealDesktopBuilderDownloadConfig, verifyDesktopDistribution } from './desktopDistribution.mjs';
 import { keepElectronExecutableNotices, prepareDesktopInstallerResources, writeDesktopUninstallFiles } from './desktopInstallerResources.mjs';
 import { desktopPackagePlan, verifyDesktopPackageArtifacts } from './desktopPackageTargets.mjs';
+import { windowsPortableBuilderHooks } from './windowsPortableBuilder.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), args = argv.slice(2);
 if (args.length !== 1 || !/^[a-z0-9][a-z0-9-]*$/u.test(args[0]) || !['win32', 'linux'].includes(platform)) {
@@ -60,7 +61,7 @@ const requestedConfig = { extends: join(root, 'apps/desktop/electron-builder.yml
 const effectiveConfig = await getConfig(app, null, requestedConfig);
 const config = sealDesktopBuilderDownloadConfig(effectiveConfig, env.ELECTRON_CACHE);
 const artifacts = await build({ projectDir: app, publish: 'never',
-  targets: target.createTarget(plan.map(item => item.target), Arch.x64), config });
+  targets: target.createTarget(plan.map(item => item.target), Arch.x64), config, ...windowsPortableBuilderHooks(platform) });
 const unpacked = join(builderOutput, platform === 'win32' ? 'win-unpacked' : 'linux-unpacked', 'resources/app');
 const verified = verifyDesktopDistribution(await collectDesktopFiles(root, unpacked), manifestBytes);
 const assets = [];

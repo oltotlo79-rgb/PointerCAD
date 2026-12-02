@@ -12,6 +12,7 @@ import {
   type JointCoordinate,
   type JointFramePair,
   type RigidPlacement,
+  type SolveDrivenJointOutcome,
 } from '@pointercad/model';
 
 export interface JointSliderBounds {
@@ -108,6 +109,11 @@ export function currentJointSliderValue(input: {
   readonly frames: JointFramePair | undefined;
   readonly referenceAngle?: number;
 }): number | null {
+  return measureJointSliderValue(input, collectMateVariables(input.document));
+}
+
+function measureJointSliderValue(input: Parameters<typeof currentJointSliderValue>[0],
+  variableSet: ReturnType<typeof collectMateVariables>): number | null {
   if (input.frames === undefined) return null;
   const prepared = prepareJointResiduals({ joints: [input.joint],
     frames: new Map([[input.joint.id, input.frames]]), placements: input.placements });
@@ -115,6 +121,47 @@ export function currentJointSliderValue(input: {
   if (joint === undefined) return null;
   const value = jointValue({ joint, coordinate: input.coordinate,
     referenceAngle: input.coordinate === 'angle' ? input.referenceAngle ?? 0 : undefined,
-    placements: input.placements, variableSet: collectMateVariables(input.document) });
+    placements: input.placements, variableSet });
   return value.ok ? value.value : null;
+}
+
+/** Key within one assembly occurrence. The occurrence itself is identified separately. */
+export function jointValueKey(jointId: string, coordinate: JointCoordinate): string {
+  return jointId + String.fromCharCode(0) + coordinate;
+}
+
+/**
+ * Carry only values measured in the new pose. The preceding accepted pose supplies the branch for passive angles;
+ * the solver's unwrapped actual supplies it for an explicitly driven angle.
+ */
+export function measurePoseJointValues(document: AssemblyDocument, frames: ReadonlyMap<string, JointFramePair> | undefined,
+  placements: ReadonlyMap<string, RigidPlacement>, prior?: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
+  const values = new Map<string, number>();
+  if (frames === undefined) return values;
+  const variableSet = collectMateVariables(document);
+  for (const joint of document.joints) {
+    if (joint.suppressed || !frames.has(joint.id)) continue;
+    for (const coordinate of jointSliderCoordinates(joint)) {
+      const key = jointValueKey(joint.id, coordinate);
+      const previous = prior?.get(key);
+      const trackAngle = coordinate === 'angle' && (joint.minValue !== null || joint.maxValue !== null);
+      if (previous === undefined && !trackAngle) continue;
+      const bounds = trackAngle && previous === undefined ? jointSliderBounds(document, joint, coordinate) : undefined;
+      const referenceAngle = previous ?? (bounds?.ok === true ? jointSliderReference(bounds.bounds) : undefined);
+      const actual = measureJointSliderValue({ document, joint, coordinate, placements, frames: frames.get(joint.id),
+        referenceAngle }, variableSet);
+      if (actual !== null) values.set(key, actual);
+    }
+  }
+  return values;
+}
+
+/** The mechanism solver also owns the winding of gear/cam members that followed this drive. */
+export function measureDrivenPoseJointValues(document: AssemblyDocument, frames: ReadonlyMap<string, JointFramePair> | undefined,
+  driven: Extract<SolveDrivenJointOutcome, { readonly ok: true }>, prior: ReadonlyMap<string, number> | undefined,
+  jointId: string, coordinate: JointCoordinate): ReadonlyMap<string, number> {
+  const references = new Map(prior);
+  for (const [id, angle] of driven.mechanismAngles ?? []) references.set(jointValueKey(id, 'angle'), angle);
+  references.set(jointValueKey(jointId, coordinate), driven.actual);
+  return measurePoseJointValues(document, frames, driven.placements, references);
 }

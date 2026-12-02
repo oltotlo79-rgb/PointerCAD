@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compileVerifiedOcctResponse } from './compiledOcctModule.js';
 import { fetchVerifiedOcctForBroker, loadLegacyOcct, loadManifestOcct, loadOcctForBrowser, type OcctModuleOptions } from './loadOcct.browser.js';
 import type { OcctAssetManifest } from './occtAssetManifest.js';
+import { takeWebOcctCacheWrite } from './webOcctCache.js';
 import { desktopOcctTransportOrigin, desktopOcctTransportUrl } from './desktopOcctTransportContract.js';
 
 // Native WASM: answer() = 42.
@@ -281,6 +282,103 @@ describe('browser OCCT loader paths', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fills one online slot after compile and re-verifies it on use, falling back for corruption and edition changes', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubGlobal('location', new URL('https://pointercad.example/'));
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { onLine: true, locks: {
+      request: (_name: string, _options: object, run: (lock: object) => Promise<void>) => run({}),
+    } });
+    let bytes = Uint8Array.from(wasm), stored: Response | undefined;
+    const put = vi.fn((_key: string, response: Response) => { stored = response; return Promise.resolve(); });
+    const match = vi.fn<(key: string, options: CacheQueryOptions) => Promise<Response | undefined>>(
+      () => Promise.resolve(stored?.clone()));
+    vi.stubGlobal('caches', { match, open: () => Promise.resolve({ put }) });
+    const fetchMock = vi.fn((input: URL | string) => {
+      const manifest = streamingManifest(bytes);
+      if (String(input) !== manifestUrl) {
+        expect(String(input)).toBe(new URL(manifest.stream?.file ?? '', manifestUrl).href);
+        return Promise.resolve(asset(bytes, { 'Content-Type': 'application/wasm', 'Content-Encoding': 'gzip' }, 200, String(input)));
+      }
+      const response = new Response(JSON.stringify(manifest), { headers: { 'Content-Type': 'application/json' } });
+      Object.defineProperty(response, 'url', { value: manifestUrl });
+      return Promise.resolve(response);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    async function acquire(): Promise<NonNullable<Awaited<ReturnType<typeof fetchVerifiedOcctForBroker>>>> {
+      const verified = await fetchVerifiedOcctForBroker(undefined, '');
+      if (verified === undefined) throw new Error('expected the broker loader to verify OCCT');
+      return verified;
+    }
+    const lifetime = new AbortController();
+    const first = await acquire(), simultaneous = await acquire();
+    expect(put).not.toHaveBeenCalled();
+    expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(first)))).toBe(42);
+    await takeWebOcctCacheWrite(first, lifetime.signal)?.();
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(put.mock.calls[0]?.[0]).toBe('https://pointercad.example/occt/decoded-cache-v1/engine.wasm');
+    expect(match.mock.calls[0]?.[1]).toEqual({ cacheName: 'pointercad-web-occt-decoded-v1' });
+
+    // The second tab saw the same empty slot but must not write after the first tab publishes.
+    await compileVerifiedOcctResponse(simultaneous);
+    await takeWebOcctCacheWrite(simultaneous, lifetime.signal)?.();
+    expect(put).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    const hit = await acquire();
+    expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(hit)))).toBe(42);
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([manifestUrl]);
+
+    const headers = stored?.headers;
+    if (headers === undefined) throw new Error('decoded cache fill missing');
+    const altered = wasm.slice(); altered[altered.length - 2] = 43;
+    stored = new Response(altered, { headers });
+    fetchMock.mockClear();
+    const recovered = await acquire();
+    expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(recovered)))).toBe(42);
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([manifestUrl, streamUrl]);
+    put.mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'));
+    await takeWebOcctCacheWrite(recovered, lifetime.signal)?.();
+    expect(put).toHaveBeenCalledTimes(2);
+
+    bytes = altered;
+    const next = await acquire();
+    expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(next)))).toBe(43);
+    await takeWebOcctCacheWrite(next, lifetime.signal)?.();
+    expect(put.mock.calls.map(([key]) => key)).toEqual(Array<string>(3)
+      .fill('https://pointercad.example/occt/decoded-cache-v1/engine.wasm'));
+  });
+
+  it('consumes a controlled decoded response only after the normal manifest and complete byte checks', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubGlobal('location', new URL('https://pointercad.example/'));
+    vi.stubGlobal('navigator', { onLine: false, serviceWorker: { controller: {} } });
+    const match = vi.fn();
+    vi.stubGlobal('caches', { match });
+    let body = Uint8Array.from(wasm);
+    const fetchMock = vi.fn((input: string | URL, options: RequestInit) => {
+      if (String(input) === streamUrl) {
+        expect(new Headers(options.headers).get('X-PointerCAD-OCCT-Decoded')).toBe('1');
+        return Promise.resolve(asset(body, {
+          'Content-Type': 'application/wasm', 'Content-Length': String(body.byteLength), 'X-PointerCAD-OCCT-Decoded': '1',
+        }, 200, streamUrl));
+      }
+      const response = new Response(JSON.stringify(streamingManifest()), { headers: { 'Content-Type': 'application/json' } });
+      Object.defineProperty(response, 'url', { value: manifestUrl });
+      return Promise.resolve(response);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const verified = await fetchVerifiedOcctForBroker(undefined, '');
+    if (verified === undefined) throw new Error('controlled edition skipped the OCCT verifier');
+    const compile = vi.spyOn(WebAssembly, 'compile');
+    expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(verified)))).toBe(42);
+    body = wasm.slice(); body[body.length - 2] = 43;
+    await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow('SHA-256');
+    expect(compile).toHaveBeenCalledTimes(1);
+    expect(match).not.toHaveBeenCalled();
   });
 
   it('verifies decoded HTTP bytes before native streaming compile and glue instantiation', async () => {

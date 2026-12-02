@@ -5,6 +5,7 @@ import { createUndoStack, drawingSourceInputOf, emptyDrawingSourceLibrary, pushU
 import type { StateCreator } from 'zustand';
 
 import { failureMessage } from '../i18n/failureMessage.js';
+import { drawingScaleExceedsFrame } from '../drawing/drawingScaleOverflow.js';
 import type { AppState } from './appState.js';
 import { emptySheetMetalTool } from './sheetMetalSlice.js';
 import { documentSessionId, type PreparedDocumentSession } from './documentIdentity.js';
@@ -76,8 +77,10 @@ export interface DrawingSlice {
   readonly drawingSourceResolution: DrawingSourceResolution | null;
   readonly drawingBusy: boolean;
   readonly drawingMessage: string | null;
+  readonly drawingScaleEdit: 'sheet' | { readonly viewId: string } | null;
+  readonly drawingScaleOverflow: boolean;
   readonly openDrawing: (document: DrawingDocument, options?: OpenDrawingOptions) => void;
-  readonly applyDrawing: (document: DrawingDocument, sources?: DrawingSourceLibrary) => void;
+  readonly applyDrawing: (document: DrawingDocument, sources?: DrawingSourceLibrary, scaleEdit?: DrawingSlice['drawingScaleEdit']) => void;
   readonly undoDrawing: () => void;
   readonly redoDrawing: () => void;
   readonly setDrawingTool: (tool: DrawingTool, requested?: SuggestedDimensionKind | null) => void;
@@ -86,7 +89,7 @@ export interface DrawingSlice {
   readonly setDrawingTargets: (targets: readonly DimensionTarget[]) => void;
   readonly selectDrawingIds: (ids: readonly string[]) => void;
   readonly setDrawingMessage: (message: string | null) => void;
-  readonly setDrawingResolution: (document: DrawingDocument, result: DrawingRefreshResult, source: DrawingSourceResolution | null) => void;
+  readonly setDrawingResolution: (document: DrawingDocument, result: DrawingRefreshResult, source: DrawingSourceResolution | null, documentId?: string) => void;
   readonly setDrawingFileState: (name: string | null, saved: DrawingDocument | null, sources?: DrawingSourceLibrary) => void;
   readonly closeDrawing: () => void;
 }
@@ -95,14 +98,15 @@ export type DrawingInitialState = Pick<
   DrawingSlice,
   'drawing' | 'savedDrawing' | 'savedDrawingSources' | 'drawingFileName' | 'drawingInitialName' | 'drawingSources' | 'drawingImportedShapes'
   | 'drawingUndoStack' | 'drawingTool' | 'drawingEditor' | 'drawingRequestedDimension' | 'drawingTargets' | 'drawingSelectedIds'
-  | 'drawingResolution' | 'drawingSourceResolution' | 'drawingBusy' | 'drawingMessage'
+  | 'drawingResolution' | 'drawingSourceResolution' | 'drawingBusy' | 'drawingMessage' | 'drawingScaleEdit' | 'drawingScaleOverflow'
 >;
 
 export function createDrawingInitialState(): DrawingInitialState {
   return { drawing: null, savedDrawing: null, savedDrawingSources: null, drawingFileName: null, drawingInitialName: null,
     drawingSources: emptyDrawingSourceLibrary(), drawingImportedShapes: new Map(), drawingUndoStack: null,
     drawingTool: 'select', drawingEditor: null, drawingRequestedDimension: null, drawingTargets: [], drawingSelectedIds: [],
-    drawingResolution: null, drawingSourceResolution: null, drawingBusy: false, drawingMessage: null };
+    drawingResolution: null, drawingSourceResolution: null, drawingBusy: false, drawingMessage: null,
+    drawingScaleEdit: null, drawingScaleOverflow: false };
 }
 
 export const createDrawingSlice: StateCreator<AppState, [], [], Omit<DrawingSlice, keyof DrawingInitialState>> = (set, get) => ({
@@ -138,7 +142,7 @@ export const createDrawingSlice: StateCreator<AppState, [], [], Omit<DrawingSlic
       fileMessage: null,
     }));
   },
-  applyDrawing: (drawing, sources) => {
+  applyDrawing: (drawing, sources, drawingScaleEdit = null) => {
     const current = get();
     if (current.drawing === null || current.drawingUndoStack === null
       || (current.drawing === drawing && (sources === undefined || sources === current.drawingSources))) return;
@@ -146,7 +150,7 @@ export const createDrawingSlice: StateCreator<AppState, [], [], Omit<DrawingSlic
     const drawingImportedShapes = drawingShapesForSnapshot(current.drawingUndoStack.present, drawing, drawingSources);
     const stack = pushUndo(current.drawingUndoStack, { document: drawing, sources: drawingSources, importedShapes: drawingImportedShapes });
     set((state) => ({ drawing, drawingSources, drawingImportedShapes, drawingUndoStack: stack, canUndo: stack.past.length > 0, canRedo: false,
-      documentVersion: state.documentVersion + 1, fileMessage: null, drawingMessage: null }));
+      documentVersion: state.documentVersion + 1, fileMessage: null, drawingMessage: null, drawingScaleEdit, drawingScaleOverflow: false }));
   },
   undoDrawing: () => {
     const current = get();
@@ -156,7 +160,8 @@ export const createDrawingSlice: StateCreator<AppState, [], [], Omit<DrawingSlic
     set((state) => ({ drawing: stack.present.document, drawingSources: stack.present.sources,
       drawingImportedShapes: stack.present.importedShapes, drawingUndoStack: stack,
       canUndo: stack.past.length > 0, canRedo: stack.future.length > 0, documentVersion: state.documentVersion + 1,
-      drawingSelectedIds: [], drawingTargets: [], drawingTool: 'select', drawingEditor: null, drawingRequestedDimension: null, drawingMessage: null }));
+      drawingSelectedIds: [], drawingTargets: [], drawingTool: 'select', drawingEditor: null, drawingRequestedDimension: null, drawingMessage: null,
+      drawingScaleEdit: null, drawingScaleOverflow: false }));
   },
   redoDrawing: () => {
     const current = get();
@@ -166,7 +171,8 @@ export const createDrawingSlice: StateCreator<AppState, [], [], Omit<DrawingSlic
     set((state) => ({ drawing: stack.present.document, drawingSources: stack.present.sources,
       drawingImportedShapes: stack.present.importedShapes, drawingUndoStack: stack,
       canUndo: stack.past.length > 0, canRedo: stack.future.length > 0, documentVersion: state.documentVersion + 1,
-      drawingSelectedIds: [], drawingTargets: [], drawingTool: 'select', drawingEditor: null, drawingRequestedDimension: null, drawingMessage: null }));
+      drawingSelectedIds: [], drawingTargets: [], drawingTool: 'select', drawingEditor: null, drawingRequestedDimension: null, drawingMessage: null,
+      drawingScaleEdit: null, drawingScaleOverflow: false }));
   },
   setDrawingTool: (drawingTool, drawingRequestedDimension = null) => set({ drawingTool, drawingRequestedDimension,
     drawingEditor: null, drawingTargets: [], drawingSelectedIds: [], drawingMessage: null }),
@@ -187,12 +193,14 @@ export const createDrawingSlice: StateCreator<AppState, [], [], Omit<DrawingSlic
   selectDrawingIds: (drawingSelectedIds) => set((state) => ({ drawingSelectedIds, drawingEditor: null, drawingTargets: [], drawingMessage: null,
     ...(state.drawingTool === 'dimensionSeries' ? { drawingTool: 'select' as const } : {}) })),
   setDrawingMessage: (drawingMessage) => set(drawingMessage === null ? { drawingMessage } : { drawingMessage, fileMessage: null }),
-  setDrawingResolution: (drawing, drawingResolution, drawingSourceResolution) => {
-    if (get().drawing !== drawing) return;
+  setDrawingResolution: (drawing, drawingResolution, drawingSourceResolution, documentId = get().activeDocumentId) => {
+    const state = get();
+    if (state.drawing !== drawing || state.activeDocumentId !== documentId) return;
     const drawingMessage = drawingResolution.ok ? null
       : drawingResolution.text === undefined ? drawingResolution.message : failureMessage(drawingResolution.text);
-    set({ drawingResolution, drawingSourceResolution, drawingBusy: false,
-      drawingMessage });
+    const drawingScaleOverflow = state.drawingScaleEdit !== null && drawingResolution.ok && !drawingResolution.projection.cancelled
+      && drawingScaleExceedsFrame(drawing, drawingResolution.projection, state.drawingScaleEdit);
+    set({ drawingResolution, drawingSourceResolution, drawingBusy: false, drawingScaleEdit: null, drawingScaleOverflow, drawingMessage });
   },
   setDrawingFileState: (drawingFileName, savedDrawing, sources) => set({ drawingFileName, savedDrawing,
     savedDrawingSources: savedDrawing === null ? null : sources ?? get().drawingSources }),

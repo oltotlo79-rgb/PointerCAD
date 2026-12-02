@@ -300,6 +300,7 @@ export interface HiddenLineViewResult {
 export interface DrawingKernelFailure {
   readonly viewId: string | null;
   readonly bodyId: string | null;
+  readonly code?: 'noSection' | 'sectionProjection';
   readonly message: string;
 }
 
@@ -330,7 +331,7 @@ export interface SectionRequest {
   readonly boundary?: readonly Vec2Tuple[];
 }
 
-export interface SectionResult {
+export type SectionResult = {
   readonly viewId: string;
   readonly visible: readonly HiddenLineCurve[];
   readonly hidden: readonly HiddenLineCurve[];
@@ -339,8 +340,11 @@ export interface SectionResult {
   readonly cuttingAreas?: readonly { readonly bodyId: string; readonly occurrenceId: string | null;
     readonly point: Vec3Tuple; readonly normal: Vec3Tuple; readonly curves: readonly PlaneCurve[] }[];
   readonly failures: readonly DrawingKernelFailure[];
-  readonly cancelled: boolean;
-}
+} & (
+  | { readonly cancelled: true; readonly sectionStatus?: never }
+  // 成立は描画面を絞る前の切断結果で決める。
+  | { readonly cancelled: false; readonly sectionStatus: 'cut' | 'noSection' | 'failed' }
+);
 
 /** 投影 1 件の依頼。`id` は結果の対応づけに使う(オフセットと同じ約束)。 */
 export interface SketchProjectionItem {

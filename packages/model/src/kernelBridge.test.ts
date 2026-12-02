@@ -1874,6 +1874,26 @@ describe('P7-25 干渉の実カーネルと輸送', () => {
     expect(await context.direct.checkInterference({ ...context.input, components: [component('a'), component('a')] })).toMatchObject({ kind: 'failed', failure: { code: 'invalidRequest' } });
     check(await context.direct.checkInterference(context.input, { pairs: [['b', 'a'], ['a', 'b']] }));
   });
+  it('指定した入れ子配置の組だけを実workerで測り、同じ原本と未解決を分ける', async () => {
+    const context = await fixture();
+    const bridge = connected(context.api);
+    const checkRequest = vi.spyOn(context.api, 'checkInterference');
+    const a = 'holder-a/leaf', b = 'holder-b/leaf', unresolved = 'holder-b/unresolved';
+    for (const [index, id] of [a, b].entries()) {
+      context.partKeys.set(id, 'part-a');
+      context.placements.set(id, { ...IDENTITY_PLACEMENT, position: [15 * index, 0, 0] });
+    }
+    const input = { ...context.input, components: [component(a), component(b), component(unresolved)] };
+    const overlap = await bridge.checkInterference(input, { pairs: [[b, a]] });
+    check(overlap);
+    expect(checkRequest.mock.calls[0]?.[0].pairs).toEqual([[b, a]]);
+    expect(overlap.totalPairCount).toBe(1);
+    expect(overlap.pairs[0]).toMatchObject({ aComponentId: a, bComponentId: b });
+    expect(overlap.pairs[0]?.volume).toBeCloseTo(2000, 6);
+    const failed = await bridge.checkInterference(input, { pairs: [[unresolved, a]] });
+    expect(failed).toMatchObject({ kind: 'checked', totalPairCount: 1, checkedPairCount: 0, pendingPairCount: 0,
+      pairs: [], failures: [{ pair: [a, unresolved], stage: 'input', code: 'unresolvedPart' }] });
+  });
   it('B07 await中のcaller Map変更でもsnapshotとrequestIdを保持する', async () => {
     const context = await fixture();
     const pending = context.direct.checkInterference(context.input);

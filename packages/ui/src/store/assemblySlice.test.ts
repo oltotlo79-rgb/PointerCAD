@@ -7,7 +7,9 @@ import {
   createAssemblyDocument,
   createComponentFor,
   createEmptyPartDocument,
+  EMPTY_PART_LIBRARY,
   resolveAssembly,
+  type AssemblyInterferenceInput,
   type AssemblyInterferenceResult,
   type JointFrame,
   type AssemblyDocument,
@@ -33,6 +35,7 @@ import {
   tick,
 } from './testing/createTestStore.js';
 import { createMateDraft } from '../assembly/mateCommands.js';
+import { executeCommand } from '../commands/commandRegistry.js';
 import type { AssemblyInterferenceRunner } from '../assembly/interferenceActions.js';
 import { t } from '../i18n/t.js';
 import {
@@ -465,6 +468,69 @@ describe('P7-26 表示専用の干渉解析状態', () => {
     useAppStore.getState().setAssemblyInterferenceRunner(runner);
     return pending;
   }
+
+  it('checks the individual occurrences of a single nested assembly in both scopes', async () => {
+    const part = createEmptyPartDocument();
+    let child = createAssemblyDocument('子組');
+    for (let index = 0; index < 2; index++) {
+      const leaf = createComponentFor(child, { kind: 'part', partRef: 'shared' }, { partName: '共通部品' });
+      child = addComponent(child, leaf);
+    }
+    let document = createAssemblyDocument('親組');
+    const root = createComponentFor(document, { kind: 'subAssembly', assemblyRef: 'child' });
+    document = addComponent(document, root);
+    const subAssemblies = new Map([['child', child]]);
+    const library = { ...EMPTY_PART_LIBRARY, parts: new Map([['shared', part]]), assemblies: subAssemblies };
+    const resolved = resolveAssembly(document, { library, subAssemblies });
+    useAppStore.getState().openAssembly(document, library);
+    useAppStore.setState({ isComputing: false, assemblyView: { sourceDocument: document, resolved,
+      bodies: new Map(), appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
+    const [a, b] = child.components.map((leaf) => `${root.id}/${leaf.id}`);
+    const calls: AssemblyInterferenceInput[] = [];
+    const run = vi.fn<AssemblyInterferenceRunner['check']>((input) => {
+      calls.push(input);
+      return Promise.resolve(checked(input.requestId, a, b));
+    });
+    useAppStore.getState().setAssemblyInterferenceRunner({ check: run, measureGap: () => Promise.resolve(null) });
+    expect(executeCommand('toolbar.assemblyUtility.interference').status).toBe('executed');
+    await tick();
+    useAppStore.getState().setSelection([a, b]);
+    expect(executeCommand('toolbar.assemblyUtility.interferenceSelection').status).toBe('executed');
+    await tick();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[0]?.[1]?.pairs).toBeUndefined();
+    expect(run.mock.calls[1]?.[1]?.pairs).toEqual([[a, b]]);
+    for (const input of calls) {
+      expect(input.components.map((component) => component.id)).toEqual([a, b]);
+      expect(input.resolved.partKeys.get(a)).toBe('shared');
+      expect(input.resolved.partKeys.get(b)).toBe('shared');
+      expect(input.placements.get(a)).toBeDefined();
+      expect(input.placements.get(b)).toBeDefined();
+    }
+    expect(useAppStore.getState().assemblyInterferenceSelectedKey).toBe(`interference:${a}:${b}`);
+  });
+
+  it.each(['Undo', 'open'] as const)('drops a selected-pair request on %s, including a late result', async (action) => {
+    const fixture = publishAssembly();
+    const document = { ...fixture.document, name: '編集後' };
+    useAppStore.getState().applyAssembly(document);
+    useAppStore.setState({ isComputing: false, assemblyView: { ...fixture.view, sourceDocument: document } });
+    const pending = deferredChecks();
+    useAppStore.getState().setSelection([fixture.a, fixture.b]);
+    expect(executeCommand('toolbar.assemblyUtility.interferenceSelection').status).toBe('executed');
+    const request = pending[0];
+    if (request === undefined) throw new Error('fixture');
+    if (action === 'Undo') useAppStore.getState().undoAssembly();
+    else useAppStore.getState().openAssembly(createAssemblyDocument('別の文書'));
+    expect(request.options?.shouldCancel?.()).toBe(true);
+    request.resolve(checked(request.requestId, fixture.a, fixture.b));
+    await tick();
+    const state = useAppStore.getState();
+    expect(state.assemblyInterferenceOpen).toBe(false);
+    expect(state.assemblyInterferenceTarget).toBeNull();
+    expect(state.assemblyInterferenceResult).toBeNull();
+    expect(state.assemblyInterferenceSelectedKey).toBeNull();
+  });
 
   it('accepts a refreshed view wrapper with the same computation inputs', async () => {
     const fixture = publishAssembly();

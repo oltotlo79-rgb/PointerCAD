@@ -40,8 +40,6 @@ export function holeTable(input: HoleTableInput): HoleTableGeometry | null {
   ] as const;
   const rows = input.rows.map((row) => [row.symbol, input.formatLength(row.x), input.formatLength(row.y),
     `φ${input.formatLength(row.diameter)}`, row.depth === null ? input.throughText : input.formatLength(row.depth)]);
-  const geometry = tableLayout({ ...input, columns, rows });
-  if (geometry === null) return null;
   const byId = new Map(input.rows.map((row) => [row.id, row]));
   const callouts: { rowId: string; geometry: NoteGeometry }[] = [];
   for (const callout of input.callouts ?? []) {
@@ -52,5 +50,6 @@ export function holeTable(input: HoleTableInput): HoleTableGeometry | null {
     if (placed === null) return null;
     callouts.push({ rowId: row.id, geometry: placed });
   }
-  return { ...geometry, rowIds: input.rows.map((row) => row.id), callouts };
+  const geometry = tableLayout({ ...input, columns, rows });
+  return geometry === null ? null : { ...geometry, rowIds: input.rows.map((row) => row.id), callouts };
 }

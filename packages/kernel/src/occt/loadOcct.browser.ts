@@ -14,6 +14,7 @@ import {
   OcctStreamingUnavailableError,
   verifyOcctStreamingResponse,
   verifyOcctDirectResponse,
+  verifyOcctDecodedResponse,
   type OcctInstantiationHook,
   type VerifiedOcctResponse,
 } from './compiledOcctModule.js';
@@ -23,8 +24,12 @@ import {
   desktopIdentity,
   diagnosticObserver,
   isDesktopOcctBridge,
+  type OcctDiagnosticObserver,
   type StartedDesktopOcctPreparation,
 } from './desktopOcctPreparation.js';
+import { lookupWebOcctCache } from './webOcctCache.js';
+
+const DECODED_OCCT_HEADER = 'X-PointerCAD-OCCT-Decoded';
 
 /**
  * Emscripten が出力したグルーコードのファクトリ。
@@ -238,13 +243,14 @@ export async function fetchVerifiedOcctForBroker(
   if (directWasmUrl !== '') return undefined;
   const fetched = await fetchAssetManifest(true, signal);
   if (fetched?.manifest.stream === undefined) return undefined;
-  return fetchVerifiedStreamingOcct(fetched, signal);
+  return fetchVerifiedStreamingOcct(fetched, signal, observe, true);
 }
 
 async function fetchVerifiedStreamingOcct(
   fetched: FetchedOcctAssetManifest,
   signal?: AbortSignal,
-  observe: (phase: string) => void = diagnosticObserver('parent-fetch'),
+  observe: OcctDiagnosticObserver = diagnosticObserver('parent-fetch'),
+  parentWebRequest = false,
 ): Promise<VerifiedOcctResponse | undefined> {
   // Both callers have already validated and normalized this manifest.
   const stream = fetched.manifest.stream;
@@ -260,19 +266,26 @@ async function fetchVerifiedStreamingOcct(
       !url.pathname.endsWith(`/occt/${stream.file}`)) {
     throw new Error('OCCT streaming 資産の URL が不正です。');
   }
+  const expected = { url: url.href, sha256: stream.decodedSha256, byteLength: stream.decodedByteLength };
+  const controlled = parentWebRequest && typeof navigator !== 'undefined'
+    && navigator.serviceWorker?.controller != null;
   observe('fetch-start');
-  const response = await fetch(url, { signal, mode: 'same-origin', redirect: 'error' });
+  const cache = parentWebRequest && !controlled ? await lookupWebOcctCache(fetched.url, stream, expected, observe, signal) : undefined;
+  if (cache?.verified !== undefined) return cache.verified;
+  signal?.throwIfAborted();
+  const response = await fetch(url, { signal, mode: 'same-origin', redirect: 'error',
+    ...(controlled ? { headers: { [DECODED_OCCT_HEADER]: '1' } } : {}),
+  });
   observe('response-headers');
   if (!response.ok) {
     throw new Error(`OCCT streaming 資産を取得できませんでした(HTTP ${response.status})。`);
   }
+  if (controlled && response.headers.get(DECODED_OCCT_HEADER) === '1') {
+    return verifyOcctDecodedResponse(response, expected, 'offline', signal, observe);
+  }
   let verified: VerifiedOcctResponse;
   try {
-    verified = await verifyOcctStreamingResponse(response, {
-      url: url.href,
-      sha256: stream.decodedSha256,
-      byteLength: stream.decodedByteLength,
-    }, signal, observe);
+    verified = await verifyOcctStreamingResponse(response, expected, signal, observe);
   } catch (error) {
     if (!(error instanceof OcctStreamingUnavailableError)) throw error;
     await response.body?.cancel();
@@ -282,6 +295,7 @@ async function fetchVerifiedStreamingOcct(
   if (contentLength !== null && contentLength !== String(stream.transportByteLength)) {
     throw new Error('OCCT streaming 資産の圧縮輸送長が一致しません。');
   }
+  cache?.remember(verified);
   return verified;
 }
 
@@ -359,6 +373,7 @@ async function importOcctGlue(): Promise<unknown> {
  */
 export function loadOcctForBrowser(
   moduleOffer?: () => Promise<WebAssembly.Module | undefined>,
+  onBrokerReady?: () => void,
 ): Promise<OpenCascadeInstance> {
   if (cached !== undefined) return cached;
   const pending = (async (): Promise<OpenCascadeInstance> => {
@@ -384,6 +399,7 @@ export function loadOcctForBrowser(
         offered, (options) => new glueModule.default(options), stage,
       );
       stage('ready');
+      onBrokerReady?.();
       return instance;
     }
     if (location.protocol === 'app:') {

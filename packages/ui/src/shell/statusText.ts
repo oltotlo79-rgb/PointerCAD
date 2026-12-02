@@ -26,6 +26,7 @@ import type { MemberDivision } from '../assembly/frameStroke.js';
 import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
 
 import { messageText } from '../i18n/failureMessage.js';
+import { mateDiagnosisText } from '../assembly/mateTargetMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { picksSolidVertices } from '../sketch/freeSketch.js';
 import { STEP_TITLE_KEYS, type NumericInputStep, type NumericInputToolId } from '../sketch/numericInput.js';
@@ -478,6 +479,7 @@ export const ASSEMBLY_TOOL_GUIDE_KEYS = {
   cylindrical: 'assembly.status.pickJointTarget',
   ball: 'assembly.status.pickJointTarget',
   interference: 'assembly.status.interference',
+  interferenceSelection: 'assembly.interference.selectionTooltip',
   explode: 'assembly.status.explode',
   bom: 'assembly.status.bom',
 } as const satisfies Readonly<Record<string, MessageKey>>;
@@ -511,6 +513,7 @@ export const ASSEMBLY_TOOL_GUIDE_IDS = [
   'cylindrical',
   'ball',
   'interference',
+  'interferenceSelection',
   'explode',
   'bom',
 ] as const satisfies readonly AssemblyToolGuideId[];
@@ -541,7 +544,7 @@ export function assemblyMateStatus(
   const summary = diagnosis.remainingDegreesOfFreedom === null ? t('assembly.mate.dofUnknown')
     : diagnosis.remainingDegreesOfFreedom === 0 ? stopped ? t('assembly.mate.incomplete') : t('assembly.mate.fullyConstrained')
       : t('assembly.mate.remainingDof').replace('{count}', String(diagnosis.remainingDegreesOfFreedom));
-  return { text: [...reasons.map((message) => message.text), ...notices.map((message) => message.text), summary].join(' '),
+  return { text: [...reasons.map(mateDiagnosisText), ...notices.map(mateDiagnosisText), summary].join(' '),
     failed: stopped || reasons.length > 0 };
 }
 

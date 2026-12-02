@@ -6,6 +6,8 @@ import { appendMateTarget, assemblyTargetId, availableMateKinds, commitJoint, co
   editMateDraft, refreshMateDraft, removeMate, resolveCurrentMateTarget, toggleMateFlipped,
   type AssemblyMateDraft, type JointCommandOutcome, type MateCommandOutcome } from './mateCommands.js';
 
+import { mateTargetMessage } from './mateTargetMessage.js';
+
 type MateState = ReturnType<typeof useAppStore.getState>;
 
 export function mateDraftCheck(state: MateState): MateCommandOutcome | null {
@@ -17,7 +19,7 @@ export function mateDraftCheck(state: MateState): MateCommandOutcome | null {
   }
   for (const target of draft.targets) {
     const resolved = resolveCurrentMateTarget(assembly, view, target);
-    if (!resolved.ok) return { ok: false, reason: 'stale', message: resolved.message };
+    if (!resolved.ok) return { ok: false, reason: 'stale', message: mateTargetMessage(resolved) };
   }
   return commitMate(assembly, refreshMateDraft(assembly, view, draft));
 }
@@ -88,7 +90,7 @@ export function addMateTarget(target: MateTarget): boolean {
   if (draft !== null && draft.documentId !== state.activeDocumentId) return false;
   const resolved = resolveCurrentMateTarget(state.assembly, state.assemblyView, target);
   if (!resolved.ok) {
-    if (draft !== null) useAppStore.setState({ assemblyMateDraft: { ...draft, issue: resolved.message } });
+    if (draft !== null) useAppStore.setState({ assemblyMateDraft: { ...draft, issue: mateTargetMessage(resolved) } });
     return false;
   }
   draft ??= { ...createMateDraft(state.activeDocumentId, 'coincident'), mode: 'selection' };
@@ -140,7 +142,7 @@ export function jointDraftCheck(state: MateState, kind: JointKind): JointCommand
     || state.assemblyPlacement !== null || state.isComputing) return null;
   const resolved = draft.targets.map((target) => resolveCurrentMateTarget(assembly, view, target));
   const stale = resolved.find((result) => !result.ok);
-  if (stale !== undefined && !stale.ok) return { ok: false, reason: 'stale', message: stale.message };
+  if (stale !== undefined && !stale.ok) return { ok: false, reason: 'stale', message: mateTargetMessage(stale) };
   if (kind !== 'ball' && !resolved.every((result) => result.ok && 'direction' in result.target)) {
     return { ok: false, reason: 'kind' };
   }

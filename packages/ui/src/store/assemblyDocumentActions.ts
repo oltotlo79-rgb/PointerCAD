@@ -18,7 +18,7 @@ type AssemblyDocumentActions = Pick<AssemblySlice,
   | 'closeAssembly' | 'undoAssembly' | 'redoAssembly'> & AssemblyPartEditActions;
 
 type InterferenceTransientState = Pick<AssemblyOwnedInitialState,
-  'assemblyInterferenceOpen' | 'assemblyInterferenceResult' | 'assemblyInterferenceSelectedKey'
+  'assemblyInterferenceOpen' | 'assemblyInterferenceTarget' | 'assemblyInterferenceResult' | 'assemblyInterferenceSelectedKey'
   | 'assemblyInterferenceProgress' | 'assemblyInterferenceRequestId' | 'assemblyGapRequestId'
   | 'isCheckingAssemblyInterference' | 'assemblyInterferenceError'>;
 
@@ -42,6 +42,7 @@ function withSyncedAccessories(document: AssemblyDocument, previous: AssemblyDoc
 export function emptyInterferenceState(): InterferenceTransientState {
   return {
     assemblyInterferenceOpen: false,
+    assemblyInterferenceTarget: null,
     assemblyInterferenceResult: null,
     assemblyInterferenceSelectedKey: null,
     assemblyInterferenceProgress: null,
@@ -70,7 +71,7 @@ export function createAssemblyDocumentActions(
       assemblyMateDraft: null,
       assemblyDrag: null, assemblyDragOverlay: null, assemblyDragNotice: null,
       assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: null,
-      assemblyMotionSourceDocument: null, assemblyMotionJointValues: new Map(), assemblyMotionNotice: null,
+      assemblyMotionSourceDocument: null, assemblyPresentationPose: null, assemblyMotionJointValues: new Map(), assemblyMotionNotice: null,
       assemblyExplodeDraft: null, assemblyExplodeError: null,
       standardPartPickerOpen: false, frameEdgePick: null, assemblyFrameSlotDraft: null, assemblyFrameSlotPreview: null,
       assemblyReplacementPreview: null, assemblyReplacementBusy: false, assemblyReplacementRequestId: null,
@@ -137,7 +138,7 @@ export function createAssemblyDocumentActions(
           assemblyDragOverlay: keepOverlay ? overlay : null,
           assemblyDragNotice: keepOverlay ? current.assemblyDragNotice : null,
           assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: null,
-          assemblyMotionSourceDocument: null, assemblyMotionJointValues: new Map(), assemblyMotionNotice: null,
+          assemblyMotionSourceDocument: null, assemblyPresentationPose: null, assemblyMotionJointValues: new Map(), assemblyMotionNotice: null,
           assemblyExplodeDraft: null, assemblyExplodeError: null,
           standardPartPickerOpen: false, frameEdgePick: null, assemblyFrameSlotDraft: null, assemblyFrameSlotPreview: null,
           assemblyReplacementPreview: null, assemblyReplacementBusy: false, assemblyReplacementRequestId: null,

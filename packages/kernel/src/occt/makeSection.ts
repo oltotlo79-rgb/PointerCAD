@@ -87,6 +87,23 @@ export function makeSection(oc: OpenCascadeInstance, spec: PlaneSectionSpec): Pl
   if (tolerance !== undefined && (!Number.isFinite(tolerance) || tolerance < 1e-7)) throw projectionInputError('sectionPrecision', '断面の出力精度は1e-7mm以上の有限値を指定してください。');
   // 断面曲線自体のOCCT近似にも誤差があるため、弦近似へ全予算を使わない。
   const options = tolerance === undefined ? spec.tessellation : { ...spec.tessellation, linearDeflection: tolerance / 2 };
+  return withSectionEdges(oc, spec, (edges, basis, allocations) => {
+    const curves: PlaneCurve[] = [];
+    for (const edge of edges) {
+      const curve = projectEdgeToPlane(oc, edge, basis, options, allocations, tolerance !== undefined);
+      if (curve !== null) curves.push(curve);
+    }
+    return { curves: orderPlaneCurves(curves) };
+  });
+}
+
+/** Check the actual intersection before creating any drawing curves. */
+export function sectionHasEdges(oc: OpenCascadeInstance, spec: Pick<PlaneSectionSpec, 'target' | 'plane'>): boolean {
+  return withSectionEdges(oc, spec, (edges) => edges.length > 0);
+}
+
+function withSectionEdges<T>(oc: OpenCascadeInstance, spec: Pick<PlaneSectionSpec, 'target' | 'plane'>,
+  consume: (edges: readonly TopoDS_Edge[], basis: ReturnType<typeof planeBasisOf>, allocations: Allocations) => T): T {
   const basis = planeBasisOf(spec.plane);
   const allocations = createAllocations();
   const { keep, release } = allocations;
@@ -102,14 +119,7 @@ export function makeSection(oc: OpenCascadeInstance, spec: PlaneSectionSpec): Pl
     }
 
     const shape = keep(maker.Shape());
-    const curves: PlaneCurve[] = [];
-    for (const edge of collectSectionEdges(oc, shape, allocations)) {
-      const curve = projectEdgeToPlane(oc, edge, basis, options, allocations, tolerance !== undefined);
-      if (curve !== null) {
-        curves.push(curve);
-      }
-    }
-    return { curves: orderPlaneCurves(curves) };
+    return consume(collectSectionEdges(oc, shape, allocations), basis, allocations);
   } finally {
     release();
   }

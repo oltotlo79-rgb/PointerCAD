@@ -2,7 +2,7 @@
 import { DRAWING_OPEN_TARGET_MS, reportDuration } from '../../packages/test-utils/src/releasePerformance.js';
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBox } from './drawingManufacturingFixture.js';
+import { createBox, waitForDrawingReady } from './drawingManufacturingFixture.js';
 import { drawingPerformanceFixture } from './drawingPerformanceFixture.js';
 import { startDrawingCpuProfile } from './drawingCpuProfile.js';
 import { KERNEL_TIMEOUT_MS } from './recompute.js';
@@ -141,6 +141,7 @@ test('P8 100フィーチャー・三面図・50寸法を開き、字体と寸法
   reportDuration(measurements.maxRenderingMs, 16, '寸法移動時の最大描画時間');
   await page.keyboard.press('Control+z'); await expect(dimension).toHaveAttribute('transform', before ?? '');
   // Escでの中止はプレビューを残さず、保存文書・履歴にも移動を残さない。
+  await waitForDrawingReady(page);
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 12, y + 12);
   await expect(dimension).not.toHaveAttribute('transform', before ?? '');
   await page.keyboard.press('Escape'); await page.mouse.up();

@@ -15,7 +15,7 @@ import { currentShortcutAssignments } from '../settings/shortcutSettings.js';
  */
 export { subShapeBodiesOf } from '../solid/subShapeSelection.js';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadRecentFiles } from '../file/recentFiles.js';
 import { t } from '../i18n/t.js';
 import { HelpButton } from '../help/HelpButton.js';
@@ -28,8 +28,10 @@ import { CubeIcon, FileMenuIcon, RedoIcon, UndoIcon } from './icons.js';
 import {
   ExportPanelHost,
   FILE_ACTIONS,
+  cancelExportPanelPreparation,
   fileTooltip,
   loadTemplateEntries,
+  prepareFileMenuItem,
   runFileMenuAction,
 } from './menus/fileToolbarActions.js';
 import { AnalysisGroup } from './menus/AnalysisGroup.js';
@@ -179,30 +181,44 @@ function FileActionsGroup(): React.JSX.Element {
    * どちらも**見た目だけの一時状態**なのでここで持つ(部品文書ではないので、rules/04 の
    * 「状態はストア 1 本」の対象ではない。書き出しのパネルの開閉と同じ扱い)。
    *
-   * 読み直しの切っ掛けはファイルの名前(開く・保存でこの 2 つが変わる)と、ひな形を
-   * 保存した回数。一覧を開くたびに読み直すより、変わった時だけで足りる(NFR-PF-1)。
+   * 一覧を開いた時だけ置き場を読む。開いている間はファイル名の変更・ひな形の保存にも追従する。
    */
   const fileName = useAppStore(activeFileName);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const changeFileMenuOpen = useCallback((open: boolean): void => {
+    setFileMenuOpen(open);
+    if (!open) cancelExportPanelPreparation();
+  }, []);
+  useEffect(() => cancelExportPanelPreparation, []);
   const [templateEntries, setTemplateEntries] = useState<readonly NamedMenuEntry[]>([]);
   const templateSaveCount = useAppStore(state => state.templateListRevision);
   const [recentEntries, setRecentEntries] = useState<readonly NamedMenuEntry[]>([]);
+  const templateRead = useRef<{ readonly revision: number; readonly result: Promise<readonly NamedMenuEntry[]> } | null>(null);
   useEffect(() => {
+    if (!fileMenuOpen) return;
     setRecentEntries(loadRecentFiles().map((entry) => ({ id: entry.name, name: entry.name })));
+    if (documentKind === 'assembly') return;
+
     let alive = true;
-    if (documentKind === 'assembly') {
-      setTemplateEntries([]);
-      return () => { alive = false; };
-    }
-    void loadTemplateEntries().then((entries) => {
-      // 読み終える前にこの区画が消えていたら、状態を触らない(片付け後の書き込みを避ける)。
-      if (alive) {
-        setTemplateEntries(entries);
+    const refreshTemplates = async (): Promise<void> => {
+      const previous = templateRead.current;
+      if (previous !== null && previous.revision !== templateSaveCount) {
+        // 保存をまたいだら次の版を読む。2 本のトランザクションを重ねない。
+        await previous.result;
+        if (!alive) return;
       }
-    });
-    return () => {
-      alive = false;
+      // 開き直しても、同じ版を読み取り中なら待ち先を共有する。
+      const request = templateRead.current ?? {
+        revision: templateSaveCount,
+        result: loadTemplateEntries().catch(() => []).finally(() => { templateRead.current = null; }),
+      };
+      templateRead.current = request;
+      const entries = await request.result;
+      if (alive) setTemplateEntries(entries);
     };
-  }, [documentKind, fileName, templateSaveCount]);
+    void refreshTemplates();
+    return () => { alive = false; };
+  }, [documentKind, fileMenuOpen, fileName, templateSaveCount]);
   return (
     <div className="pcad-segmented" role="group" aria-label={t('toolbar.file.title')}>
       {FILE_ACTIONS.map((action) => (
@@ -252,6 +268,8 @@ function FileActionsGroup(): React.JSX.Element {
         */
         activeTool=""
         showPressed={false}
+        onOpenChange={changeFileMenuOpen}
+        onItemIntent={prepareFileMenuItem}
         onChoose={(id) => {
           runFileMenuAction(
             id,

@@ -592,6 +592,7 @@ await expect(panel.getByRole('checkbox')).not.toBeChecked();
     await importFile(page, sourcePath);
     await expect(treeRow(page, '線分1')).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
     await expect(treeRow(page, '円弧1')).toBeVisible();
+    await waitForRecompute(page);
 
     // 2) 書き出しのパネルの 6 つ目(DXF)で書き出す。
     const exportedPath = testInfo.outputPath('exchange-e.dxf');

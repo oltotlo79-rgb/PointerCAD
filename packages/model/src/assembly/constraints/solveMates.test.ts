@@ -1249,6 +1249,10 @@ describe('成分・gauge・上限・診断', () => {
     expect(result.diagnosis.status).toBe('converged');
     expect(result.diagnosis.limits).toEqual([]);
     expect(result.diagnosis.components.map((c) => c.componentIds)).toEqual(components.map((c) => [c.id]));
+    const variables = collectMateVariables(assembly);
+    expect(variables.tooMany).toBe(true);
+    expect(variables.variables).toHaveLength(606);
+    expect(diagnoseMates(assembly, result).messages.some((message) => message.code === 'variableLimit')).toBe(false);
     expect(result.placements).toEqual(placements);
     expect(result.iterations).toBe(0);
   });
@@ -1282,6 +1286,11 @@ describe('成分・gauge・上限・診断', () => {
     expect(result.diagnosis.status).toBe('variableLimit');
     expect(result.diagnosis.limits).toEqual([{ scope: 'component', componentIds: chain.map((c) => c.id), variables: 606, maximum: 600 }]);
     expect(result.diagnosis.components.map((c) => c.componentIds)).toEqual([chain.map((c) => c.id)]);
+    const warning = diagnoseMates(assembly, result).messages.find((message) => message.code === 'variableLimit');
+    expect(warning).toMatchObject({ severity: 'warning', jointIds: joints.map((joint) => joint.id) });
+    expect(warning?.text).toContain('606 個あり、上限 600 個');
+    expect(warning?.text).toContain(chain.map((component) => component.id).join('、'));
+    expect(warning?.text).toContain('サブアセンブリに分けてください');
     expect(result.placements).toEqual(placements);
     expect(result.iterations).toBe(0);
   });

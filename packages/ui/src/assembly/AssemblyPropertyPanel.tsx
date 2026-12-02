@@ -14,7 +14,8 @@ import { AssemblyStabilitySection } from './AssemblyStabilitySection.js';
 import { BomTable } from './BomTable.js';
 import { catalogSourceLabel } from './catalogFamilyChoices.js';
 import { AssemblyContextReferenceForm } from './AssemblyContextReferenceForm.js';
-import { emptyInterferenceMessageKey, hasInternalInterferencePairFailure, interferenceRootFailureKey, interferenceRows } from './interferenceView.js';
+import { emptyInterferenceMessageKey, hasInternalInterferencePairFailure, interferenceRootFailureKey, interferenceRows,
+  interferenceScopeText } from './interferenceView.js';
 import { propertySectionKey } from '../shell/propertySectionKeys.js';
 import { AssemblyParameterPanel } from '../parameters/AssemblyParameterPanel.js';
 import { AssemblyCamCouplingForm } from './AssemblyCamCouplingForm.js';
@@ -152,6 +153,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
   const library = useAppStore((state) => state.assemblyLibrary);
   const view = useAppStore((state) => state.assemblyView);
   const interference = useAppStore((state) => state.assemblyInterferenceResult);
+  const interferenceTarget = useAppStore((state) => state.assemblyInterferenceTarget);
   const id = selection.length === 1 ? selection[0] : undefined;
   const component = document === null || id === undefined ? undefined : findComponent(document, id);
   const mate = document?.mates.find((item) => item.id === id);
@@ -257,12 +259,13 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
   const interferenceSection = interference === null ? null : (
     <section key={propertySectionKey('interference')} className="pcad-section">
       <h3 className="pcad-section__title">{t('assembly.property.interferenceSection')}</h3>
+      {interferenceTarget === null ? null : <p>{interferenceScopeText(interferenceTarget)}</p>}
       {interferenceEmptyKey === null ? null : <p>{t(interferenceEmptyKey)}</p>}
       {interferenceEmptyKey !== 'assembly.error.internal' && hasInternalInterferencePairFailure(interference)
         ? <p>{t('assembly.error.internal')}</p> : null}
       {interference.pairs.length === 0 ? null : (
         <dl className="pcad-property-list">
-          {interferenceRows(interference, componentName).map((row) => (
+          {interferenceRows(interference, (id) => interferenceTarget?.names.get(id) ?? componentName(id)).map((row) => (
             <div key={row.key} className="pcad-property-list__pair">
               <dt>{row.aName} × {row.bName}</dt><dd>{row.volumeText}</dd>
             </div>

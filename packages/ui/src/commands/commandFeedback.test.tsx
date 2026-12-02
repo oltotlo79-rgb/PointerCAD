@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addComponent, appendSolid, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createPrimitiveFeature,
   EMPTY_PART_LIBRARY, resolveAssembly, resolvePart } from '@pointercad/model';
 import { addMateTarget, startMate, updateMateSource } from '../assembly/mateActions.js';
+import { AssemblyInterferencePanel } from '../assembly/AssemblyInterferencePanel.js';
 import type { AssemblyInterferenceRunner } from '../assembly/interferenceActions.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { AssemblyGroup } from '../shell/menus/AssemblyGroup.js';
@@ -367,6 +368,69 @@ describe('Shared refusal feedback from buttons, menus and assigned keys', () => 
     expect(state().selection).toBe(before.selection);
     expect(state().fileMessage).toBeNull();
     await Promise.resolve();
+  });
+
+  it.each(['command', 'button', 'key'] as const)('passes a snapshot of the selected occurrences via %s', async entrance => {
+    openAssembly(3);
+    const target = ['component-3', 'component-1'];
+    state().setSelection(target);
+    const check = vi.fn<AssemblyInterferenceRunner['check']>(input => Promise.resolve({
+      kind: 'checked', failure: null, requestId: input.requestId, pairs: [], skips: [],
+      failures: [{ pair: ['component-1', 'component-3'], stage: 'input', code: 'missingBody', message: 'ソリッドが未計算です。' }],
+      totalPairCount: 1, checkedPairCount: 0, skippedPairCount: 0, pendingPairCount: 0, cancelled: false,
+    }));
+    const measureGap = vi.fn(() => Promise.resolve(null));
+    state().setAssemblyInterferenceRunner({ check, measureGap });
+    const id = 'toolbar.assemblyUtility.interferenceSelection';
+    assignKey(id);
+    const before = state();
+    if (entrance === 'button') buttonHandler(id)();
+    else if (entrance === 'key') expect(dispatchCommandKey(keyEvent(), 'bubble').status).toBe('executed');
+    else expect(executeCommand(id).status).toBe('executed');
+    expect(check).toHaveBeenCalledOnce();
+    expect(check.mock.calls[0]?.[0].components.map(component => component.source)).toEqual([
+      { kind: 'part', partRef: 'part' }, { kind: 'part', partRef: 'part' },
+    ]);
+    expect(check.mock.calls[0]?.[1]?.pairs).toEqual([target]);
+    expect(measureGap).not.toHaveBeenCalled();
+    state().setSelection(['component-2']);
+    await Promise.resolve();
+    expect(state().assemblyInterferenceTarget?.pair).toEqual(target);
+    expect(state().assemblyInterferenceResult?.failures[0]?.pair).toEqual(['component-1', 'component-3']);
+    expect(state().assemblyUndoStack).toBe(before.assemblyUndoStack);
+    expect(state().assembly).toBe(before.assembly);
+    vi.mocked(useState).mockReturnValueOnce([true, vi.fn()]);
+    const html = render(<AssemblyInterferencePanel />);
+    expect(html).toContain(t('assembly.interference.incomplete'));
+    expect(html).toContain('測れなかった組: 1');
+    expect(html).toContain('Part:1 × Part:3');
+    expect(html).toContain('ソリッドが未計算です。');
+    expect(html).not.toContain(t('assembly.interference.none'));
+    expect(render(<StatusBar />)).not.toContain('干渉している組は 0 件です。');
+  });
+
+  it.each([0, 1, 3])(
+    'selection interference refuses %d selected items', (count) => {
+      openAssembly(3);
+      const check = vi.fn<AssemblyInterferenceRunner['check']>();
+      state().setAssemblyInterferenceRunner({ check, measureGap: () => Promise.resolve(null) });
+      state().setSelection(['component-1', 'component-2', 'component-3'].slice(0, count));
+      refuseAcrossEntrances('toolbar.assemblyUtility.interferenceSelection', 'assembly.interference.selectionCount');
+      expect(check).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['component-1', 'component-1', 'assembly.interference.sameOccurrence'],
+    ['component-1', 'missing', 'assembly.interference.selectionUnavailable'],
+    ['component-1', 'component-2', 'assembly.interference.selectionExcluded'],
+  ] as const)('refuses unusable occurrences %s and %s for the selected-pair check', (a, b, reasonKey) => {
+    openAssembly(2, true);
+    const check = vi.fn<AssemblyInterferenceRunner['check']>();
+    state().setAssemblyInterferenceRunner({ check, measureGap: () => Promise.resolve(null) });
+    useAppStore.setState({ selection: [a, b] });
+    refuseAcrossEntrances('toolbar.assemblyUtility.interferenceSelection', reasonKey);
+    expect(check).not.toHaveBeenCalled();
   });
 
   it.each(['command', 'button', 'key'] as const)('starts an explode draft for the selected component via %s', entrance => {

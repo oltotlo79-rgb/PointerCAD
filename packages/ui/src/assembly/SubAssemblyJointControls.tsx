@@ -67,6 +67,8 @@ export function SubAssemblyJointControls(props: { readonly path: readonly string
   const drive = currentOccurrenceDrive({ assembly: document, assemblyView: view, assemblyOccurrenceDrives: drives }, props.path);
   const ready = view !== null && view.sourceDocument === document;
   const waiting = pending?.path !== undefined && occurrenceDriveKey(pending.path) === occurrenceDriveKey(props.path);
+  const failed = notice?.kind === 'failed' && notice.path !== undefined
+    && occurrenceDriveKey(notice.path) === occurrenceDriveKey(props.path);
   return (
     <section aria-label={t('assembly.subJoint.title')} data-testid="assembly-subjoint-controls" data-occurrence-path={props.path.join('/')}>
       <h4>{t('assembly.subJoint.title')}</h4>
@@ -98,7 +100,7 @@ export function SubAssemblyJointControls(props: { readonly path: readonly string
           onClick={() => { useAppStore.getState().cancelAssemblyJointDrive(pending); }}>
           {t('assembly.motion.cancel')}
         </button>
-      </span> : refused || notice?.kind === 'failed' ? <p role="alert">{t('assembly.subJoint.refused')}</p> : null}
+      </span> : refused || failed ? <p role="alert">{t('assembly.subJoint.refused')}</p> : null}
     </section>
   );
 }

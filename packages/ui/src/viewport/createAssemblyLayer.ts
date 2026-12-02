@@ -198,17 +198,53 @@ function nestedFrameChange(outer: RootFrameChange | undefined, original: RigidPl
   return rootFrameChange(original, composePlacement(outer.preview, relativePlacement(outer.original, inner)));
 }
 
+type FlattenedGeometry = Pick<AssemblyGeometryInput, 'components' | 'placements' | 'partKeys' | 'sourceDocument' | 'occurrencePaths'> & {
+  readonly displayIds?: ReadonlyMap<string, string>;
+};
+
+interface InterferenceOccurrence {
+  readonly component: AssemblyComponent;
+  readonly path: AssemblyOccurrencePath;
+  readonly placement: RigidPlacement | undefined;
+  readonly partKey: string | undefined;
+}
+
+/** 干渉への依頼では、表示IDが曖昧でも実際の経路ごとに配置と形を運ぶ。 */
+function interferenceOccurrenceGeometry(occurrences: readonly InterferenceOccurrence[],
+  paths: ReadonlyMap<string, AssemblyOccurrencePath | null>) {
+  const ids = new Set(paths.keys());
+  const placements = new Map<string, RigidPlacement>();
+  const partKeys = new Map<string, string>();
+  const displayIds = new Map<string, string>();
+  const components = occurrences.map(({ component, path, placement, partKey }) => {
+    let id = component.id;
+    if (paths.get(id) === null) {
+      const label = JSON.stringify(path);
+      id = `occurrence:${label}`;
+      while (ids.has(id)) id = `:${id}`;
+      ids.add(id);
+      displayIds.set(id, label);
+    }
+    if (placement !== undefined) placements.set(id, placement);
+    if (partKey !== undefined) partKeys.set(id, partKey);
+    return id === component.id ? component : { ...component, id };
+  });
+  return { components, placements, partKeys, displayIds };
+}
+
 /** 入れ子の組を、描画層が扱う葉の部品一覧へ展開する。行IDは親からの経路を含む。 */
 export function flattenAssemblyGeometry(
   document: AssemblyDocument,
   resolved: ResolvedAssembly,
   rootPlacements: ReadonlyMap<string, RigidPlacement> = resolved.placements,
   occurrenceOverrides?: ReadonlyMap<string, ReadonlyMap<string, RigidPlacement>>,
-): Pick<AssemblyGeometryInput, 'components' | 'placements' | 'partKeys' | 'sourceDocument' | 'occurrencePaths'> {
+  includeUnavailable = false,
+): FlattenedGeometry {
   const components: AssemblyComponent[] = [];
   const placements = new Map<string, RigidPlacement>();
   const partKeys = new Map<string, string>();
   const occurrencePaths = new Map<string, AssemblyOccurrencePath | null>();
+  const interferenceOccurrences: InterferenceOccurrence[] = [];
 
   const visit = (
     assembly: AssemblyDocument,
@@ -221,26 +257,34 @@ export function flattenAssemblyGeometry(
     rootFrame?: RootFrameChange,
   ): void => {
     for (const component of assembly.components) {
-      if (component.suppressed) continue;
+      if (component.suppressed && !includeUnavailable) continue;
       const path = prefix === '' ? component.id : `${prefix}/${component.id}`;
       const occurrence: AssemblyOccurrencePath = ancestors === null ? [component.id] : [...ancestors, component.id];
       const visible = inheritedVisible && component.visible;
       const appearance = component.appearance ?? inheritedAppearance;
+      // 検査では未解決・抑制の行を残し、同じ行IDになる組の経路も選択の曖昧さに含める。
+      if (includeUnavailable) occurrencePaths.set(path, occurrencePaths.has(path) ? null : occurrence);
       if (component.source.kind === 'subAssembly') {
         const nested = current.subAssemblies?.get(component.id);
-        if (nested !== undefined) {
+        if (!component.suppressed && nested !== undefined) {
           // 根で引っぱり・動きの配置が差し替わった子の組は、子孫の解いた配置(世界座標)へ根の動きの差だけを1回かける。
           visit(nested.assembly, nested.resolved, path, occurrence, visible, appearance, occurrenceOverrides?.get(JSON.stringify(occurrence)),
             nestedFrameChange(rootFrame, current.placements.get(component.id), placementOverride?.get(component.id)));
+          continue;
         }
-        continue;
+        if (!includeUnavailable) continue;
       }
       const solved = placementOverride?.get(component.id) ?? current.placements.get(component.id);
       const placement = solved === undefined || rootFrame === undefined ? solved
         : composePlacement(rootFrame.preview, relativePlacement(rootFrame.original, solved));
       const partKey = current.partKeys.get(component.id);
+      const leaf = { ...component, id: path, visible, ...(appearance === undefined ? {} : { appearance }) };
+      if (includeUnavailable) {
+        interferenceOccurrences.push({ component: leaf, path: occurrence, placement, partKey });
+        continue;
+      }
       if (placement === undefined || partKey === undefined) continue;
-      components.push({ ...component, id: path, visible, ...(appearance === undefined ? {} : { appearance }) });
+      components.push(leaf);
       placements.set(path, placement);
       partKeys.set(path, partKey);
       // 行 ID が既に別の配置で使われていれば、どちらの経路も選ばせない(表示の文字列から経路を推し量らない)。
@@ -249,6 +293,9 @@ export function flattenAssemblyGeometry(
   };
 
   visit(document, resolved, '', null, true, undefined, rootPlacements);
+  if (includeUnavailable) {
+    return { ...interferenceOccurrenceGeometry(interferenceOccurrences, occurrencePaths), sourceDocument: document, occurrencePaths };
+  }
   return { components, placements, partKeys, sourceDocument: document, occurrencePaths };
 }
 

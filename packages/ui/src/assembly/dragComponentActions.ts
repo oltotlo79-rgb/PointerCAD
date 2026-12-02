@@ -9,6 +9,8 @@ import type { AssemblyOccurrenceDrive } from '../store/assemblyOccurrenceDriveSl
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { coupledDragFollow, type CoupledDragOutcome } from './coupledComponentDrag.js';
 import { resolveCurrentMateTarget } from './mateCommands.js';
+import { currentAssemblyDragOverlay } from './assemblyDisplayPlacements.js';
+import { measurePoseJointValues } from './jointSlider.js';
 
 /** interrupted: the drag ended for a change the user did not make in this drag (shown above the save message, A-26). */
 export type AssemblyDragNotice = 'dragging' | 'fixed' | 'waiting' | 'unavailable' | 'cancelled' | 'failed' | 'complete' | 'limited'
@@ -39,6 +41,7 @@ export interface AssemblyDragOverlay {
   readonly generation: number;
   readonly placements: ReadonlyMap<string, RigidPlacement>;
   readonly validatedIds: readonly string[];
+  readonly jointValues?: ReadonlyMap<string, number>;
 }
 type DragRequestOptions = Pick<MateDragOptions, 'maxIterations' | 'maxTimeMs' | 'now'>;
 
@@ -114,7 +117,7 @@ export function beginComponentDrag(componentId: string, plane: WorkPlane, grab: 
       occurrenceDrives: state.assemblyOccurrenceDrives, published: null };
     useAppStore.setState({ assemblyDrag: drag, assemblyDragOverlay: { document, library: drag.library, documentId: drag.documentId,
       version: drag.version, generation: drag.generation, placements: drag.placements,
-      validatedIds: drag.prepared.variableSet.movableComponentIds }, assemblyDragNotice: 'dragging' });
+      validatedIds: drag.prepared.variableSet.movableComponentIds, jointValues: measureDragJoints(drag, drag.placements) }, assemblyDragNotice: 'dragging' });
     return true;
   } catch { return refuse('failed'); }
 }
@@ -186,9 +189,10 @@ function requestComponentDrag(pointer: Vec3, phase: 'frame' | 'release', options
       // of the drag start again.
       const drives = coupled.kind === 'coupled' ? { assemblyOccurrenceDrives: coupled.drives, assemblyCrossLevelMotionNotice: null }
         : restoredDrives(drag);
+      const jointValues = measureDragJoints(drag, result.placements);
       useAppStore.setState({ assemblyDrag: { ...drag, placements: result.placements, published: coupled.kind === 'coupled' ? coupled.drives : null },
         assemblyDragOverlay: { document: drag.document, library: drag.library, documentId: drag.documentId, version: drag.version,
-          generation: drag.generation, placements: result.placements, validatedIds: drag.prepared.variableSet.movableComponentIds },
+          generation: drag.generation, placements: result.placements, validatedIds: drag.prepared.variableSet.movableComponentIds, jointValues },
         assemblyDragNotice: result.stop === 'stationary' ? 'limited' : 'dragging', ...drives });
     }
     return { result, coupled };
@@ -197,6 +201,14 @@ function requestComponentDrag(pointer: Vec3, phase: 'frame' | 'release', options
 
 export function moveComponentDrag(pointer: Vec3, options: DragRequestOptions = {}): MateDragOutcome | null {
   return requestComponentDrag(pointer, 'frame', options)?.result ?? null;
+}
+
+function measureDragJoints(drag: AssemblyDragState, placements: ReadonlyMap<string, RigidPlacement>,
+  driven?: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
+  const prior = currentAssemblyDragOverlay(useAppStore.getState())?.jointValues
+    ?? measurePoseJointValues(drag.document, drag.view.jointFrames, drag.prepared.initial);
+  return measurePoseJointValues(drag.document, drag.view.jointFrames, placements,
+    driven === undefined ? prior : new Map([...prior, ...driven]));
 }
 
 export function finishComponentDrag(pointer: Vec3, options: DragRequestOptions = {}): boolean {
@@ -210,7 +222,8 @@ export function finishComponentDrag(pointer: Vec3, options: DragRequestOptions =
     // are published together like a joint drive: no document edit, no Undo step, not saved.
     useAppStore.setState({ assemblyDrag: null, assemblyDragOverlay: null, assemblyDragNotice: null,
       assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: result.placements,
-      assemblyMotionSourceDocument: drag.document, assemblyMotionJointValues: step.coupled.values, assemblyMotionNotice: null,
+      assemblyMotionSourceDocument: drag.document, assemblyPresentationPose: null,
+      assemblyMotionJointValues: measureDragJoints(drag, result.placements, step.coupled.values), assemblyMotionNotice: null,
       // A running cooperative top-level drive no longer owns the motion (it checks assemblyJointDrive before each slice).
       assemblyJointDrive: null, assemblyOccurrenceDrives: step.coupled.drives, assemblyCrossLevelMotionNotice: null });
     return true;
@@ -221,20 +234,14 @@ export function finishComponentDrag(pointer: Vec3, options: DragRequestOptions =
   useAppStore.setState({ assemblyDrag: null,
     assemblyDragOverlay: document === drag.document ? null : { document, library: drag.library, documentId: drag.documentId,
       version: drag.version, generation: drag.generation + 1, placements: result.placements,
-      validatedIds: drag.prepared.variableSet.movableComponentIds },
+      validatedIds: drag.prepared.variableSet.movableComponentIds, jointValues: measureDragJoints(drag, result.placements) },
     assemblyDragNotice: result.stop === 'stationary' ? 'limited' : document === drag.document ? null : 'complete',
     ...restoredDrives(drag) });
   if (document !== drag.document) useAppStore.getState().applyAssembly(document);
   return true;
 }
 
-/** Overlay belongs to the current document; never use it as a geometry/shape cache. */
-export function componentDragPlacements(state: ReturnType<typeof useAppStore.getState>): ReadonlyMap<string, RigidPlacement> | undefined {
-  const overlay = state.assemblyDragOverlay;
-  return overlay !== null && overlay.document === state.assembly && overlay.library === state.assemblyLibrary && overlay.documentId === state.activeDocumentId
-    && overlay.version === state.documentVersion && overlay.generation === state.requestedGeneration
-    ? overlay.placements : state.assemblyView?.resolved.placements;
-}
+export { componentDragPlacements, currentAssemblyDragOverlay, displayedAssemblyPlacements } from './assemblyDisplayPlacements.js';
 
 /** Compare with the displayed start, preserving untouched stored expressions and fields. */
 export function componentDragDocument(document: AssemblyDocument,

@@ -1,9 +1,10 @@
 import type React from 'react';
+import { expressionValueFromNumber } from '@pointercad/expression';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderCurrentStore } from '../store/testing/renderCurrentStore.testSupport.js';
 import {
   addComponent, createAssemblyDocument, createComponentFor, resolveAssembly,
-  type AssemblyDocument, type JointFrame,
+  type AssemblyDocument, type Joint, type JointFrame,
 } from '@pointercad/model';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -12,18 +13,22 @@ import {
 } from './AssemblyPropertyPanel.js';
 import { AssemblyMotionControls, exportAssemblyMotionFrames } from './AssemblyMotionControls.js';
 import { t } from '../i18n/t.js';
+import { StatusBar } from '../shell/StatusBar.js';
+import { displayedAssemblyPlacements } from './dragComponentActions.js';
+import { jointValueKey } from './jointSlider.js';
 
 const FRAME: JointFrame = { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
-function publishJoint(): void {
+function publishJoint(minimum?: number, kind: Joint['kind'] = 'revolute', maximum?: number): void {
   let document = createAssemblyDocument('motion');
   document = addComponent(document, createComponentFor(document, { kind: 'part', partRef: 'a' }, { partName: 'A' }));
   document = addComponent(document, createComponentFor(document, { kind: 'part', partRef: 'b' }, { partName: 'B' }));
   const a = document.components[0].id, b = document.components[1].id;
-  document = { ...document, joints: [{ id: 'joint-1', name: 'joint1', kind: 'revolute',
+  document = { ...document, joints: [{ id: 'joint-1', name: 'joint1', kind,
     a: { kind: 'origin', componentId: a, element: 'z' },
     b: { kind: 'origin', componentId: b, element: 'z' },
-    minValue: null, maxValue: null, suppressed: false }] };
+    minValue: minimum === undefined ? null : expressionValueFromNumber(minimum),
+    maxValue: maximum === undefined ? null : expressionValueFromNumber(maximum), suppressed: false }] };
   useAppStore.getState().openAssembly(document);
   useAppStore.setState({ selection: ['joint-1'], assemblyView: { sourceDocument: document,
     resolved: resolveAssembly(document), bodies: new Map(), appearances: new Map(), diagnosis: null,
@@ -32,6 +37,9 @@ function publishJoint(): void {
 
 function markup(component: () => React.JSX.Element | null): string {
   return renderCurrentStore(component);
+}
+function statusText(): string {
+  return markup(StatusBar).replace(/<[^>]*>/gu, '');
 }
 
 beforeEach(resetTestStore);
@@ -43,6 +51,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
  * ファイルの欄に文書が変わった知らせを出して、3 枚目を写さずに止まった事を照らす。
  */
 async function expectExportStoppedAfterSecondCapture(document: AssemblyDocument, change: () => void): Promise<void> {
+  const setAssemblyMotionTime = useAppStore.getState().setAssemblyMotionTime;
   const save = vi.fn<(fileName: string, kind: string, bytes: Uint8Array) => Promise<boolean>>(() => Promise.resolve(true));
   const panelFailure = vi.fn();
   let captures = 0;
@@ -61,6 +70,7 @@ async function expectExportStoppedAfterSecondCapture(document: AssemblyDocument,
     expect(save).not.toHaveBeenCalled();
     expect(captures).toBe(2);
   } finally {
+    useAppStore.setState({ setAssemblyMotionTime });
     vi.unstubAllGlobals();
   }
 }
@@ -95,6 +105,104 @@ describe('P7-22 joint sliders in both existing UI regions', () => {
     const html = markup(AssemblyMotionControls);
     expect(html).toContain('id="viewport-joint-1-angle"');
     expect(html).toContain('type="range"');
+  });
+  it('現在の配置が範囲外なら過去に駆動した欄の値と区別して知らせる', () => {
+    publishJoint(30);
+    const document = useAppStore.getState().assembly;
+    useAppStore.setState({ assemblyMotionJointValues: new Map([[['joint-1', 'angle'].join(String.fromCharCode(0)), 42]]) });
+    const warning = '可動範囲の外です(30°〜+∞、いま 0°)。';
+    expect(markup(AssemblyMotionControls)).not.toContain(warning);
+    expect(markup(AssemblyPropertyPanel)).not.toContain(warning);
+    expect(statusText().split(warning)).toHaveLength(2);
+    expect(useAppStore.getState().assembly).toBe(document);
+  });
+  it('uses the published drive position and reports an intentional endpoint once', () => {
+    publishJoint(30);
+    expect(useAppStore.getState().driveAssemblyJoint('joint-1', 'angle', 10)).toBe(true);
+    const state = useAppStore.getState();
+    expect(displayedAssemblyPlacements(state)).toBe(state.assemblyMotionPlacements);
+    const warning = '可動範囲の端です(30°〜+∞)。';
+    expect(markup(AssemblyPropertyPanel)).not.toContain(warning);
+    expect(statusText().split(warning)).toHaveLength(2);
+    expect(statusText()).not.toContain('可動範囲の外です');
+  });
+  it('omits range measurements for fallback poses and recovers the unfixed assembly notice', () => {
+    publishJoint(30);
+    const { assembly, assemblyView } = useAppStore.getState();
+    if (assembly === null || assemblyView === null) throw new Error('assembly');
+    const moving = assembly.components[1].id;
+    useAppStore.setState({ assemblyView: { ...assemblyView, placementFallbackIds: new Set([moving]) } });
+    expect(markup(StatusBar)).not.toContain('可動範囲の外です');
+    const floating = { ...assembly, components: assembly.components.map((component) => ({ ...component, fixed: false })) };
+    useAppStore.getState().applyAssembly(floating);
+    expect(statusText().split(t('assemblyError.noFixedComponent'))).toHaveLength(2);
+    useAppStore.getState().applyAssembly(assembly);
+    expect(markup(StatusBar)).not.toContain(t('assemblyError.noFixedComponent'));
+    expect(useAppStore.getState().assembly?.components[0].fixed).toBe(true);
+  });
+  it('measures the displayed cylinder translation independently of another joint’s angle notice', () => {
+    publishJoint(undefined, 'cylindrical', 10);
+    const { assembly, assemblyView } = useAppStore.getState();
+    if (assembly === null || assemblyView === null) throw new Error('assembly');
+    const moving = assembly.components[1].id;
+    const pose = new Map(assemblyView.resolved.placements);
+    // Translation is the projection of origin A minus origin B onto the joint axis.
+    pose.set(moving, { position: [0, 0, -20], rotation: [0, 0, 0, 1] });
+    useAppStore.setState({ assemblyMotionPlacements: pose, assemblyMotionSourceDocument: assembly,
+      assemblyMotionNotice: { kind: 'rangeEnd', jointId: 'old-joint', coordinate: 'angle',
+        document: assembly, placements: pose, min: 0, max: 10, value: 10 } });
+    expect(statusText().split('可動範囲の外です(−∞〜10mm、いま 20mm)。')).toHaveLength(2);
+    expect(statusText()).not.toContain('可動範囲の端です');
+    useAppStore.setState({ assemblyMotionPlacements: null, assemblyMotionSourceDocument: null });
+    expect(statusText()).not.toContain('可動範囲の外です');
+  });
+  it('displays a presentation angle on the branch accepted by its solver', () => {
+    publishJoint(350, 'revolute', 430);
+    const { assembly, assemblyView } = useAppStore.getState();
+    if (assembly === null || assemblyView === null) throw new Error('assembly');
+    const document: AssemblyDocument = { ...assembly, presentation: [{ id: 'step-1', name: 'Rotation', start: 0, end: 1,
+      body: { kind: 'joint', jointId: 'joint-1', coordinate: 'angle', from: expressionValueFromNumber(360),
+        to: expressionValueFromNumber(400), referenceAngle: 360 } }] };
+    useAppStore.getState().applyAssembly(document);
+    useAppStore.setState({ assemblyView: { ...assemblyView, sourceDocument: document }, selection: ['joint-1'],
+      assemblyMotionJointValues: new Map([['joint-1' + String.fromCharCode(0) + 'angle', 40]]) });
+    expect(useAppStore.getState().setAssemblyMotionTime(1)).toBe(true);
+    expect(useAppStore.getState().assemblyPresentationPose?.jointValues.get(['joint-1', 'angle'].join(String.fromCharCode(0)))).toBeCloseTo(400, 5);
+    expect(markup(AssemblyMotionControls)).toContain('value="400"');
+    expect(markup(AssemblyPropertyPanel)).toContain('value="400"');
+    expect(statusText()).not.toContain('可動範囲の外です');
+  });
+  it.each(['drive', 'presentation'] as const)('measures both coupled angles at the final %s pose', (entry) => {
+    publishJoint(undefined, 'revolute', 180);
+    const { assembly, assemblyView } = useAppStore.getState();
+    if (assembly === null || assemblyView === null) throw new Error('assembly');
+    const extended = addComponent(assembly, createComponentFor(assembly, { kind: 'part', partRef: 'c' }, { partName: 'C' }));
+    const first = extended.joints[0], value = expressionValueFromNumber;
+    const second: Joint = { ...first, id: 'joint-2', name: 'joint2', maxValue: null,
+      b: { kind: 'origin', componentId: extended.components[2].id, element: 'z' } };
+    const document: AssemblyDocument = { ...extended, joints: [first, second], mechanismCouplings: [{
+      id: 'gears', kind: 'gear', jointAId: second.id, jointBId: first.id, ratio: value(2), phaseDeg: value(0),
+      referenceAngleA: 0, suppressed: false,
+    }], presentation: [first, second].map((joint, index) => ({
+      id: 'step-' + index, name: joint.name, start: 0, end: 1,
+      body: { kind: 'joint', jointId: joint.id, coordinate: 'angle', from: value(0), to: value(index === 0 ? 20 : 130) },
+    })) };
+    useAppStore.getState().openAssembly(document);
+    useAppStore.setState({ assemblyView: { ...assemblyView, sourceDocument: document, resolved: resolveAssembly(document),
+      jointFrames: new Map(document.joints.map(joint => [joint.id, { a: FRAME, b: FRAME }])) }, selection: [first.id] });
+    if (entry === 'drive') {
+      expect(useAppStore.getState().driveAssemblyJoint(first.id, 'angle', 20)).toBe(true);
+      expect(useAppStore.getState().driveAssemblyJoint(second.id, 'angle', 130)).toBe(true);
+    } else {
+      expect(useAppStore.getState().setAssemblyMotionTime(1)).toBe(true);
+    }
+    const current = useAppStore.getState();
+    expect(current.assemblyMotionJointValues.get(jointValueKey(first.id, 'angle'))).toBeCloseTo(260, 5);
+    expect(current.assemblyMotionJointValues.get(jointValueKey(second.id, 'angle'))).toBeCloseTo(130, 5);
+    expect(statusText().split('joint1 可動範囲の外です(−∞〜180°、いま 260°)。')).toHaveLength(2);
+    expect(markup(AssemblyMotionControls)).toContain('value="260"');
+    expect(markup(AssemblyPropertyPanel)).toContain('value="260"');
+    expect(current.assembly).toBe(document);
   });
   it('renders the same joint coordinate in the property panel with a distinct DOM id', () => {
     publishJoint();

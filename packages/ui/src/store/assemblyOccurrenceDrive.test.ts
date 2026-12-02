@@ -4,10 +4,11 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SubAssemblyJointControls } from '../assembly/SubAssemblyJointControls.js';
 import { t } from '../i18n/t.js';
+import { assemblyPlacementNotices } from '../assembly/assemblyPlacementNotices.js';
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
   absoluteCoordinate, appendSolid, createAssemblyDocument, createEmptyPartDocument, embedPart, EMPTY_PART_LIBRARY,
-  resolveAssembly, type AssemblyComponent, type AssemblyDocument, type ComponentSource, type JointOccurrenceInputs,
+  resolveAssembly, resolveConstrainedAssembly, type AssemblyComponent, type AssemblyDocument, type ComponentSource, type JointOccurrenceInputs,
   type Placement, type PrimitiveFeature, type Quaternion, type RigidPlacement,
 } from '@pointercad/model';
 import { currentOccurrenceDrive } from './assemblyOccurrenceDriveSlice.js';
@@ -29,7 +30,7 @@ function component(id: string, source: ComponentSource, at: Placement = placemen
   return { id, name: id, source, placement: at, fixed, visible: true, suppressed: false };
 }
 
-async function publish(): Promise<{ readonly document: AssemblyDocument }> {
+async function publish(nestedLimit?: number): Promise<{ readonly document: AssemblyDocument }> {
   const size = expressionValueFromNumber(4);
   const box: PrimitiveFeature = { id: 'solid-1', name: 'box', suppressed: false, kind: 'primitive',
     origin: { kind: 'coordinate', value: absoluteCoordinate(0, 0, 0) },
@@ -40,16 +41,23 @@ async function publish(): Promise<{ readonly document: AssemblyDocument }> {
     components: [component('base', { kind: 'part', partRef: embedded.partRef }, placement(0, 0, 0), true),
       component('arm', { kind: 'part', partRef: embedded.partRef })],
     joints: [{ id: SLIDE, name: SLIDE, kind: 'slider', a: { kind: 'origin', componentId: 'arm', element: 'z' },
-      b: { kind: 'origin', componentId: 'base', element: 'z' }, minValue: null, maxValue: null, suppressed: false }] };
+      b: { kind: 'origin', componentId: 'base', element: 'z' }, minValue: null, maxValue: nestedLimit === undefined ? null : expressionValueFromNumber(nestedLimit),
+      suppressed: false }] };
   const subAssemblies = new Map([['child', child]]);
+  const childRef = nestedLimit === undefined ? 'child' : 'middle';
+  if (nestedLimit !== undefined) subAssemblies.set('middle', { ...createAssemblyDocument('middle'),
+    components: [component('inner', { kind: 'subAssembly', assemblyRef: 'child' }, placement(1, 2, 3, TURN_Z), true)] });
   const library = { ...embedded.library, assemblies: subAssemblies };
   const document: AssemblyDocument = { ...createAssemblyDocument('parent'), components: [
-    component('A', { kind: 'subAssembly', assemblyRef: 'child' }, placement(10, 20, 0, TURN_Z)),
-    component('B', { kind: 'subAssembly', assemblyRef: 'child' }, placement(0, 0, 10)),
+    component('A', { kind: 'subAssembly', assemblyRef: childRef }, placement(10, 20, 0, TURN_Z)),
+    component('B', { kind: 'subAssembly', assemblyRef: childRef }, placement(0, 0, 10)),
   ] };
   useAppStore.getState().openAssembly(document, library);
   const source: JointOccurrenceInputs = { document, library, subAssemblies };
-  useAppStore.setState({ assemblyView: { sourceDocument: document, source, resolved: resolveAssembly(document, { library, subAssemblies }),
+  const options = { library, subAssemblies };
+  const solved = nestedLimit === undefined ? null : resolveConstrainedAssembly(document, new Map(), options);
+  if (solved?.ok === false) throw new Error('nested solve');
+  useAppStore.setState({ assemblyView: { sourceDocument: document, source, resolved: solved?.resolved ?? resolveAssembly(document, options),
     bodies: new Map(), appearances: new Map(), diagnosis: null, mateTargetErrors: new Map(), mateTargets: new Map(), jointFrames: new Map() } });
   return { document };
 }
@@ -75,6 +83,26 @@ describe('flexible subassembly drives in the store', () => {
     expect(state.assemblyUndoStack).toBe(stack);
     // The top-level transient drive state is a separate thing and stays empty.
     expect([state.assemblyMotionPlacements, state.assemblyMotionJointValues.size]).toEqual([null, 0]);
+  });
+
+  it('publishes a depth-two endpoint only for the driven occurrence and drops it when the view is replaced', async () => {
+    const { document } = await publish(10);
+    const undo = useAppStore.getState().assemblyUndoStack;
+    const text = '可動範囲の端です(−∞〜10mm)。';
+    expect(assemblyPlacementNotices(useAppStore.getState())).not.toContain(text);
+    const a = ['A', 'inner'], b = ['B', 'inner'];
+    expect(useAppStore.getState().requestAssemblyJointDrive(SLIDE, 'translation', 20, a)).toBe(true);
+    await vi.waitFor(() => expect(useAppStore.getState().assemblyJointDrive).toBeNull());
+    const after = useAppStore.getState();
+    expect(currentOccurrenceDrive(after, a)?.values.get(valueKey)).toBeCloseTo(10, 8);
+    expect(currentOccurrenceDrive(after, b)).toBeUndefined();
+    expect(assemblyPlacementNotices(after).split('A / inner / child-slide ' + text)).toHaveLength(2);
+    expect(assemblyPlacementNotices(after)).not.toContain('B / inner');
+    expect(after.assembly).toBe(document);
+    expect(after.assemblyUndoStack).toBe(undo);
+    if (after.assemblyView === null) throw new Error('view');
+    useAppStore.setState({ assemblyView: { ...after.assemblyView } });
+    expect(assemblyPlacementNotices(useAppStore.getState())).not.toContain(text);
   });
 
   it('continues from the shown child placements and leaves the other placement unchanged', async () => {

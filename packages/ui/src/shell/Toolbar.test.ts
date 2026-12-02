@@ -109,7 +109,7 @@ describe('図面のnative拒否とキーボード用可視理由', () => {
       releasePart: () => Promise.resolve(), recomputeSolids: () => Promise.resolve({ bodies: [], failures: [], cacheHits: 0, cancelled: false }),
       checkShapeAvailability: (partId, keys) => Promise.resolve({ partId, missingKeys: [...keys] }),
       hiddenLineViews: () => Promise.resolve({ views: [], failures: [], cancelled: false }),
-      sectionViews: request => Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures: [], cancelled: false }),
+      sectionViews: request => Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures: [], cancelled: false, sectionStatus: 'cut' }),
       tessellateSketchFaces: () => Promise.resolve({ mesh: { faces: [] }, failures: [] }),
       offsetSketchCurves: () => Promise.resolve({ results: [], failures: [] }), projectSketchCurves: () => Promise.resolve({ results: [], failures: [] }),
       sectionSketchCurves: () => Promise.resolve({ results: [], failures: [] }),

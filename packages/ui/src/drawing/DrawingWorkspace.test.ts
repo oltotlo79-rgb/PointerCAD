@@ -8,29 +8,28 @@ import { DRAWING_PROPERTY_KEYS, DRAWING_TOOL_GROUPS, DRAWING_TREE_KEYS } from '.
 import { DRAWING_FILE_BUTTON_ACTIONS } from './drawingToolbarItems.js';
 
 const refusalMessages = [
-  'もとにする部品を選んでください。',
-  'この部品はこの用紙に入りません。用紙を大きくしてください。',
-  'この縮尺では用紙からはみ出します。',
-  'この形からは図を作れませんでした。ビューの向きを変えるか、元の部品を取り込み直してください。',
-  '図にできるソリッドがありません。',
-  'この位置では切り口ができません。切断線を動かしてください。',
-  'この円は図の外にあります。図の上に置いてください。',
-  'この寸法のもとになった形が見つかりません。',
-  'この組み合わせでは寸法を記入できません。',
-  '平行な 2 本の間には角度を記入できません。距離を使ってください。',
-  '寸法の数値は形から自動で決まります。',
-  '上の許容差は下の許容差より大きくしてください。',
-  'このはめあい記号は用意されていません。',
-  'この図面はアセンブリを参照していません。',
-  'この番号の部品が見つかりません。',
-  '字体を読み込めませんでした。文字は表示されません。',
-  'この大きさでは画像にできません。解像度を下げてください。',
-  'PDF を作れませんでした。',
-  '一部の要素は DXF に出せないため省きました(N 件)。',
-  'もとのファイルが見つかりません。取り込んだ形で開いています。',
-  'もとの部品が更新されています。取り込み直しますか。',
-  'このレイヤーには N 個の要素があります。消すと要素も消えます。',
-  '印刷する図面がありません。',
+  ['drawing.error.selectSource', 'もとにする部品を選んでください。'],
+  ['drawing.error.partTooLarge', 'この部品はこの用紙に入りません。用紙を大きくしてください。'],
+  ['drawing.error.scaleOverflow', 'この縮尺では用紙からはみ出します。'],
+  ['drawing.error.viewFailed', 'この形からは図を作れませんでした。ビューの向きを変えるか、元の部品を取り込み直してください。'],
+  ['drawing.error.noSolid', '図にできるソリッドがありません。'],
+  ['drawing.error.noSection', 'この位置では切り口ができません。切断線を動かしてください。'],
+  ['drawing.error.detailOutside', 'この円は図の外にあります。図の上に置いてください。'],
+  ['drawing.error.dimensionSourceMissing', 'この寸法のもとになった形が見つかりません。'],
+  ['drawing.error.dimensionUnsupported', 'この組み合わせでは寸法を記入できません。'],
+  ['drawing.error.parallelAngle', '平行な 2 本の間には角度を記入できません。距離を使ってください。'],
+  ['drawing.error.dimensionReadOnly', '寸法の数値は形から自動で決まります。'],
+  ['drawing.error.toleranceOrder', '上の許容差は下の許容差より大きくしてください。'],
+  ['drawing.error.fitUnavailable', 'このはめあい記号は用意されていません。'],
+  ['drawing.error.itemMissing', 'この番号の部品が見つかりません。'],
+  ['drawing.error.fontFailed', '字体を読み込めませんでした。文字は表示されません。'],
+  ['drawing.error.rasterTooLarge', 'この大きさでは画像にできません。解像度を下げてください。'],
+  ['drawing.error.outputFailed', '図面を書き出せませんでした。'],
+  ['drawing.export.dxfDetails', 'DXFを保存しました。省略 {omitted}件、近似した色 {colors}件、折れ線にした曲線 {curves}件、輪郭線にした文字 {outlines}件。線の太さは保存されません。'],
+  ['drawing.error.sourceMissing', 'もとのファイルが見つかりません。取り込んだ形で開いています。'],
+  ['drawing.error.sourceUpdated', 'もとの部品が更新されています。取り込み直しますか。'],
+  ['drawing.layer.deleteConfirm', '「{name}」と、その中の図・寸法・注記・表など{count}件を削除します。'],
+  ['drawing.error.noPrintDrawing', '印刷する図面がありません。'],
 ] as const;
 
 describe('図面画面の5区画に入る内容', () => {
@@ -64,14 +63,17 @@ describe('図面画面の5区画に入る内容', () => {
     for (const action of DRAWING_FILE_BUTTON_ACTIONS) expect(drawingToolbar).toContain(`onClick={() => choose('${action}')}`);
   });
   it('プロパティは6つの節を持つ', () => expect(DRAWING_PROPERTY_KEYS).toHaveLength(6));
-  it.each(refusalMessages)('断り文言を正本へ収録する: %s', (message) => {
-    expect(Object.values(ja)).toContain(message);
+  it.each(refusalMessages)('図面の案内を対応する鍵で正本へ収録する: %s', (key, message) => {
+    expect(ja[key]).toBe(message);
+  });
+  it('図面の種類に応じた表の案内を収録する', () => {
+    expect(ja['drawing.table.selectSource']).toBe('部品表は組図、穴表は部品の図面で使用できます。');
   });
   it('表が入らない断りも収録する', () => {
     expect(ja['drawing.error.tableOverflow']).toBe('この表は用紙に入りません。列を減らすか用紙を大きくしてください。');
   });
   it('図面の配置の断りは鍵と値から表示する', () => {
-    expect(failureMessage({ key: 'drawing.error.detailOutside', parameters: {} })).toBe(refusalMessages[6]);
+    expect(failureMessage({ key: 'drawing.error.detailOutside', parameters: {} })).toBe(ja['drawing.error.detailOutside']);
     expect(failureMessage({ key: 'drawing.error.breakIntervalCount', parameters: { count: '1' } }))
       .toBe('破断区間は1つだけ指定してください。');
     expect(failureMessage({ key: 'drawing.error.breakIntervalInvalid', parameters: {} }))

@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
+import { realpathSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page, Request, TestInfo } from '@playwright/test';
 
 /**
  * 読込の失敗の記録(どの画面検査からも使える小さい補助)。
@@ -30,15 +32,106 @@ export interface RequestFailureRecord {
 const URL_LIMIT = 2000;
 const CAPTURE_TIMEOUT_MS = 15_000;
 
+function onFailedRequest(page: Page, receive: (request: Request, errorText: string | null, atMs: number) => void): void {
+  page.on('requestfailed', request => { receive(request, request.failure()?.errorText ?? null, performance.now()); });
+}
+
 /** page の requestfailed を集め始める。ページを開く前に呼ぶ。 */
 export function collectFailedRequests(page: Page, limit = 100): FailedRequestLog {
   const log: FailedRequestLog = { requests: [], dropped: 0 };
-  page.on('requestfailed', request => {
+  onFailedRequest(page, (request, errorText, atMs) => {
     if (log.requests.length >= limit) { log.dropped += 1; return; }
-    log.requests.push({ url: request.url().slice(0, URL_LIMIT), resourceType: request.resourceType(),
-      errorText: request.failure()?.errorText ?? null, atMs: performance.now() });
+    log.requests.push({ url: request.url().slice(0, URL_LIMIT), resourceType: request.resourceType(), errorText, atMs });
   });
   return log;
+}
+
+const NO_BUFFER_SPACE = 'net::ERR_NO_BUFFER_SPACE';
+const CONSOLE_LOAD_FAILURE = 'Failed to load resource: ' + NO_BUFFER_SPACE;
+const PREVIEW_DIST = new URL('../../apps/web/dist/', import.meta.url);
+const PREVIEW_PATH = /^\/(?:[a-z0-9_][a-z0-9_.-]*\/)*[a-z0-9_][a-z0-9_.-]*$/iu;
+const LOAD_EVENT_LIMIT = 4;
+
+type LoadPhase = 'setup' | 'navigation' | 'operation' | 'assertion' | 'teardown';
+
+/** The CI log may identify a public build file, but must not print arbitrary browser URLs. */
+function previewResource(rawUrl: string, baseUrl: string | undefined): string {
+  if (rawUrl === 'about:blank') return rawUrl;
+  if (rawUrl === '' || baseUrl === undefined) return 'unavailable';
+  try {
+    const url = new URL(rawUrl), base = new URL(baseUrl);
+    if (url.origin !== base.origin) return 'other-origin';
+    if (url.pathname === '/') return base.origin + '/';
+    if (url.pathname.length > URL_LIMIT || !PREVIEW_PATH.test(url.pathname)) return 'redacted';
+    const dist = realpathSync(PREVIEW_DIST);
+    const path = realpathSync(resolve(dist, '.' + url.pathname));
+    const withinDist = relative(dist, path);
+    if (isAbsolute(withinDist) || withinDist.startsWith('..') || !statSync(path).isFile()) return 'redacted';
+    return base.origin + url.pathname;
+  } catch {
+    return 'redacted';
+  }
+}
+
+function requestOwner(request: Request, page: Page): 'service-worker' | 'main-frame' | 'child-frame' | 'unavailable' {
+  if (request.serviceWorker() !== null) return 'service-worker';
+  // A navigation request can start before its frame exists.
+  try { return request.frame() === page.mainFrame() ? 'main-frame' : 'child-frame'; }
+  catch { return 'unavailable'; }
+}
+
+/**
+ * Observe only the R36 network signature, with no page evaluation or request interception.
+ * Emit at the events so the first attempt is preserved in CI stdout even if a retry passes.
+ */
+export function watchPreviewLoadFailure(page: Page, info: TestInfo, operation: string): (phase: LoadPhase) => void {
+  const start = performance.now();
+  const startedAt = new Date().toISOString();
+  const elapsed = (at = performance.now()) => Math.round(at - start);
+  const baseUrl = info.project.use.baseURL;
+  let phase: LoadPhase = 'setup';
+  let phaseAtMs = 0;
+  let lifecycle = { event: 'observation-start', atMs: 0 };
+  const recordLifecycle = (event: string) => { lifecycle = { event, atMs: elapsed() }; };
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) recordLifecycle('main-frame-navigated'); });
+  page.on('domcontentloaded', () => { recordLifecycle('domcontentloaded'); });
+  page.on('load', () => { recordLifecycle('load'); });
+  page.on('close', () => { recordLifecycle('close'); });
+
+  const active = new Set<Request>();
+  const counts = { console: 0, requestfailed: 0 };
+  const emit = (event: keyof typeof counts, atMs: number, details: object) => {
+    counts[event] += 1;
+    if (counts[event] > LOAD_EVENT_LIMIT) return;
+    console.log('[preview資源読込失敗]', JSON.stringify({
+      operation, project: info.project.name, retry: info.retry, os: process.platform,
+      startedAt, atMs, event, sequence: counts[event], error: NO_BUFFER_SPACE, phase, phaseAtMs, lifecycle,
+      pageUrl: previewResource(page.url(), baseUrl), pageClosed: page.isClosed(), ...details,
+    }));
+  };
+  page.on('request', request => { active.add(request); });
+  page.on('requestfinished', request => { active.delete(request); });
+  onFailedRequest(page, (request, errorText, atMs) => {
+    active.delete(request);
+    if (errorText !== NO_BUFFER_SPACE) return;
+    const url = request.url();
+    const requestStart = request.timing().startTime;
+    let otherRequestsForUrl = 0;
+    for (const pending of active) if (pending.url() === url) otherRequestsForUrl += 1;
+    emit('requestfailed', elapsed(atMs), {
+      url: previewResource(url, baseUrl), resourceType: request.resourceType(), owner: requestOwner(request, page),
+      navigation: request.isNavigationRequest(), requestStartedAtEpochMs: requestStart > 0 ? requestStart : null,
+      otherRequestsInFlight: active.size, otherRequestsForUrl,
+    });
+  });
+  // The existing assertion collectors still receive every error. Here we record only this message's metadata.
+  page.on('console', message => {
+    if (message.type() !== 'error' || message.text() !== CONSOLE_LOAD_FAILURE) return;
+    const atMs = elapsed();
+    const { url, lineNumber, columnNumber } = message.location();
+    emit('console', atMs, { message: CONSOLE_LOAD_FAILURE, url: previewResource(url, baseUrl), lineNumber, columnNumber });
+  });
+  return nextPhase => { phase = nextPhase; phaseAtMs = elapsed(); };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

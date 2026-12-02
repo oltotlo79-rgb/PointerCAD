@@ -85,7 +85,8 @@ export function commitDrawingSheet(sheet: DrawingSheet): boolean {
   const checked = validateDrawingTemplate({ name: document.name, sheet, layers: document.layers });
   if (!checked.ok) { state.setDrawingMessage(t('drawing.template.invalid')); return false; }
   if (JSON.stringify(document.sheet) === JSON.stringify(sheet)) return true;
-  state.applyDrawing({ ...document, sheet }); return true;
+  state.applyDrawing({ ...document, sheet }, undefined, sheet.scale !== document.sheet.scale ? 'sheet' : null);
+  return true;
 }
 
 export async function saveCurrentDrawingTemplate(name: string): Promise<boolean> {

@@ -1,14 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDrawingDocument, createEmptyPartDocument, embedDrawingSource, emptyDrawingSourceLibrary,
   createAssemblyDocument, DEFAULT_COMPONENT_PLACEMENT, embedPart, EMPTY_PART_LIBRARY, emptyEmbeddedPartAttachments, recomputePart,
-  type AssemblyDocument, type PartLibrary,
+  DEFAULT_WORK_PLANE_ID, type AssemblyDocument, type PartLibrary,
   type AssemblyKernelBridge, type DrawingKernelBridge, type DrawingProjectionResult, type PartDocument, type SolidBody } from '@pointercad/model';
-import type { DrawingView } from '@pointercad/drawing';
+import { createPaperFrame, paperSizeOf, type DrawingView, type OutlinedText } from '@pointercad/drawing';
 import { expressionValueFromNumber } from '@pointercad/expression';
 import { readDrawingBundle, writeDrawingBundle } from '@pointercad/io';
 import { useAppStore } from '../store/useAppStore.js';
+import { renderCurrentStore } from '../store/testing/renderCurrentStore.testSupport.js';
 import { createInitialDocumentState } from '../store/initialDocumentState.js';
 import { attachDrawing } from './attachDrawing.js';
+import { commitDrawingSheet } from './drawingTemplateActions.js';
+import { commitDrawingView } from './viewCommands.js';
+import { commitConstructedDrawingView } from './constructedViewCommands.js';
+import { commitDrawingTable } from './tableCommands.js';
+import { displayDrawingTables, drawingTableNotices } from './tableDisplay.js';
+import { DrawingStatusBar } from './DrawingWorkspace.js';
+import { t } from '../i18n/t.js';
+
+function outline(text: string, sizeMm: number): OutlinedText {
+  const width = text.length * sizeMm * 0.5;
+  return { status: 'ready', metrics: { fontId: 'test', sizeMm, advanceMm: width,
+    inkBounds: { left: 0, right: width, bottom: 0, top: sizeMm } },
+  fillRule: 'nonzero', missingCharacters: [], subpaths: [] };
+}
 
 const view: DrawingView = { id: 'front', name: '正面', kind: 'front', position: [100, 100], scale: null,
   direction: [0, 1, 0], xDir: [1, 0, 0], showHidden: true, showCenterLines: true, layerId: 'layer-1' };
@@ -30,7 +45,7 @@ function engine() {
   }));
   const bridge: AssemblyKernelBridge & DrawingKernelBridge = { releasePart, recomputeSolids, hiddenLineViews,
     checkShapeAvailability: (partId, requested) => Promise.resolve({ partId, missingKeys: requested.filter((key) => !keys.has(key)) }),
-    sectionViews: (request) => Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures: [], cancelled: false }),
+    sectionViews: (request) => Promise.resolve({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures: [], cancelled: false, sectionStatus: 'cut' }),
     tessellateSketchFaces: () => Promise.resolve({ mesh: { faces: [] }, failures: [] }),
     offsetSketchCurves: () => Promise.resolve({ results: [], failures: [] }),
     projectSketchCurves: () => Promise.resolve({ results: [], failures: [] }),
@@ -43,9 +58,9 @@ function engine() {
 }
 const state = () => useAppStore.getState();
 let detach: (() => void) | undefined;
-async function open() {
-  const embedded = await embedDrawingSource(emptyDrawingSourceLibrary(), { sourceKind: 'part', document: part }, 'part.pcad', '');
-  state().openDrawing({ ...createDrawingDocument('図面', embedded.source), views: [view] }, {
+async function open(sourceDocument = part, drawingView = view) {
+  const embedded = await embedDrawingSource(emptyDrawingSourceLibrary(), { sourceKind: 'part', document: sourceDocument }, 'part.pcad', '');
+  state().openDrawing({ ...createDrawingDocument('図面', embedded.source), views: [drawingView] }, {
     sources: embedded.library, importedShapes: new Map([['shape-1', Uint8Array.of(1)]]) });
 }
 async function settle() { await vi.waitFor(() => { expect(state().drawingBusy).toBe(false); expect(state().drawingResolution?.ok).toBe(true); }); }
@@ -76,6 +91,139 @@ describe('図面再評価の寿命と最新結果の適用', () => {
   it('注記や表題の変更では元部品と投影を作り直さない', async () => {
     const fake = engine(); detach = attachDrawing(fake.bridge); await settle(); editTitle(); await settle();
     expect(fake.recomputeSolids).toHaveBeenCalledTimes(1); expect(fake.hiddenLineViews).toHaveBeenCalledTimes(1);
+  });
+  it('用紙と個別図の手入力縮尺を解決後の紙面mmで通知し、以前の文書の開き直しでは通知しない', async () => {
+    const fake = engine();
+    fake.hiddenLineViews.mockImplementation((request) => Promise.resolve({ failures: [], cancelled: false,
+      views: request.views.map((item) => ({ viewId: item.id, hidden: [], visible: [
+        { curve: { kind: 'segment', from: [0, 0], to: [0, 65] }, provenance: {} },
+      ] })) }));
+    detach = attachDrawing(fake.bridge); await settle();
+    const original = state().drawing;
+    if (original === null) throw new Error('図面なし');
+    expect(state().drawingScaleOverflow).toBe(false);
+    expect(commitDrawingSheet({ ...original.sheet, scale: 10 })).toBe(true);
+    await settle();
+    expect(state().drawingScaleOverflow).toBe(true);
+    const beforeUndo = state().drawing;
+    if (beforeUndo === null) throw new Error('図面なし');
+    state().undoDrawing(); await settle();
+    expect(state().drawingScaleOverflow).toBe(false);
+    expect(commitDrawingView({ cameraId: '', name: view.name, position: view.position, scale: 10,
+      showHidden: true, showCenterLines: true }, view.id)).toBe(true);
+    await settle();
+    expect(state().drawingScaleOverflow).toBe(true);
+    state().openDrawing(beforeUndo, { sources: state().drawingSources, importedShapes: state().drawingImportedShapes, saved: true });
+    await settle();
+    expect(state().drawingScaleOverflow).toBe(false);
+  });
+  it('部分拡大の手入力では切抜き後の外周だけを紙枠と比較する', async () => {
+    const fake = engine();
+    fake.hiddenLineViews.mockImplementation((request) => Promise.resolve({ failures: [], cancelled: false,
+      views: request.views.map((item) => ({ viewId: item.id, hidden: [], visible: [
+        { curve: { kind: 'segment', from: [10, -65], to: [10, 65] }, provenance: {} },
+      ] })) }));
+    detach = attachDrawing(fake.bridge); await settle();
+    const drawing = state().drawing;
+    const paper = paperSizeOf(drawing?.sheet.paperSizeId ?? '');
+    if (drawing === null || paper === undefined) throw new Error('用紙なし');
+    const frame = createPaperFrame(paper).inner;
+    const value = expressionValueFromNumber;
+    const draft = { name: '部分拡大', position: [100, frame.top - 15] as const, scale: null,
+      showHidden: true, showCenterLines: true, construction: {
+        kind: 'detail' as const, sourceViewId: view.id, center: [0, 0] as const, radius: value(5), scale: value(2), label: 'A',
+      } };
+    expect(commitConstructedDrawingView(drawing, draft)).toBe(true);
+    await settle();
+    expect(state().drawingScaleOverflow).toBe(false);
+    const edited = state().drawing;
+    if (edited === null) throw new Error('図面なし');
+    expect(commitConstructedDrawingView(edited, { ...draft, construction: { ...draft.construction, scale: value(4) } },
+      edited.views[1])).toBe(true);
+    await settle();
+    expect(state().drawingScaleOverflow).toBe(true);
+  });
+  it('保存済み断面2図の共通の不交差理由を通常の帯に一度載せる', async () => {
+    const drawing = state().drawing;
+    if (drawing === null) throw new Error('図面なし');
+    const sections = ['A', 'B'].map((label): DrawingView => ({ ...view, id: label, name: label, kind: 'section',
+      construction: { kind: 'section', mode: 'full', label, reversed: false, keepSide: 'positive',
+        plane: { kind: 'workPlane', planeId: DEFAULT_WORK_PLANE_ID, offset: expressionValueFromNumber(100) } } }));
+    const fake = engine();
+    const bridge: AssemblyKernelBridge & DrawingKernelBridge = { ...fake.bridge, sectionViews: ({ view: section }) =>
+      Promise.resolve({ sectionStatus: 'noSection', cancelled: false, viewId: section.id, visible: [], hidden: [],
+        cuttingCurves: [], failures: [{ viewId: section.id, bodyId: 'body', code: 'noSection', message: 'no section' }] }) };
+    state().openDrawing({ ...drawing, views: [view, ...sections] }, {
+      sources: state().drawingSources, importedShapes: state().drawingImportedShapes, saved: true,
+    });
+    detach = attachDrawing(bridge);
+    await settle();
+    expect(state().drawingResolution).toMatchObject({ ok: true, projection: { sectionMissing: true, views: [{ viewId: view.id }] } });
+    expect(renderCurrentStore(DrawingStatusBar).split(t('drawing.error.noSection'))).toHaveLength(2);
+  });
+  it.each(['left', 'top', 'bottom', 'right'] as const)('穴表を%sで非同期評価し字体・別行・Undoを区別する', async (side) => {
+    const fake = engine();
+    const sketch = part.sketches[0];
+    const face = { index: 0, surfaceKind: 'plane' as const, area: 100, centroid: [0, 0, 10] as const,
+      axis: [0, 0, 1] as const, radius: null, triangleOffset: 0, triangleCount: 0 };
+    const value = expressionValueFromNumber;
+    const drilled: PartDocument = { ...part, sketches: [{ ...sketch, features: [{ id: 'point-1', name: 'point', kind: 'point',
+      planeId: DEFAULT_WORK_PLANE_ID, at: { mode: 'absolute', x: value(2), y: value(3), z: value(0) } }] }],
+      solids: [...part.solids, { id: 'hole-1', name: 'hole', kind: 'hole', suppressed: false, targetFeatureId: 'imported-1',
+        face: { bodyFeatureId: 'imported-1', index: face.index, fingerprint: { kind: 'face', surfaceKind: face.surfaceKind,
+          area: face.area, position: face.centroid, axis: face.axis, radius: null } },
+        centers: [{ sketchId: sketch.id, pointFeatureId: 'point-1' }],
+        diameter: value(6), depth: { kind: 'through' }, tiltAngle: value(0), tiltAzimuth: value(0) }] };
+    let releaseRows: (() => void) | undefined;
+    let holdRows = false;
+    fake.recomputeSolids.mockImplementation(async (steps) => {
+      for (const step of steps) fake.keys.add(step.key);
+      const visible = steps.filter((step) => step.visible);
+      if (holdRows && visible.some((step) => step.featureId === 'imported-1')) {
+        await new Promise<void>((resolve) => { releaseRows = resolve; });
+      }
+      return { bodies: visible.map((step) => ({ ...body, featureId: step.featureId, faces: [face] })),
+        failures: [], cacheHits: 0, cancelled: false };
+    });
+    await open(drilled, { ...view, direction: [0, 0, 1] });
+    detach = attachDrawing(fake.bridge); await settle();
+    const notices = (measure = outline): readonly string[] => {
+      const { drawing, drawingSourceResolution, drawingSources } = state();
+      if (drawing === null) throw new Error('図面なし');
+      return drawingTableNotices(displayDrawingTables(drawing, drawingSourceResolution, drawingSources, measure), drawingSourceResolution);
+    };
+    const paper = paperSizeOf(state().drawing?.sheet.paperSizeId ?? '');
+    if (paper === undefined) throw new Error('用紙なし');
+    const frame = createPaperFrame(paper).inner;
+    const positions = { left: [frame.left - 1, frame.top - 15], top: [frame.left + 15, frame.top + 1],
+      bottom: [frame.left + 15, frame.bottom + 10], right: [frame.right - 15, frame.top - 15] } as const;
+    holdRows = true;
+    expect(commitDrawingTable({ kind: 'hole', position: positions[side],
+      columns: ['symbol', 'x', 'y', 'diameter', 'depth'], options: { viewId: view.id, rowHeight: 7, textHeight: 2.5 } },
+    undefined, outline)).toBe(true);
+    await vi.waitFor(() => expect(releaseRows).toBeDefined());
+    expect(state().drawingBusy).toBe(true);
+    expect(notices()).not.toContain(t('drawing.error.tableOverflow'));
+    holdRows = false;
+    releaseRows?.();
+    await settle();
+    const drawing = state().drawing;
+    if (drawing === null) throw new Error('図面なし');
+    const table = drawing.tables[0];
+    expect(state().drawingSourceResolution?.holeTables?.get(table.id)).toMatchObject({ ok: true, rows: [{ symbol: 'A1', diameter: 6 }] });
+    expect(notices()).toEqual([t('drawing.error.tableOverflow')]);
+    const missing = Array.from(t('drawing.table.symbol'))[0];
+    expect(notices((text, size) => text.includes(missing)
+      ? { ...outline(text, size), status: 'missingGlyph', metrics: null } : outline(text, size)))
+      .toEqual([t('drawing.table.unresolved')]);
+    state().applyDrawing({ ...drawing, tables: [...drawing.tables,
+      { ...table, id: 'unresolved-table', options: { viewId: 'missing-view' } }] });
+    await settle();
+    expect(notices()).toEqual([t('drawing.error.tableOverflow'), t('drawing.table.unresolved')]);
+    state().undoDrawing(); await settle();
+    expect(notices()).toEqual([t('drawing.error.tableOverflow')]);
+    state().undoDrawing(); await settle();
+    expect(notices()).toEqual([]);
   });
   it('Workerが鍵を失った後は元形状を作り直す', async () => {
     const fake = engine(); detach = attachDrawing(fake.bridge); await settle(); fake.keys.clear(); editTitle(); await settle();

@@ -8,12 +8,19 @@
 
 declare const __PCAD_DESKTOP_OCCT_IDENTITY__: unknown;
 
-export function diagnosticObserver(owner: 'parent-fetch' | 'worker'): (phase: string) => void {
+export interface OcctDiagnosticTime {
+  readonly atEpochMs: number;
+  readonly atPerformanceMs: number;
+}
+
+export type OcctDiagnosticObserver = (phase: string, time?: OcctDiagnosticTime) => void;
+
+export function diagnosticObserver(owner: 'parent-fetch' | 'worker'): OcctDiagnosticObserver {
   const started = performance.now(), instanceId = crypto.randomUUID();
-  return phase => {
+  return (phase, time) => {
     if (import.meta.env.VITE_PCAD_E2E === '1') console.debug('[pcad:kernel-startup]', JSON.stringify({
-      owner, instanceId, phase, atEpochMs: Date.now(), timeOrigin: performance.timeOrigin,
-      elapsedMs: performance.now() - started,
+      owner, instanceId, phase, atEpochMs: time?.atEpochMs ?? Date.now(), timeOrigin: performance.timeOrigin,
+      elapsedMs: (time?.atPerformanceMs ?? performance.now()) - started,
     }));
   };
 }

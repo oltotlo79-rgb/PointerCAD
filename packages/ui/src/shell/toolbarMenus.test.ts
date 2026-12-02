@@ -350,6 +350,7 @@ describe('アセンブリのツールバー(P7 タスク45)', () => {
       ...ASSEMBLY_MENU_ITEMS.map((item) => item.id),
       ...MATE_MENU_ITEMS.map((item) => item.id),
       'interference',
+      'interferenceSelection',
       'explode',
       'bom',
     ].sort();
@@ -357,9 +358,9 @@ describe('アセンブリのツールバー(P7 タスク45)', () => {
     expect(assemblyToolGuide('createPart')).toBe('空の部品を置く位置を入力し、Enterで確定してください。');
   });
 
-  it('アセンブリ専用区画は畳んだ一覧2つと図柄3つの幅だけを使う', () => {
-    const assemblyGroupWidth = segmentedWidthPixels(3, 2);
-    expect(assemblyGroupWidth).toBe(154);
+  it('アセンブリ専用区画は畳んだ一覧2つと図柄4つの幅だけを使う', () => {
+    const assemblyGroupWidth = segmentedWidthPixels(4, 2);
+    expect(assemblyGroupWidth).toBe(182);
     expect(assemblyGroupWidth).toBeLessThan(1280);
   });
 

@@ -1,5 +1,6 @@
 import { compileVerifiedOcctResponse, type VerifiedOcctResponse } from '../occt/compiledOcctModule.js';
 import { startDesktopOcctPreparation } from '../occt/desktopOcctPreparation.js';
+import { takeWebOcctCacheWrite } from '../occt/webOcctCache.js';
 
 type VerifiedLoader = (signal: AbortSignal) => Promise<VerifiedOcctResponse | undefined>;
 type Compiler = (verified: VerifiedOcctResponse) => Promise<WebAssembly.Module>;
@@ -35,6 +36,7 @@ interface Lease {
   closed: boolean;
   requested: boolean;
   requestId: number;
+  cacheWrite?: () => void;
   /** The acquisition begun with its creator's first OCCT request; the Worker's next module request receives it once. */
   begun: Promise<WebAssembly.Module | undefined> | undefined;
 }
@@ -46,6 +48,7 @@ export class OcctModuleBroker {
   private generation = 0;
   private shared: Promise<WebAssembly.Module | undefined> | undefined;
   private sharedReady = false;
+  private cacheWrite: (() => void) | undefined;
   private controller: AbortController | undefined;
   private eviction: ReturnType<typeof setTimeout> | undefined;
 
@@ -79,6 +82,7 @@ export class OcctModuleBroker {
     const close = (): void => {
       if (lease.closed) return;
       lease.closed = true;
+      lease.cacheWrite = undefined;
       this.leases.delete(lease);
       this.observe('lease-close', { generation: lease.generation });
       try { lease.port.postMessage({ kind: 'occt-module-close', generation: lease.generation }); } catch { /* Worker already gone. */ }
@@ -103,8 +107,12 @@ export class OcctModuleBroker {
         close();
         return;
       }
-      if (message.kind === 'occt-module-invalidate') {
-        if (lease.requested && 'requestId' in message && message.requestId === lease.requestId) lease.requested = false;
+      if (message.kind === 'occt-module-invalidate' || message.kind === 'occt-module-initialized') {
+        if (!lease.requested || !('requestId' in message) || message.requestId !== lease.requestId) return;
+        const cacheWrite = lease.cacheWrite;
+        lease.cacheWrite = undefined;
+        if (message.kind === 'occt-module-initialized') cacheWrite?.();
+        else lease.requested = false;
         return;
       }
       if (lease.requested || message.kind !== 'occt-module-ready') return;
@@ -152,7 +160,10 @@ export class OcctModuleBroker {
       const module = await this.compile(verified);
       this.observe('compile-end', identity);
       if (controller.signal.aborted) throw new DOMException('OCCT compile was closed', 'AbortError');
-      if (this.shared === promise) this.sharedReady = true;
+      if (this.shared === promise) {
+        this.sharedReady = true;
+        this.acceptCacheWrite(takeWebOcctCacheWrite(verified, controller.signal));
+      }
       return module;
     }).catch((error: unknown) => {
       if (this.shared === promise) {
@@ -164,6 +175,16 @@ export class OcctModuleBroker {
     });
     this.shared = promise;
     return promise;
+  }
+
+  private acceptCacheWrite(write: (() => Promise<void>) | undefined): void {
+    if (write === undefined) return;
+    const once = (): void => {
+      if (this.cacheWrite !== once) return;
+      this.cacheWrite = undefined;
+      void write();
+    };
+    this.cacheWrite = once;
   }
 
   private loadBeforeDeadline(controller: AbortController): Promise<VerifiedOcctResponse | undefined> {
@@ -210,9 +231,13 @@ export class OcctModuleBroker {
         return;
       }
       try {
-        lease.port.postMessage({ kind: 'occt-module-value', generation: lease.generation, requestId, module });
+        lease.cacheWrite = this.cacheWrite;
+        lease.port.postMessage({ kind: 'occt-module-value', generation: lease.generation, requestId, module,
+          ...(lease.cacheWrite === undefined ? {} : { reportInitialization: true }),
+        });
         this.observe('module-delivered', { generation: lease.generation });
       } catch {
+        lease.cacheWrite = undefined;
         // Module structured cloning is optional. The Worker reuses its verified HTTP path.
         if (!lease.closed) lease.port.postMessage({ kind: 'occt-module-fallback', generation: lease.generation, requestId });
       }
@@ -232,6 +257,7 @@ export class OcctModuleBroker {
     this.controller = undefined;
     this.shared = undefined;
     this.sharedReady = false;
+    this.cacheWrite = undefined;
   }
 }
 

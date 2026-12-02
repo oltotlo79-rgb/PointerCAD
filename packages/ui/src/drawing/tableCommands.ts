@@ -27,8 +27,8 @@ export function commitDrawingTable(draft: DrawingTableDraft, id?: string,
   const paper = paperSizeOf(document.sheet.paperSizeId), layer = document.layers[0];
   if (paper === undefined || layer === undefined) return false;
   const frame = createPaperFrame(paper).inner;
-  if (!draft.position.every(Number.isFinite) || draft.position[0] < frame.left || draft.position[0] >= frame.right
-    || draft.position[1] > frame.top || draft.position[1] <= frame.bottom
+  if (!draft.position.every(Number.isFinite) || (draft.kind !== 'hole' && (draft.position[0] < frame.left
+    || draft.position[0] >= frame.right || draft.position[1] > frame.top || draft.position[1] <= frame.bottom))
     || Object.entries(draft.options).some(([key, value]) =>
       (key.startsWith('width.') || key === 'rowHeight' || key === 'textHeight')
       && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0))
@@ -43,10 +43,7 @@ export function commitDrawingTable(draft: DrawingTableDraft, id?: string,
     : document.tables.map((item) => item.id === id ? table : item),
     schemaVersion: table.kind === 'parameter' ? Math.max(document.schemaVersion, PARAMETER_TABLE_SCHEMA_VERSION) : document.schemaVersion };
   // 穴表の行は確定後に現在の加工面から非同期で導く。その他は字体込みで紙内に収まるか調べる。
-  if (table.kind !== 'hole'
-    && displayDrawingTables(next, state.drawingSourceResolution, state.drawingSources, outline).unresolved.includes(table.id)) {
-    state.setDrawingMessage(t('drawing.table.unresolved')); return false;
-  }
+  if (table.kind !== 'hole' && reportUnresolvedTable(next, table.id, outline)) return false;
   if (existing !== undefined && JSON.stringify(table) === JSON.stringify(existing)) return true;
   state.applyDrawing(next); state.selectDrawingIds([table.id]); return true;
 }
@@ -72,7 +69,11 @@ export function commitDrawingBalloon(position: Point2,
   const row = source.bomRows?.find((item) => item.componentIds.includes(target.componentId ?? ''));
   const point = resolveDrawingAnnotationTarget(target, document, drawingDimensionContext(source));
   const layer = document.layers[0];
-  if (row === undefined || point === null || layer === undefined) return false;
+  if (row === undefined) {
+    if (source.bomRows !== undefined) state.setDrawingMessage(t('drawing.error.itemMissing'));
+    return false;
+  }
+  if (point === null || layer === undefined) return false;
   const id = nextDrawingBalloonId(document);
   const next: DrawingDocument = { ...document, balloons: [...document.balloons, { id, itemNumber: row.number,
     componentIds: [target.componentId], position, leader: [point], sourceTarget: target,
@@ -106,10 +107,23 @@ export function previewDrawingTableDrag(drag: DrawingTableDrag, point: Point2): 
 export function finishDrawingTableDrag(drag: DrawingTableDrag, point: Point2,
   outline: (text: string, size: number) => OutlinedText = drawingFont.outline): boolean {
   const state = useAppStore.getState();
-  if (state.drawing !== drag.document || !point.every(Number.isFinite) || point.every((value, index) => value === drag.start[index])) return false;
+  if (state.drawingBusy || state.drawing !== drag.document || !point.every(Number.isFinite) || point.every((value, index) => value === drag.start[index])) return false;
   const next = previewDrawingTableDrag(drag, point);
-  if (displayDrawingTables(next, state.drawingSourceResolution, state.drawingSources, outline).unresolved.includes(drag.id)) {
-    state.setDrawingMessage(t('drawing.table.unresolved')); return false;
-  }
+  if (reportUnresolvedTable(next, drag.id, outline)) return false;
   state.applyDrawing(next); return true;
+}
+
+function reportUnresolvedTable(document: DrawingDocument, id: string, outline: (text: string, size: number) => OutlinedText): boolean {
+  const state = useAppStore.getState();
+  const display = displayDrawingTables(document, state.drawingSourceResolution, state.drawingSources, outline);
+  if (!display.unresolved.includes(id)) return false;
+  const overflow = display.paperOverflows?.has(id) === true;
+  const current = state.drawing;
+  if (current !== null && (current.tables.some((table) => table.id === id) || current.balloons.some((balloon) => balloon.id === id))) {
+    const shown = displayDrawingTables(current, state.drawingSourceResolution, state.drawingSources, outline);
+    // The canvas already owns this same issue for the committed table.
+    if (shown.unresolved.includes(id) && (shown.paperOverflows?.has(id) === true) === overflow) return true;
+  }
+  state.setDrawingMessage(t(overflow ? 'drawing.error.tableOverflow' : 'drawing.table.unresolved'));
+  return true;
 }

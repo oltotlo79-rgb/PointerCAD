@@ -6,11 +6,12 @@ import {
   type CrossLevelCamCoupling, type CrossLevelCamCouplingDefinition, type CrossLevelCamDocumentFailureCode, type CrossLevelCamRepair,
   type CrossLevelGearChildResult, type CrossLevelGearChildState, type CrossLevelGearCoupling, type CrossLevelGearCouplingDefinition,
   type CrossLevelGearNoticeCode, type CrossLevelGearRepair, type JointCoordinate, type JointOccurrencePath, type ResolveMateTargetOptions,
-  drainRigidSteps, UNLIMITED_RIGID_WORK, type RigidWorkBudget, type RigidWorkPoint, type RigidPlacement,
+  drainRigidSteps, UNLIMITED_RIGID_WORK, type RigidWorkBudget, type RigidWorkPoint, type RigidPlacement, type JointFramePair, type SolveDrivenJointOutcome,
+  type SubAssemblyJointDriveOutcome,
 } from '@pointercad/model';
-import { currentJointSliderValue } from '../assembly/jointSlider.js';
+import { currentJointSliderValue, jointSliderBounds, jointValueKey, measureDrivenPoseJointValues, measurePoseJointValues } from '../assembly/jointSlider.js';
 import type { AppState } from './appState.js';
-import type { AssemblyView } from './assemblySlice.js';
+import type { AssemblyMotionNotice, AssemblyView } from './assemblySlice.js';
 import type { AssemblyDriveResult } from './assemblyJointDrive.js';
 
 /**
@@ -33,6 +34,7 @@ export interface AssemblyOccurrenceDrive {
   readonly view: AssemblyView;
   /** World placements of the child's components for this occurrence. */
   readonly placements: ReadonlyMap<string, RigidPlacement>;
+  readonly jointFrames: ReadonlyMap<string, JointFramePair>;
   /** `${jointId}\0${coordinate}` of the child's joints -> shown value. */
   readonly values: ReadonlyMap<string, number>;
 }
@@ -104,9 +106,7 @@ export function shownOccurrencePlacements(state: DriveState): ReadonlyMap<string
 }
 
 /** Key of a joint value in the motion maps (top-level assemblyMotionJointValues and an occurrence's values). */
-export function jointValueKey(jointId: string, coordinate: JointCoordinate): string {
-  return `${jointId}${String.fromCharCode(0)}${coordinate}`;
-}
+export { jointValueKey } from '../assembly/jointSlider.js';
 
 /** The active saved cross-level gear driven by `parentJointId` (the first of its group), or null. */
 export function crossLevelGearOfParent(document: AssemblyDocument | null, parentJointId: string): string | null {
@@ -145,13 +145,29 @@ function currentDrives(state: DriveState, document: AssemblyDocument, view: Asse
   return new Map([...state.assemblyOccurrenceDrives].filter(([, entry]) => entry.document === document && entry.view === view));
 }
 
+type DrivenOccurrence = Extract<SubAssemblyJointDriveOutcome, { readonly ok: true }>;
+
+function occurrencePose(document: AssemblyDocument, view: AssemblyView, outcome: DrivenOccurrence,
+  prior: AssemblyOccurrenceDrive | undefined, jointId: string, coordinate: JointCoordinate): AssemblyOccurrenceDrive {
+  return { path: outcome.path, document, view, placements: outcome.placements, jointFrames: outcome.jointFrames,
+    values: measureDrivenPoseJointValues(outcome.childDocument, outcome.jointFrames, outcome.driven, prior?.values, jointId, coordinate) };
+}
+
+function rangeEndNotice(document: AssemblyDocument, jointDocument: AssemblyDocument, jointId: string, coordinate: JointCoordinate,
+  driven: Extract<SolveDrivenJointOutcome, { readonly ok: true }>, path?: readonly string[]): AssemblyMotionNotice | null {
+  if (!driven.atLimit) return null;
+  const joint = jointDocument.joints.find(item => item.id === jointId);
+  const range = joint === undefined ? null : jointSliderBounds(jointDocument, joint, coordinate);
+  return range?.ok === true ? { kind: 'rangeEnd', ...range.bounds, value: driven.target, document, jointId, coordinate,
+    placements: driven.placements, ...(path === undefined ? {} : { path }) } : null;
+}
+
 /** Puts every child of a solved group into `drives` (with its shown value), continuing each placement's own values. */
 function storeGroup(state: DriveState, drives: Map<string, AssemblyOccurrenceDrive>, document: AssemblyDocument, view: AssemblyView,
   group: readonly CrossLevelGearChildResult[]): void {
   for (const member of group) {
     const previous = currentOccurrenceDrive(state, member.path);
-    drives.set(member.outcome.occurrenceKey, { path: member.path, document, view, placements: member.outcome.placements,
-      values: new Map(previous?.values ?? []).set(jointValueKey(member.jointId, 'angle'), member.angle) });
+    drives.set(member.outcome.occurrenceKey, occurrencePose(document, view, member.outcome, previous, member.jointId, 'angle'));
   }
 }
 
@@ -246,8 +262,7 @@ export function* crossLevelMotionFollowSteps(state: MotionState, placements: Rea
     const follow = yield* solveCrossLevelCamFollowSteps({ inputs: source, view: resolved, cams: cams.cams, couplingId: cam.id, camAngle: angle,
       ...(previous === undefined ? {} : { initial: previous.placements }), targetOptions }, budget);
     if (!follow.ok) return { ok: false, notice: { couplingId: follow.couplingId, code: follow.code } };
-    drives.set(follow.outcome.occurrenceKey, { path: follow.path, document, view, placements: follow.outcome.placements,
-      values: new Map(previous?.values ?? []).set(jointValueKey(cam.child.jointId, 'translation'), follow.translation) });
+    drives.set(follow.outcome.occurrenceKey, occurrencePose(document, view, follow.outcome, previous, cam.child.jointId, 'translation'));
     nextValues.set(jointValueKey(camJointId, 'angle'), angle);
   }
   return { ok: true, drives, values: nextValues };
@@ -297,11 +312,18 @@ export function* occurrenceJointDriveSteps(state: AppState, path: readonly strin
       assemblyMotionNotice: { kind: 'internal', text },
     } };
   }
-  const shown = outcome.driven.atLimit ? outcome.driven.target : outcome.driven.actual;
   const drives = currentDrives(state, document, view);
-  drives.set(outcome.occurrenceKey, { path: outcome.path, document, view, placements: outcome.placements,
-    values: new Map(previous?.values ?? []).set(valueKey, shown) });
-  return { ok: true, update: { assemblyOccurrenceDrives: drives } };
+  drives.set(outcome.occurrenceKey, occurrencePose(document, view, outcome, previous, jointId, coordinate));
+  const notice = rangeEndNotice(document, outcome.childDocument, jointId, coordinate, outcome.driven, outcome.path);
+  return { ok: true, update: { assemblyOccurrenceDrives: drives, assemblyMotionNotice: notice } };
+}
+
+function parentPoseValues(state: AppState, document: AssemblyDocument, view: AssemblyView,
+  driven: Extract<SolveDrivenJointOutcome, { readonly ok: true }>, jointId: string): ReadonlyMap<string, number> {
+  const before = shownParentPlacements(state, view);
+  const prior = measurePoseJointValues(document, view.jointFrames, before,
+    before === view.resolved.placements ? undefined : state.assemblyMotionJointValues);
+  return measureDrivenPoseJointValues(document, view.jointFrames, driven, prior, jointId, 'angle');
 }
 
 export function* crossLevelGearDriveSteps(state: AppState, couplingId: string, side: 'parent' | 'child', value: number, budget: RigidWorkBudget):
@@ -326,15 +348,15 @@ export function* crossLevelGearDriveSteps(state: AppState, couplingId: string, s
       ...(parentReference === undefined ? {} : { referenceAngle: parentReference }) } }, budget);
   if (!outcome.ok) return refuse(outcome.couplingId, outcome.code);
   // The parent motion may turn OTHER coupled joints through a linkage: their placements follow in the same update.
-  const values = new Map(motionCurrent ? state.assemblyMotionJointValues : []).set(parentKey, outcome.parentAngle);
+  const values = parentPoseValues(state, document, view, outcome.parent, coupling.parentJointId);
   const others = yield* crossLevelMotionFollowSteps({ ...state, assemblyOccurrenceDrives: currentDrives(state, document, view) },
     outcome.parent.placements, values, budget, coupling.parentJointId);
   if (!others.ok) return refuse(others.notice.couplingId, others.notice.code);
   const drives = new Map(others.drives);
   storeGroup(state, drives, document, view, outcome.group);
   return { ok: true, update: { assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: outcome.parent.placements,
-    assemblyMotionSourceDocument: document, assemblyMotionJointValues: new Map(others.values).set(parentKey, outcome.parentAngle),
-    assemblyMotionNotice: null, assemblyJointDrive: null, assemblyOccurrenceDrives: drives, assemblyCrossLevelGearNotice: null,
+    assemblyMotionSourceDocument: document, assemblyPresentationPose: null, assemblyMotionJointValues: others.values,
+    assemblyMotionNotice: rangeEndNotice(document, document, coupling.parentJointId, 'angle', outcome.parent), assemblyJointDrive: null, assemblyOccurrenceDrives: drives, assemblyCrossLevelGearNotice: null,
     assemblyCrossLevelMotionNotice: null } };
 }
 
@@ -368,16 +390,15 @@ export function* crossLevelCamDriveSteps(state: AppState, couplingId: string, si
       ...(reference === undefined ? {} : { referenceAngle: reference }) },
     child: { ...(previous === undefined ? {} : { initial: previous.placements }), targetOptions: occurrenceTargetOptions(view.bodies) } }, budget);
   if (!outcome.ok) return refuse(outcome.couplingId, outcome.code);
-  const values = new Map(motionCurrent ? state.assemblyMotionJointValues : []).set(camKey, outcome.camAngle);
+  const values = parentPoseValues(state, document, view, outcome.parent, cam.camJointId);
   const others = yield* crossLevelMotionFollowSteps({ ...state, assemblyOccurrenceDrives: currentDrives(state, document, view) },
     outcome.parent.placements, values, budget, cam.camJointId);
   if (!others.ok) return refuse(others.notice.couplingId, others.notice.code);
   const drives = new Map(others.drives);
-  drives.set(outcome.child.occurrenceKey, { path: outcome.path, document, view, placements: outcome.child.placements,
-    values: new Map(previous?.values ?? []).set(jointValueKey(cam.child.jointId, 'translation'), outcome.followerTranslation) });
+  drives.set(outcome.child.occurrenceKey, occurrencePose(document, view, outcome.child, previous, cam.child.jointId, 'translation'));
   return { ok: true, update: { assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: outcome.parent.placements,
-    assemblyMotionSourceDocument: document, assemblyMotionJointValues: new Map(others.values).set(camKey, outcome.camAngle),
-    assemblyMotionNotice: null, assemblyJointDrive: null, assemblyOccurrenceDrives: drives, assemblyCrossLevelGearNotice: null,
+    assemblyMotionSourceDocument: document, assemblyPresentationPose: null, assemblyMotionJointValues: others.values,
+    assemblyMotionNotice: rangeEndNotice(document, document, cam.camJointId, 'angle', outcome.parent), assemblyJointDrive: null, assemblyOccurrenceDrives: drives, assemblyCrossLevelGearNotice: null,
     assemblyCrossLevelMotionNotice: null } };
 }
 

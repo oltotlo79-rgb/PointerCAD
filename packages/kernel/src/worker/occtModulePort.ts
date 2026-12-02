@@ -6,6 +6,7 @@ export class OcctModulePort {
   private requested = false;
   private settled = false;
   private retryable = false;
+  private reportInitialization = false;
   private requestId = 0;
   private deadline: ReturnType<typeof setTimeout> | undefined;
   private port: MessagePort | undefined;
@@ -51,6 +52,7 @@ export class OcctModulePort {
           this.fail(new Error('OCCT broker の Module が不正です。'));
           return;
         }
+        this.reportInitialization = 'reportInitialization' in value && value.reportInitialization === true;
         this.succeed(value.module);
       } else if (value.kind === 'occt-module-fallback') {
         this.succeed(undefined);
@@ -97,6 +99,14 @@ export class OcctModulePort {
       }
     }
     return this.outcome ?? Promise.resolve(undefined);
+  }
+
+  reportInitialized(): void {
+    if (!this.reportInitialization || this.closed) return;
+    this.reportInitialization = false;
+    try {
+      this.port?.postMessage({ kind: 'occt-module-initialized', generation: this.generation, requestId: this.requestId });
+    } catch { /* Optional persistence cannot change Worker initialization. */ }
   }
 
   close(): void {

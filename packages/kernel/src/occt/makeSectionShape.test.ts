@@ -63,7 +63,7 @@ describe('断面の切り出し', () => {
     const box = makeBox(oc, { dx: 20, dy: 20, dz: 20 });
     try {
       expect(makeSectionShape(oc, { target: box.shape, plane: xy(z), keepSide: 'positive' }))
-        .toEqual({ ok: false, message: NO_SECTION_AT_POSITION_MESSAGE });
+        .toEqual({ ok: false, code: 'noSection', message: NO_SECTION_AT_POSITION_MESSAGE });
     } finally { box.delete(); }
   });
 
@@ -120,7 +120,7 @@ describe('断面の切り出し', () => {
         target: box.shape,
         plane: { origin: [0, 0, 10], axisU: [1, 0, 0], normal: [0, 0, 0] },
         keepSide: 'positive',
-      })).toEqual({ ok: false, message: NO_SECTION_AT_POSITION_MESSAGE });
+      })).toEqual({ ok: false, message: '断面の形状を計算できませんでした。' });
     } finally { box.delete(); }
   });
 

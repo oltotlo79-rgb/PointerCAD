@@ -9,7 +9,7 @@ import { makeCut } from './makeCut.js';
 import { makePlanarFace } from './makePlanarFace.js';
 import type { PlaneCurve, SketchPlaneFrame } from './makeProjection.js';
 import { makeProjection, planeBasisOf } from './makeProjection.js';
-import { makeSection } from './makeSection.js';
+import { sectionHasEdges } from './makeSection.js';
 import { measureArea, measureVolume } from './solidMesh.js';
 import { boundingDiagonal } from './subShapes.js';
 
@@ -43,7 +43,7 @@ export type SectionShapeOutcome =
       readonly cutCurves: readonly PlaneCurve[];
       delete(): void;
     }
-  | { readonly ok: false; readonly message: string };
+  | { readonly ok: false; readonly code?: 'noSection'; readonly message: string };
 
 const PLANE_TOLERANCE = 1e-7;
 
@@ -57,6 +57,15 @@ function onCuttingPlane(
     point[0] - plane.origin[0], point[1] - plane.origin[1], point[2] - plane.origin[2],
   ];
   return 1 - parallel <= PLANE_TOLERANCE && withinMagnitude(dot(offset, plane.normal), PLANE_TOLERANCE);
+}
+
+function cutFaceCurves(oc: OpenCascadeInstance, shape: TopoDS_Shape, plane: SketchPlaneFrame): readonly PlaneCurve[] {
+  try {
+    return makeProjection(oc, { source: shape, plane }).curves;
+  } catch {
+    // The native cut face exists even if its drawing plane cannot represent it.
+    return [];
+  }
 }
 
 /** `makeCut` の結果から、法線と1点が切断面に一致する平面だけを拾う。 */
@@ -97,7 +106,7 @@ function collectCutFaces(
         const builder = keep(new oc.BRep_Builder());
         builder.MakeCompound(compound); builder.Add(compound, face);
         result.push({ index: faceIndex, area: measureArea(oc, face), point, normal,
-          curves: makeProjection(oc, { source: compound, plane: projectionPlane }).curves });
+          curves: cutFaceCurves(oc, compound, projectionPlane) });
       }
       faceIndex += 1;
     }
@@ -144,8 +153,7 @@ export function makeSectionShape(
       const stepped = steppedSection(oc, spec, basis);
       cut = ownSectionCut(stepped.cut, allocations); cuttingPlanes = stepped.planes;
     } else {
-      const section = makeSection(oc, { target: spec.target, plane: spec.plane });
-      if (section.curves.length === 0) return { ok: false, message: NO_SECTION_AT_POSITION_MESSAGE };
+      if (!sectionHasEdges(oc, spec)) return { ok: false, code: 'noSection', message: NO_SECTION_AT_POSITION_MESSAGE };
       cut = ownSectionCut(makeCut(oc, spec.target, {
         origin: basis.origin,
         normal: basis.normal,
@@ -162,7 +170,7 @@ export function makeSectionShape(
       .filter((face, index, all) => all.findIndex((candidate) => candidate.index === face.index) === index);
     if (cutFaces.length === 0) {
       allocations.release();
-      return { ok: false, message: NO_SECTION_AT_POSITION_MESSAGE };
+      return { ok: false, code: 'noSection', message: NO_SECTION_AT_POSITION_MESSAGE };
     }
     const owned = cut;
     return {
@@ -175,7 +183,7 @@ export function makeSectionShape(
     };
   } catch {
     allocations.release();
-    return { ok: false, message: NO_SECTION_AT_POSITION_MESSAGE };
+    return { ok: false, message: '断面の形状を計算できませんでした。' };
   }
 }
 

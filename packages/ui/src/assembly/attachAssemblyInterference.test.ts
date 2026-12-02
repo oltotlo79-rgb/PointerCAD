@@ -7,13 +7,17 @@
 import {
   appendSolid, createAssemblyDocument, createEmptyPartDocument, createPrimitiveFeature, resolveAssembly, resolvePart,
   DEFAULT_COMPONENT_PLACEMENT, EMPTY_PART_LIBRARY, IDENTITY_PLACEMENT, type AssemblyComponent, type AssemblyDocument,
-  type InterferenceKernelBridge, type MeasureOutcome, type RigidPlacement,
+  type AssemblyInterferencePair, type InterferenceKernelBridge, type MeasureOutcome, type RigidPlacement,
 } from '@pointercad/model';
+import { BufferGeometry, Mesh, MeshBasicMaterial } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { executeCommand } from '../commands/commandRegistry.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { createInterferenceLayer } from '../viewport/createInterferenceLayer.js';
 import { attachAssemblyInterference } from './attachAssemblyInterference.js';
+import { interferenceRows } from './interferenceView.js';
 
 type Measure = InterferenceKernelBridge['measure'];
 
@@ -32,10 +36,10 @@ function deferredBridge() {
 }
 
 /** 箱の部品 2 つ(a・b)と、ほかに 1 つ(c)を置いた組立と、その表示の解。 */
-function openFixture(): AssemblyDocument {
+function openFixture(ids = ['a', 'b', 'c']): AssemblyDocument {
   const empty = createEmptyPartDocument();
   const part = appendSolid(empty, createPrimitiveFeature(empty, 'box'));
-  const components: AssemblyComponent[] = ['a', 'b', 'c'].map((id) => ({
+  const components: AssemblyComponent[] = ids.map((id) => ({
     id, name: id, source: { kind: 'part', partRef: id }, placement: DEFAULT_COMPONENT_PLACEMENT, fixed: false, visible: true,
     suppressed: false,
   }));
@@ -48,7 +52,7 @@ function openFixture(): AssemblyDocument {
 
 /** 文書の表示の解を出す(attachAssembly が再計算の後に出すのと同じ形の欄)。 */
 function publishView(document: AssemblyDocument): void {
-  const part = useAppStore.getState().assemblyLibrary.parts.get('a');
+  const part = useAppStore.getState().assemblyLibrary.parts.values().next().value;
   if (part === undefined) throw new Error('part');
   const resolved = resolveAssembly(document, { library: useAppStore.getState().assemblyLibrary,
     resolvedParts: new Map(document.components.map((component) => [component.id, resolvePart(part)])) });
@@ -70,6 +74,148 @@ async function settle(): Promise<void> {
 let detach: (() => void) | null = null;
 beforeEach(() => { resetTestStore(); });
 afterEach(() => { detach?.(); detach = null; vi.useRealTimers(); });
+
+it('干渉の結果が出た後に表示中の配置が変わると失効し、自動では検査を繰り返さない', async () => {
+  const document = openFixture();
+  const kernel = deferredBridge();
+  kernel.bridge.checkInterference.mockImplementation((input) => Promise.resolve({
+    requestId: input.requestId, kind: 'checked', failure: null, pairs: [], failures: [], skips: [],
+    totalPairCount: 3, checkedPairCount: 3, skippedPairCount: 0, pendingPairCount: 0, cancelled: false,
+  }));
+  detach = attachAssemblyInterference(kernel.bridge);
+  expect(executeCommand('toolbar.assemblyUtility.interference').status).toBe('executed');
+  await settle();
+  const result = useAppStore.getState().assemblyInterferenceResult;
+  expect(result?.checkedPairCount).toBe(3);
+  republishOwnerOnly();
+  expect(useAppStore.getState().assemblyInterferenceResult).toBe(result);
+  const moved = new Map<string, RigidPlacement>([['b', { ...IDENTITY_PLACEMENT, position: [80, 0, 0] }]]);
+  useAppStore.setState({ assemblyMotionSourceDocument: document, assemblyMotionPlacements: moved });
+  const state = useAppStore.getState();
+  expect(state.assemblyInterferenceResult).toBeNull();
+  expect(state.assemblyInterferenceSelectedKey).toBeNull();
+  expect(state.assemblyInterferenceError).toContain('配置が変わった');
+  expect(kernel.bridge.checkInterference).toHaveBeenCalledTimes(1);
+});
+
+function publishCollidingOccurrences(): void {
+  const fixture = openFixture();
+  const [outer, inner, independent] = fixture.components;
+  const view = useAppStore.getState().assemblyView;
+  if (view === null) throw new Error('view');
+  const outerKey = view.resolved.partKeys.get('a');
+  const innerKey = view.resolved.partKeys.get('b');
+  if (outerKey === undefined || innerKey === undefined) throw new Error('part keys');
+  const reservedId = 'occurrence:["a/b"]';
+  const assembly = { ...createAssemblyDocument('子'), components: [{ ...inner, name: outer.name }] };
+  const innerPlacement: RigidPlacement = { ...IDENTITY_PLACEMENT, position: [40, 0, 0] };
+  const resolved = { ...view.resolved, placements: new Map([['b', innerPlacement]]),
+    partKeys: new Map([['b', innerKey]]) };
+  const parent: AssemblyComponent = { ...outer, source: { kind: 'subAssembly', assemblyRef: 'nested' } };
+  const root = { ...fixture, components: [{ ...outer, id: 'a/b' }, parent, independent, { ...outer, id: reservedId }] };
+  const rootResolved = { ...view.resolved,
+    placements: new Map(root.components.map(component => [component.id, IDENTITY_PLACEMENT])),
+    partKeys: new Map(root.components.map(component => [component.id, outerKey])),
+    subAssemblies: new Map([['a', { componentId: 'a', assemblyRef: 'nested', assembly,
+      placement: IDENTITY_PLACEMENT, resolved }]]) };
+  useAppStore.setState({ assembly: root, assemblyView: { ...view, sourceDocument: root, resolved: rootResolved } });
+}
+
+it('干渉の全体入口は同じ表示IDの配置を別々の形と姿勢で送り、選択入口は曖昧な行だけを拒む', async () => {
+  publishCollidingOccurrences();
+  const kernel = deferredBridge();
+  kernel.bridge.checkInterference.mockImplementation((input) => Promise.resolve({
+    requestId: input.requestId, kind: 'checked', failure: null, pairs: [], failures: [], skips: [],
+    totalPairCount: 6, checkedPairCount: 6, skippedPairCount: 0, pendingPairCount: 0, cancelled: false,
+  }));
+  detach = attachAssemblyInterference(kernel.bridge);
+  expect(executeCommand('toolbar.assemblyUtility.interference').status).toBe('executed');
+  const [input] = kernel.bridge.checkInterference.mock.calls[0];
+  const [root, child, free, reserved] = input.components;
+  expect(new Set(input.components.map(component => component.id)).size).toBe(4);
+  expect([free.id, reserved.id]).toEqual(['c', 'occurrence:["a/b"]']);
+  expect(input.placements.get(root.id)?.position).toEqual([0, 0, 0]);
+  expect(input.placements.get(child.id)?.position).toEqual([40, 0, 0]);
+  expect(input.resolved.partKeys.get(root.id)).not.toBe(input.resolved.partKeys.get(child.id));
+  const target = useAppStore.getState().assemblyInterferenceTarget;
+  expect([target?.displayIds?.get(root.id), target?.displayIds?.get(child.id)]).toEqual(['["a/b"]', '["a","b"]']);
+  expect(target?.names.get(root.id)).toBe(target?.names.get(child.id));
+  await settle();
+  expect(useAppStore.getState().assemblyInterferenceResult?.checkedPairCount).toBe(6);
+  useAppStore.getState().setSelection(['a/b', free.id]);
+  expect(executeCommand('toolbar.assemblyUtility.interferenceSelection')).toMatchObject({
+    status: 'disabled', reasonKey: 'assembly.interference.selectionUnavailable',
+  });
+  expect(kernel.bridge.checkInterference).toHaveBeenCalledTimes(1);
+  useAppStore.getState().setSelection([free.id, reserved.id]);
+  expect(executeCommand('toolbar.assemblyUtility.interferenceSelection').status).toBe('executed');
+  expect(kernel.bridge.checkInterference.mock.calls[1][1]?.pairs).toEqual([[free.id, reserved.id]]);
+});
+
+function overlapPair(aComponentId: string, bComponentId: string, volume: number): AssemblyInterferencePair {
+  return { aComponentId, bComponentId, volume, mesh: {
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    indices: new Uint32Array([0, 1, 2]), triangleCount: 1,
+  } };
+}
+
+it('干渉の2組は区切りを含む配置IDでも各行を選べ、閉じると両方の重なりを解放する', async () => {
+  const ids = ['!', 'occurrence:["a/b"]', '!:occurrence', '["a/b"]'];
+  openFixture(ids);
+  const kernel = deferredBridge();
+  kernel.bridge.checkInterference.mockImplementation((input) => {
+    expect(input.components.map((component) => component.id)).toEqual(ids);
+    return Promise.resolve({ requestId: input.requestId, kind: 'checked', failure: null,
+      pairs: [overlapPair(ids[0], ids[1], 2), overlapPair(ids[3], ids[2], 1)], failures: [], skips: [],
+      totalPairCount: 6, checkedPairCount: 6, skippedPairCount: 0, pendingPairCount: 0, cancelled: false });
+  });
+  detach = attachAssemblyInterference(kernel.bridge);
+  const layer = createInterferenceLayer();
+  const unsubscribe = useAppStore.subscribe((state) => {
+    layer.update(state.assemblyInterferenceResult, state.assemblyInterferenceSelectedKey);
+  });
+  try {
+    expect(executeCommand('toolbar.assemblyUtility.interference').status).toBe('executed');
+    await settle();
+    const result = useAppStore.getState().assemblyInterferenceResult;
+    if (result === null) throw new Error('interference result');
+    const rows = interferenceRows(result);
+    expect(rows.map((row) => row.pair.volume)).toEqual([2, 1]);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(2);
+    const meshes = rows.map((row) => {
+      const mesh = layer.group.getObjectByName(row.key);
+      if (!(mesh instanceof Mesh)) throw new Error('interference mesh');
+      const geometry: unknown = mesh.geometry;
+      if (!(geometry instanceof BufferGeometry)) throw new Error('interference mesh geometry');
+      const dispose = vi.fn<() => void>();
+      geometry.addEventListener('dispose', dispose);
+      return {
+        dispose,
+        // Selection swaps the material on this same mesh.
+        get material(): MeshBasicMaterial {
+          const material: unknown = mesh.material;
+          if (!(material instanceof MeshBasicMaterial)) throw new Error('interference mesh material');
+          return material;
+        },
+      };
+    });
+    for (const row of [...rows].reverse()) {
+      useAppStore.getState().selectAssemblyInterference(row.key);
+      expect(useAppStore.getState().assemblyInterferenceSelectedKey).toBe(row.key);
+      expect(meshes.map(({ material }) => material)).toMatchObject(rows.map((candidate) => ({
+        opacity: candidate.key === row.key ? 0.9 : 0.5,
+      })));
+    }
+    useAppStore.getState().closeAssemblyInterference();
+    expect(useAppStore.getState().assemblyInterferenceSelectedKey).toBeNull();
+    expect(layer.group.children).toHaveLength(0);
+    for (const { dispose } of meshes) expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    unsubscribe();
+    layer.dispose();
+  }
+});
 
 describe('2 部品の隙間の自動測定', () => {
   it('所有だけの差し替えでは測り直さない(ループを作らない)。測っている間に差し替わっても結果を出す', async () => {

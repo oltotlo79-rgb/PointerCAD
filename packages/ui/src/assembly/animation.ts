@@ -7,11 +7,18 @@ import {
 } from '@pointercad/model';
 import { dataUrlToBytes } from '../file/thumbnail.js';
 import type { MessageKey } from '../i18n/t.js';
+import { measureDrivenPoseJointValues, measurePoseJointValues } from './jointSlider.js';
 
 export const ASSEMBLY_ANIMATION_DURATION_MS = 2_000;
 
+export interface AssemblyPresentationPose {
+  readonly placements: ReadonlyMap<string, RigidPlacement>;
+  readonly jointValues: ReadonlyMap<string, number>;
+  readonly separatedIds: ReadonlySet<string>;
+}
+
 export type AssemblyMotionResult =
-  | { readonly ok: true; readonly placements: ReadonlyMap<string, RigidPlacement> }
+  | ({ readonly ok: true } & AssemblyPresentationPose)
   | { readonly ok: false; readonly reason: string };
 
 /**
@@ -28,6 +35,7 @@ export function assemblyMotionPlacements(input: {
   const requests = presentationJointRequests(input.document, input.time);
   if (!requests.ok) return { ok: false, reason: requests.reason };
   let placements: ReadonlyMap<string, RigidPlacement> = input.resolved.placements;
+  let jointValues = measurePoseJointValues(input.document, input.jointFrames, placements);
   for (const request of requests.value) {
     const driven = solveDrivenJoint(
       input.document,
@@ -38,9 +46,17 @@ export function assemblyMotionPlacements(input: {
     );
     if (!driven.ok) return { ok: false, reason: driven.reason };
     placements = driven.placements;
+    jointValues = measureDrivenPoseJointValues(input.document, input.jointFrames, driven, jointValues,
+      request.jointId, request.coordinate);
   }
   const exploded = explodedPlacements(input.document, input.resolved, placements, input.time);
-  return exploded.ok ? exploded : { ok: false, reason: exploded.reason };
+  if (!exploded.ok) return { ok: false, reason: exploded.reason };
+  const separatedIds = new Set<string>();
+  if (exploded.placements !== placements) for (const [id, shown] of exploded.placements) {
+    const original = placements.get(id);
+    if (original !== undefined && original.position.some((value, axis) => value !== shown.position[axis])) separatedIds.add(id);
+  }
+  return { ...exploded, jointValues, separatedIds };
 }
 
 export interface AnimationClock {

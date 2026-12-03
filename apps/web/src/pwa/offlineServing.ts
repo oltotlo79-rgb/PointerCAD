@@ -1,7 +1,7 @@
-import type { OfflineAssetManifest, OfflineAssetRecord } from '@pointercad/ui/offline-protocol';
+import { isOfflineStreamAsset, type OfflineAssetManifest, type OfflineAssetRecord } from '@pointercad/ui/offline-protocol';
 import { offlineAssetRequestUrl } from './offlineNetwork.js';
 import { inspectPreparedOfflineEdition, inspectPreparedOfflineNavigation, type OfflineReadStoragePort } from './offlineReady.js';
-import { prepareOfflineOcctResponse, verifyOfflineAssetResponse } from './offlineTransfer.js';
+import { prepareOfflineOcctResponse, validateOfflineAssetEnvelope, verifyOfflineAssetResponse } from './offlineTransfer.js';
 
 export class OfflineServingError extends Error {
   constructor(readonly reason: 'route' | 'missing' | 'changed' | 'cancelled', options?: ErrorOptions) {
@@ -12,6 +12,7 @@ export class OfflineServingError extends Error {
 export interface PreparedOfflineResponder {
   readonly cacheName: string;
   readonly manifest: OfflineAssetManifest;
+  permitsOcctSlot(url: URL, identity: string): Promise<boolean>;
   respond(url: URL, signal: AbortSignal, occt?: { readonly parentIdentity: string | null }): Promise<Response>;
 }
 
@@ -58,5 +59,21 @@ function createPreparedOfflineResponder(baseUrl: URL, storage: OfflineReadStorag
       throw new OfflineServingError('changed', { cause: error });
     }
   };
-  return Object.freeze({ ...ready, respond });
+  const permitsOcctSlot: PreparedOfflineResponder['permitsOcctSlot'] = async (url, identity) => {
+    const asset = routes.get(url.href);
+    if (asset?.transport === undefined || !isOfflineStreamAsset(asset)) return false;
+    const { transport, sha256, byteLength } = asset;
+    if (identity !== [sha256, byteLength, transport.sha256, transport.byteLength].join(':')) return false;
+    // Confirm the selected edition still has the canonical response. Only its envelope is
+    // needed here: the parent will read and authenticate the complete bytes it actually compiles.
+    const response = await storage.match(new URL(asset.url, baseUrl).href, { cacheName });
+    if (response === undefined) return false;
+    try {
+      validateOfflineAssetEnvelope(baseUrl, asset, response);
+      return response.body !== null;
+    } finally {
+      void response.body?.cancel().catch(() => undefined);
+    }
+  };
+  return Object.freeze({ ...ready, respond, permitsOcctSlot });
 }

@@ -102,11 +102,21 @@ export class OcctModulePort {
   }
 
   reportInitialized(): void {
-    if (!this.reportInitialization || this.closed) return;
-    this.reportInitialization = false;
-    try {
-      this.port?.postMessage({ kind: 'occt-module-initialized', generation: this.generation, requestId: this.requestId });
-    } catch { /* Optional persistence cannot change Worker initialization. */ }
+    if (this.closed) return;
+    if (this.reportInitialization) {
+      this.reportInitialization = false;
+      try {
+        this.port?.postMessage({ kind: 'occt-module-initialized', generation: this.generation, requestId: this.requestId });
+      } catch { /* Optional persistence cannot change Worker initialization. */ }
+    }
+    // Called only after the existing ready phase for an instantiated broker module.
+    if (import.meta.env?.VITE_PCAD_E2E === '1' && globalThis.location?.protocol !== 'app:') {
+      try {
+        console.debug('[pcad:occt-module-received]', JSON.stringify({
+          generation: this.generation, timeOrigin: performance.timeOrigin,
+        }));
+      } catch { /* Diagnostics cannot change Worker initialization. */ }
+    }
   }
 
   close(): void {

@@ -43,6 +43,7 @@ import { documentSessionId, type PreparedDocumentSession } from './documentIdent
 import type { AppearanceInput } from '../viewport/buildSolidGeometry.js';
 import type { AssemblyMeshOwnership } from '../viewport/assemblyMeshAdmission.js';
 import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
+import type { AssemblyDimensionDraft } from '../assembly/assemblyDimensionCommands.js';
 import type { AssemblyDragState, AssemblyDragOverlay, AssemblyDragNotice } from '../assembly/dragComponentActions.js';
 import type { AssemblyExplodeDraft } from '../assembly/explodeCommands.js';
 import type { AssemblyInterferenceRunner } from '../assembly/interferenceActions.js';
@@ -195,7 +196,8 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   /** 「部品を配置」の一時状態。取消・文書切替・確定編集で必ず消える。 */
   readonly assemblyPlacement: AssemblyPlacementState | null;
   /** 合致コマンドの打ちかけ。文書の寿命に結び、保存・Undoへは入れない。 */
-  readonly assemblyMateDraft: AssemblyMateDraft | null;
+  /** 合致・ジョイント・3D 寸法のうち、今ピックを受け取る道具の打ちかけ。 */
+  readonly assemblyMateDraft: AssemblyMateDraft | AssemblyDimensionDraft | null;
   /** Display-only drag state. No pin, candidate or solver trace enters AssemblySnapshot. */
   readonly assemblyDrag: AssemblyDragState | null;
   readonly assemblyDragOverlay: AssemblyDragOverlay | null;

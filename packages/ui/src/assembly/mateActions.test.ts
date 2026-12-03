@@ -257,7 +257,9 @@ describe('合致の共通action', () => {
       addMateTarget({ kind: 'origin', componentId: 'component-1', element: 'xy' });
       addMateTarget({ kind: 'origin', componentId: 'component-2', element: 'xy' });
       const draft = useAppStore.getState().assemblyMateDraft;
-      expect(draft?.flipped).toBe(true);
+      const expectedMode = first ? 'command' : 'selection';
+      if (draft?.mode !== expectedMode) throw new Error('Expected a mate draft in the requested mode');
+      expect(draft.flipped).toBe(true);
       expect(handleMateKey('Enter')).toBe(true);
       expect(useAppStore.getState().assemblyUndoStack?.past).toHaveLength(1);
       return useAppStore.getState().assembly?.mates[0];

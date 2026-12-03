@@ -10,6 +10,7 @@ import {
   OcctStreamingUnavailableError,
   verifyOcctStreamingResponse,
   verifyOcctDirectResponse,
+  verifyOcctDecodedResponse,
 } from './compiledOcctModule.js';
 
 type OcctWasmExpectation = Parameters<typeof verifyOcctStreamingResponse>[1];
@@ -172,6 +173,31 @@ describe('OCCT streaming bytes and native Module', () => {
       compileStreaming.mockRestore();
       instantiate.mockRestore();
       instantiateStreaming.mockRestore();
+    }
+  });
+
+  it('compiles the exact offline-slot private buffer after one full verification', async () => {
+    const stored = new Response(wasm, {
+      headers: { 'Content-Type': 'application/wasm', 'Content-Length': String(wasm.byteLength) },
+    });
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    const compile = vi.spyOn(WebAssembly, 'compile');
+    const streaming = vi.spyOn(WebAssembly, 'compileStreaming');
+    try {
+      const verified = await verifyOcctDecodedResponse(stored, expectation(), 'offline-slot');
+      expect(stored.bodyUsed).toBe(true);
+      new Uint8Array(verified.bytes).fill(0);
+      const instance = await WebAssembly.instantiate(await compileVerifiedOcctResponse(verified));
+      const answer = instance.exports.answer;
+      if (typeof answer !== 'function') throw new Error('missing native answer');
+      expect(Reflect.apply(answer, undefined, [])).toBe(42);
+      expect(digest).toHaveBeenCalledTimes(1);
+      expect(compile).toHaveBeenCalledTimes(1);
+      expect(streaming).not.toHaveBeenCalled();
+    } finally {
+      digest.mockRestore();
+      compile.mockRestore();
+      streaming.mockRestore();
     }
   });
 

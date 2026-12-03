@@ -53,7 +53,7 @@ const sorted = (values: readonly number[]): readonly number[] => [...values].sor
 const MATERIAL_WORDS: readonly (readonly [string, string])[] = [['アルミ', 'aluminum'], ['ステンレス', 'stainless'], ['鉄', 'steel'], ['鋼', 'steel'],
   ['スチール', 'steel'], ['SPHC', 'steel'], ['SPCC', 'steel'], ['SS400', 'steel'], ['SECC', 'steel'], ['SAPH', 'steel'],
   ['樹脂', 'resin'], ['PA', 'resin'], ['PP', 'resin'], ['ナイロン', 'resin'], ['ABS', 'resin'], ['ゴム', 'rubber']];
-const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鉄', resin: '樹脂', rubber: 'ゴム' };
+const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鋼', resin: '樹脂', rubber: 'ゴム' };
 
 function materialsOf(text: string | undefined): readonly string[] {
   const value = text ?? '';
@@ -102,17 +102,19 @@ const STEEL_SYMBOL_KEYS = ['pipe-stand-103.5x103.5x104-resin', 'pipe-stand-103.5
 describe('鋼の記号を含む材質の行(パイプのスタンド)', () => {
   beforeAll(async () => { await PRODUCT_CATALOG_REGISTRY.ensure([CAP_FOOT_BOX_FAMILY.id]); });
 
-  it('材質は「鉄・樹脂」で密度を持たず、質量は資料の 1 個の値のまま。鍵は前のままで、前の呼びの保存も読める', () => {
+  it('材質は「鋼・樹脂」で密度を持たず、質量は資料の 1 個の値のまま。鍵は前のままで、前の呼びの保存も読める', () => {
     expect(FIXTURE.filter((row) => /SPHC|SPCC/u.test(row.cells['材質'] ?? '')).map((row) => row.key)).toEqual(STEEL_SYMBOL_KEYS);
     for (const key of STEEL_SYMBOL_KEYS) {
       const record = CAP_FOOT_BOX_RECORDS.find((candidate) => candidate.key === key);
       const row = CAP_FOOT_BOX_FAMILY.rows.find((candidate) => candidate.key === key);
       if (record === undefined || row === undefined) throw new Error(`行 ${key} が無い`);
-      expect([record.material, record.materialText, row.materialLabel, row.densityMaterialId], key).toEqual(['mixed', '鉄・樹脂', '鉄・樹脂', undefined]);
+      expect([record.material, record.materialText, row.materialLabel, row.densityMaterialId], key).toEqual(['mixed', '鋼・樹脂', '鋼・樹脂', undefined]);
       expect(CAP_FOOT_BOX_FAMILY.nominalMassG?.(row, {}) ?? null, key).toBe(massOf(FIXTURE.find((entry) => entry.key === key)?.cells['質量_g']));
-      const former = row.size.replace('（外形を包む形・鉄・樹脂）', '（外形を包む形・樹脂）');
-      expect([row.size === former, row.formerSizes], key).toEqual([false, [former]]);
-      expect(catalogItemRejection({ ...createCatalogItemSource(CAP_FOOT_BOX_FAMILY, row), size: former }), key).toBeNull();
+      const formerSizes = ['樹脂', '鉄・樹脂'].map((material) => row.size.replace('鋼・樹脂', material));
+      expect(row.formerSizes, key).toEqual(formerSizes);
+      for (const size of formerSizes) {
+        expect(catalogItemRejection({ ...createCatalogItemSource(CAP_FOOT_BOX_FAMILY, row), size }), key).toBeNull();
+      }
     }
   });
 });

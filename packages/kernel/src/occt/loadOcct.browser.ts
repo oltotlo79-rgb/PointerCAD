@@ -27,10 +27,12 @@ import {
   type OcctDiagnosticObserver,
   type StartedDesktopOcctPreparation,
 } from './desktopOcctPreparation.js';
-import { lookupWebOcctCache } from './webOcctCache.js';
+import { lookupOfflineWebOcctSlot, lookupWebOcctCache } from './webOcctCache.js';
 
 const DECODED_OCCT_HEADER = 'X-PointerCAD-OCCT-Decoded';
 const OCCT_IDENTITY_HEADER = 'X-PointerCAD-OCCT-Identity';
+const OCCT_SLOT_HEADER = 'X-PointerCAD-OCCT-Slot';
+const PREPARED_EDITION = /^pointercad-offline-edition-v1-[a-f0-9]{64}-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 
 /**
  * Emscripten が出力したグルーコードのファクトリ。
@@ -158,16 +160,18 @@ async function awaitDesktopPreparation(preparation: Promise<unknown>, signal?: A
 export interface FetchedOcctAssetManifest {
   readonly manifest: OcctAssetManifest;
   readonly url: string;
+  readonly offlineEdition?: string;
 }
 
 async function fetchAssetManifest(
   strict = false,
   signal?: AbortSignal,
+  requestSlot = false,
 ): Promise<FetchedOcctAssetManifest | undefined> {
   const url = `${import.meta.env.BASE_URL}occt/manifest.json`;
   try {
     const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...(requestSlot ? { [OCCT_SLOT_HEADER]: '1' } : {}) },
       signal,
       ...(strict ? { mode: 'same-origin' as const, redirect: 'error' as const } : {}),
     });
@@ -193,7 +197,10 @@ async function fetchAssetManifest(
       throw new Error(`OCCT 資産 manifest を取得できませんでした(HTTP ${response.status})。`);
     }
     const value: unknown = await response.json();
-    return { manifest: parseOcctAssetManifest(value), url: response.url };
+    const edition = requestSlot ? response.headers.get(OCCT_SLOT_HEADER) : null;
+    return { manifest: parseOcctAssetManifest(value), url: response.url,
+      ...(edition !== null && PREPARED_EDITION.test(edition) ? { offlineEdition: edition } : {}),
+    };
   } catch (error) {
     if (strict) throw error;
     // serve / Electron では従来の `?url` が実在するため、manifest が無ければ元経路へ戻る。
@@ -244,10 +251,14 @@ export async function fetchVerifiedOcctForBroker(
   if (directWasmUrl !== '') return undefined;
   const serviceWorker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
   const controller = serviceWorker?.controller;
-  const fetched = await fetchAssetManifest(true, signal);
+  const requestSlot = typeof window !== 'undefined' && window.top === window && controller != null
+    && controller.scriptURL === new URL('service-worker.js', new URL(import.meta.env.BASE_URL, location.href)).href;
+  const fetched = await fetchAssetManifest(true, signal, requestSlot);
   if (serviceWorker?.controller !== controller) throw new Error('OCCT の取得中にオフライン版の制御が変更されました。');
   if (fetched?.manifest.stream === undefined) return undefined;
-  const verified = await fetchVerifiedStreamingOcct(fetched, signal, observe, true);
+  const owner = requestSlot && serviceWorker !== undefined && fetched.offlineEdition !== undefined
+    ? { container: serviceWorker, controller, edition: fetched.offlineEdition } : undefined;
+  const verified = await fetchVerifiedStreamingOcct(fetched, signal, observe, true, owner);
   if (serviceWorker?.controller !== controller) throw new Error('OCCT の取得中にオフライン版の制御が変更されました。');
   return verified;
 }
@@ -257,6 +268,7 @@ async function fetchVerifiedStreamingOcct(
   signal?: AbortSignal,
   observe: OcctDiagnosticObserver = diagnosticObserver('parent-fetch'),
   parentWebRequest = false,
+  owner?: Parameters<typeof lookupOfflineWebOcctSlot>[3],
 ): Promise<VerifiedOcctResponse | undefined> {
   // Both callers have already validated and normalized this manifest.
   const stream = fetched.manifest.stream;
@@ -276,6 +288,13 @@ async function fetchVerifiedStreamingOcct(
   const controlled = parentWebRequest && typeof navigator !== 'undefined'
     && navigator.serviceWorker?.controller != null;
   observe('fetch-start');
+  const offlineSlot = owner === undefined ? undefined
+    : await lookupOfflineWebOcctSlot(fetched.url, stream, expected, owner, observe, signal);
+  signal?.throwIfAborted();
+  if (owner !== undefined && owner.container.controller !== owner.controller) {
+    throw new Error('OCCT の取得中にオフライン版の制御が変更されました。');
+  }
+  if (offlineSlot?.verified !== undefined) return offlineSlot.verified;
   const cache = parentWebRequest && !controlled ? await lookupWebOcctCache(fetched.url, stream, expected, observe, signal) : undefined;
   if (cache?.verified !== undefined) return cache.verified;
   signal?.throwIfAborted();
@@ -300,7 +319,9 @@ async function fetchVerifiedStreamingOcct(
     // New service workers may hand off the body after matching both manifests. Old ones can still
     // return their verified body. In both cases compile gets only the private buffer checked here.
     const source = preparedIdentity === null ? 'offline' : 'offline-forwarded';
-    return verifyOcctDecodedResponse(response, expected, source, signal, observe);
+    const verified = await verifyOcctDecodedResponse(response, expected, source, signal, observe);
+    if (source === 'offline-forwarded') offlineSlot?.remember(verified);
+    return verified;
   }
   let verified: VerifiedOcctResponse;
   try {

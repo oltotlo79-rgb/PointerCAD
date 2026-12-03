@@ -12,7 +12,7 @@ type MateState = ReturnType<typeof useAppStore.getState>;
 
 export function mateDraftCheck(state: MateState): MateCommandOutcome | null {
   const { assembly, assemblyMateDraft: draft, assemblyView: view } = state;
-  if (assembly === null || draft === null || draft.documentId !== state.activeDocumentId) return null;
+  if (assembly === null || draft === null || draft.mode === 'dimension' || draft.documentId !== state.activeDocumentId) return null;
   if (state.assemblyPlacement !== null || state.isComputing || view === null
     || (view.sourceDocument !== undefined && view.sourceDocument !== assembly)) {
     return { ok: false, reason: 'stale', message: t('assembly.mate.waitForGeometry') };
@@ -45,7 +45,7 @@ function putDraft(draft: AssemblyMateDraft): void {
 export function startMate(kind: MateKind): void {
   const state = useAppStore.getState();
   if (state.assembly === null || state.assemblyPlacement !== null) return;
-  const previous = state.assemblyMateDraft;
+  const previous = state.assemblyMateDraft?.mode === 'dimension' ? null : state.assemblyMateDraft;
   if (previous === null && state.selectionKind === 'body') useAppStore.setState({ selectionKind: 'face' });
   const draft = previous?.documentId === state.activeDocumentId ? previous : createMateDraft(state.activeDocumentId, kind);
   putDraft({ ...draft, kind, jointKind: undefined, mode: 'command', source: draft.kind === kind ? draft.source : defaultMateSource(kind),
@@ -55,7 +55,7 @@ export function startMate(kind: MateKind): void {
 export function startJoint(kind: JointKind): void {
   const state = useAppStore.getState();
   if (state.assembly === null || state.assemblyPlacement !== null) return;
-  const previous = state.assemblyMateDraft;
+  const previous = state.assemblyMateDraft?.mode === 'dimension' ? null : state.assemblyMateDraft;
   if (previous === null && state.selectionKind === 'body') useAppStore.setState({ selectionKind: 'face' });
   const draft = previous?.documentId === state.activeDocumentId
     ? previous
@@ -69,17 +69,17 @@ export function cancelMate(): void {
 
 export function updateMateSource(source: string): void {
   const draft = useAppStore.getState().assemblyMateDraft;
-  if (draft !== null) useAppStore.setState({ assemblyMateDraft: { ...draft, source, issue: null } });
+  if (draft !== null && draft.mode !== 'dimension') useAppStore.setState({ assemblyMateDraft: { ...draft, source, issue: null } });
 }
 
 export function toggleDraftFlipped(): void {
   const draft = useAppStore.getState().assemblyMateDraft;
-  if (draft !== null) useAppStore.setState({ assemblyMateDraft: { ...draft, flipped: !draft.flipped, alignmentChosen: true, issue: null } });
+  if (draft !== null && draft.mode !== 'dimension') useAppStore.setState({ assemblyMateDraft: { ...draft, flipped: !draft.flipped, alignmentChosen: true, issue: null } });
 }
 
 export function removeDraftTarget(index: number): void {
   const draft = useAppStore.getState().assemblyMateDraft;
-  if (draft !== null) putDraft({ ...draft, targets: draft.targets.filter((_, i) => i !== index),
+  if (draft !== null && draft.mode !== 'dimension') putDraft({ ...draft, targets: draft.targets.filter((_, i) => i !== index),
     targetKinds: draft.targetKinds.filter((_, i) => i !== index), alignmentChosen: false, issue: null });
 }
 
@@ -87,7 +87,7 @@ export function addMateTarget(target: MateTarget): boolean {
   const state = useAppStore.getState();
   if (state.assembly === null || state.assemblyPlacement !== null || state.assemblyView === null || state.isComputing) return false;
   let draft = state.assemblyMateDraft;
-  if (draft !== null && draft.documentId !== state.activeDocumentId) return false;
+  if (draft !== null && (draft.mode === 'dimension' || draft.documentId !== state.activeDocumentId)) return false;
   const resolved = resolveCurrentMateTarget(state.assembly, state.assemblyView, target);
   if (!resolved.ok) {
     if (draft !== null) useAppStore.setState({ assemblyMateDraft: { ...draft, issue: mateTargetMessage(resolved) } });
@@ -125,7 +125,7 @@ export function commitMateDraft(): MateCommandOutcome | null {
 
 export function updateJointRangeSource(bound: 'min' | 'max', source: string): void {
   const draft = useAppStore.getState().assemblyMateDraft;
-  if (draft === null) return;
+  if (draft === null || draft.mode === 'dimension') return;
   useAppStore.setState({ assemblyMateDraft: {
     ...draft,
     [bound === 'min' ? 'minSource' : 'maxSource']: source,
@@ -137,7 +137,7 @@ export function jointDraftCheck(state: MateState, kind: JointKind): JointCommand
   const draft = state.assemblyMateDraft;
   const assembly = state.assembly;
   const view = state.assemblyView;
-  if (assembly === null || view === null || draft === null || draft.jointKind !== kind
+  if (assembly === null || view === null || draft === null || draft.mode === 'dimension' || draft.jointKind !== kind
     || draft.documentId !== state.activeDocumentId || draft.targets.length !== 2
     || state.assemblyPlacement !== null || state.isComputing) return null;
   const resolved = draft.targets.map((target) => resolveCurrentMateTarget(assembly, view, target));
@@ -172,7 +172,7 @@ export function jointKindReadiness(state: MateState, kind: JointKind): {
     return { ready: false, reasonKey: 'assembly.mate.notReady' };
   }
   const draft = state.assemblyMateDraft;
-  if (draft === null || draft.targets.length < 2) return { ready: true, reasonKey: null };
+  if (draft === null || draft.mode === 'dimension' || draft.targets.length < 2) return { ready: true, reasonKey: null };
   const view = state.assemblyView;
   if (draft.targets.length !== 2 || view === null) {
     return { ready: false, reasonKey: 'assembly.mate.notReady' };
@@ -190,7 +190,7 @@ export function jointKindReadiness(state: MateState, kind: JointKind): {
 export function commitJointDraft(): boolean {
   const state = useAppStore.getState();
   const draft = state.assemblyMateDraft;
-  if (draft?.jointKind === undefined) return false;
+  if (draft === null || draft.mode === 'dimension' || draft.jointKind === undefined) return false;
   const outcome = jointDraftCheck(state, draft.jointKind);
   if (outcome?.ok !== true) {
     if (outcome !== null) useAppStore.setState({ assemblyMateDraft: { ...draft, issue: jointFailureText(outcome) } });
@@ -202,10 +202,11 @@ export function commitJointDraft(): boolean {
 }
 
 export function handleMateKey(key: string, isComposing = false): boolean {
-  if (isComposing || useAppStore.getState().assemblyMateDraft === null) return false;
+  const draft = useAppStore.getState().assemblyMateDraft;
+  if (isComposing || draft === null || draft.mode === 'dimension') return false;
   if (key === 'Escape') { cancelMate(); return true; }
   if (key === 'Enter') {
-    if (useAppStore.getState().assemblyMateDraft?.jointKind === undefined) commitMateDraft();
+    if (draft.jointKind === undefined) commitMateDraft();
     else commitJointDraft();
     return true;
   }
@@ -222,7 +223,7 @@ export function mateKindChoices(state: MateState): MateKindChoices {
   if (state.assembly === null || state.assemblyPlacement !== null || state.assembly.components.filter((c) => !c.suppressed).length < 2)
     return { kinds: [], unavailableKey: 'assembly.mate.notReady' };
   const draft = state.assemblyMateDraft;
-  if (draft === null || draft.targets.length < 2) return { kinds: [], unavailableKey: null };
+  if (draft === null || draft.mode === 'dimension' || draft.targets.length < 2) return { kinds: [], unavailableKey: null };
   if (draft.targets.length !== 2) return { kinds: [], unavailableKey: 'assembly.mate.needTwo' };
   const current = state.assemblyView === null ? draft : refreshMateDraft(state.assembly, state.assemblyView, draft);
   const [a, b] = current.targetKinds;

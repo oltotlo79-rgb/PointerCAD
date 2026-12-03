@@ -5,6 +5,7 @@ import { OFFLINE_PREPARATION_HEADER, offlineAssetRequestUrl } from './offlineNet
 import { OFFLINE_CACHE_PREFIX } from './offlinePreparation.js';
 import { loadPreparedOfflineNavigation, loadPreparedOfflineResponder, type PreparedOfflineResponder } from './offlineServing.js';
 
+const OCCT_SLOT_HEADER = 'X-PointerCAD-OCCT-Slot';
 export const OFFLINE_USAGE_LOCK = 'pointercad-offline-usage-v1';
 export interface OfflineFetchInput {
   readonly request: Request;
@@ -44,6 +45,21 @@ export class OfflineRouter {
     return binding.cacheName === OFFLINE_NETWORK_EDITION ? null : binding.cacheName;
   }
 
+  /** Called only for the browser-supplied WindowClient on a private reply port. */
+  async permitsOcctSlot(clientId: string, sourceUrl: URL, edition: string, assetUrl: string, identity: string): Promise<boolean> {
+    const entryUrl = new URL('index.html', this.base);
+    sourceUrl.hash = '';
+    if (sourceUrl.href !== this.base.href && sourceUrl.href !== entryUrl.href) return false;
+    const binding = await readOfflineClientBinding(this.base, clientId, this.options.storage);
+    if (binding?.ownerClientId !== clientId || binding.cacheName !== edition
+      || binding.cacheName === OFFLINE_NETWORK_EDITION) return false;
+    // The normal route verified this responder. Optional permission must not start a second scan.
+    const entry = this.responders.get(binding.cacheName);
+    if (entry?.settled !== true) return false;
+    const responder = await entry.promise;
+    return responder.permitsOcctSlot(new URL(assetUrl), identity);
+  }
+
   async respond(input: OfflineFetchInput): Promise<Response> {
     const { request } = input, url = new URL(request.url), signal = request.signal;
     if (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname) || request.method !== 'GET') {
@@ -71,7 +87,23 @@ export class OfflineRouter {
     signal.throwIfAborted();
     const binding = await readOfflineClientBinding(this.base, input.clientId, this.options.storage);
     if (binding === undefined) throw new OfflineBindingError('missing');
-    return this.respondForBinding(binding, request);
+    const response = this.respondForBinding(binding, request);
+    if (binding.ownerClientId !== input.clientId || binding.cacheName === OFFLINE_NETWORK_EDITION
+      || request.headers.get(OCCT_SLOT_HEADER) !== '1' || request.destination !== ''
+      || request.mode !== 'same-origin' || request.redirect !== 'error'
+      || url.href !== offlineAssetRequestUrl(this.base, 'occt/manifest.json').href) return response;
+    return this.advertiseOcctSlot(await response, binding.cacheName);
+  }
+
+  private advertiseOcctSlot(response: Response, cacheName: string): Response {
+    // The header advertises the protocol. Authority comes from the controller's private reply.
+    const headers = new Headers(response.headers);
+    headers.set(OCCT_SLOT_HEADER, cacheName);
+    headers.set('Cache-Control', 'no-store');
+    headers.delete('Content-Encoding');
+    headers.delete('Content-Length');
+    headers.delete('Transfer-Encoding');
+    return new Response(response.body, { status: response.status, headers });
   }
 
   private async navigate(input: OfflineFetchInput, url: URL): Promise<Response> {

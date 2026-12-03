@@ -1,3 +1,5 @@
+import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA } from '@pointercad/model';
+
 /** Reasons for refusing to write data under an older .pcad schema. */
 const REQUIRED_VERSION = {
   unresolvedMath: 16,
@@ -24,7 +26,8 @@ const REQUIRED_VERSION = {
   orientedMate: 25,
   orientedPlaneMate: 26,
   manualOrthogonalJoints: 27,
-  assemblyDimensions: 28,
+  assemblyDimensions: ASSEMBLY_DIMENSIONS_SCHEMA,
+  assemblyAngleRadius: ASSEMBLY_ANGLE_RADIUS_SCHEMA,
 } as const;
 
 export type PcadVersionField = keyof typeof REQUIRED_VERSION;

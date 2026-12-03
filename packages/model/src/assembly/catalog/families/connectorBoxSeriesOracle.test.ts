@@ -42,7 +42,7 @@ function directions(text: string | undefined): ReadonlyMap<string, readonly numb
 
 const sorted = (values: readonly number[]): readonly number[] => [...values].sort((a, b) => a - b);
 const MATERIAL_WORDS: readonly (readonly [string, string])[] = [['アルミ', 'aluminum'], ['ステンレス', 'stainless'], ['鉄', 'steel'], ['鋼', 'steel']];
-const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鉄' };
+const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鋼' };
 
 function materialsOf(text: string | undefined): readonly string[] {
   const value = text ?? '';

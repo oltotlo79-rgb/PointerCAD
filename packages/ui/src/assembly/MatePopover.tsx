@@ -1,6 +1,7 @@
 import { isCompositionKey } from '../commands/compositionKey.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useEffect, useRef } from 'react';
+import { ASSEMBLY_DIMENSION_KINDS } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
@@ -8,13 +9,15 @@ import { ASSEMBLY_JOINT_TOOLS, ASSEMBLY_MATE_TOOLS } from '../shell/menus/Assemb
 import { addSelectedOriginTarget, cancelMate, commitJointDraft, commitMateDraft, handleMateKey, jointDraftReady,
   jointDraftCheck, jointFailureText, mateDraftCheck, mateFailureText, mateKindChoices, mateKindReadiness, removeDraftTarget,
   startJoint, startMate, toggleDraftFlipped, updateJointRangeSource, updateMateSource } from './mateActions.js';
-import { mateKindNeedsValue } from './mateCommands.js';
-import { commitDimensionDraft, dimensionDraftCheck } from './assemblyDimensionActions.js';
+import { assemblyTargetId, mateKindNeedsValue } from './mateCommands.js';
+import { addSelectedDimensionOrigin, cancelDimensionDraft, changeDimensionKind, commitDimensionDraft,
+  dimensionDraftCheck, handleDimensionDraftKey, removeDimensionTarget } from './assemblyDimensionActions.js';
+import { ASSEMBLY_DIMENSION_KIND_KEYS, assemblyDimensionDraftHint } from './assemblyDimensionCommands.js';
 import { focusFirstTextField } from './popoverFocus.js';
 
 export function MatePopover(): React.JSX.Element | null {
   const state = useAppStore();
-  const draft = state.assemblyMateDraft;
+  const draft = state.assemblyMateDraft?.mode === 'dimension' ? null : state.assemblyMateDraft;
   const panel = useRef<HTMLDivElement>(null);
   const commitButton = useRef<HTMLButtonElement>(null);
   const pickedCandidate = useRef(false);
@@ -47,7 +50,6 @@ export function MatePopover(): React.JSX.Element | null {
     ? draft.editingMateId === null ? 'assembly.mate.title' : 'assembly.mate.edit'
     : 'assembly.joint.title';
   const componentSelected = state.selection.filter((id) => state.assembly?.components.some((c) => c.id === id && !c.suppressed)).length === 1;
-  const dimension = dimensionDraftCheck(state);
   // 対象を選ぶモデルブラウザは左にあるため、入力は右へ寄せて互いの操作面を重ねない。
   return (
     <div ref={panel} tabIndex={-1} className="pcad-popover pcad-popover--numeric" role="dialog"
@@ -163,15 +165,74 @@ export function MatePopover(): React.JSX.Element | null {
             ? draft.editingMateId === null ? 'assembly.mate.commit' : 'assembly.mate.update'
             : 'assembly.joint.commit')}
         </button>
-        {dimension === null ? null : (
-          // 3D の寸法記入(N-30)。違う部品の頂点 2 つか、平行な平らな面 2 枚の時だけ押せる。押すと記入を 1 つ足して窓を閉じる。
-          <button type="button" className="pcad-button" aria-disabled={!dimension.ok}
-            title={dimension.ok ? t('measure.dimension3d.keepHint') : t(dimension.reasonKey)}
-            onClick={() => { commitDimensionDraft(); }}>
-            {t('measure.dimension3d.keep')}
-          </button>
-        )}
         <button type="button" className="pcad-button" title={t('assembly.guide.cancelMate')} onClick={cancelMate}>{t('assembly.mate.cancel')}</button>
+      </div>
+    </div>
+  );
+}
+
+export function AssemblyDimensionPopover(): React.JSX.Element | null {
+  const state = useAppStore();
+  const draft = state.assemblyMateDraft?.mode === 'dimension' ? state.assemblyMateDraft : null;
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(() => panel.current, draft !== null);
+  if (draft === null) return null;
+  const check = dimensionDraftCheck(state);
+  const problem = draft.issue ?? (check?.ok === false ? t(check.reasonKey) : null);
+  const origins = draft.kind === 'pointDistance' ? ['origin'] as const
+    : draft.kind === 'planeDistance' ? ['xy', 'xz', 'yz'] as const : [];
+  const componentSelected = state.selection.filter((id) =>
+    state.assembly?.components.some((component) => component.id === id && !component.suppressed)).length === 1;
+
+  return (
+    <div ref={panel} tabIndex={-1} className="pcad-popover pcad-popover--numeric" role="dialog"
+      aria-label={t('measure.dimension3d.title')}
+      style={{ right: 12, top: 12, maxWidth: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)', overflow: 'auto' }}
+      onKeyDown={(event) => {
+        if (isCompositionKey(event.nativeEvent)) return;
+        // ボタンや種類の選択欄の Enter はブラウザーの動作へ渡す。
+        if (event.key === 'Enter' && event.target !== event.currentTarget) return;
+        if (handleDimensionDraftKey(event.key)) { event.preventDefault(); event.stopPropagation(); }
+      }}>
+      <DraggableWindowTitle className="pcad-popover__title">{t('measure.dimension3d.title')}</DraggableWindowTitle>
+      <label className="pcad-field">
+        <span className="pcad-field__label">{t('measure.dimension3d.kindLabel')}</span>
+        <select className="pcad-field__input" title={t('measure.dimension3d.toolHint')} value={draft.kind} onChange={(event) => {
+          const kind = ASSEMBLY_DIMENSION_KINDS.find((item) => item === event.target.value);
+          if (kind !== undefined) changeDimensionKind(kind);
+        }}>
+          {ASSEMBLY_DIMENSION_KINDS.map((kind) => <option key={kind} value={kind}>{t(ASSEMBLY_DIMENSION_KIND_KEYS[kind])}</option>)}
+        </select>
+      </label>
+      <p className="pcad-popover__hint">{t(assemblyDimensionDraftHint(draft))}</p>
+      <ul>
+        {draft.targets.map((target, index) => {
+          const component = state.assembly?.components.find((item) => item.id === target.componentId);
+          const element = target.kind === 'origin' ? t(`assembly.mate.origin.${target.element}`)
+            : t(`selection.kind.${target.ref.fingerprint.kind}`);
+          return <li key={assemblyTargetId(target)}>
+            {t('assembly.mate.target').replace('{count}', String(index + 1)).replace('{name}', (component?.name ?? target.componentId) + ' / ' + element)}
+            <button type="button" className="pcad-button" title={t('assembly.guide.removeTarget')}
+              onClick={() => { removeDimensionTarget(index); }}>{t('assembly.mate.removeTarget')}</button>
+          </li>;
+        })}
+      </ul>
+      {origins.length === 0 ? null : <div className="pcad-popover__actions pcad-popover__actions--mate-targets">
+        {origins.map((element) => <button key={element} type="button" className="pcad-button" aria-disabled={!componentSelected}
+          title={componentSelected ? t('assembly.guide.originTarget').replace('{target}', t(`assembly.mate.origin.${element}`)) : t('assembly.mate.selectComponent')}
+          onClick={() => { if (componentSelected) addSelectedDimensionOrigin(element); }}>
+          {t(`assembly.mate.origin.${element}`)}
+        </button>)}
+      </div>}
+      {problem === null ? null : <p role="status" className="pcad-field__message pcad-field__message--error">{problem}</p>}
+      <div className="pcad-popover__actions">
+        <button type="button" className="pcad-button pcad-button--action" aria-disabled={check?.ok !== true}
+          title={problem ?? t('measure.dimension3d.keepHint')} onClick={() => { commitDimensionDraft(); }}>
+          {t('measure.dimension3d.keep')}
+        </button>
+        <button type="button" className="pcad-button" title={t('measure.dimension3d.cancelHint')} onClick={cancelDimensionDraft}>
+          {t('assembly.mate.cancel')}
+        </button>
       </div>
     </div>
   );

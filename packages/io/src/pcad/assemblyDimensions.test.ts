@@ -4,13 +4,18 @@
  * 今ある固定の文字(版 23)を保存し直して同じバイトになる事は accessorySetsRound12.test.ts が確かめる。
  */
 import {
-  ASSEMBLY_DIMENSIONS_SCHEMA, createAssemblyDocument, removeComponent,
+  ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA, addComponent, createAssemblyDocument, createAssemblyDocumentBundle,
+  createComponentFor, createDrawingDocument, EMPTY_PART_LIBRARY, removeComponent,
   type AssemblyComponent, type AssemblyDimension, type AssemblyDocument, type SubShapeRef,
 } from '@pointercad/model';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import type { ArchiveReadSource } from './archiveReadSource.js';
 
 import { readAssemblyDocument, writeAssemblyDocument } from './assemblyJson.js';
 import { PCAD_MAX_SCHEMA_VERSION } from './schema.js';
+import { readDrawingBundle, readDrawingFromSource, writeDrawingBundle } from './drawingBundle.js';
+import { readAssemblyFromSource, readDocumentBundle, writeDocumentBundle } from './pcadFile.js';
 import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 const SAVED_AT = '2026-12-01T00:00:00.000Z';
@@ -32,6 +37,16 @@ const POINTS: AssemblyDimension = { id: 'dimension-1', name: '寸法1', kind: 'p
 const PLANES: AssemblyDimension = { id: 'dimension-2', name: '面の間', kind: 'planeDistance',
   a: { kind: 'subShape', componentId: 'component-1', ref: faceRef(3) },
   b: { kind: 'origin', componentId: 'component-2', element: 'xy' }, leader: [-12.5, 3, 0] };
+
+const ANGLE: AssemblyDimension = { ...PLANES, kind: 'planeAngle',
+  b: { kind: 'origin', componentId: 'component-1', element: 'xy' } };
+const RADIUS: AssemblyDimension = { id: 'dimension-3', name: '半径', kind: 'radius', leader: [0, 0, 0],
+  a: { kind: 'subShape', componentId: 'component-1', ref: { bodyFeatureId: 'cylinder-1', index: 1,
+    fingerprint: { kind: 'edge', curveKind: 'circle', length: 20 * Math.PI, position: [0, 0, 0], axis: [0, 0, 1], radius: 10 } } } };
+
+function rangeOf(bytes: Uint8Array): ArchiveReadSource {
+  return { size: bytes.length, read: (offset, length) => Promise.resolve(bytes.slice(offset, offset + length)) };
+}
 
 function twoParts(schemaVersion: number): AssemblyDocument {
   return { ...createAssemblyDocument('寸法'), schemaVersion, components: [component('component-1'), component('component-2')] };
@@ -93,6 +108,71 @@ describe('3D の寸法記入の保存の形 28', () => {
     const document = reopened(text);
     expect(document.assemblyDimensions).toEqual([POINTS, PLANES]);
     expect(writeAssemblyDocument(document, { savedAt: SAVED_AT })).toBe(text);
+  });
+
+  it('同一部品の異なる面の距離も、従来の二参照で距離の版を維持する', () => {
+    const second: AssemblyDimension = { ...PLANES, b: { kind: 'subShape', componentId: 'component-1', ref: faceRef(4) } };
+    const text = writeAssemblyDocument(withDimensions([second]), { savedAt: SAVED_AT });
+    expect(reopened(text)).toMatchObject({ schemaVersion: ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensions: [second] });
+  });
+
+  it('角度と半径は封筒と本文の両方に新版を要求し、半径は一参照だけ書く', () => {
+    const dimensions = [POINTS, ANGLE, RADIUS];
+    let caught: unknown;
+    try {
+      writeAssemblyDocument(withDimensions(dimensions), { savedAt: SAVED_AT });
+    } catch (error) {
+      caught = error;
+    }
+    expect(pcadWriteDiagnosticOf(caught)).toMatchObject({ code: 'requiresVersion', field: 'assemblyAngleRadius',
+      requiredVersion: ASSEMBLY_ANGLE_RADIUS_SCHEMA, actualVersion: ASSEMBLY_DIMENSIONS_SCHEMA });
+
+    const document = { ...withDimensions(dimensions), schemaVersion: ASSEMBLY_ANGLE_RADIUS_SCHEMA };
+    const text = writeAssemblyDocument(document, { savedAt: SAVED_AT });
+    const body = savedBody(text);
+    expect(reopened(text).assemblyDimensions).toEqual(dimensions);
+    expect(body['assemblyDimensions']).toEqual(dimensions);
+    for (const [schema, schemaVersion] of [[ASSEMBLY_DIMENSIONS_SCHEMA, ASSEMBLY_ANGLE_RADIUS_SCHEMA],
+      [ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA], [ASSEMBLY_DIMENSIONS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA]]) {
+      const input = { schema, kind: 'assembly', app: 'PointerCAD', savedAt: SAVED_AT, document: { ...body, schemaVersion }, partFiles: [] };
+      const result = readAssemblyDocument(JSON.stringify(input));
+      if (result.ok) throw new Error('必要な保存形式の版を満たさない組立が読み込まれました');
+      expect(result.error.code).toBe('invalidField');
+      expect(result.error.message).toContain(String(ASSEMBLY_ANGLE_RADIUS_SCHEMA));
+    }
+    const tooMany = { ...body, assemblyDimensions: [{ ...RADIUS, b: POINTS.b }] };
+    expect(readAssemblyDocument(envelope(ASSEMBLY_ANGLE_RADIUS_SCHEMA, tooMany))).toMatchObject({ ok: false, error: { code: 'invalidField' } });
+  });
+
+  it('子組立と組図の参照元をバイト列と範囲で読み、親と図面の版は従来のままにする', async () => {
+    const child = { ...createAssemblyDocument('子'), schemaVersion: ASSEMBLY_ANGLE_RADIUS_SCHEMA, assemblyDimensions: [ANGLE, RADIUS] };
+    const empty = createAssemblyDocument('親');
+    const parent = addComponent(empty, createComponentFor(empty, { kind: 'subAssembly', assemblyRef: 'child' }, { partName: '子' }));
+    const library = { ...EMPTY_PART_LIBRARY, assemblies: new Map([['child', child]]) };
+    const bytes = await writeDocumentBundle(createAssemblyDocumentBundle(parent, library), { savedAt: SAVED_AT });
+    const expected = await readDocumentBundle(bytes, 'assembly');
+    expect(expected).toMatchObject({ ok: true, bundle: { document: { schemaVersion: empty.schemaVersion },
+      embeddedAssemblies: new Map([['child', { kind: 'assembly', document: child }]]) } });
+    await expect(readAssemblyFromSource(rangeOf(bytes))).resolves.toEqual(expected);
+
+    const drawing = createDrawingDocument('組図', { sourceKind: 'assembly', sourceRef: 'source', fileName: 'parent.pcada',
+      path: '', contentHash: '', importedAt: SAVED_AT });
+    const source = { sourceKind: 'assembly', document: parent, library } as const;
+    const drawingBytes = await writeDrawingBundle(drawing, { source, savedAt: SAVED_AT });
+    const reopenedDrawing = await readDrawingBundle(drawingBytes);
+    expect(reopenedDrawing).toMatchObject({ ok: true, document: { schemaVersion: drawing.schemaVersion },
+      source: { document: { schemaVersion: parent.schemaVersion }, library: { assemblies: new Map([['child', child]]) } } });
+    await expect(readDrawingFromSource(rangeOf(drawingBytes))).resolves.toEqual(reopenedDrawing);
+
+    const entries = unzipSync(bytes), drawingEntries = unzipSync(drawingBytes);
+    const childText = savedBody(writeAssemblyDocument(child, { savedAt: SAVED_AT }));
+    for (const [text, code] of [[envelope(ASSEMBLY_DIMENSIONS_SCHEMA, childText), 'invalidField'], ['{', 'invalidJson']]) {
+      entries['parts/child.json'] = strToU8(text);
+      drawingEntries['source/source/parts/child.json'] = strToU8(text);
+      const error = { ok: false, error: { code, diagnostic: 'embeddedDocument' } };
+      await expect(readAssemblyFromSource(rangeOf(zipSync(entries)))).resolves.toMatchObject(error);
+      await expect(readDrawingBundle(zipSync(drawingEntries))).resolves.toMatchObject(error);
+    }
   });
 
   it('記入を全部消した文書は欄を書かず、版は 28 のまま(版を下げない)', () => {

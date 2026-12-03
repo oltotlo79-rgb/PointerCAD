@@ -46,7 +46,7 @@ const sorted = (values: readonly number[]): readonly number[] => [...values].sor
 // POM(滑るつなぎのスライドブッシュ・ローラ)は樹脂として読む(統括の決定 2026-11-22 09:22 の 2。行の表の道具と同じ)。
 const MATERIAL_WORDS: readonly (readonly [string, string])[] = [['アルミ', 'aluminum'], ['ステンレス', 'stainless'], ['鉄', 'steel'], ['鋼', 'steel'],
   ['SUJ2', 'steel'], ['樹脂', 'resin'], ['PA', 'resin'], ['PP', 'resin'], ['POM', 'resin'], ['ナイロン', 'resin'], ['ABS', 'resin'], ['ゴム', 'rubber']];
-const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鉄', resin: '樹脂', rubber: 'ゴム' };
+const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鋼', resin: '樹脂', rubber: 'ゴム' };
 
 function materialsOf(text: string | undefined): readonly string[] {
   const value = text ?? '';

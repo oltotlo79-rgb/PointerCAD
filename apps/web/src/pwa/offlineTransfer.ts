@@ -62,7 +62,7 @@ function validateAssetRecord(asset: OfflineAssetRecord): void {
 /** Cached responses are checked with exactly the same bytes, origin and response requirements. */
 export async function verifyOfflineAssetResponse(baseUrl: URL, asset: OfflineAssetRecord, response: Response,
   signal: AbortSignal, fetchedBytes: (bytes: number) => void): Promise<Response> {
-  validateAssetResponse(baseUrl, asset, response);
+  validateOfflineAssetEnvelope(baseUrl, asset, response);
   await verifyResponse(response.clone(), asset, signal, fetchedBytes);
   return response;
 }
@@ -70,7 +70,7 @@ export async function verifyOfflineAssetResponse(baseUrl: URL, asset: OfflineAss
 /** Negotiate which reader authenticates the entire decoded OCCT body before compilation. */
 export async function prepareOfflineOcctResponse(baseUrl: URL, asset: OfflineAssetRecord, response: Response,
   signal: AbortSignal, parentIdentity: string | null): Promise<Response> {
-  validateAssetResponse(baseUrl, asset, response);
+  validateOfflineAssetEnvelope(baseUrl, asset, response);
   signal.throwIfAborted();
   const headers = new Headers(response.headers);
   headers.delete('Content-Encoding');
@@ -103,11 +103,12 @@ export async function prepareOfflineOcctResponse(baseUrl: URL, asset: OfflineAss
 /** Consume an inspection-only response without buffering a second branch of its body. */
 export async function verifyAndConsumeOfflineAsset(baseUrl: URL, asset: OfflineAssetRecord, response: Response,
   signal: AbortSignal): Promise<void> {
-  validateAssetResponse(baseUrl, asset, response);
+  validateOfflineAssetEnvelope(baseUrl, asset, response);
   await verifyResponse(response, asset, signal, () => undefined);
 }
 
-function validateAssetResponse(baseUrl: URL, asset: OfflineAssetRecord, response: Response): void {
+/** Check the canonical cached response metadata without consuming its body. */
+export function validateOfflineAssetEnvelope(baseUrl: URL, asset: OfflineAssetRecord, response: Response): void {
   validateAssetRecord(asset);
   const expected = offlineAssetRequestUrl(baseUrl, asset.url);
   if (response.status !== 200 || response.redirected || response.url !== expected.href || response.type !== 'basic') {

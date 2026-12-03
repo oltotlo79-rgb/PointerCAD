@@ -2,7 +2,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { choice, expectPreviewLengths, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { chooseToolMenuItem, twoBoxAssemblyFile } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, twoBoxAssemblyFile } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome } from './boltedJointTestSupport.js';
 import { fieldByMessageKey } from './fieldByLabel.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -194,5 +194,86 @@ export function registerFrameStrokeTests(test: typeof base,
         await expectSteelStock(page, await openSteelPicker(page), angle, ['120', '75']);
         expect(errors).toEqual([]);
       });
+
+    test('一筆書きでH形の腹板面を選ぶと予告・確定・開き直しで同じ長さと配置を保つ', async ({ page }, info) => {
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(error.message));
+      const app = appForPage(page);
+      await startAssembly(page, app);
+      await goHome(page);
+      const dialog = await openSteelPicker(page);
+      const size = 'H 200×100×5.5×8';
+      const round = 'φ19';
+      await choice(dialog, 'assembly', 'assembly.steel.material').selectOption('SS400');
+      await choice(dialog, 'assembly', 'assembly.steel.shape').selectOption('hBeam');
+      await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption('steel:SS400:hBeam:' + size);
+      await fieldByMessageKey(page, dialog, 'assembly', 'assembly.standardPart.length',
+        { fieldSelector: 'label.pcad-field', controlSelector: 'input' }).fill('120');
+      const placeHost = await beginRecompute(page);
+      await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.place'), exact: true }).click();
+      await waitForRecompute(page, placeHost);
+      await expect(componentRows(page)).toHaveCount(1);
+
+      await choice(dialog, 'assembly', 'assembly.steel.shape').selectOption('roundBar');
+      await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption('steel:SS400:roundBar:' + round);
+      const layout = frameLayout(page, dialog);
+      await layout.locator('summary').click();
+      await choice(layout, 'catalog', 'catalog.frameLayout.source').selectOption('stroke');
+      const points = layout.getByRole('textbox', { name: uiMessage('catalog', 'catalog.frameLayout.points'), exact: true });
+      const originalPoints = '50 100 60\n150 100 60';
+      await points.fill(originalPoints);
+      await expectPreviewLengths(layout, ['100']);
+      const name = uiMessage('catalog', 'catalog.frameLayout.innerSeat.start').replace('{line}', '1');
+      const seat = layout.getByRole('combobox', { name, exact: true });
+      await expect(seat.locator('option')).toHaveCount(2);
+      await expect(seat.locator('option').nth(1)).toContainText('X = 52.75 mm');
+      await seat.selectOption({ index: 1 });
+      // 腹板の +X 面は 50 + 5.5/2 = 52.75、100 − 2.75 = 97.25 mm。
+      await expectPreviewLengths(layout, ['97.25']);
+      await expect(layout.locator('tbody tr td:nth-child(3)')).toHaveText(['-2.75']);
+      await layout.getByRole('button', { name: uiMessage('catalog', 'catalog.frameLayout.stroke.end'), exact: true }).click();
+      await layout.getByRole('button', { name: uiMessage('catalog', 'catalog.frameLayout.stroke.begin'), exact: true }).click();
+      await expectPreviewLengths(layout, ['97.25']);
+
+      // 元の点列へ戻っても、3D で点を足した時に失効した面の指定は復活しない。
+      const strokeStatus = (count: number): Locator => layout.getByText(
+        uiMessage('catalog', 'catalog.frameLayout.stroke.active').replace('{count}', String(count)), { exact: true });
+      await clickWorldPointChecked(page, [0, 0, 60]);
+      await expect(strokeStatus(3)).toBeVisible();
+      await page.keyboard.press('Backspace');
+      await expect(strokeStatus(2)).toBeVisible();
+      await expect(points).toHaveValue(originalPoints);
+      await expect(seat).toHaveValue('');
+      await expectPreviewLengths(layout, ['100']);
+
+      await seat.selectOption({ index: 1 });
+      await expectPreviewLengths(layout, ['97.25']);
+      const place = await beginRecompute(page);
+      await layout.getByRole('button', { name: uiMessage('catalog', 'catalog.frameLayout.place'), exact: true }).click();
+      await waitForRecompute(page, place);
+      await expect(componentRows(page)).toHaveCount(2);
+      const added = (await readAssemblyStats(page)).components[1];
+      expect(added.resolved?.position).toEqual([52.75, 100, 60]);
+      await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+
+      const undo = await beginRecompute(page);
+      await page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.history.undo'), exact: true }).click();
+      await waitForRecompute(page, undo);
+      await expect(componentRows(page)).toHaveCount(1);
+      const redo = await beginRecompute(page);
+      await page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.history.redo'), exact: true }).click();
+      await waitForRecompute(page, redo);
+      expect((await readAssemblyStats(page)).components[1].resolved).toEqual(added.resolved);
+
+      const saved = info.outputPath('steel-web-seat.pcada');
+      await saveFlowFile(page, saved, app);
+      await openSaveFlowFile(page, saved, app);
+      await expect(componentRows(page)).toHaveCount(2);
+      expect((await readAssemblyStats(page)).components[1].resolved).toEqual(added.resolved);
+      const stock = await steelStock(page, await openSteelPicker(page));
+      await expect(stock.locator('tbody tr td:nth-child(2)')).toHaveText([size, round]);
+      await expect(stock.locator('tbody tr td:nth-child(3)')).toHaveText(['120', '97.25']);
+      expect(errors).toEqual([]);
+    });
   });
 }

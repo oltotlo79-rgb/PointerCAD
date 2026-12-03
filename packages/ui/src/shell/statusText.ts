@@ -24,6 +24,7 @@ import {
 } from '../assembly/filletWeldDraft.js';
 import type { MemberDivision } from '../assembly/frameStroke.js';
 import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
+import { assemblyDimensionDraftHint, type AssemblyDimensionDraft } from '../assembly/assemblyDimensionCommands.js';
 
 import { messageText } from '../i18n/failureMessage.js';
 import { mateDiagnosisText } from '../assembly/mateTargetMessage.js';
@@ -525,12 +526,13 @@ export function assemblyToolGuide(id: AssemblyToolGuideId): string {
 
 /** 合致の選択中、または直近の実solver診断を1文へ畳む。 */
 export function assemblyMateStatus(
-  draft: AssemblyMateDraft | null,
+  draft: AssemblyMateDraft | AssemblyDimensionDraft | null,
   diagnosis: MateDiagnosis | null,
   targetErrors: ReadonlyMap<string, readonly string[]>,
 ): { readonly text: string; readonly failed: boolean } | null {
   if (draft !== null) {
     if (draft.issue != null) return { text: draft.issue, failed: true };
+    if (draft.mode === 'dimension') return { text: t(assemblyDimensionDraftHint(draft)), failed: false };
     const key = draft.targets.length === 0 ? 'assembly.mate.pickFirst'
       : draft.targets.length === 1 ? 'assembly.mate.pickSecond' : draft.targets.length === 2 ? 'assembly.mate.ready' : 'assembly.mate.needTwo';
     return { text: t(key), failed: false };

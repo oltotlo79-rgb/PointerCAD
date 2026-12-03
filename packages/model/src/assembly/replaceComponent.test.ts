@@ -11,7 +11,7 @@ import { createAssemblyDocument, DEFAULT_COMPONENT_PLACEMENT } from './createAss
 import { EMPTY_PART_LIBRARY } from './partLibrary.js';
 import { applyReplacement, planReplacement } from './replaceComponent.js';
 import { buildStandardPartFromSource } from './standard/buildStandardPart.js';
-import type { AssemblyComponent, AssemblyDocument, MateTarget } from './types.js';
+import { ASSEMBLY_DIMENSIONS_SCHEMA, type AssemblyComponent, type AssemblyDocument, type MateTarget } from './types.js';
 
 function component(id: string): AssemblyComponent {
   return {
@@ -194,6 +194,21 @@ describe('planReplacement', () => {
     const plan = planReplacement(before, 'component-1', NEXT_SOURCE, { bodies: [body(4)] });
     expect(plan?.after.joints[0].a).toMatchObject({ kind: 'subShape', ref: { index: 4 } });
     expect(plan?.matchedCount).toBe(1);
+  });
+
+  it('置換の確定文書に寸法の選び直しを含め、解けない寸法は保持する', () => {
+    const base = document();
+    const before: AssemblyDocument = { ...base, schemaVersion: ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensions: [{
+      id: 'dimension-1', name: '平面間', kind: 'planeDistance',
+      a: faceTarget('component-1'), b: { kind: 'origin', componentId: 'component-1', element: 'xy' }, leader: [0, 0, 0],
+    }] };
+    const replaced = planReplacement(before, 'component-1', NEXT_SOURCE, { bodies: [body(7)] });
+    expect(replaced?.affectedCount).toBe(1);
+    expect(replaced?.after.assemblyDimensions).toMatchObject([{ a: { ref: { index: 7 } } }]);
+    expect(replaced?.before).toBe(before);
+    const broken = planReplacement(before, 'component-1', NEXT_SOURCE, { bodies: [] });
+    expect(broken?.unresolvedIds).toEqual(['mate-1']);
+    expect(broken?.after.assemblyDimensions).toEqual(before.assemblyDimensions);
   });
 
   it('予告の合計は影響を受ける合致とジョイントの本数に一致する', () => {

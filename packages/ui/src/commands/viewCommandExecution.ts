@@ -1,7 +1,8 @@
 import { FREE_WORK_PLANE_ID } from '@pointercad/model';
+import { startAssemblyDimension } from '../assembly/assemblyDimensionActions.js';
 import { hasInterferenceComponents } from '../assembly/assemblyInterferenceInput.js';
 import type { EditToolReadiness } from '../sketch/editCommands.js';
-import { assemblyToolbarIdle, explodeActionReadiness } from '../shell/menus/assemblyToolActions.js';
+import { assemblyDimensionEntryReadiness, assemblyToolbarIdle, explodeActionReadiness } from '../shell/menus/assemblyToolActions.js';
 import { activateReferenceTool } from '../shell/menus/sketchToolActions.js';
 import { PLANES, PLANE_TOOLS, REFERENCE_TOOLS, SNAP_KINDS_UI } from '../shell/menus/sketchToolDescriptors.js';
 import { selectWorkPlane } from '../shell/menus/sketchToolTables.js';
@@ -64,6 +65,11 @@ export function runViewCommand(group: 'view' | 'plane' | 'reference' | 'snap' | 
   }
   const assembly = state.assembly;
   if (assembly === null) return { ready: false, reasonKey: 'command.unavailable.assembly' };
+  if (source === 'dimension3d') {
+    const readiness = assemblyDimensionEntryReadiness(state);
+    if (readiness.ready && state.assemblyMateDraft?.mode !== 'dimension') startAssemblyDimension();
+    return readiness;
+  }
   if (source === 'bom') {
     if (assembly.components.length === 0) return { ready: false, reasonKey: 'command.unavailable.bomComponents' };
     state.setSelection(['bom']); return ready;

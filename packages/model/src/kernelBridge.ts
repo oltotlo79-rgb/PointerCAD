@@ -60,6 +60,7 @@ import {
   unreportedSketchFailures,
   toOffsetItem, toOffsetResult, toProjectionItem, toSectionItem, toProjectionResult,
 } from './kernelBridge/sketchConversions.js';
+export { noteWebOcctGeometryApplied } from '@pointercad/kernel';
 export { toOffsetResult, fromPlaneCurve, toProjectionResult } from './kernelBridge/sketchConversions.js';
 import { toMeasureRequest, toMeasureOutcome } from './kernelBridge/measureConversions.js';
 import { toShapeInspectRequest, toShapeInspectItems, printabilityProgressOf, toPrintabilityOutcome } from './kernelBridge/inspectionConversions.js';

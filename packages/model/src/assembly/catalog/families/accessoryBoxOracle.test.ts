@@ -51,7 +51,7 @@ const MATERIAL_WORDS: readonly (readonly [string, string])[] = [['アルミ', 'a
   ['樹脂', 'resin'], ['PA', 'resin'], ['PP', 'resin'], ['ナイロン', 'resin'], ['ABS', 'resin'], ['ゴム', 'rubber']];
 // 英字だけの樹脂の語(PC。ポリカーボネート)は、ほかの英字の語の中(SPCC など)に出るので、前後が英字でない時だけ読む(行の表の道具と同じ)。
 const TOKEN_WORDS: readonly (readonly [RegExp, string])[] = [[/(?<![A-Za-z])PC(?![A-Za-z])/u, 'resin']];
-const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鉄', resin: '樹脂', rubber: 'ゴム' };
+const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鋼', resin: '樹脂', rubber: 'ゴム' };
 
 function materialsOf(text: string | undefined): readonly string[] {
   const value = text ?? '';

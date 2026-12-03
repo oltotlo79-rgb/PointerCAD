@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { compileVerifiedOcctResponse, verifyOcctStreamingResponse } from '../occt/compiledOcctModule.js';
 import { desktopOcctTransportUrl } from '../occt/desktopOcctTransportContract.js';
+import * as webOcctCache from '../occt/webOcctCache.js';
 import { OcctModulePort } from '../worker/occtModulePort.js';
 import { createKernelWorker } from './createKernelWorker.js';
 import { beginOcctModuleAcquisition, OcctModuleBroker, type OcctBrokerObservation } from './occtModuleBroker.js';
@@ -312,9 +313,12 @@ describe('parent-owned OCCT module broker', () => {
     const verified = await verifyOcctStreamingResponse(response(wasm42), {
       url, sha256: hash42, byteLength: wasm42.byteLength,
     });
+    const write = vi.fn(() => Promise.resolve());
+    const takeWrite = vi.spyOn(webOcctCache, 'takeWebOcctCacheWrite').mockReturnValue(write);
     const load = vi.fn(() => Promise.resolve(verified));
     const compile = vi.fn(compileVerifiedOcctResponse);
-    const broker = new OcctModuleBroker(load, compile, 0);
+    const observe = vi.fn<(event: OcctBrokerObservation) => void>();
+    const broker = new OcctModuleBroker(load, compile, 0, observe);
     const first = new OcctModulePort();
     const second = new OcctModulePort();
     const closeFirst = broker.attach(worker(first));
@@ -330,6 +334,16 @@ describe('parent-owned OCCT module broker', () => {
     expect(firstInstance).not.toBe(secondInstance);
     expect(await answer(one)).toBe(42);
     expect(await answer(two)).toBe(42);
+    expect(takeWrite).toHaveBeenCalledTimes(1);
+    expect(write).not.toHaveBeenCalled();
+    first.reportInitialized();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    second.reportInitialized();
+    second.close();
+    // The second port's close follows its initialization message on the same channel.
+    await vi.waitFor(() => expect(observe.mock.calls.some(([event]) => event.phase === 'lease-close'
+      && event.generation === 2)).toBe(true));
+    expect(write).toHaveBeenCalledTimes(1);
     closeFirst();
     closeSecond();
     first.close();

@@ -153,6 +153,8 @@ export async function fillWeld(page: Page, input: WeldInput, title = TITLE): Pro
 }
 
 /** 予告の体積の欄の見出し。円筒の当たりの弧の断面を足した時に文言が変わり写しが古くなったので、製品の正本から読む。 */
+const STEEL_MATERIAL_LABEL = uiMessage('solid', 'material.steel');
+
 export const VOLUME_LABEL = uiMessage('assembly', 'assembly.filletWeld.nominalVolume');
 
 /** 予告が溶接できる状態: 手で求めた脚長・ビードの数・合計の長さ・体積。 */
@@ -241,7 +243,7 @@ async function expectBom(page: Page, beads: readonly (readonly [string, string])
   await expect(bomRows(page)).toHaveCount(1 + beads.length);
   const blocks = bomRows(page).filter({ hasText: '376.8 g' });
   await expect(blocks).toHaveCount(1);
-  await expect(blocks).toContainText('鋼(SS400)');
+  await expect(blocks.getByRole('cell', { name: STEEL_MATERIAL_LABEL, exact: true })).toBeVisible();
   await expect(blocks.locator('td').nth(2)).toHaveText('2');
   for (const [length, mass] of beads) {
     const row = bomRows(page).filter({ hasText: `すみ肉溶接 6×8 長さ${length}` });
@@ -388,7 +390,7 @@ async function expectSlantedBom(page: Page, beads: readonly (readonly [string, s
   for (const mass of ['188.4 g', '54.3864 g']) {
     const row = bomRows(page).filter({ hasText: mass });
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText('鋼(SS400)');
+    await expect(row.getByRole('cell', { name: STEEL_MATERIAL_LABEL, exact: true })).toBeVisible();
     await expect(row.locator('td').nth(2)).toHaveText('1');
   }
   for (const [length, mass] of beads) {

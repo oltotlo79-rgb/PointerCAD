@@ -6,14 +6,16 @@
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
-  addComponent, buildStandardPartFromSource, createCatalogItemSource, createComponentFor, planFrameMembers, PRODUCT_CATALOG_REGISTRY,
-  steelProductFromSource, steelSectionBounds, type AssemblyDocument, type ComponentSource, type FrameCornerRule, type FrameLine,
-  type FrameMembersResult,
+  addComponent, buildStandardPartFromSource, createCatalogItemSource, createComponentFor, frameMemberSharedEnds, planFrameMembers,
+  PRODUCT_CATALOG_REGISTRY, steelBendSection, steelLength, steelProductFromSource, steelSectionBounds, type AssemblyDocument, type ComponentSource,
+  type FrameCornerRule, type FrameLine, type FrameMembersResult, type SteelProduct,
 } from '@pointercad/model';
 
 import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
 import { withFrameAccessories, type FrameAccessoryRequest } from './frameMembersAccessory.js';
-import { seatOnPlacedSlottedMembers, type slottedPlacementHosts } from './slottedPlacementPriority.js';
+import {
+  seatOnPlacedSlottedMembers, steelInnerSeatsForLine, type slottedPlacementHosts, type SteelInnerSeat,
+} from './slottedPlacementPriority.js';
 import { commitStandardPartChoice } from './standardPartPicker.js';
 
 /** 並べる部材: 族の行(欄の値。長さは線ごとに入れ替える)か、鋼材の行(選ぶ画面の呼びの鍵 `steel:<行の鍵>`)。 */
@@ -34,8 +36,22 @@ export interface FrameMembersRequest {
   readonly swapThrough: readonly number[];
   /** 一筆書きの突き当てで、端を先に置いた材の面に座らせる(族は溝つきフレームの族どうし、鋼材は外形を持つ直線の鋼材どうしで、相手の断面の直線の辺に当たる時だけ。N-28)。 */
   readonly retainPlacedSlottedMembers?: true;
+  /** Selections in the current preview. The document stores only the resulting length and placement. */
+  readonly innerSeatChoices?: readonly FrameSeatSelection[];
   /** 並べた部材に付ける付属の組(A2。端は部材ごとに決める)。無ければ付けない。 */
   readonly accessory?: FrameAccessoryRequest;
+}
+
+export interface FrameSeatSelection {
+  /** 2 * line index for the start, and 2 * line index + 1 for the end. */
+  readonly endpoint: number;
+  readonly faceId: string;
+}
+
+interface FrameSeatOptions {
+  readonly endpoint: number;
+  readonly candidates: readonly SteelInnerSeat[];
+  readonly chosen: string;
 }
 
 type PlanRejection = Extract<FrameMembersResult, { readonly ok: false }>['reason'];
@@ -47,7 +63,7 @@ type FrameMembersPlan = Extract<FrameMembersResult, { readonly ok: true }>;
  */
 export type FrameMembersPlacement =
   | { readonly ok: true; readonly componentIds: readonly string[] }
-  | { readonly ok: false; readonly reason: 'unavailable' | 'unknownChoice' | 'notLinear' | 'invalidOption' | 'miterUnsupported' | 'accessoryRefused'
+  | { readonly ok: false; readonly reason: 'unavailable' | 'unknownChoice' | 'notLinear' | 'invalidOption' | 'miterUnsupported' | 'accessoryRefused' | 'seatUnavailable'
     | PlanRejection; readonly lineIndex: number | null };
 
 type Rejected = Extract<FrameMembersPlacement, { readonly ok: false }>;
@@ -64,6 +80,7 @@ type MiterEnd = FrameMembersPlan['members'][number]['startMiter'];
 
 interface MemberKind {
   readonly section: SectionBounds;
+  readonly steel?: SteelProduct;
   /** 留めの欄(始点・終点)を持つ部材か(アルミフレームの族)。 */
   readonly miter: boolean;
   readonly partFor: (lengthMm: number, startMiter: MiterEnd, endMiter: MiterEnd) => PlacedPart | null;
@@ -106,7 +123,7 @@ function steelMember(choice: Extract<FrameMemberChoice, { readonly kind: 'steel'
   if (row === undefined) return { ok: false, reason: 'unknownChoice', lineIndex: null };
   const section = steelSectionBounds(row);
   if (section === null) return { ok: false, reason: 'notLinear', lineIndex: null };
-  return { section, miter: true, partFor: (lengthMm, startMiter, endMiter) => {
+  return { section, steel: row, miter: true, partFor: (lengthMm, startMiter, endMiter) => {
     const committed = commitStandardPartChoice('structuralSection', choice.choiceKey, String(lengthMm));
     if (!committed.ok) return null;
     if (startMiter === null && endMiter === null || committed.value.source.kind !== 'standardPart') return committed.value;
@@ -121,30 +138,70 @@ type FramePlan = FrameMembersPlan;
 
 type PlacedHosts = ReturnType<typeof slottedPlacementHosts>;
 
+type ExistingSeats = NonNullable<Parameters<typeof planFrameMembers>[1]['existingSeats']>;
+interface SeatPreview { readonly innerSeats?: readonly FrameSeatOptions[] }
+type FramePreview = (FramePlan | Rejected) & SeatPreview;
+
+function resolveFrameSeats(request: FrameMembersRequest, member: MemberKind, existing: PlacedHosts): {
+  readonly seats: ExistingSeats;
+  readonly options: readonly FrameSeatOptions[];
+  readonly unavailable: number | null;
+} {
+  const choices = new Map<number, string>(request.innerSeatChoices?.map(choice => [choice.endpoint, choice.faceId]));
+  const retain = request.retainPlacedSlottedMembers === true && request.corners === 'butt'
+    && (request.member.kind === 'steel' || request.member.familyId === 't-slot-frame-series');
+  const hosts = retain ? existing : [];
+  const loops = member.steel === undefined || !hosts.some(host => host.inner !== undefined)
+    ? undefined : steelBendSection(member.steel)?.loops;
+  const shared = loops === undefined ? new Set<number>() : frameMemberSharedEnds(request.lines);
+  const incoming = { section: member.section, up: request.up, quarterTurns: request.quarterTurns };
+  const options: FrameSeatOptions[] = [];
+  let unavailable: number | null = null;
+  const take = (endpoint: number, faces: readonly SteelInnerSeat[], outer: number | undefined): number | undefined => {
+    const candidates = shared.has(endpoint) ? [] : faces;
+    const chosen = choices.get(endpoint) ?? '';
+    choices.delete(endpoint);
+    if (chosen !== '' || candidates.length > 0) options.push({ endpoint, candidates, chosen });
+    if (chosen === '') return outer;
+    const selected = candidates.find(face => face.id === chosen);
+    if (selected === undefined) unavailable ??= Math.floor(endpoint / 2);
+    return selected?.setback;
+  };
+  const seats = hosts.length === 0 && choices.size === 0 ? [] : request.lines.map((line, index) => {
+    const outer = seatOnPlacedSlottedMembers(line, hosts, 0, 0, incoming);
+    const [starts, ends] = loops === undefined ? [[], []] : steelInnerSeatsForLine(line, hosts, incoming, loops);
+    const start = take(index * 2, starts, outer.startSeated ? -outer.startExtension : undefined);
+    const end = take(index * 2 + 1, ends, outer.endSeated ? -outer.endExtension : undefined);
+    return { ...(start === undefined ? {} : { start }), ...(end === undefined ? {} : { end }) };
+  });
+  if (choices.size > 0) unavailable ??= 0;
+  return { seats, options, unavailable };
+}
+
 function resolvePlan(request: FrameMembersRequest, existing: PlacedHosts):
-{ readonly member: MemberKind; readonly plan: FramePlan } | Rejected {
+({ readonly member: MemberKind; readonly plan: FramePlan } | Rejected) & SeatPreview {
   const member = request.member.kind === 'steel' ? steelMember(request.member) : catalogMember(request.member);
   if ('ok' in member) return member;
   if (request.corners === 'miter' && !member.miter) return { ok: false, reason: 'miterUnsupported', lineIndex: null };
-  const retain = request.retainPlacedSlottedMembers === true && request.corners === 'butt'
-    && (request.member.kind === 'steel' || request.member.familyId === 't-slot-frame-series');
-  // 新しい材の断面と向き(鋼材の相手の直線の辺に当たる範囲を測る。N-28)。
-  const incoming = { section: member.section, up: request.up, quarterTurns: request.quarterTurns };
-  const existingSeats = retain ? request.lines.map(line => {
-    const seating = seatOnPlacedSlottedMembers(line, existing, 0, 0, incoming);
-    return { ...(seating.startSeated ? { start: -seating.startExtension } : {}),
-      ...(seating.endSeated ? { end: -seating.endExtension } : {}) };
-  }) : undefined;
+  const seats = resolveFrameSeats(request, member, existing);
+  const preview = seats.options.length > 0 ? { innerSeats: seats.options } : {};
+  if (seats.unavailable !== null) return { ok: false, reason: 'seatUnavailable', lineIndex: seats.unavailable, ...preview };
   const plan = planFrameMembers(request.lines, { section: member.section, up: request.up, quarterTurns: request.quarterTurns,
     startExtension: request.startExtension, endExtension: request.endExtension, corners: request.corners,
-    swapThrough: request.swapThrough, ...(existingSeats === undefined ? {} : { existingSeats }) });
-  return plan.ok ? { member, plan } : plan;
+    swapThrough: request.swapThrough, existingSeats: seats.seats });
+  if (!plan.ok) return { ...plan, ...preview };
+  if (request.innerSeatChoices?.length) {
+    const invalid = plan.members.find(item => steelLength(String(item.lengthMm)) === null);
+    if (invalid !== undefined) return { ok: false, reason: 'invalidOption', lineIndex: invalid.lineIndex, ...preview };
+  }
+  return { member, plan, ...preview };
 }
 
 /** 並べる前の予告: 1 本ごとの長さ・端の伸び縮みと角の扱い(置かない)。作れない時は理由。 */
-export function frameMembersPreview(request: FrameMembersRequest, existing: PlacedHosts = []): FramePlan | Rejected {
+export function frameMembersPreview(request: FrameMembersRequest, existing: PlacedHosts = []): FramePreview {
   const resolved = resolvePlan(request, existing);
-  return 'ok' in resolved ? resolved : resolved.plan;
+  if ('ok' in resolved) return resolved;
+  return resolved.innerSeats === undefined ? resolved.plan : { ...resolved.plan, innerSeats: resolved.innerSeats };
 }
 
 /** 線の列から部材を並べた文書を作る。1 本でも作れなければ何も置かずに理由を返す。 */

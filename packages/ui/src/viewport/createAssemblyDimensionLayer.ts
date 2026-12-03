@@ -7,13 +7,13 @@
  */
 import * as THREE from 'three';
 
-import { createMeasureLayer, type MeasureLayer, type MeasurementState } from './createMeasureLayer.js';
+import { createMeasureLayer, type MeasureLayer, type MeasureLayerInput } from './createMeasureLayer.js';
 import { DEFAULT_THEME_COLORS, type ThemeColors } from './themeColors.js';
 
 export interface AssemblyDimensionLayer {
   readonly group: THREE.Group;
   /** 出す寸法の並びを差し替える。空で全部消す。同じ並びを渡し直したときは何も触らない。 */
-  update(marks: readonly MeasurementState[]): void;
+  update(marks: readonly MeasureLayerInput[]): void;
   setThemeColors(colors: ThemeColors): void;
   /** 値の札の画面上の大きさをそろえる(測る道具の札と同じ約 13px)。 */
   updateScreenScale(distance: number, viewportHeightPixels: number, uiScalePercent: number): void;
@@ -26,7 +26,7 @@ export function createAssemblyDimensionLayer(): AssemblyDimensionLayer {
   const pool: MeasureLayer[] = [];
   let colors: ThemeColors = DEFAULT_THEME_COLORS;
   let screen: readonly [number, number, number] | null = null;
-  let last: readonly MeasurementState[] = [];
+  let last: readonly MeasureLayerInput[] = [];
 
   function layerAt(index: number): MeasureLayer {
     const existing = pool[index];

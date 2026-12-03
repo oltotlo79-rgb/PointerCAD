@@ -16,15 +16,19 @@
 
 対象を先に選んでから合わせ方を選んでも、合わせ方を先に選んでから対象を選んでも、同じ合致を作れます。確定した合致は対象・値の式・向きが組み立てに保存されますが、解いた結果の配置は保存せず、開き直すたびに解き直します。
 
-## 組立に 3D の距離寸法を残す
+## 組立に 3D の寸法を残す
 
-1. 上の **合わせる** から **距離** を選びます。
-2. 別々の部品から、点を1つずつ、または互いに平行な面を1枚ずつ選びます。3D画面で選ぶときは、入力欄から焦点を外し、頂点は既定のキー `1`、平らな面は `3` で[選ぶ種類を切り替えて](select-subshape.md)から、対象をクリックします。原点や基準面を使うときは、左の部品一覧で部品を選び、窓の **選択部品の原点** または **XY面**・**XZ面**・**YZ面** のいずれかを押します。
-3. **寸法として残す** を押すと窓が閉じ、左の **3D の寸法** に名前と値が、3D画面に寸法線と値の札が出ます。確定前はEscまたは **取消** で戻れます。
+1. 上の **3D の寸法** を押して、残す寸法を選びます。
+2. 3D 画面で対象をクリックします。距離は異なる頂点 2 つか、平行な平面 2 枚です。同じ部品からも別々の部品からも選べます。原点や基準面を使うときは、左の部品一覧で部品を選び、窓の原点または基準面のボタンを押します。角度は平らな面 2 枚か直線の辺 2 本、半径は円または円弧の辺 1 本を選びます。
+3. **寸法として残す** を押すと、左の **3D の寸法** に名前と値が、3D 画面に寸法線または角度弧と値の札が出ます。角度は 0〜90 度、半径は R と mm で表示します。確定前は Esc または **取消** で戻れます。
 
-左の寸法の行を選ぶと、名前や値の札の位置を変更できます。入力はEnterか欄を離れたときに確定し、入力中のEscで取り消せます。寸法を残す操作、名前や札の位置の変更、削除は、それぞれ1回で元に戻せます。
+左の寸法の行を選ぶと、名前や値の札の位置を変更できます。入力は Enter か欄を離れたときに確定し、入力中の Esc で取り消せます。作成、名前や札の位置の変更、削除は、それぞれ 1 回で元に戻したりやり直したりできます。
 
-保存した組立を開き直したときや、形や配置が変わったときは、選んだ対象から値を計算し直します。対象が見つからなくなったり、2枚の面が平行でなくなったりすると、左の一覧に寸法と理由が残ります。その間、値と寸法線は表示されません。
+保存した組立を開き直したときや、形や配置が変わったときは、現在の形から値を計算し直します。対象が見つからなくなったり、距離を取った 2 面が平行でなくなったりした場合は、左の一覧に寸法と理由が残り、値と寸法線は表示されません。角度や半径を追加した組立を開くには、この機能に対応した版が必要です。
+
+### 3D dimensions in an assembly
+
+Open **3D dimensions** in the assembly toolbar and choose a dimension type. For distance, select two distinct points or two parallel planar faces, on the same component or on different components. For an angle, select two planar faces or two straight edges. For radius, select one circular edge or arc. Choose **Keep as dimension**. The 3D view and model tree show the result. Angles are given in degrees from 0 to 90, and radii are marked with R. The tree retains the dimension and shows a reason if a reference can no longer be resolved. Assemblies saved with angle or radius dimensions require a version that supports them.
 
 ## 対象の面や辺が見つからない・曖昧になったとき
 

@@ -6,10 +6,10 @@ import { jointKindReadiness, mateKindReadiness } from '../../assembly/mateAction
 import { t } from '../../i18n/t.js';
 import type { EditToolReadiness } from '../../sketch/editCommands.js';
 import { useAppStore } from '../../store/useAppStore.js';
-import { BomIcon, CoincidentConstraintIcon, CubeIcon, IntersectIcon, TransformIcon } from '../icons.js';
+import { BomIcon, CoincidentConstraintIcon, CubeIcon, DistanceConstraintIcon, IntersectIcon, TransformIcon } from '../icons.js';
 import { ToolMenu } from './ToolMenu.js';
 import { assemblyMenuItems, MATE_MENU_ITEMS, type AssemblyMenuActionId } from './assemblyMenuItems.js';
-import { assemblyBuildReadiness, assemblyToolbarIdle,
+import { assemblyBuildReadiness, assemblyDimensionEntryReadiness, assemblyToolbarIdle,
   explodeActionReadiness, isMateMenuAction } from './assemblyToolActions.js';
 export { ASSEMBLY_MENU_ITEMS, MATE_MENU_ITEMS, ASSEMBLY_MATE_TOOLS, ASSEMBLY_JOINT_TOOLS } from './assemblyMenuItems.js';
 export type { AssemblyMenuActionId, MateMenuAction } from './assemblyMenuItems.js';
@@ -25,6 +25,7 @@ export function AssemblyGroup(): React.JSX.Element | null {
   if (assembly === null) return null;
   const explodeReadiness = explodeActionReadiness(assembly, selection);
   const idle = assemblyToolbarIdle(state);
+  const dimension = assemblyDimensionEntryReadiness(state);
   const interferenceReady = resolved !== null && state.assemblyInterferenceRunner !== null && idle;
   const allReady = interferenceReady && hasInterferenceComponents(assembly, view);
   const selectionReason = interferenceReady ? selectionRefusal : 'assembly.interference.notReady';
@@ -54,12 +55,20 @@ export function AssemblyGroup(): React.JSX.Element | null {
         groupLabelKey="assembly.menu.mate"
         groupTooltipKey="assembly.mate.menuTooltip"
         GroupIcon={CoincidentConstraintIcon}
-        activeTool={draft?.jointKind ?? draft?.kind ?? ''}
+        activeTool={draft === null || draft.mode === 'dimension' ? '' : draft.jointKind ?? draft.kind}
         readinessOf={(id) => isMateMenuAction(id)
           ? mateKindReadiness(state, id)
           : jointKindReadiness(state, id)}
         commandGroup="mate"
       />
+      <button type="button" className="pcad-button pcad-button--collapsible"
+        title={t(dimension.reasonKey ?? 'measure.dimension3d.toolHint')}
+        data-command-id={toolbarCommandId('assemblyUtility', 'dimension3d')} data-help-topic="mate"
+        aria-label={t('measure.dimension3d.section')} aria-disabled={!dimension.ready}
+        aria-pressed={draft?.mode === 'dimension'}
+        onClick={() => { executeCommand(toolbarCommandId('assemblyUtility', 'dimension3d')); }}>
+        <DistanceConstraintIcon /><span className="pcad-button__label">{t('measure.dimension3d.section')}</span>
+      </button>
       <button type="button" className="pcad-button pcad-button--collapsible"
         title={t(allReady ? 'assembly.interference.tooltip' : 'assembly.interference.notReady')}
         data-command-id={toolbarCommandId('assemblyUtility', 'interference')} data-help-topic="interference"

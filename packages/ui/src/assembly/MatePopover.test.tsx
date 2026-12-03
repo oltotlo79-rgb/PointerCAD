@@ -206,7 +206,7 @@ function pickPair(a: MateTargetKind, b: MateTargetKind): void {
       : { kind: 'origin', componentId, element: kind === 'point' ? 'origin' : kind === 'plane' ? 'xy' : 'z' };
     expect(addMateTarget(target)).toBe(true);
   }
-  expect(useAppStore.getState().assemblyMateDraft?.targetKinds).toEqual([a, b]);
+  expect(useAppStore.getState().assemblyMateDraft).toMatchObject({ targetKinds: [a, b] });
 }
 
 interface ControlProps {
@@ -323,7 +323,7 @@ describe('対象から選べる合致の候補', () => {
 
   it('対象なし・1個・3個と、2個選んだ関節には候補も案内も出さない', () => {
     const draft = useAppStore.getState().assemblyMateDraft;
-    if (draft === null) throw new Error('Missing draft');
+    if (draft === null || draft.mode === 'dimension') throw new Error('Missing mate draft');
     startJoint('ball');
     expect(candidatePanel()).toMatchObject({ group: undefined, hint: undefined });
     useAppStore.setState({ assemblyMateDraft: { ...draft, targets: [...draft.targets, { kind: 'origin', componentId: 'third', element: 'x' }],

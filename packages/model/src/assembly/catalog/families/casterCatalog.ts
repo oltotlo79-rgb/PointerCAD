@@ -19,6 +19,7 @@ import { CASTER_RECORDS } from './casterRows.js';
 export interface CasterRecord {
   readonly key: string;
   readonly size: string;
+  readonly formerSizes?: readonly string[];
   /** 資料の番号(1 か 2)。出どころの題に出す。 */
   readonly book: 1 | 2;
   readonly page: number;
@@ -82,6 +83,7 @@ function rowOf(record: CasterRecord): CatalogItemRow {
     note: `形は簡略(${record.simplified.join('・')})。${mass}${single ? `。${sourceNote}` : ''}`
       + (record.mount.kind === 'none' ? `${single ? '' : '。'}${INSERT_NOTE}` : ''),
     simplified: record.simplified,
+    ...(record.formerSizes === undefined ? {} : { formerSizes: record.formerSizes }),
   };
 }
 

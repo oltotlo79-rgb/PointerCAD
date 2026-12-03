@@ -43,6 +43,7 @@
   "file.saveFeature.unresolvedMath": "未解決の式",
   "file.saveFeature.manualOrthogonalJoints": "手動直交接合の記録",
   "file.saveFeature.assemblyDimensions": "3D の寸法記入",
+  "file.saveFeature.assemblyAngleRadius": "3D の角度・半径寸法",
   "file.saveFeature.orientedPlaneMate": "平面合致の向きの記録",
   "file.saveFeature.orientedMate": "同心拘束の向きの記録",
   "file.saveFeature.mathGeometry": "図形を測る定義",

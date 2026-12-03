@@ -46,7 +46,7 @@ function directions(text: string | undefined): ReadonlyMap<string, readonly numb
 
 const sorted = (values: readonly number[]): readonly number[] => [...values].sort((a, b) => a - b);
 const MATERIAL_WORDS: readonly (readonly [string, string])[] = [['アルミ', 'aluminum'], ['ステンレス', 'stainless'], ['鉄', 'steel'], ['鋼', 'steel']];
-const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鉄' };
+const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鋼' };
 
 /** 材質の記入の材料の語(記入の中の順、同じ材料は 1 つ)。 */
 function materialsOf(text: string | undefined): readonly string[] {

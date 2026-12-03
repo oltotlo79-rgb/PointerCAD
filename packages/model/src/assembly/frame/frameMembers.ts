@@ -51,7 +51,7 @@ interface FrameMemberOptions {
   readonly startExtension: number;
   /** 終点の側へ伸ばす量(mm。負は縮める)。 */
   readonly endExtension: number;
-  /** Confirmed contact with existing members, indexed by the incoming line. */
+  /** Signed setbacks in mm from each drawn end. A negative value extends the member to the selected face. */
   readonly existingSeats?: readonly { readonly start?: number; readonly end?: number }[];
   readonly corners: FrameCornerRule;
   /** 突き当てで、通す部材を後の線の部材へ入れ替える角の番号(返す `corners` の並びの番号)。 */
@@ -176,6 +176,11 @@ function groupEnds(lines: readonly FrameLine[]): readonly (readonly EndRef[])[] 
   return groups.filter((group) => group.length >= 2);
 }
 
+/** Ends owned by a corner of the new stroke, where a seat on an existing member cannot be applied. */
+export function frameMemberSharedEnds(lines: readonly FrameLine[]): ReadonlySet<number> {
+  return new Set(groupEnds(lines).flatMap(group => group.map(end => end.lineIndex * 2 + Number(end.atEnd))));
+}
+
 /** 断面の局所の軸(±X・±Y)のうち、世界の向き `direction` に沿う物(沿わなければ null)。 */
 function miterSide(basis: Basis, direction: Vec3): FrameMiter | null {
   const alongX = dot(basis.x, direction), alongY = dot(basis.y, direction);
@@ -288,7 +293,7 @@ export function planFrameMembers(lines: readonly FrameLine[], options: FrameMemb
   if (options.corners === 'butt') {
     for (const [index, seat] of (options.existingSeats ?? []).entries()) {
       if (index >= lines.length) return { ok: false, reason: 'invalidNumber', lineIndex: index };
-      if ([seat.start, seat.end].some(value => value !== undefined && (!Number.isFinite(value) || value < 0))) {
+      if ([seat.start, seat.end].some(value => value !== undefined && (!Number.isFinite(value)))) {
         return { ok: false, reason: 'invalidNumber', lineIndex: index };
       }
       if (seat.start !== undefined && !sharedStarts.has(index)) {

@@ -6,6 +6,11 @@ import { COMMAND_DEFINITIONS, commandDefinition } from './commandDefinitions.js'
 
 describe('toolbar command catalog', () => {
   it('部品・組立・板金・図面の操作を登録し、保存の別入口を二重に割り当てない', () => {
+    expect(TOOLBAR_COMMAND_CATALOG.filter(entry => entry.sourceId === 'dimension3d')).toEqual([{
+      id: 'toolbar.assemblyUtility.dimension3d', group: 'assemblyUtility', sourceId: 'dimension3d',
+      labelKey: 'measure.dimension3d.section', tooltipKey: 'measure.dimension3d.toolHint',
+      documentKinds: ['assembly'], helpTopic: 'mate',
+    }]);
     const expandedGroups = TOOLBAR_COMMAND_CATALOG.filter(entry => !['sheetMetal', 'script', 'drawing', 'view', 'plane', 'reference', 'snap', 'assemblyUtility', 'analysis'].includes(entry.group));
     // The ninth assembly item is circular weld; keep all pre-existing count partitions below.
     expect(expandedGroups.filter(entry => entry.sourceId === 'circularFilletWeld')).toEqual([{

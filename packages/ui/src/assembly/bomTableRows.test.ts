@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { BomRow } from '@pointercad/model';
 
+import { t } from '../i18n/t.js';
 import { bomSelectionIds, bomTableRows, formatBomMass } from './bomTableRows.js';
 
 function row(extra: Partial<BomRow> = {}): BomRow {
@@ -87,8 +88,8 @@ describe('bomTableRows', () => {
   });
 
   it('材料の表示名をUIの翻訳関数から受け取る', () => {
-    const tableRow = bomTableRows([row()], [], (id) => id === 'steel' ? '鋼(SS400)' : id)[0];
-    expect(tableRow?.cells.material).toBe('鋼(SS400)');
+    const tableRow = bomTableRows([row()], [], (id) => id === 'steel' ? t('material.steel') : id)[0];
+    expect(tableRow?.cells.material).toBe('鋼');
   });
 
   it('族の行の材質の表示を持つ行(材質の無い部品で、行が密度の材質を持たない)は、その表示を材質へ出し、持たない行は翻訳関数のまま', () => {

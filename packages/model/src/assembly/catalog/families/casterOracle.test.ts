@@ -30,6 +30,9 @@ function readFixture(): readonly FixtureRow[] {
 }
 
 const FIXTURE = readFixture();
+const BODY_MATERIAL_NAMES: Readonly<Record<string, string>> = {
+  'スチール': '鋼', 'スチール・ゴム': '鋼・ゴム', 'スチール・樹脂': '鋼・樹脂',
+};
 /** 頁の注「(青文字)は、…の寸法です」に名のある型番の行の印(資料 1 の PDF 332・資料 2 の PDF 107 の静音の自在・止め付き φ75 だけ)。 */
 const LEGEND_MARK = '頁の注で括弧の数はこの行の値';
 
@@ -154,7 +157,7 @@ describe('キャスターの製品の行と照らす側の読み', () => {
         expect(record.mount.holes, record.key).toEqual(holes);
       }
       const [body = '', wheel = '', mass = ''] = (cells['型番ごとの材質と質量'] ?? '').split(';');
-      const label = [[body, '本体'], [wheel, '車輪']].filter(([text]) => text !== '' && text !== '記入なし')
+      const label = [[BODY_MATERIAL_NAMES[body] ?? body, '本体'], [wheel, '車輪']].filter(([text]) => text !== '' && text !== '記入なし')
         .map(([text, name]) => `${text ?? ''}(${name ?? ''})`).join('・');
       expect([record.materialText, record.massG, record.page], record.key).toEqual([label,
         Number(/^([0-9.]+)g$/u.exec(mass)?.[1]), Number(cells['PDF頁'])]);

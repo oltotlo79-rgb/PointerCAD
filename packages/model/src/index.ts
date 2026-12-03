@@ -107,6 +107,7 @@ export {
   type AssemblyInterferenceResult,
   createKernelBridge,
   createKernelHealth,
+  noteWebOcctGeometryApplied,
   KERNEL_BROKEN_MESSAGE,
   resolveSubShapeReference,
   resolveReplacementSubShapeReference,
@@ -1115,7 +1116,7 @@ export type {
 export { MECHANISM_COUPLING_KINDS, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from './assembly/types.js';
 /** 3D の寸法記入(N-30)の保存の形と、記入を使った組立の文書が名乗る版。 */
 export type { AssemblyDimension } from './assembly/types.js';
-export { ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA } from './assembly/types.js';
+export { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema } from './assembly/types.js';
 export * from './assembly/joints/mechanismCoupling.js';
 export * from './assembly/joints/camFollower.js';
 export * from './assembly/joints/camCouplingDocument.js';
@@ -1234,7 +1235,7 @@ export type { CatalogRegistry } from './assembly/catalog/registry.js';
 /** 読み込んだ族と行から、置く族の部品の保存の形を作る(ui の選ぶ画面が使う。版の書き忘れを起こさない)。 */
 export { catalogItemRejection, createCatalogItemSource } from './assembly/catalog/source.js';
 /** フレームの一括配置(J-01): 線の列から、長さを持つ部材 1 本ごとの長さと配置を出す(ui の店の動作が使う)。 */
-export { planFrameMembers } from './assembly/frame/frameMembers.js';
+export { frameMemberSharedEnds, planFrameMembers } from './assembly/frame/frameMembers.js';
 /** 芯・内側・外側の寸法(配置の補助 P-B): 閉じた形の角の点を、部材の断面に合わせて芯の点へ換える(ui の一括配置の窓が使う)。 */
 export { frameCenterPoints } from './assembly/frame/frameDimensionBasis.js';
 /** 置いた部品のまっすぐな辺(部品の指紋)を世界の座標の線にする(J-01 包み 4a。ui の辺の一覧が使う)。 */
@@ -1318,6 +1319,8 @@ export { buildSteelStockList } from './assembly/standard/steelStockList.js';
 export { createSteelBend, steelBendInputState } from './assembly/standard/steelBend.js';
 export type { SteelBendResult } from './assembly/standard/steelBend.js';
 export { planSteelBend, steelBendSection } from './assembly/standard/steelBendGeometry.js';
+export { STEEL_SEAT_TOLERANCE_MM, steelEndFootprint, steelInnerFaceClear, steelInnerSection,
+  type SteelInnerFace, type SteelInnerSection } from './assembly/standard/steelInnerSeating.js';
 export type { SteelBendDimensions } from './assembly/standard/steelBendGeometry.js';
 
 /**

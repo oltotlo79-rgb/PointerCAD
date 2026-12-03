@@ -3,12 +3,12 @@ import type { AssemblyDimension } from '@pointercad/model';
 import { isCompositionKey } from '../commands/compositionKey.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { ChevronRightIcon, DistanceConstraintIcon } from '../shell/icons.js';
-import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
-import { assemblyDimensionValues, type AssemblyDimensionValue } from './assemblyDimensionCommands.js';
+import { ASSEMBLY_DIMENSION_KIND_KEYS, assemblyDimensionText, assemblyDimensionValues, type AssemblyDimensionValue } from './assemblyDimensionCommands.js';
 import {
   ASSEMBLY_DIMENSION_ISSUE_KEYS,
+  assemblyDimensionViewOf,
   deleteAssemblyDimensionById,
   moveAssemblyDimensionLeaderById,
   renameAssemblyDimensionById,
@@ -21,10 +21,6 @@ import {
  * コンポーネントに持つ(木の節と同じ)。
  */
 
-const KIND_KEYS: Readonly<Record<AssemblyDimension['kind'], MessageKey>> = {
-  pointDistance: 'measure.dimension3d.kind.pointDistance',
-  planeDistance: 'measure.dimension3d.kind.planeDistance',
-};
 const LEADER_AXES = [0, 1, 2] as const;
 const LEADER_KEYS: Readonly<Record<0 | 1 | 2, MessageKey>> = {
   0: 'measure.dimension3d.leaderX',
@@ -82,22 +78,21 @@ function DimensionRow(props: {
   readonly dimension: AssemblyDimension; readonly value: AssemblyDimensionValue | undefined; readonly selected: boolean;
 }): React.JSX.Element {
   const { dimension, value, selected } = props;
-  const shown = value?.ok === true ? displayNumber(value.value) : null;
   const className = 'pcad-tree__row pcad-tree__row--child' + (selected ? ' pcad-tree__row--selected' : '')
     + (value?.ok === false ? ' pcad-tree__row--suppressed' : '');
   return (
     <li>
       <div className={className}>
         <button type="button" className="pcad-tree__select" style={{ paddingLeft: 44 }} aria-pressed={selected}
-          title={t(KIND_KEYS[dimension.kind])} onClick={() => { useAppStore.getState().setSelection([dimension.id]); }}>
+          title={t(ASSEMBLY_DIMENSION_KIND_KEYS[dimension.kind])} onClick={() => { useAppStore.getState().setSelection([dimension.id]); }}>
           <DistanceConstraintIcon size={14} className="pcad-tree__icon" />
           <span className="pcad-tree__label">{dimension.name}</span>
         </button>
-        {shown === null ? null : (
-          <span className="pcad-tree__count" title={t('measure.dimension3d.valueHint').replace('{value}', shown.full)}>
-            {`${shown.text} ${t('numericInput.unit.mm')}`}
+        {value?.ok === true ? (
+          <span className="pcad-tree__count" title={t('measure.dimension3d.valueHint').replace('{value}', assemblyDimensionText(dimension.kind, value.value, true))}>
+            {assemblyDimensionText(dimension.kind, value.value)}
           </span>
-        )}
+        ) : null}
         {value?.ok === false ? (
           <span className="pcad-tree__badge" title={t(ASSEMBLY_DIMENSION_ISSUE_KEYS[value.reason])}>{t('measure.dimension3d.detached')}</span>
         ) : null}
@@ -113,14 +108,13 @@ function DimensionRow(props: {
 
 export function AssemblyDimensionSection(): React.JSX.Element | null {
   const assembly = useAppStore(activeAssemblyDocument);
-  const view = useAppStore((state) => state.assemblyView);
+  const view = useAppStore((state) => (state.assembly?.assemblyDimensions?.length ?? 0) === 0 ? null : assemblyDimensionViewOf(state));
   const selection = useAppStore((state) => state.selection);
   const [open, setOpen] = useState(true);
   const dimensions = assembly?.assemblyDimensions ?? [];
   if (assembly === null || dimensions.length === 0) return null;
   // 形を解き直している間(表示が今の文書の物でない間)は値を出さない(古い配置で測らない)。
-  const current = view !== null && (view.sourceDocument === undefined || view.sourceDocument === assembly);
-  const values = current ? assemblyDimensionValues(assembly, view) : null;
+  const values = view === null ? null : assemblyDimensionValues(assembly, view);
   return (
     <li>
       <div className="pcad-tree__section">

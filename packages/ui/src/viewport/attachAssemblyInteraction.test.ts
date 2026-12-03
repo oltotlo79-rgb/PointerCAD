@@ -1,11 +1,15 @@
-import { addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createStandardPartSource, embedPart, EMPTY_PART_LIBRARY,
-  PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, steelProductOptions, steelProducts, type PartDocument, type SolidBody } from '@pointercad/model';
+import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createStandardPartSource, embedPart, EMPTY_PART_LIBRARY,
+  PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, steelProductOptions, steelProducts, type PartDocument, type SolidBody, type SolidEdgeEntry } from '@pointercad/model';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachAssemblyInteraction, mateTargetFromFaceHit, pickAssemblyMateTarget } from './attachAssemblyInteraction.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { validateShortcutAssignments } from '../commands/shortcutAssignments.js';
+import { assemblyDimensionMarks, assemblyDimensionValues } from '../assembly/assemblyDimensionCommands.js';
+import { changeDimensionKind } from '../assembly/assemblyDimensionActions.js';
+import { t } from '../i18n/t.js';
+import { executeCommand } from '../commands/commandRegistry.js';
 import { commitMateDraft, editAssemblyMate, mateKindReadiness, startMate } from '../assembly/mateActions.js';
 import { parseAssemblyTargetId } from '../assembly/mateCommands.js';
 import { frameEdgeChoices } from '../assembly/frameEdgeChoices.js';
@@ -502,6 +506,75 @@ describe('assemblyの実listener', () => {
     } finally { f.interaction.detach(); }
   });
 
+  it('同一部品の面を実 listener で拾い、同じ面は除いて 90 度の寸法を 1 段で残す', () => {
+    const f = interactionFixture();
+    try {
+      const original = body();
+      const planes: SolidBody = { ...original, faces: [original.faces[0],
+        { ...original.faces[0], index: 4, centroid: [10, 2, 3], axis: [1, 0, 0] }] };
+      const view = { ...f.view, bodies: new Map([['part', [planes]]]) };
+      useAppStore.setState({ assemblyView: view });
+      f.scene.pickAssemblyFace.mockImplementation((x) => ({
+        componentId: 'component-1', partKey: 'part', bodyFeatureId: 'box', faceIndex: x < 10 ? 3 : 4,
+      }));
+      expect(executeCommand('toolbar.assemblyUtility.dimension3d').status).toBe('executed');
+      changeDimensionKind('planeAngle');
+      f.send('pointerdown'); f.send('pointerdown');
+      expect(useAppStore.getState().assemblyMateDraft?.targets).toHaveLength(1);
+      f.send('pointerdown', { clientX: 20 });
+      f.send('keydown', { key: 'Enter' });
+      const state = useAppStore.getState(), document = state.assembly;
+      if (document === null) throw new Error('Assembly fixture missing');
+      expect(state.assemblyUndoStack?.past).toHaveLength(1);
+      expect(document.schemaVersion).toBe(ASSEMBLY_ANGLE_RADIUS_SCHEMA);
+      expect(document.mates).toEqual([]);
+      expect(document.assemblyDimensions).toMatchObject([{ kind: 'planeAngle', a: { componentId: 'component-1', ref: { index: 3 } },
+        b: { componentId: 'component-1', ref: { index: 4 } } }]);
+      expect(assemblyDimensionMarks(document, view)).toMatchObject([{ result: { kind: 'faceAngle', value: 90, unit: 'degree' },
+        angle: { from: [0, 0, 1], to: [1, 0, 0] } }]);
+      const missing = { ...view, bodies: new Map() };
+      expect(assemblyDimensionValues(document, missing).get('dimension-1')).toEqual({ ok: false, reason: 'missingSubShape' });
+    } finally { f.interaction.detach(); }
+  });
+
+  it('円弧の辺は直線角度から除き、半径では解析中心と実半径から線を描く', () => {
+    const f = interactionFixture();
+    try {
+      const original = body();
+      const arc: SolidEdgeEntry = { index: 2, curveKind: 'circle', length: 5 * Math.PI,
+        midpoint: [20 / Math.PI, 20 / Math.PI, 0], start: [10, 0, 0], end: [0, 10, 0],
+        axis: [0, 0, 1], axisOrigin: [0, 0, 0], radius: 10, segmentOffset: 0, segmentCount: 2 };
+      // 表示の折れ線は当たり判定にだけ使い、線と値は上の解析形状から求める。
+      const edged: SolidBody = { ...original, edges: [arc], mesh: { ...original.mesh,
+        edgePositions: new Float32Array([10, 0, 0, 7, 7, 0, 7, 7, 0, 0, 10, 0]) } };
+      const view = { ...f.view, bodies: new Map([['part', [edged]]]) };
+      useAppStore.setState({ assemblyView: view });
+      expect(executeCommand('toolbar.assemblyUtility.dimension3d').status).toBe('executed');
+      changeDimensionKind('lineAngle');
+      f.send('pointerdown', { clientX: 7, clientY: 7 });
+      expect(useAppStore.getState().assemblyMateDraft).toMatchObject({
+        targets: [], issue: t('measure.dimension3d.reason.kind'),
+      });
+      changeDimensionKind('radius');
+      f.send('pointerdown', { clientX: 7, clientY: 7 });
+      f.send('keydown', { key: 'Enter' });
+      const document = useAppStore.getState().assembly;
+      if (document === null) throw new Error('Assembly fixture missing');
+      expect(document.assemblyDimensions).toMatchObject([{ kind: 'radius', a: { componentId: 'component-1', ref: { index: 2 } } }]);
+      expect(Object.hasOwn(document.assemblyDimensions?.[0] ?? {}, 'b')).toBe(false);
+      expect(assemblyDimensionMarks(document, view)).toMatchObject([{ result: { kind: 'radius', value: 10,
+        segment: [[0, 0, 0], [10, 0, 0]] }, text: `R10 ${t('numericInput.unit.mm')}` }]);
+      const placed = { ...view, resolved: { ...view.resolved, placements: new Map(view.resolved.placements).set(
+        'component-1', { position: [3, 4, 5], rotation: [0, 0, 1, 0] },
+      ) } };
+      expect(assemblyDimensionMarks(document, placed)).toMatchObject([{ result: { value: 10, segment: [[3, 4, 5], [-7, 4, 5]] } }]);
+      const broken: SolidBody = { ...edged, edges: [{ ...arc, axisOrigin: null }] };
+      const current = { ...view, bodies: new Map([['part', [broken]]]) };
+      expect(assemblyDimensionValues(document, current).get('dimension-1')).toEqual({ ok: false, reason: 'missingAxis' });
+      expect(assemblyDimensionMarks(document, current)).toEqual([]);
+    } finally { f.interaction.detach(); }
+  });
+
   it('円筒面は解析軸のある実対象へ解決し、同心候補として確定できる', () => {
     const f = interactionFixture();
     try {
@@ -509,7 +582,7 @@ describe('assemblyの実listener', () => {
         radius: 5, axis: [0, 0, 1], axisOrigin: [0, 0, 0] }] };
       useAppStore.setState({ assemblyView: { ...f.view, bodies: new Map([['part', [cylinder]]]) } });
       f.send('pointerdown'); f.send('pointerdown', { clientX: 100 });
-      expect(useAppStore.getState().assemblyMateDraft?.targetKinds).toEqual(['cylinder', 'cylinder']);
+      expect(useAppStore.getState().assemblyMateDraft).toMatchObject({ targetKinds: ['cylinder', 'cylinder'] });
       expect(mateKindReadiness(useAppStore.getState(), 'concentric').ready).toBe(true);
       f.send('keydown', { key: 'Enter' });
       expect(useAppStore.getState().assembly?.mates[0].kind).toBe('concentric');
@@ -524,7 +597,7 @@ describe('assemblyの実listener', () => {
       if (document === null) throw new Error('fixture');
       useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: document } });
       editAssemblyMate('mate-1');
-      expect(useAppStore.getState().assemblyMateDraft?.targetKinds).toEqual(['plane', 'plane']);
+      expect(useAppStore.getState().assemblyMateDraft).toMatchObject({ targetKinds: ['plane', 'plane'] });
       useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: document, bodies: new Map() } });
       const before = useAppStore.getState();
       expect(commitMateDraft()).toMatchObject({ ok: false, reason: 'stale' });

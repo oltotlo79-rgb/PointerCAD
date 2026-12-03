@@ -10,6 +10,7 @@ import type { FrameEdgeChoice, FrameEdgeFilter, FrameEdgeOrder } from './frameEd
 import type { slottedPlacementHosts } from './slottedPlacementPriority.js';
 import {
   frameMemberSection, frameMembersPreview, type FrameMemberChoice, type FrameMembersPlacement, type FrameMembersRequest,
+  type FrameSeatSelection,
 } from './frameMembersPlacement.js';
 
 export type FrameUp = 'z' | 'y' | 'x';
@@ -35,6 +36,7 @@ export interface FrameLayoutState {
   readonly startExtension: string;
   readonly endExtension: string;
   readonly swapThrough: readonly number[];
+  readonly innerSeatChoices?: readonly FrameSeatSelection[];
   /** 打った点の寸法の基準(配置の補助 P-B): 芯・内側・外側。内側・外側は閉じた点の形だけ(辺から選ぶ形では使わない)。 */
   readonly dimensionBasis: FrameDimensionBasis;
 }
@@ -59,13 +61,14 @@ interface FrameLayoutCorner {
   readonly swappable: boolean;
 }
 
-export type FrameLayoutView =
+export type FrameLayoutView = (
   | { readonly kind: 'empty' }
   | { readonly kind: 'error'; readonly message: string }
   | { readonly kind: 'ready'; readonly request: FrameMembersRequest; readonly rows: readonly FrameLayoutRow[];
     readonly corners: readonly FrameLayoutCorner[];
     /** 内側・外側の寸法から換えた芯の点の文字(1 行に 1 点)。芯の基準と辺から選ぶ形は空。 */
-    readonly centers: readonly string[] };
+    readonly centers: readonly string[] }
+) & Pick<ReturnType<typeof frameMembersPreview>, 'innerSeats'>;
 
 type ParsedLines = { readonly ok: true; readonly lines: readonly FrameLine[]; readonly centers: readonly Vec3[] }
   | { readonly ok: false; readonly message: string };
@@ -145,6 +148,7 @@ export function frameRejectionText(rejection: Extract<FrameMembersPlacement, { r
     case 'degenerateLine': return fill('catalog.frameLayout.error.degenerateLine', { line });
     case 'nonPositiveLength': return fill('catalog.frameLayout.error.nonPositiveLength', { line });
     case 'invalidOption': return t('catalog.frameLayout.error.invalidOption');
+    case 'seatUnavailable': return fill('catalog.frameLayout.innerSeat.unavailable', { line });
     case 'miterUnsupported': return t('catalog.frameLayout.error.miterUnsupported');
     default: return t('catalog.frameLayout.error.other');
   }
@@ -183,12 +187,16 @@ export function frameLayoutView(state: FrameLayoutState, member: FrameMemberChoi
   if (!start.ok || !end.ok) return { kind: 'error', message: t('catalog.frameLayout.error.badExtension') };
   const retain = existing.length > 0 && state.source === 'stroke' && state.corners === 'butt'
     && (member.kind === 'steel' || member.familyId === 't-slot-frame-series');
+  const choices = member.kind === 'steel' && state.source === 'stroke' && state.corners === 'butt' ? state.innerSeatChoices : undefined;
   const request: FrameMembersRequest = { member, lines: parsed.lines, up: UP_VECTORS[state.up], quarterTurns: state.quarterTurns,
-    startExtension: start.value.value, endExtension: end.value.value, corners: state.corners, swapThrough: state.swapThrough, ...(retain ? { retainPlacedSlottedMembers: true } : {}) };
+    startExtension: start.value.value, endExtension: end.value.value, corners: state.corners, swapThrough: state.swapThrough,
+    ...(retain ? { retainPlacedSlottedMembers: true } : {}),
+    ...(choices?.length ? { innerSeatChoices: choices } : {}) };
   const preview = frameMembersPreview(request, existing);
-  if (!preview.ok) return { kind: 'error', message: frameRejectionText(preview) };
+  const seatFields = preview.innerSeats === undefined ? {} : { innerSeats: preview.innerSeats };
+  if (!preview.ok) return { kind: 'error', message: frameRejectionText(preview), ...seatFields };
   return {
-    kind: 'ready', request,
+    kind: 'ready', request, ...seatFields,
     rows: preview.members.map((planned) => ({ line: planned.lineIndex, cells: [fill('catalog.frameLayout.lineName', { n: planned.lineIndex + 1 }),
       String(planned.lengthMm), endCell(planned.startAdjustment, planned.startMiter), endCell(planned.endAdjustment, planned.endMiter)] })),
     corners: preview.corners.map((corner, index) => ({ index, text: cornerText(corner, index),

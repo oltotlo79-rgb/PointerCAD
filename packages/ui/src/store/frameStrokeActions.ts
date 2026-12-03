@@ -4,8 +4,10 @@
  * 置く時は窓が点の文字にして今の一括配置の道(`placeFrameMembers`)へ渡すので、元に戻す 1 回で全部戻る。
  */
 import type { FrameUp } from '../assembly/frameLayoutInput.js';
+import type { FrameSeatSelection } from '../assembly/frameMembersPlacement.js';
 import {
-  appendFrameStrokePoint, nextFrameStrokePoint, removeLastFrameStrokePoint, type FrameStroke, type FrameStrokeChange, type FrameStrokeHit,
+  appendFrameStrokePoint, nextFrameStrokePoint, removeLastFrameStrokePoint, sameFrameStrokePath,
+  type FrameStroke, type FrameStrokeChange, type FrameStrokeHit,
 } from '../assembly/frameStroke.js';
 import type { AppState } from './appState.js';
 import { endComponentPickFor } from './componentPickActions.js';
@@ -19,6 +21,8 @@ export interface FrameStrokeDraft extends FrameStroke {
   readonly active: boolean;
   /** 誰の点か(フレームの一括配置の欄か、安全柵の欄か。E-12 第 2 段)。欄はほかの持ち主の点を読まず、直さない。 */
   readonly owner: FrameStrokeOwner;
+  /** 今の点列で指定した内面。点や閉じ方が変わると外れ、同じ点列での休止・再開には残る。 */
+  readonly innerSeatChoices?: readonly FrameSeatSelection[];
 }
 
 export type FrameStrokeOwner = 'layout' | 'fence';
@@ -49,7 +53,10 @@ Omit<FrameStrokeSlice, 'frameStroke'> {
   const update = (patch: Partial<Omit<FrameStrokeDraft, 'owner'>>, owner: FrameStrokeOwner = 'layout'): void => {
     const state = get();
     const current = state.frameStroke;
-    if (current !== null && current.owner === owner) set({ frameStroke: { ...current, ...patch },
+    if (current === null || current.owner !== owner) return;
+    const next = { ...current, ...patch };
+    const clearSeats = next.innerSeatChoices !== undefined && !sameFrameStrokePath(current, next);
+    set({ frameStroke: clearSeats ? { ...next, innerSeatChoices: [] } : next,
       ...(patch.active === true ? endComponentPickFor(state, ['placementPoint']) : {}) });
   };
   return {
@@ -62,12 +69,12 @@ Omit<FrameStrokeSlice, 'frameStroke'> {
       const current = get().frameStroke;
       if (current === null || !current.active) return 'unchanged';
       const appended = appendFrameStrokePoint(current, nextFrameStrokePoint(current, hit, current.up, lockAxis));
-      if (appended.change !== 'unchanged') set({ frameStroke: { ...current, ...appended.stroke } });
+      if (appended.change !== 'unchanged') update(appended.stroke, current.owner);
       return appended.change;
     },
     undoFrameStrokePoint: () => {
       const current = get().frameStroke;
-      if (current !== null) set({ frameStroke: { ...current, ...removeLastFrameStrokePoint(current) } });
+      if (current !== null) update(removeLastFrameStrokePoint(current), current.owner);
     },
     pauseFrameStroke: () => {
       const current = get().frameStroke;

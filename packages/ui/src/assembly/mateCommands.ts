@@ -15,6 +15,8 @@ import {
   type MateKind,
   type MateTarget,
   type MateTargetKind,
+  type SolidBody,
+  type SubShapeRef,
 } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -114,13 +116,17 @@ export function parseAssemblyTargetId(id: string): { readonly componentId: strin
   } catch { return null; }
 }
 
-export function resolveCurrentMateTarget(document: AssemblyDocument, view: AssemblyView, target: MateTarget): ReturnType<typeof resolveMateTarget> {
+export function resolveCurrentMateTarget(document: AssemblyDocument, view: AssemblyView, target: MateTarget,
+  onMatch?: (reference: SubShapeRef, body: SolidBody) => void): ReturnType<typeof resolveMateTarget> {
   const component = findComponent(document, target.componentId);
   if (component === undefined || component.suppressed) return { ok: false, code: 'missingComponent', message: t('assembly.mate.targetMissing') };
   return resolveMateTarget(target, view.resolved, { subShape: (partKey, reference) => {
     const body = view.bodies.get(partKey)?.find((item) => item.featureId === reference.bodyFeatureId);
-    const resolution = body === undefined ? null : resolveSubShapeReference(body, reference);
-    return resolution?.status === 'matched' ? resolution.match.geometry : null;
+    if (body === undefined) return null;
+    const resolution = resolveSubShapeReference(body, reference);
+    if (resolution.status !== 'matched') return null;
+    onMatch?.(resolution.match.reference, body);
+    return resolution.match.geometry;
   } });
 }
 

@@ -84,7 +84,7 @@ const SYMBOLS: readonly (readonly [RegExp, string])[] = [[/(?<![A-Z])POM(?![A-Z]
   [/(?<![A-Z])PVC(?![A-Z])/u, 'resin'], [/(?<![A-Z])PBT(?![A-Z])/u, 'resin'], [/エラストマー/u, 'elastomer'], [/(?<![A-Z0-9])A[1-7][0-9]{3}/u, 'aluminum'],
   [/(?<![A-Z])PC(?![A-Z])/u, 'resin'], [/(?<![A-Z])EPDM(?![A-Z])/u, 'rubber'], [/黄銅/u, 'brass'], [/(?<![A-Z])ZDC(?![A-Z0-9])/u, 'zdc'],
   [/(?<![A-Z])SUS[0-9]{3}/u, 'stainless'], [/ステン/u, 'stainless'], [/(?<![A-Z])(?:SPCC|SPHC|SS400|SECC)(?![A-Z])/u, 'steel']];
-const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鉄', resin: '樹脂', rubber: 'ゴム',
+const LABELS: Readonly<Record<string, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鋼', resin: '樹脂', rubber: 'ゴム',
   elastomer: 'エラストマー', brass: '黄銅', zdc: '亜鉛ダイカスト' };
 
 function materialsOf(text: string | undefined): readonly string[] {

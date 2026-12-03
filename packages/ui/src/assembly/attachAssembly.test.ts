@@ -575,7 +575,9 @@ describe('アセンブリの実経路', () => {
         if (ref === null) throw new Error('fixture');
         addMateTarget({ kind: 'subShape', componentId, ref });
       }
-      expect(useAppStore.getState().assemblyMateDraft?.flipped).toBe(faceIndex === 4);
+      const draft = useAppStore.getState().assemblyMateDraft;
+      if (draft?.mode !== 'selection') throw new Error('Expected a selection mate draft');
+      expect(draft.flipped).toBe(faceIndex === 4);
       commitMateDraft(); await settle();
       const placement = useAppStore.getState().assemblyView?.resolved.placements.get('component-2');
       if (placement === undefined) throw new Error('placement');

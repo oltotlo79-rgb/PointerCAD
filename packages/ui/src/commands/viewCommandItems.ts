@@ -24,6 +24,7 @@ export const VIEW_COMMAND_ITEMS = [
 ] as const satisfies readonly { readonly id: string; readonly labelKey: MessageKey; readonly tooltipKey: MessageKey }[];
 
 export const ASSEMBLY_UTILITY_ITEMS = [
+  { id: 'dimension3d', labelKey: 'measure.dimension3d.section', tooltipKey: 'measure.dimension3d.toolHint' },
   { id: 'interference', labelKey: 'assembly.tool.interference', tooltipKey: 'assembly.interference.tooltip' },
   { id: 'interferenceSelection', labelKey: 'assembly.tool.interferenceSelection', tooltipKey: 'assembly.interference.selectionTooltip' },
   { id: 'explode', labelKey: 'assembly.tool.explode', tooltipKey: 'assembly.explode.tooltip' },

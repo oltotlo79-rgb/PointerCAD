@@ -1,6 +1,6 @@
 import { OfflineRouter } from '../src/pwa/offlineRouting.js';
 import { createServiceWorkerCleanup } from './cleanup.js';
-import { OFFLINE_MANUAL_NAVIGATION } from '@pointercad/ui/offline-protocol';
+import { OFFLINE_MANUAL_NAVIGATION, isPreparedOfflineCacheName } from '@pointercad/ui/offline-protocol';
 
 declare const self: ServiceWorkerGlobalScope;
 const base = new URL(self.registration.scope);
@@ -23,6 +23,20 @@ self.addEventListener('message', event => {
     event.waitUntil(router.manualEdition(event.source.id).then(cacheName => {
       port.postMessage({ format: OFFLINE_MANUAL_NAVIGATION, cacheName });
     }).catch(() => { port.postMessage({ format: OFFLINE_MANUAL_NAVIGATION, error: 'missing' }); }));
+    return;
+  }
+  if (value.format === 'pointercad-offline-occt-slot/1') {
+    const port = event.ports[0];
+    const client = event.source;
+    if (port === undefined || event.ports.length !== 1 || !('type' in client) || client.type !== 'window'
+      || client.frameType === 'nested'
+      || !('edition' in value) || typeof value.edition !== 'string' || !isPreparedOfflineCacheName(value.edition)
+      || !('assetUrl' in value) || typeof value.assetUrl !== 'string' || value.assetUrl.length > 2048
+      || !('identity' in value) || typeof value.identity !== 'string' || value.identity.length > 160) return;
+    const { edition, assetUrl, identity } = value;
+    event.waitUntil(router.permitsOcctSlot(client.id, source, edition, assetUrl, identity).catch(() => false)
+      .then(permitted => port.postMessage(permitted ? { format: 'pointercad-offline-occt-slot/1', edition, assetUrl, identity } : null))
+      .catch(() => undefined).finally(() => port.close()));
     return;
   }
   if (value.format !== 'pointercad-offline-cleanup/1') return;

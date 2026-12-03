@@ -1,11 +1,13 @@
 /// <reference lib="dom" />
 import type { Page, TestInfo } from '@playwright/test';
 import { expect } from '@playwright/test';
+import { appearanceChoiceValue } from './appearanceCaptureSupport.js';
 import { captureManualDetail } from './captureManualDetail.js';
-import { waitForStartupHealth } from './startupHealth.js';
 import { placeAndSelectBox, propertySection, propertyValue, runMeasure } from './measurementCaptureSupport.js';
+import { waitForStartupHealth } from './startupHealth.js';
+import { uiMessage } from './uiMessages.js';
 
-/** 20×20×20の箱(体積8000mm³)を鋼(SS400、密度7.85g/cm³)のまま測った質量(8×7.85)。 */
+/** 20×20×20の箱(体積8000mm³)を鋼(密度7.85g/cm³)のまま測った質量(8×7.85)。 */
 const BOX_STEEL_MASS = '62.8 g';
 
 /**
@@ -23,8 +25,12 @@ export async function massPropertiesCaptureFlow(page: Page, info: TestInfo): Pro
   await runMeasure(page);
   await expect(propertyValue(page, '質量')).toHaveText(BOX_STEEL_MASS);
 
+  const material = await appearanceChoiceValue(page, uiMessage('propertyPanel', 'propertyPanel.massMaterial')).innerText();
+  expect(material).toBe(uiMessage('solid', 'material.steel'));
+
   await captureManualDetail(page, info, {
-    name: 'mass-properties-steel', dialog: propertySection(page, '質量特性'),
-    fixture: { material: '鋼(SS400)', mass: BOX_STEEL_MASS }, script: new URL(import.meta.url),
+    name: 'mass-properties-steel',
+    dialog: propertySection(page, uiMessage('propertyPanel', 'propertyPanel.sectionMassProperties')),
+    fixture: { material, mass: BOX_STEEL_MASS }, script: new URL(import.meta.url),
   });
 }

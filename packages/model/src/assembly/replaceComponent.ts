@@ -4,7 +4,7 @@ import { fingerprintKeyText, type SubShapeRef } from '../geometry/subShapeRef.js
 import { replaceComponent as replaceComponentRecord } from './assemblyEdit.js';
 import { nextComponentNameFor, type ReplacementPartNames } from './componentNames.js';
 import type {
-  AssemblyDocument, ComponentSource, Joint, Mate, MateTarget,
+  AssemblyDimension, AssemblyDocument, ComponentSource, Joint, Mate, MateTarget,
 } from './types.js';
 
 /** 新しい部品を再計算した結果。形の作成は呼び出し側が先に済ませる。 */
@@ -122,10 +122,17 @@ export function planReplacement(
     count(joint.id, result.affected, result.matched);
     return result.item;
   });
+  // 寸法は注記として照合する。拘束参照の確認件数には足さない。
+  const assemblyDimensions = assembly.assemblyDimensions?.map((dimension): AssemblyDimension => {
+    const a = rematchTarget(dimension.a, componentId, resolveReference).target;
+    if (dimension.kind === 'radius') return a === dimension.a ? dimension : { ...dimension, a };
+    const b = rematchTarget(dimension.b, componentId, resolveReference).target;
+    return a === dimension.a && b === dimension.b ? dimension : { ...dimension, a, b };
+  });
   const name = names === undefined ? component.name
     : nextComponentNameFor(component.name, names, assembly.components.map((item) => item.name));
   const replaced = replaceComponentRecord(assembly, componentId, { ...component, source: nextPart, name });
-  const after = { ...replaced, mates, joints };
+  const after = { ...replaced, mates, joints, ...(assemblyDimensions === undefined ? {} : { assemblyDimensions }) };
   return {
     before: assembly,
     after,

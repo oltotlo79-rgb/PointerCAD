@@ -20,6 +20,9 @@ export class OcctStreamingUnavailableError extends Error {}
 
 const verifiedResponses = new WeakSet<VerifiedOcctResponse>();
 const ownedDecodedBytes = new WeakMap<VerifiedOcctResponse, ArrayBuffer>();
+type OfflineDecodedSource = 'offline' | 'offline-forwarded' | 'offline-slot';
+const offlineSources = import.meta.env?.VITE_PCAD_E2E === '1'
+  ? new WeakMap<VerifiedOcctResponse, { readonly source: OfflineDecodedSource; readonly url: string }>() : undefined;
 const MAX_OCCT_WASM_BYTES = 64 * 1024 * 1024;
 
 function abortError(): Error {
@@ -41,7 +44,7 @@ function mediaType(header: string | null): string {
  */
 async function readDecodedBytes(response: Response, expectedLength: number,
   preserveResponse: boolean, signal?: AbortSignal,
-): Promise<ArrayBuffer> {
+): Promise<{ bytes: ArrayBuffer; byteLength: number }> {
   if (!Number.isSafeInteger(expectedLength) || expectedLength <= 0 || expectedLength > MAX_OCCT_WASM_BYTES) {
     throw new Error('OCCT streaming の期待する長さが不正です。');
   }
@@ -82,7 +85,7 @@ async function readDecodedBytes(response: Response, expectedLength: number,
   if (length !== expectedLength) {
     throw new Error(`OCCT streaming 資産の byteLength が一致しません(expected ${expectedLength}, actual ${length})。`);
   }
-  return bytes.buffer;
+  return { bytes: bytes.buffer, byteLength: length };
 }
 
 export async function verifyOcctStreamingResponse(
@@ -108,7 +111,7 @@ export async function verifyOcctDirectResponse(
 export async function verifyOcctDecodedResponse(
   response: Response,
   expected: OcctWasmExpectation,
-  source: 'storage' | 'offline' | 'offline-forwarded',
+  source: 'storage' | OfflineDecodedSource,
   signal?: AbortSignal,
   observe?: (phase: string) => void,
 ): Promise<VerifiedOcctResponse> {
@@ -119,7 +122,7 @@ async function verifyOcctResponse(
   response: Response,
   expected: OcctWasmExpectation,
   encoding: 'gzip' | 'identity',
-  source: 'http' | 'storage' | 'offline' | 'offline-forwarded',
+  source: 'http' | 'storage' | OfflineDecodedSource,
   signal?: AbortSignal,
   observe?: (phase: string) => void,
 ): Promise<VerifiedOcctResponse> {
@@ -135,7 +138,7 @@ async function verifyOcctResponse(
   }
   if (response.redirected) throw new Error('OCCT streaming 資産が redirect されました。');
   // CacheStorage's synthetic response has no HTTP URL. Its caller already matched the exact named slot.
-  if (source !== 'storage' && response.url !== expected.url) {
+  if (source !== 'storage' && source !== 'offline-slot' && response.url !== expected.url) {
     throw new Error('OCCT streaming 資産の URL が一致しません。');
   }
   const preserveResponse = source === 'http';
@@ -159,7 +162,7 @@ async function verifyOcctResponse(
 
   // The genuine HTTP response retains browser code-cache metadata. For decoded inputs the
   // verifier consumes the body and keeps the buffer private for native compilation.
-  const bytes = await readDecodedBytes(response, expected.byteLength, preserveResponse, signal);
+  const { bytes, byteLength } = await readDecodedBytes(response, expected.byteLength, preserveResponse, signal);
   notify('downloaded');
   requireNotAborted(signal);
   notify('verify-start');
@@ -170,19 +173,37 @@ async function verifyOcctResponse(
   }
   notify('verified');
   const verified: VerifiedOcctResponse = preserveResponse
-    ? Object.freeze({ response, bytes, sha256, byteLength: bytes.byteLength })
-    : Object.freeze({ response, get bytes() { return bytes.slice(0); }, sha256, byteLength: bytes.byteLength });
+    ? Object.freeze({ response, bytes, sha256, byteLength })
+    : Object.freeze({ response, get bytes() { return bytes.slice(0); }, sha256, byteLength });
   verifiedResponses.add(verified);
   if (!preserveResponse) ownedDecodedBytes.set(verified, bytes);
+  if (source !== 'http' && source !== 'storage') offlineSources?.set(verified, { source, url: expected.url });
   return verified;
+}
+
+/** Snapshot the same private decoded buffer that was verified, without exposing it to a writer. */
+export function createDecodedOcctSlotResponse(verified: VerifiedOcctResponse, headers: HeadersInit): Response {
+  const bytes = ownedDecodedBytes.get(verified);
+  if (bytes === undefined) throw new Error('Only verified decoded OCCT can populate the offline slot.');
+  return new Response(bytes, { headers });
 }
 
 export async function compileVerifiedOcctResponse(
   verified: VerifiedOcctResponse,
 ): Promise<WebAssembly.Module> {
   assertVerifiedOcctResponse(verified);
-  const bytesFromDecodedResponse = ownedDecodedBytes.get(verified);
-  if (bytesFromDecodedResponse !== undefined) return WebAssembly.compile(bytesFromDecodedResponse);
+  const decoded = ownedDecodedBytes.get(verified);
+  if (decoded !== undefined) {
+    // The broker already records the actual digest and length. This binds the private
+    // buffer passed to compile to its fetch response and the loader's selected source.
+    const source = offlineSources?.get(verified);
+    if (source !== undefined) {
+      try {
+        console.debug('[pcad:occt-decoded-compile]', JSON.stringify(source));
+      } catch { /* Diagnostics cannot change the compilation outcome. */ }
+    }
+    return WebAssembly.compile(decoded);
+  }
   if (typeof WebAssembly.compileStreaming !== 'function') {
     // A caller can mutate an ArrayBuffer after verification. Compile a stable
     // copy only if its digest still matches the verified HTTP response.

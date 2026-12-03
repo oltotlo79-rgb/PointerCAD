@@ -1,7 +1,8 @@
 ﻿import {
   addVec3, applyPlacementToDirection, applyPlacementToPoint, distanceVec3, dotVec3, exceedsMagnitude, normalizeVec3,
   placedFrameMembers, planFrameMembers, scaleVec3, steelBendSection, steelLength, steelProductFromSource, steelSectionBounds,
-  subVec3, withinMagnitude, type AssemblyDocument, type FrameLine, type Vec3,
+  STEEL_SEAT_TOLERANCE_MM, steelEndFootprint, steelInnerFaceClear, steelInnerSection,
+  subVec3, withinMagnitude, type AssemblyDocument, type FrameLine, type SteelInnerFace, type SteelInnerSection, type Vec3,
 } from '@pointercad/model';
 
 /** 外形の箱の 1 面に乗る、断面の外の輪の直線の辺の区間(面に沿う相手の局所の座標の低い端と高い端。X の面は y、Y の面は x)。 */
@@ -17,6 +18,7 @@ type Host = Pick<ReturnType<typeof placedFrameMembers>[number],
   'componentId' | 'start' | 'end' | 'xAxis' | 'yAxis' | 'bounds' | 'slotLines' | 'slotSpec'> & {
   /** 座れる面の区間。無い相手(族の部材・丸鋼・鋼管)は今までどおり外形の箱の面(丸い断面は円に接する平面)に座る。 */
   readonly seatSpans?: SeatSpans;
+  readonly inner?: { readonly name: string; readonly section: SteelInnerSection };
 };
 type Placements = Parameters<typeof placedFrameMembers>[1];
 /** 座る側(新しい材)の断面の外形と向きの入力。線に沿って並べる時と同じ欄(planFrameMembers)。 */
@@ -25,7 +27,7 @@ type SeatingMember = Pick<Parameters<typeof planFrameMembers>[1], 'section' | 'u
 type SeatingExtent = (direction: Vec3) => readonly [number, number];
 type Outline = NonNullable<ReturnType<typeof steelBendSection>>['loops'][number];
 const ANGLE_TOLERANCE = 1e-6;
-const POSITION_TOLERANCE_MM = 0.01;
+const POSITION_TOLERANCE_MM = STEEL_SEAT_TOLERANCE_MM;
 const FAMILY = 't-slot-frame-series';
 
 export function slottedPlacementHosts(document: AssemblyDocument, placements: Placements): readonly Host[] {
@@ -60,7 +62,7 @@ function seatSpansOf(outline: Outline, bounds: Host['bounds']): SeatSpans | null
  * 古い生成器で作った開いた断面(輪を持たない)は相手にしない。
  */
 export function steelPlacementHosts(document: AssemblyDocument, placements: Placements): readonly Host[] {
-  return document.components.flatMap(({ id, source, visible, suppressed }): readonly Host[] => {
+  return document.components.flatMap(({ id, name, source, visible, suppressed }): readonly Host[] => {
     const placement = placements.get(id);
     if (!visible || suppressed || placement === undefined || source.kind !== 'standardPart'
       || source.options.startMiter !== undefined || source.options.endMiter !== undefined) return [];
@@ -68,8 +70,9 @@ export function steelPlacementHosts(document: AssemblyDocument, placements: Plac
     const length = source.options.length === undefined ? null : steelLength(source.options.length);
     const bounds = row === undefined ? null : steelSectionBounds(row);
     const outline = row === undefined ? undefined : steelBendSection(row)?.loops[0];
-    if (length === null || bounds === null || outline === undefined) return [];
+    if (row === undefined || length === null || bounds === null || outline === undefined) return [];
     const seatSpans = seatSpansOf(outline, bounds);
+    const section = steelInnerSection(row.catalog, bounds, outline);
     return [{
       componentId: id,
       start: applyPlacementToPoint(placement, [0, 0, 0]),
@@ -77,6 +80,7 @@ export function steelPlacementHosts(document: AssemblyDocument, placements: Plac
       xAxis: applyPlacementToDirection(placement, [1, 0, 0]),
       yAxis: applyPlacementToDirection(placement, [0, 1, 0]),
       bounds, slotLines: [], slotSpec: null, ...(seatSpans === null ? {} : { seatSpans }),
+      ...(section === undefined ? {} : { inner: { name, section } }),
     }];
   });
 }
@@ -162,4 +166,86 @@ export function seatOnPlacedSlottedMembers(line: FrameLine, hosts: readonly Host
   return { startSeated: start !== null, endSeated: end !== null,
     startExtension: start === null ? startExtension : -start,
     endExtension: end === null ? endExtension : -end };
+}
+
+export interface SteelInnerSeat {
+  readonly id: string;
+  readonly componentId: string;
+  readonly name: string;
+  readonly face: SteelInnerFace;
+  readonly setback: number;
+}
+
+type Span = readonly [number, number];
+type Footprint = (transverse: Vec3, axis: Vec3, axialRange: Span, transverseCenter: number) => readonly Span[];
+
+function endFootprint(line: FrameLine, member: SeatingMember, loops: readonly Outline[]): Footprint | null {
+  const plan = planFrameMembers([line], { ...member, startExtension: 0, endExtension: 0, corners: 'none' });
+  const placement = plan.ok ? plan.members[0]?.placement : undefined;
+  if (placement === undefined) return null;
+  const x = applyPlacementToDirection(placement, [1, 0, 0]), y = applyPlacementToDirection(placement, [0, 1, 0]);
+  const { minX, minY, maxX, maxY } = member.section;
+  const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
+  return (transverse, axis, axialRange, transverseCenter) => {
+    const across = [dotVec3(x, transverse), dotVec3(y, transverse)] as const;
+    const axial = [dotVec3(x, axis), dotVec3(y, axis)] as const;
+    const axialCenter = axial[0] * centerX + axial[1] * centerY;
+    const shift = transverseCenter - (across[0] * centerX + across[1] * centerY);
+    return steelEndFootprint(loops, { across, axial, axialRange: [axialRange[0] + axialCenter, axialRange[1] + axialCenter] })
+      .map(([low, high]): Span => [low + shift, high + shift]);
+  };
+}
+
+interface InnerApproach {
+  readonly point: Vec3;
+  readonly away: Vec3;
+  readonly length: number;
+  readonly footprint: Footprint;
+}
+
+function innerHostSeats(host: Host, approach: InnerApproach): readonly SteelInnerSeat[] {
+  const { inner, bounds } = host;
+  if (inner === undefined || inner.section.faces.length === 0) return [];
+  const spine = subVec3(host.end, host.start);
+  const length = distanceVec3(host.start, host.end);
+  if (length <= 2 * POSITION_TOLERANCE_MM) return [];
+  const axis = normalizeVec3(spine);
+  const relative = subVec3(approach.point, host.start);
+  const along = dotVec3(relative, axis);
+  if (along <= POSITION_TOLERANCE_MM || along >= length - POSITION_TOLERANCE_MM
+    || !withinMagnitude(dotVec3(axis, approach.away), ANGLE_TOLERANCE)) return [];
+  const x = dotVec3(relative, host.xAxis), y = dotVec3(relative, host.yAxis);
+  if (x < bounds.minX - POSITION_TOLERANCE_MM || x > bounds.maxX + POSITION_TOLERANCE_MM
+    || y < bounds.minY - POSITION_TOLERANCE_MM || y > bounds.maxY + POSITION_TOLERANCE_MM) return [];
+  const local = [x, y] as const;
+  return inner.section.faces.flatMap(face => {
+    const [normal, transverse] = face.axis === 0 ? [host.xAxis, host.yAxis] : [host.yAxis, host.xAxis];
+    const towardsBody = dotVec3(normal, approach.away);
+    const lateral = dotVec3(transverse, approach.away);
+    if (!withinMagnitude(towardsBody - face.outward, ANGLE_TOLERANCE)
+      || !withinMagnitude(lateral, ANGLE_TOLERANCE)) return [];
+    const setback = (face.coordinate - local[face.axis]) / towardsBody;
+    if (approach.length - setback <= POSITION_TOLERANCE_MM) return [];
+    const seatedAlong = along + setback * dotVec3(axis, approach.away);
+    if (seatedAlong <= POSITION_TOLERANCE_MM || seatedAlong >= length - POSITION_TOLERANCE_MM) return [];
+    const center = local[face.axis === 0 ? 1 : 0] + setback * lateral;
+    const footprint = approach.footprint(transverse, axis, [-seatedAlong, length - seatedAlong], center);
+    if (!steelInnerFaceClear(inner.section, face, footprint)) return [];
+    const id = JSON.stringify([host.componentId, face.axis, face.outward, face.coordinate, ...face.band]);
+    return [{ id, componentId: host.componentId, name: inner.name, face, setback }];
+  });
+}
+
+/** Inner faces are offered per end. The legacy first-host rule remains the default until a face is chosen. */
+export function steelInnerSeatsForLine(line: FrameLine, hosts: readonly Host[], member: SeatingMember,
+  loops: readonly Outline[]): readonly [start: readonly SteelInnerSeat[], end: readonly SteelInnerSeat[]] {
+  if (!hosts.some(host => host.inner !== undefined)) return [[], []];
+  const footprint = endFootprint(line, member, loops);
+  if (footprint === null) return [[], []];
+  const away = normalizeVec3(subVec3(line.end, line.start));
+  const length = distanceVec3(line.start, line.end);
+  return [
+    hosts.flatMap(host => innerHostSeats(host, { point: line.start, away, length, footprint })),
+    hosts.flatMap(host => innerHostSeats(host, { point: line.end, away: scaleVec3(away, -1), length, footprint })),
+  ];
 }

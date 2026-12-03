@@ -114,6 +114,10 @@ export function frameStrokeFromLayout(state: FrameLayoutState): FrameStroke {
 const samePointList = (a: readonly Vec3[], b: readonly Vec3[]): boolean =>
   a.length === b.length && a.every((point, index) => point.every((value, axis) => value === b[index]?.[axis]));
 
+export function sameFrameStrokePath(a: FrameStroke, b: FrameStroke): boolean {
+  return a.closed === b.closed && samePointList(a.points, b.points);
+}
+
 /**
  * 店の打つ途中の点の列を窓の欄の値に入れる。欄の文字が同じ点の列を表している時(数を直して店へ渡した直後・行の終わりの改行)は
  * 文字をそのまま残し、3D の画面で点が増えた・消えた時だけ書き直す。点の列か閉じるが変われば角の入れ替えは初めに戻す。

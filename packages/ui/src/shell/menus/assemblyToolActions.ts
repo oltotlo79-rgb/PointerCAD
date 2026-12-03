@@ -1,8 +1,10 @@
 import { findComponent, frameSlotCandidates, releaseRigidGroup, rigidGroupsOf, type AssemblyDocument, type MateKind } from '@pointercad/model';
 import type { AppState } from '../../store/appState.js';
+import { activeComponentPick } from '../../store/componentPickActions.js';
 import { useAppStore } from '../../store/useAppStore.js';
 import type { EditToolReadiness } from '../../sketch/editCommands.js';
 import { cancelMate, jointKindReadiness, mateKindReadiness, startJoint, startMate } from '../../assembly/mateActions.js';
+import { assemblyDimensionViewOf } from '../../assembly/assemblyDimensionActions.js';
 import { startPlaceSubAssembly, startReplaceFromAssemblyTool } from '../../assembly/replaceActions.js';
 import { startCreatePart, startPlaceComponent, toggleSelectedFixed } from '../../assembly/placeComponentActions.js';
 import { selectedWeldId } from '../../assembly/filletWeldDraft.js';
@@ -52,8 +54,8 @@ export function explodeActionReadiness(
     : { ready: false, reasonKey: 'assembly.explode.selectComponent' };
 }
 
-export function assemblyToolbarIdle(state: AppState): boolean {
-  return state.assemblyPlacement === null && state.assemblyMateDraft === null && state.assemblyDrag === null
+export function assemblyToolbarIdle(state: AppState, allowTargetDraft = false): boolean {
+  return state.assemblyPlacement === null && (allowTargetDraft || state.assemblyMateDraft === null) && state.assemblyDrag === null
     && !state.isComputing && !state.assemblyReplacementBusy && state.assemblyReplacementPreview === null
     && state.assemblyBoltedJointDraft === null && state.assemblyFilletWeldDraft === null && state.assemblyCircularWeldDraft === null
     && state.assemblyFrameSlotDraft === null && state.assemblyJointBracketDraft === null
@@ -69,6 +71,19 @@ function assemblySideOperationsIdle(state: AppState): boolean {
   return !state.standardPartPickerOpen && state.frameEdgePick === null
     && state.assemblyDimensionMoveDraft === null && state.assemblyExplodeDraft === null
     && state.assemblyNestedBoltDraft === null && state.assemblyNestedWeldDraft === null && state.assemblyChildWeldEdit === null;
+}
+
+export function assemblyDimensionEntryReadiness(state: AppState): EditToolReadiness {
+  if (state.assembly === null || state.partEdit !== null) return { ready: false, reasonKey: 'command.unavailable.assembly' };
+  if (state.isComputing) return { ready: false, reasonKey: 'command.unavailable.computing' };
+  if (!assemblyToolbarIdle(state, true) || !assemblySideOperationsIdle(state) || activeComponentPick(state) !== null) {
+    return { ready: false, reasonKey: 'command.unavailable.finishInput' };
+  }
+  if (!state.assembly.components.some((component) => !component.suppressed)) {
+    return { ready: false, reasonKey: 'measure.dimension3d.needComponent' };
+  }
+  if (assemblyDimensionViewOf(state) === null) return { ready: false, reasonKey: 'command.unavailable.geometry' };
+  return { ready: true, reasonKey: null };
 }
 
 /** 組立の溝つきのフレームの部品(表示の解が無い時は無い)。フレームの溝に締結する道具の押せる条件とブラケットの見分けに使う。 */

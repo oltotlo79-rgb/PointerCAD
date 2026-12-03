@@ -6,6 +6,7 @@ import type { PcadAttachments } from '@pointercad/io';
 import {
   affectsShape,
   documentUpTo,
+  noteWebOcctGeometryApplied,
   type PartDocument,
   type PartRecomputeOptions,
   type PartRecomputeResult,
@@ -243,8 +244,12 @@ function createPartRecomputeQueue(recompute: PartRecomputer, disconnected: () =>
           start(next);
           return;
         }
+        const outcome = outcomeOf(result);
         useAppStore.getState().applyRecompute(document, result);
-        useAppStore.getState().recordRecomputeCompletion(current, outcomeOf(result));
+        useAppStore.getState().recordRecomputeCompletion(current, outcome);
+        if (outcome === 'success' && result.bodies.some(body => body.isValid)) {
+          noteWebOcctGeometryApplied();
+        }
         resumeStaged();
       },
       (error: unknown) => {
@@ -442,6 +447,7 @@ export function attachPartRecompute(recompute: PartRecomputer): () => void {
       stagedGeneration += 1;
     }
     job.onAdopted?.(job.state);
+    if (job.state.result?.bodies.some(body => body.isValid)) noteWebOcctGeometryApplied();
     return true;
   }
 

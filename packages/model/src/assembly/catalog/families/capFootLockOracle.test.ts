@@ -60,7 +60,9 @@ describe('資料 2 の足回りのロックの製品の行と照らす側の読�
       options: { family: 'cap-foot-box', item: 'caster-lock-105x118x97.5-fe' },
       catalogRevision: 'cap-foot-box-2026-11-r1', generatorRevision: 'panel-part-1',
     } as const;
-    expect(createCatalogItemSource(family, row)).toEqual(saved);
+    expect(createCatalogItemSource(family, row)).toEqual({
+      ...saved, size: 'キャスターの止め 105×118×97.5（外形を包む形・鋼・足を上げた時の高さ 82.5）',
+    });
     expect(catalogItemRejection(saved, PRODUCT_CATALOG_REGISTRY)).toBeNull();
     expect(catalogItemNominalMass(saved, PRODUCT_CATALOG_REGISTRY)).toBe(586);
     expect(row.densityMaterialId).toBe('steel');

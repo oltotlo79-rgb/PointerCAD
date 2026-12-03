@@ -8,6 +8,7 @@ import type { NestedBoltedJointPick } from '../assembly/nestedBoltedJointDraft.j
 import { nestedWeldPickKind } from '../assembly/nestedWeldDraft.js';
 import { childWeldDefinitionTarget } from '../assembly/childWeldDefinitionEdit.js';
 import { addMateTarget, handleMateKey } from '../assembly/mateActions.js';
+import { addDimensionTarget, assemblyDimensionViewOf, ASSEMBLY_DIMENSION_PICK_KINDS, handleDimensionDraftKey } from '../assembly/assemblyDimensionActions.js';
 import { copyPickedAssemblyPlane } from '../assembly/partEditPlaneCopy.js';
 import { copyPickedAssemblyProfile } from '../assembly/partEditProfileCopy.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
@@ -175,6 +176,7 @@ export function pickAssemblyMateTarget(
  * それ以外は選ぶ種類の設定(部品のままなら面)。
  */
 function subShapePickKind(state: ReturnType<typeof useAppStore.getState>): Exclude<SelectionKind, 'body'> {
+  if (state.assemblyMateDraft?.mode === 'dimension') return ASSEMBLY_DIMENSION_PICK_KINDS[state.assemblyMateDraft.kind];
   // フレームの辺を選ぶ途中(J-01 包み 4b)は、選ぶ種類の設定によらず辺を選ぶ。
   if (activeComponentPick(state)?.purpose === 'placementMount') return 'face';
   if (state.frameEdgePick !== null) return 'edge';
@@ -536,6 +538,10 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
       if (observation !== undefined) observation.inputGate = 'filter';
       return null;
     }
+    if (state.assemblyMateDraft?.mode === 'dimension') {
+      const view = assemblyDimensionViewOf(state);
+      return view === null ? null : pickAssemblyMateTarget(state.assembly, view, scene, at, kind, observation);
+    }
     // 入れ子の葉を選んだ締結は選んだものが入れ子の下書きにある(平らな picks は空)ので、穴の枠かどうかはその数で決める。
     const holeSlot = state.assemblyNestedBoltDraft !== null ? nestedBoltedJointHoleSlotActive(state.assemblyNestedBoltDraft)
       : state.assemblyBoltedJointDraft !== null && boltedJointHoleSlotActive(state.assemblyBoltedJointDraft);
@@ -721,7 +727,8 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
       const accepted = answerTargetPick(state, target) ?? (state.frameEdgePick !== null ? target.kind !== 'modeledThreadGroup' && state.toggleFrameEdgePick(assemblyTargetId(target), target.componentId)
         : state.assemblyFrameSlotDraft !== null ? target.kind !== 'modeledThreadGroup' && state.pickFrameSlotFace(target, additive) : state.assemblyBoltedJointDraft !== null ? state.pickBoltedJointFace(target, additive)
         : target.kind === 'modeledThreadGroup' ? false
-          : state.assemblyFilletWeldDraft !== null ? state.pickFilletWeldTarget(target) : addMateTarget(target));
+          : state.assemblyFilletWeldDraft !== null ? state.pickFilletWeldTarget(target)
+            : state.assemblyMateDraft?.mode === 'dimension' ? addDimensionTarget(target) : addMateTarget(target));
       if (observation !== undefined) observation.addAccepted = accepted;
       reportMateInput(observation, dragInput);
     } else {
@@ -976,7 +983,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
       event.preventDefault(); event.stopImmediatePropagation(); state.cancelComponentPick(); return;
     }
     // 一筆書きの点を打っている間の Backspace・Esc も、ここで受ける(frameStrokeKey)。
-    if (handleMateKey(event.key, event.isComposing) || frameStrokeKey(state, event.key)) {
+    if (handleDimensionDraftKey(event.key) || handleMateKey(event.key, event.isComposing) || frameStrokeKey(state, event.key)) {
       event.preventDefault(); event.stopImmediatePropagation(); return;
     }
     // 面を選んだ後は焦点がビューにあるので、締結の打ちかけの Esc(やめる)と Enter(予告どおり締結)もここで受ける。

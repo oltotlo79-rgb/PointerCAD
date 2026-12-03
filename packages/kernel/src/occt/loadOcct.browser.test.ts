@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compileVerifiedOcctResponse } from './compiledOcctModule.js';
 import { fetchVerifiedOcctForBroker, loadLegacyOcct, loadManifestOcct, loadOcctForBrowser, type OcctModuleOptions } from './loadOcct.browser.js';
 import type { OcctAssetManifest } from './occtAssetManifest.js';
-import { takeWebOcctCacheWrite } from './webOcctCache.js';
+import { noteWebOcctGeometryApplied, takeWebOcctCacheWrite } from './webOcctCache.js';
 import { desktopOcctTransportOrigin, desktopOcctTransportUrl } from './desktopOcctTransportContract.js';
 
 // Native WASM: answer() = 42.
@@ -79,6 +79,100 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
+
+
+/** The regular loader only opens the production-sized slot. Use real length/SHA and private ports. */
+function offlineSlotFixture() {
+  const bytes = new Uint8Array(20_573_524);
+  bytes.set(wasm);
+  const manifest = streamingManifest(bytes);
+  const stream = manifest.stream;
+  if (stream === undefined) throw new Error('missing slot fixture stream');
+  const url = new URL(stream.file, manifestUrl).href;
+  const edition = 'pointercad-offline-edition-v1-' + 'a'.repeat(64) + '-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const identity = [stream.decodedSha256, stream.decodedByteLength, stream.transportSha256, stream.transportByteLength].join(':');
+  const permit = { format: 'pointercad-offline-occt-slot/1', edition, assetUrl: url, identity };
+  const slotAssetHeader: string = [
+    stream.file,
+    stream.transportSha256,
+    stream.transportByteLength,
+    stream.decodedSha256,
+    stream.decodedByteLength,
+  ].join(':');
+  const revision = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+  const key = new URL('decoded-cache-v1/engine.wasm', manifestUrl).href;
+  const frame = vi.fn<(callback: FrameRequestCallback) => number>(() => 1);
+  const page = Object.assign(new EventTarget(), { requestAnimationFrame: frame, cancelAnimationFrame: vi.fn() });
+  const doc = { visibilityState: 'visible' };
+  let stored: Response | undefined;
+  const put = vi.fn((storedKey: string, response: Response) => {
+    expect(storedKey).toBe(key);
+    stored = response;
+    return Promise.resolve();
+  });
+  const storage = {
+    match: vi.fn<CacheStorage['match']>((storedKey, options) => {
+      expect(storedKey).toBe(key);
+      expect(options?.cacheName).toBe('pointercad-web-occt-decoded-v1');
+      return Promise.resolve(stored);
+    }),
+    open: () => Promise.resolve({ put }),
+    keys: () => Promise.resolve([edition]),
+  };
+  const post = vi.fn((request: unknown, ports: MessagePort[]) => {
+    expect(request).toEqual(permit);
+    ports[0]?.postMessage(permit);
+  });
+  const controller = { scriptURL: 'https://pointercad.example/service-worker.js', postMessage: post };
+  const sw = Object.assign(new EventTarget(), { controller });
+  vi.stubEnv('DEV', false);
+  vi.stubEnv('BASE_URL', '/');
+  vi.stubGlobal('location', new URL('https://pointercad.example/'));
+  vi.stubGlobal('window', Object.assign(page, { top: page }));
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('navigator', { onLine: false, serviceWorker: sw, locks: {
+    request: (_name: string, _options: LockOptions, run: (lock: object) => Promise<unknown>) => run({}),
+  } });
+  vi.stubGlobal('caches', storage);
+  const fetchMock = vi.fn((input: string | URL, options: RequestInit) => {
+    const headers = new Headers(options.headers);
+    if (String(input) === url) {
+      expect(headers.get('X-PointerCAD-OCCT-Decoded')).toBe('1');
+      expect(headers.get('X-PointerCAD-OCCT-Identity')).toBe(identity);
+      return Promise.resolve(asset(bytes, {
+        'Content-Type': 'application/wasm', 'X-PointerCAD-OCCT-Decoded': '1', 'X-PointerCAD-OCCT-Identity': identity,
+      }, 200, url));
+    }
+    expect(new URL(input, location.href).href).toBe(manifestUrl);
+    expect(headers.get('X-PointerCAD-OCCT-Slot')).toBe('1');
+    const response = new Response(JSON.stringify(manifest), {
+      headers: { 'Content-Type': 'application/json', 'X-PointerCAD-OCCT-Slot': edition },
+    });
+    Object.defineProperty(response, 'url', { value: manifestUrl });
+    return Promise.resolve(response);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  const pull = vi.fn();
+  function seed(kind: 'valid' | 'corrupt' | 'stale') {
+    const input = kind === 'corrupt' ? Uint8Array.from(bytes) : bytes;
+    if (kind === 'corrupt') input[0] = 1;
+    const streamBody = new ReadableStream<Uint8Array>({
+      pull(target) { pull(); target.enqueue(input); target.close(); },
+    }, { highWaterMark: 0 });
+    stored = new Response(streamBody, { headers: {
+      'Content-Type': 'application/wasm', 'Content-Length': String(bytes.byteLength),
+      'X-PointerCAD-OCCT-Revision': revision,
+      'X-PointerCAD-OCCT-Asset': kind === 'stale' ? 'old' : slotAssetHeader,
+    } });
+  }
+  const load = async (signal?: AbortSignal) => {
+    const verified = await fetchVerifiedOcctForBroker(signal, '');
+    if (verified === undefined) throw new Error('missing verified offline OCCT');
+    return verified;
+  };
+  return { bytes, stream, edition, permit, post, sw, controller, seed, pull, fetchMock, load, put, frame, page };
+}
 
 describe('browser OCCT loader paths', () => {
   it('prepares the no-argument desktop transport then verifies the genuine decoded HTTP response', async () => {
@@ -439,6 +533,91 @@ describe('browser OCCT loader paths', () => {
     await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow();
     expect(match).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(10);
+  });
+
+
+  it.each(['valid', 'wrong-format', 'wrong-edition', 'wrong-asset', 'wrong-identity',
+    'denied', 'expired', 'unavailable', 'corrupt', 'stale'] as const)(
+    'uses the actual offline slot only for a matching live permit and full verified bytes (%s)', async kind => {
+      const f = offlineSlotFixture();
+      f.seed(kind === 'corrupt' || kind === 'stale' ? kind : 'valid');
+      f.post.mockImplementation((request, ports) => {
+        expect(request).toEqual(f.permit);
+        const port = ports[0];
+        if (kind === 'denied') { port?.postMessage(null); return; }
+        if (kind === 'unavailable') throw new DOMException('port unavailable', 'InvalidStateError');
+        if (kind === 'expired') {
+          // Deliver a genuine reply after the clock deadline while the port's timeout callback has not run.
+          const lateNow = performance.now() + 151;
+          vi.spyOn(performance, 'now').mockReturnValue(lateNow);
+        }
+        port?.postMessage({
+          format: kind === 'wrong-format' ? 'other-protocol/1' : f.permit.format,
+          edition: kind === 'wrong-edition' ? f.edition + '-old' : f.edition,
+          assetUrl: kind === 'wrong-asset' ? f.permit.assetUrl + '?other' : f.permit.assetUrl,
+          identity: kind === 'wrong-identity' ? f.permit.identity + ':other' : f.permit.identity,
+        });
+      });
+      const digest = vi.spyOn(crypto.subtle, 'digest');
+      const verified = await f.load();
+      expect(verified.sha256).toBe(f.stream.decodedSha256);
+      expect(verified.byteLength).toBe(f.bytes.byteLength);
+      expect(f.fetchMock).toHaveBeenCalledTimes(kind === 'valid' ? 1 : 2);
+      expect(f.post).toHaveBeenCalledTimes(kind === 'stale' ? 0 : 1);
+      expect(f.pull).toHaveBeenCalledTimes(kind === 'valid' || kind === 'corrupt' ? 1 : 0);
+      expect(digest).toHaveBeenCalledTimes(kind === 'corrupt' ? 2 : 1);
+      expect(f.put).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['cancel', 'controller-change'] as const)('abandons the read when the parent is interrupted (%s)', async kind => {
+    const f = offlineSlotFixture();
+    f.seed('valid');
+    const lifetime = new AbortController();
+    f.post.mockImplementation(() => {
+      if (kind === 'cancel') lifetime.abort();
+      else {
+        f.sw.controller = { ...f.controller };
+        f.sw.dispatchEvent(new Event('controllerchange'));
+      }
+    });
+    await expect(f.load(lifetime.signal)).rejects.toThrow();
+    expect(f.fetchMock).toHaveBeenCalledTimes(1);
+    expect(f.pull).not.toHaveBeenCalled();
+    expect(f.put).not.toHaveBeenCalled();
+  });
+
+  it('leaves an empty offline slot alone until adopted geometry has a frame, and skips a page that closes first', async () => {
+    const f = offlineSlotFixture();
+    const lifetime = new AbortController();
+    const first = await f.load();
+    expect(f.fetchMock).toHaveBeenCalledTimes(2);
+    expect(f.post).not.toHaveBeenCalled();
+    expect(f.put).not.toHaveBeenCalled();
+    const firstWrite = takeWebOcctCacheWrite(first, lifetime.signal);
+    expect(firstWrite).toBeTypeOf('function');
+    const interrupted = firstWrite?.();
+    expect(f.frame).not.toHaveBeenCalled();
+    f.page.dispatchEvent(new Event('pagehide'));
+    await interrupted;
+    expect(f.post).not.toHaveBeenCalled();
+    expect(f.put).not.toHaveBeenCalled();
+
+    const reopened = await f.load();
+    const write = takeWebOcctCacheWrite(reopened, lifetime.signal);
+    expect(write).toBeTypeOf('function');
+    expect(takeWebOcctCacheWrite(reopened, lifetime.signal)).toBeUndefined();
+    const pending = write?.();
+    expect(f.put).not.toHaveBeenCalled();
+    noteWebOcctGeometryApplied();
+    expect(f.frame).toHaveBeenCalledTimes(1);
+    expect(f.put).not.toHaveBeenCalled();
+    const frame = f.frame.mock.calls[0]?.[0];
+    if (frame === undefined) throw new Error('geometry frame was never requested');
+    frame(performance.now());
+    await pending;
+    expect(f.post).toHaveBeenCalledTimes(1); // Re-authorized for the write after the frame.
+    expect(f.put).toHaveBeenCalledTimes(1);
   });
 
   it('verifies decoded HTTP bytes before native streaming compile and glue instantiation', async () => {

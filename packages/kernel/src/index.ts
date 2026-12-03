@@ -366,6 +366,7 @@ export type {
 } from './types.js';
 export { createKernelWorker } from './client/createKernelWorker.js';
 export { beginOcctModuleAcquisition } from './client/occtModuleBroker.js';
+export { noteWebOcctGeometryApplied } from './occt/webOcctCache.js';
 // ---------------------------------------------------------------------------
 // 入出力(FR-802、FR-803、FR-804)。
 //

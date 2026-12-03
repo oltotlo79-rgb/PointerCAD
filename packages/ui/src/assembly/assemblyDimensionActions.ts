@@ -1,28 +1,19 @@
-import type { AssemblyDimension, AssemblyDocument, MateTarget } from '@pointercad/model';
-import type { MessageKey } from '../i18n/t.js';
+import { findComponent, type AssemblyDimension, type AssemblyDocument, type MateTarget, type OriginElement, type RigidPlacement } from '@pointercad/model';
+import { t, type MessageKey } from '../i18n/t.js';
+import type { SelectionKind } from '../solid/subShapeSelection.js';
+import type { AppState } from '../store/appState.js';
+import type { AssemblyView } from '../store/assemblySlice.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
-import type { MeasurementState } from '../viewport/createMeasureLayer.js';
+import type { MeasureLayerInput } from '../viewport/createMeasureLayer.js';
 import {
-  addAssemblyDimension,
-  assemblyDimensionKindOf,
-  assemblyDimensionMarks,
-  assemblyDimensionValue,
-  moveAssemblyDimensionLeader,
-  removeAssemblyDimension,
-  renameAssemblyDimension,
-  type AssemblyDimensionIssue,
+  addAssemblyDimension, assemblyDimensionMarks, assemblyDimensionTargetCount, assemblyDimensionTargetFits, assemblyDimensionValue,
+  moveAssemblyDimensionLeader, removeAssemblyDimension, renameAssemblyDimension, resolveAssemblyDimensionTarget,
+  type AssemblyDimensionDraft, type AssemblyDimensionIssue,
 } from './assemblyDimensionCommands.js';
-import { resolveCurrentMateTarget } from './mateCommands.js';
+import { displayedAssemblyPlacements } from './assemblyDisplayPlacements.js';
+import { assemblyTargetId } from './mateCommands.js';
 
-/**
- * 組立の 3D の寸法記入(N-30)の、ストアを読む操作。文書を変える操作は 1 回の確定で `applyAssembly` を 1 回だけ呼ぶ
- * (元に戻す 1 回で戻る)。入口は合致の打ちかけの窓の「寸法として残す」(メニューは変えない)。
- */
-
-type DimensionState = ReturnType<typeof useAppStore.getState>;
-
-/** 値を出せない理由の符号 → 画面の文の鍵(計算部は符号だけを返し、文はここで引く)。 */
 export const ASSEMBLY_DIMENSION_ISSUE_KEYS: Readonly<Record<AssemblyDimensionIssue, MessageKey>> = {
   missingComponent: 'measure.dimension3d.reason.missingComponent',
   missingSubShape: 'measure.dimension3d.reason.missingSubShape',
@@ -30,51 +21,126 @@ export const ASSEMBLY_DIMENSION_ISSUE_KEYS: Readonly<Record<AssemblyDimensionIss
   missingAxis: 'measure.dimension3d.reason.missingAxis',
   kind: 'measure.dimension3d.reason.kind',
   notParallel: 'measure.dimension3d.reason.notParallel',
+  duplicate: 'measure.dimension3d.reason.duplicate',
+  invalidGeometry: 'measure.dimension3d.reason.invalidGeometry',
 };
 
+export const ASSEMBLY_DIMENSION_PICK_KINDS: Readonly<Record<AssemblyDimension['kind'], Exclude<SelectionKind, 'body'>>> = {
+  pointDistance: 'vertex', planeDistance: 'face', planeAngle: 'face', lineAngle: 'edge', radius: 'edge',
+};
+
+const posedViews = new WeakMap<AssemblyView, WeakMap<ReadonlyMap<string, RigidPlacement>, AssemblyView>>();
+
+/** 寸法の値と線は、画面に出ているドラッグ・機構の配置でも同じ参照から解く。 */
+export function assemblyDimensionViewOf(state: AppState): AssemblyView | null {
+  const document = activeAssemblyDocument(state);
+  const view = state.assemblyView;
+  if (document === null || view === null || state.partEdit !== null || state.isComputing || state.recomputeCancelled
+    || state.requestedGeneration !== state.completedGeneration
+    || (view.sourceDocument !== undefined && view.sourceDocument !== document)) return null;
+  const placements = displayedAssemblyPlacements(state);
+  if (placements === undefined || placements === view.resolved.placements) return view;
+  let byPlacement = posedViews.get(view);
+  if (byPlacement === undefined) {
+    byPlacement = new WeakMap<ReadonlyMap<string, RigidPlacement>, AssemblyView>();
+    posedViews.set(view, byPlacement);
+  }
+  const current = byPlacement.get(placements);
+  if (current !== undefined) return current;
+  const posed = { ...view, resolved: { ...view.resolved, placements } };
+  byPlacement.set(placements, posed);
+  return posed;
+}
+
+function putDimensionDraft(draft: AssemblyDimensionDraft): void {
+  useAppStore.setState({ assemblyMateDraft: draft, selection: draft.targets.map(assemblyTargetId), hoveredElementId: null });
+}
+
+export function startAssemblyDimension(): void {
+  const state = useAppStore.getState();
+  if (assemblyDimensionViewOf(state) === null || state.assemblyPlacement !== null) return;
+  const kind = state.selectionKind === 'face' ? 'planeDistance' : state.selectionKind === 'edge' ? 'lineAngle' : 'pointDistance';
+  putDimensionDraft({ mode: 'dimension', documentId: state.activeDocumentId, kind, targets: [] });
+}
+
+export function changeDimensionKind(kind: AssemblyDimension['kind']): void {
+  const draft = useAppStore.getState().assemblyMateDraft;
+  if (draft?.mode === 'dimension' && draft.kind !== kind) putDimensionDraft({ ...draft, kind, targets: [], issue: null });
+}
+
+export function removeDimensionTarget(index: number): void {
+  const draft = useAppStore.getState().assemblyMateDraft;
+  if (draft?.mode === 'dimension') putDimensionDraft({ ...draft, targets: draft.targets.filter((_, i) => i !== index), issue: null });
+}
+
+export function addDimensionTarget(target: MateTarget): boolean {
+  const state = useAppStore.getState();
+  const { assembly, assemblyMateDraft: draft } = state;
+  const view = assemblyDimensionViewOf(state);
+  if (assembly === null || draft?.mode !== 'dimension' || draft.documentId !== state.activeDocumentId
+    || state.assemblyPlacement !== null || view === null) return false;
+  const refuse = (key: MessageKey): false => {
+    useAppStore.setState({ assemblyMateDraft: { ...draft, issue: t(key) } });
+    return false;
+  };
+  const candidate = resolveAssemblyDimensionTarget(assembly, view, target);
+  if (!candidate.ok) return refuse(ASSEMBLY_DIMENSION_ISSUE_KEYS[candidate.code]);
+  if (!assemblyDimensionTargetFits(draft.kind, candidate)) return refuse(ASSEMBLY_DIMENSION_ISSUE_KEYS.kind);
+  if (draft.targets.some((previous) => resolveAssemblyDimensionTarget(assembly, view, previous).id === candidate.id)) {
+    return refuse(ASSEMBLY_DIMENSION_ISSUE_KEYS.duplicate);
+  }
+  if (draft.targets.length >= assemblyDimensionTargetCount(draft.kind)) return refuse('measure.dimension3d.tooMany');
+  putDimensionDraft({ ...draft, targets: [...draft.targets, target], issue: null });
+  return true;
+}
+
+export function addSelectedDimensionOrigin(element: OriginElement): boolean {
+  const state = useAppStore.getState();
+  const assembly = state.assembly;
+  if (assembly === null) return false;
+  const components = state.selection.filter((id) => findComponent(assembly, id)?.suppressed === false);
+  return components.length === 1 && addDimensionTarget({ kind: 'origin', componentId: components[0], element });
+}
+
 type DimensionDraftCheck =
-  | { readonly ok: true; readonly kind: AssemblyDimension['kind']; readonly targets: readonly [MateTarget, MateTarget] }
+  | { readonly ok: true; readonly kind: AssemblyDimension['kind']; readonly targets: readonly MateTarget[] }
   | { readonly ok: false; readonly reasonKey: MessageKey };
 
-/**
- * 合致の打ちかけの 2 つの対象を、寸法の記入として残せるか。打ちかけが無い・ジョイント・合致の編集・対象が 2 つでない時は
- * null(釦を出さない)。形の計算中や古い表示の時は断る(合致の確定と同じ待ち)。
- */
-export function dimensionDraftCheck(state: DimensionState): DimensionDraftCheck | null {
-  const { assembly, assemblyMateDraft: draft, assemblyView: view } = state;
-  if (assembly === null || draft === null || draft.documentId !== state.activeDocumentId || draft.jointKind !== undefined
-    || draft.editingMateId !== null) return null;
+export function dimensionDraftCheck(state: AppState): DimensionDraftCheck | null {
+  const { assembly, assemblyMateDraft: draft } = state;
+  if (assembly === null || draft?.mode !== 'dimension' || draft.documentId !== state.activeDocumentId
+    || draft.targets.length !== assemblyDimensionTargetCount(draft.kind)) return null;
+  const view = assemblyDimensionViewOf(state);
+  if (state.assemblyPlacement !== null || view === null) return { ok: false, reasonKey: 'assembly.mate.waitForGeometry' };
   const [a, b] = draft.targets;
-  if (draft.targets.length !== 2 || a === undefined || b === undefined) return null;
-  if (state.assemblyPlacement !== null || state.isComputing || view === null
-    || (view.sourceDocument !== undefined && view.sourceDocument !== assembly)) {
-    return { ok: false, reasonKey: 'assembly.mate.waitForGeometry' };
-  }
-  const first = resolveCurrentMateTarget(assembly, view, a);
-  const second = resolveCurrentMateTarget(assembly, view, b);
-  if (!first.ok) return { ok: false, reasonKey: ASSEMBLY_DIMENSION_ISSUE_KEYS[first.code] };
-  if (!second.ok) return { ok: false, reasonKey: ASSEMBLY_DIMENSION_ISSUE_KEYS[second.code] };
-  const kind = assemblyDimensionKindOf(first.target.kind, second.target.kind);
-  if (kind === null) return { ok: false, reasonKey: ASSEMBLY_DIMENSION_ISSUE_KEYS.kind };
-  const value = assemblyDimensionValue(kind, first, second);
-  return value.ok ? { ok: true, kind, targets: [a, b] } : { ok: false, reasonKey: ASSEMBLY_DIMENSION_ISSUE_KEYS[value.reason] };
+  const value = assemblyDimensionValue(draft.kind, resolveAssemblyDimensionTarget(assembly, view, a),
+    b === undefined ? undefined : resolveAssemblyDimensionTarget(assembly, view, b));
+  return value.ok ? { ok: true, kind: draft.kind, targets: draft.targets }
+    : { ok: false, reasonKey: ASSEMBLY_DIMENSION_ISSUE_KEYS[value.reason] };
 }
 
-const NO_MARKS: readonly MeasurementState[] = [];
+const NO_MARKS: readonly MeasureLayerInput[] = [];
 
-/**
- * 3D の画面に出す寸法の並び。組立を開いていない・記入が無い・形を解き直している間(表示が今の文書の物でない間)は
- * 空の同じ並び(古い配置で測らない。受け渡しの並びを変えない)。同じ文書と表示なら同じ並びを返す。
- */
-export function assemblyDimensionMarksOf(state: DimensionState): readonly MeasurementState[] {
+export function assemblyDimensionMarksOf(state: AppState): readonly MeasureLayerInput[] {
   const assembly = activeAssemblyDocument(state);
-  const view = state.assemblyView;
-  if (assembly === null || view === null || (assembly.assemblyDimensions?.length ?? 0) === 0
-    || (view.sourceDocument !== undefined && view.sourceDocument !== assembly)) return NO_MARKS;
-  return assemblyDimensionMarks(assembly, view);
+  if (assembly === null || (assembly.assemblyDimensions?.length ?? 0) === 0) return NO_MARKS;
+  const view = assemblyDimensionViewOf(state);
+  return view === null ? NO_MARKS : assemblyDimensionMarks(assembly, view);
 }
 
-/** 「寸法として残す」: 記入を 1 つ足し(文書 1 回)、打ちかけを閉じて足した記入を選ぶ。 */
+export function cancelDimensionDraft(): void {
+  if (useAppStore.getState().assemblyMateDraft?.mode === 'dimension') {
+    useAppStore.setState({ assemblyMateDraft: null, selection: [], hoveredElementId: null });
+  }
+}
+
+export function handleDimensionDraftKey(key: string): boolean {
+  if (useAppStore.getState().assemblyMateDraft?.mode !== 'dimension') return false;
+  if (key === 'Escape') { cancelDimensionDraft(); return true; }
+  if (key === 'Enter') { commitDimensionDraft(); return true; }
+  return false;
+}
+
 export function commitDimensionDraft(): boolean {
   const state = useAppStore.getState();
   const check = dimensionDraftCheck(state);
@@ -82,7 +148,7 @@ export function commitDimensionDraft(): boolean {
   const added = addAssemblyDimension(state.assembly, check.kind, check.targets);
   if (added === null) return false;
   state.applyAssembly(added.document);
-  useAppStore.setState({ assemblyMateDraft: null, selection: [added.dimension.id], hoveredElementId: null });
+  useAppStore.setState({ selection: [added.dimension.id], hoveredElementId: null });
   return true;
 }
 

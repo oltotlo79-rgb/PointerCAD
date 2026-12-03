@@ -1,7 +1,7 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import { readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
 import { addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, createEmptyPartDocument,
-  EMPTY_PART_LIBRARY, resolveAssembly, resolvePart, type AssemblyDocument, type MateTarget, type Placement,
+  ASSEMBLY_DIMENSIONS_SCHEMA, EMPTY_PART_LIBRARY, resolveAssembly, resolvePart, type AssemblyDocument, type MateTarget, type Placement,
   type resolveMateTarget } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { t } from '../i18n/t.js';
@@ -11,11 +11,11 @@ import { renderCurrentStore } from '../store/testing/renderCurrentStore.testSupp
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { AssemblyDimensionSection } from './AssemblyDimensionSection.js';
-import { MatePopover } from './MatePopover.js';
-import { commitDimensionDraft, deleteAssemblyDimensionById, dimensionDraftCheck, moveAssemblyDimensionLeaderById,
-  renameAssemblyDimensionById } from './assemblyDimensionActions.js';
+import { AssemblyDimensionPopover, MatePopover } from './MatePopover.js';
+import { addDimensionTarget, changeDimensionKind, commitDimensionDraft, deleteAssemblyDimensionById, dimensionDraftCheck, moveAssemblyDimensionLeaderById,
+  renameAssemblyDimensionById, startAssemblyDimension } from './assemblyDimensionActions.js';
 import { addAssemblyDimension, assemblyDimensionMarks, assemblyDimensionValue, assemblyDimensionValues } from './assemblyDimensionCommands.js';
-import { addMateTarget } from './mateActions.js';
+import { addMateTarget, startJoint } from './mateActions.js';
 
 type Outcome = ReturnType<typeof resolveMateTarget>;
 const plane = (point: readonly [number, number, number], direction: readonly [number, number, number]): Outcome =>
@@ -36,6 +36,22 @@ describe('3D の寸法記入の値(手で検算できる箱 2 つ)', () => {
     expect(displayNumber(value.value).text).toBe('244.949');
     expect(value.segment).toEqual([[100, 100, 100], [300, 0, 0]]);
   });
+  it('直線の向きが反転しても 30 度を出し、円の軸や平面を直線の角度として扱わない', () => {
+    const a = { ok: true, target: { kind: 'axis', point: [5, 0, 0], direction: [1, 0, 0], radius: null },
+      edge: { kind: 'line', ends: [[0, 0, 0], [10, 0, 0]], length: 10 } } as const;
+    const c = Math.cos(Math.PI / 6);
+    const b = { ok: true, target: { kind: 'axis', point: [5 * c, 2.5, 0], direction: [-c, -0.5, 0], radius: null },
+      edge: { kind: 'line', ends: [[0, 0, 0], [10 * c, 5, 0]], length: 10 } } as const;
+    const angle = assemblyDimensionValue('lineAngle', a, b);
+    if (!angle.ok || angle.segment !== null) throw new Error('Expected angle');
+    expect(angle.value).toBeCloseTo(30, 12);
+    expect(angle.angle.apex).toEqual([0, 0, 0]);
+    expect(angle.angle.to).toEqual([c, 0.5, -0]);
+    expect(assemblyDimensionValue('lineAngle', a, { ...b, edge: { ...b.edge, kind: 'circle' } }))
+      .toEqual({ ok: false, reason: 'kind' });
+    expect(assemblyDimensionValue('planeAngle', a, b)).toEqual({ ok: false, reason: 'kind' });
+  });
+
   it('B を Z 軸まわりに 30° 回すと平行でなく、種類が合わない・解けない対象は理由の符号だけ', () => {
     const turned = plane([300, 50, 50], [-Math.cos(Math.PI / 6), -Math.sin(Math.PI / 6), 0]);
     expect(assemblyDimensionValue('planeDistance', plane([100, 50, 50], [1, 0, 0]), turned)).toEqual({ ok: false, reason: 'notParallel' });
@@ -80,14 +96,20 @@ beforeEach(() => {
 });
 afterEach(() => { detachView(); });
 
-describe('3D の寸法記入の操作(合致の窓から足す・名前・札の置き場所・消す)', () => {
+describe('3D の寸法記入の操作(作成・名前・札の置き場所・消す)', () => {
   const yz = (componentId: string): MateTarget => ({ kind: 'origin', componentId, element: 'yz' });
+  function pickPlanes(): void {
+    startAssemblyDimension();
+    changeDimensionKind('planeDistance');
+    for (const componentId of ['component-1', 'component-2']) expect(addDimensionTarget(yz(componentId))).toBe(true);
+  }
 
   it('部品の yz 平面 2 枚(X に 300 離す)を「寸法として残す」と、版 28 の記入 1 つが文書 1 回で入り、元に戻す 1 回で消える', async () => {
     const opened = openTwoParts();
-    for (const componentId of ['component-1', 'component-2']) addMateTarget(yz(componentId));
+    pickPlanes();
     expect(dimensionDraftCheck(useAppStore.getState())).toMatchObject({ ok: true, kind: 'planeDistance' });
-    expect(renderCurrentStore(MatePopover)).toContain(t('measure.dimension3d.keep'));
+    expect(renderCurrentStore(AssemblyDimensionPopover)).toContain(t('measure.dimension3d.keep'));
+    expect(renderCurrentStore(MatePopover)).not.toContain(t('measure.dimension3d.keep'));
     const undoDepth = useAppStore.getState().assemblyUndoStack?.past.length ?? 0;
     expect(commitDimensionDraft()).toBe(true);
     const after = useAppStore.getState();
@@ -95,7 +117,7 @@ describe('3D の寸法記入の操作(合致の窓から足す・名前・札の
     expect(after.selection).toEqual(['dimension-1']);
     expect(after.assemblyUndoStack?.past).toHaveLength(undoDepth + 1);
     const { document, view } = current();
-    expect(document.schemaVersion).toBe(28);
+    expect(document.schemaVersion).toBe(ASSEMBLY_DIMENSIONS_SCHEMA);
     expect(document.mates).toEqual(opened.mates);
     expect(document.assemblyDimensions).toEqual([{ id: 'dimension-1', name: t('measure.dimension3d.defaultName').replace('{count}', '1'),
       kind: 'planeDistance', a: yz('component-1'), b: yz('component-2'), leader: [0, 0, 0] }]);
@@ -106,11 +128,25 @@ describe('3D の寸法記入の操作(合致の窓から足す・名前・札の
     expect(restored.bundle.document.assemblyDimensions).toEqual(document.assemblyDimensions);
     useAppStore.getState().undoAssembly();
     expect(useAppStore.getState().assembly?.assemblyDimensions ?? []).toEqual([]);
+    useAppStore.getState().redoAssembly();
+    expect(current().document.assemblyDimensions).toEqual(document.assemblyDimensions);
+  });
+
+  it('寸法の打ちかけからジョイントへ切り替えると対象を引き継がず、元の異部品制約が働く', () => {
+    openTwoParts();
+    pickPlanes();
+    const first = yz('component-1');
+    expect(addMateTarget(first)).toBe(false);
+    startJoint('revolute');
+    expect(useAppStore.getState().assemblyMateDraft).toMatchObject({ jointKind: 'revolute', targets: [] });
+    expect(addMateTarget(first)).toBe(true);
+    expect(addMateTarget({ kind: 'origin', componentId: 'component-1', element: 'xy' })).toBe(false);
+    expect(commitDimensionDraft()).toBe(false);
   });
 
   it('名前・札の置き場所・削除はそれぞれ文書 1 回。読めない入力は文書を変えない。全部消しても版は 28 のまま', () => {
     openTwoParts();
-    for (const componentId of ['component-1', 'component-2']) addMateTarget(yz(componentId));
+    pickPlanes();
     commitDimensionDraft();
     const depth = (): number => useAppStore.getState().assemblyUndoStack?.past.length ?? 0;
     const start = depth();
@@ -126,15 +162,15 @@ describe('3D の寸法記入の操作(合致の窓から足す・名前・札の
     deleteAssemblyDimensionById('dimension-1');
     expect(depth()).toBe(start + 3);
     expect(current().document.assemblyDimensions).toEqual([]);
-    expect(current().document.schemaVersion).toBe(28);
+    expect(current().document.schemaVersion).toBe(ASSEMBLY_DIMENSIONS_SCHEMA);
   });
 
-  it('相手の部品を消しても記入は残り、値の代わりに「参照が外れた」の印と理由を出す。同じ部品の 2 つは足さない', () => {
+  it('相手の部品を消しても記入は残り、値の代わりに「参照が外れた」の印と理由を出す。同じ参照を二度は足せない', () => {
     openTwoParts();
-    for (const componentId of ['component-1', 'component-2']) addMateTarget(yz(componentId));
+    pickPlanes();
     commitDimensionDraft();
     const { document } = current();
-    expect(addAssemblyDimension(document, 'pointDistance', [yz('component-1'), { kind: 'origin', componentId: 'component-1', element: 'origin' }]))
+    expect(addAssemblyDimension(document, 'planeDistance', [yz('component-1'), yz('component-1')]))
       .toBeNull();
     useAppStore.getState().applyAssembly({ ...document, components: document.components.filter((item) => item.id !== 'component-2') });
     const after = current();

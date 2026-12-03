@@ -88,6 +88,18 @@ describe('起動後も同じ版の検証済みファイルだけを画面と計�
     expect(decoded.headers.get('Content-Length')).toBe('5');
     const parentIdentity = [streamSha, 5, 'b'.repeat(64), 3].join(':');
     const digest = vi.spyOn(crypto.subtle, 'digest');
+    const url = new URL(streamUrl, base);
+    await expect(responder.permitsOcctSlot(url, parentIdentity)).resolves.toBe(true);
+    expect(digest).not.toHaveBeenCalled();
+    for (const wrong of [
+      ['a'.repeat(64), 5, 'b'.repeat(64), 3],
+      [streamSha, 4, 'b'.repeat(64), 3],
+      [streamSha, 5, 'a'.repeat(64), 3],
+      [streamSha, 5, 'b'.repeat(64), 4],
+    ]) await expect(responder.permitsOcctSlot(url, wrong.join(':'))).resolves.toBe(false);
+    await expect(responder.permitsOcctSlot(new URL('https://other.test' + url.pathname), parentIdentity)).resolves.toBe(false);
+    await expect(responder.permitsOcctSlot(base, parentIdentity)).resolves.toBe(false);
+    expect(digest).not.toHaveBeenCalled();
     const forwarded = await responder.respond(new URL(streamUrl, base), new AbortController().signal, { parentIdentity });
     expect(forwarded.headers.get('X-PointerCAD-OCCT-Identity')).toBe(parentIdentity);
     expect(forwarded.headers.get('X-PointerCAD-OCCT-Decoded')).toBe('1');
@@ -109,6 +121,7 @@ describe('起動後も同じ版の検証済みファイルだけを画面と計�
     await expect(responder.respond(new URL(streamUrl, base), new AbortController().signal, legacyOcct))
       .rejects.toMatchObject({ reason: 'changed' });
     changed = false; encoded = true;
+    await expect(responder.permitsOcctSlot(url, parentIdentity)).rejects.toBeDefined();
     await expect(responder.respond(new URL(streamUrl, base), new AbortController().signal))
       .rejects.toMatchObject({ reason: 'changed' });
     await expect(responder.respond(new URL(streamUrl, base), new AbortController().signal, { parentIdentity }))

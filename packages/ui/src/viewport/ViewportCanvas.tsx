@@ -25,7 +25,7 @@ import { isSheetFlatDisplayed } from '../sheetMetal/sheetCreationActions.js';
 import { ViewCube } from '../viewcube/ViewCube.js';
 import type { CameraControls } from './attachCameraControls.js';
 import type { SketchTimingContext } from './sketchDragTiming.js';
-import { MatePopover } from '../assembly/MatePopover.js';
+import { AssemblyDimensionPopover, MatePopover } from '../assembly/MatePopover.js';
 import { HOME_ORBIT, type OrbitState } from './cameraMath.js';
 import { createViewportScene } from './createViewportScene.js';
 import { LOCAL_DISPLAY_GPU_MESH_BUDGET } from './solidMeshAdmission.js';
@@ -443,6 +443,7 @@ export function ViewportCanvas(): React.JSX.Element {
       <CanvasScaleField />
       <CanvasRectificationField />
       <MatePopover />
+      <AssemblyDimensionPopover />
       {controlsReady && (quadActive === null || quadActive === 'isometric') ? (
         <ViewCube getOrbit={getOrbit} setOrbit={setOrbit} subscribeDraw={subscribeDraw} />
       ) : null}

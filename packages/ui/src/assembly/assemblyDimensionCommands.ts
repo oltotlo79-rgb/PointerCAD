@@ -1,61 +1,154 @@
 import {
-  ASSEMBLY_DIMENSIONS_SCHEMA,
-  type AssemblyDimension,
-  type AssemblyDocument,
-  type MateTarget,
-  type MateTargetKind,
-  type resolveMateTarget,
-  type Vec3,
+  applyPlacementToPoint, assemblyDimensionRequiredSchema, type AssemblyDimension, type AssemblyDocument, type MateTarget,
+  type resolveMateTarget, type Vec3,
 } from '@pointercad/model';
 import { nextSerialId } from '@pointercad/model/sketch-document';
-import { addVec3 } from '@pointercad/model/vec3';
-import { t } from '../i18n/t.js';
+import { addVec3, distanceVec3, dotVec3, isFiniteVec3, lerpVec3, scaleVec3, subVec3 } from '@pointercad/model/vec3';
+import { t, type MessageKey } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
-import { parallelPlaneDistance, pointPairDistance, type DistanceSpan } from '../solid/measure.js';
+import { angleDegreesBetween, parallelPlaneDistance, pointPairDistance, type DistanceSpan } from '../solid/measure.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
-import type { MeasurementState } from '../viewport/createMeasureLayer.js';
-import { resolveCurrentMateTarget } from './mateCommands.js';
-
-/**
- * 組立の 3D の寸法記入(N-30)の値と、文書を変える命令(純関数。ストアにも three.js にも触れない)。
- *
- * 値は保存しない(「導出できるものは保存しない」)。開くたび・形や配置が変わるたびに、指した 2 つを合致と同じ
- * `resolveCurrentMateTarget` で世界座標へ解き、測る道具と同じ芯(`pointPairDistance`・`parallelPlaneDistance`)で測る。
- * カーネルは呼ばない。外れた記入は消さずに、理由の符号だけを返す(文は画面の側の一覧)。
- */
+import type { MeasureAngleSpec, MeasureLayerInput } from '../viewport/createMeasureLayer.js';
+import { assemblyTargetId, resolveCurrentMateTarget } from './mateCommands.js';
 
 type TargetOutcome = ReturnType<typeof resolveMateTarget>;
+type DimensionKind = AssemblyDimension['kind'];
+type Segment = readonly [Vec3, Vec3];
 
-/** 値を出せない理由の符号。対象を解けない理由(合致と同じ)・種類が合わない・平行でない。 */
-export type AssemblyDimensionIssue = Extract<TargetOutcome, { readonly ok: false }>['code'] | 'kind' | 'notParallel';
+export interface AssemblyDimensionDraft {
+  readonly mode: 'dimension';
+  readonly documentId: string;
+  readonly kind: DimensionKind;
+  readonly targets: readonly MateTarget[];
+  readonly issue?: string | null;
+}
 
+export function assemblyDimensionTargetCount(kind: DimensionKind): number {
+  return kind === 'radius' ? 1 : 2;
+}
+
+export function assemblyDimensionDraftHint(draft: AssemblyDimensionDraft): MessageKey {
+  if (draft.targets.length === assemblyDimensionTargetCount(draft.kind)) return 'measure.dimension3d.ready';
+  switch (draft.kind) {
+    case 'pointDistance': return 'measure.dimension3d.pickPoint';
+    case 'planeDistance': return 'measure.dimension3d.pickPlane';
+    case 'planeAngle': return 'measure.dimension3d.pickPlaneAngle';
+    case 'lineAngle': return 'measure.dimension3d.pickLine';
+    case 'radius': return 'measure.dimension3d.pickCircle';
+  }
+}
+interface DimensionEdge {
+  readonly kind: 'line' | 'circle';
+  readonly ends: Segment;
+  readonly length: number;
+}
+
+type DimensionTarget = TargetOutcome & { readonly id?: string; readonly edge?: DimensionEdge };
+type ResolvedDimensionTarget = Extract<DimensionTarget, { readonly ok: true }>;
+
+export type AssemblyDimensionIssue = Extract<TargetOutcome, { readonly ok: false }>['code']
+  | 'kind' | 'notParallel' | 'duplicate' | 'invalidGeometry';
 export type AssemblyDimensionValue =
   | ({ readonly ok: true } & DistanceSpan)
+  | { readonly ok: true; readonly value: number; readonly segment: null; readonly angle: MeasureAngleSpec }
   | { readonly ok: false; readonly reason: AssemblyDimensionIssue };
 
-/** 記入の種類が 2 つの対象に求める種類(頂点 2 つ・平らな面 2 枚)。 */
-const TARGET_KIND: Readonly<Record<AssemblyDimension['kind'], MateTargetKind>> = {
-  pointDistance: 'point',
-  planeDistance: 'plane',
+export const ASSEMBLY_DIMENSION_KIND_KEYS: Readonly<Record<DimensionKind, MessageKey>> = {
+  pointDistance: 'measure.dimension3d.kind.pointDistance',
+  planeDistance: 'measure.dimension3d.kind.planeDistance',
+  planeAngle: 'measure.dimension3d.kind.planeAngle',
+  lineAngle: 'measure.dimension3d.kind.lineAngle',
+  radius: 'measure.dimension3d.kind.radius',
 };
 
-/** 解いた 2 つの対象から値を出す。種類が合わない・平らな面が平行でない時は理由の符号。 */
-export function assemblyDimensionValue(kind: AssemblyDimension['kind'], a: TargetOutcome, b: TargetOutcome): AssemblyDimensionValue {
+export function resolveAssemblyDimensionTarget(document: AssemblyDocument, view: AssemblyView, target: MateTarget): DimensionTarget {
+  const placement = view.resolved.placements.get(target.componentId);
+  let id = assemblyTargetId(target);
+  let edge: DimensionEdge | undefined;
+  let validBody = true;
+  const resolved = resolveCurrentMateTarget(document, view, target, (reference, body) => {
+    validBody = body.isValid;
+    id = assemblyTargetId({ kind: 'subShape', componentId: target.componentId, ref: reference });
+    if (reference.fingerprint.kind !== 'edge' || placement === undefined) return;
+    const current = body.edges.find((entry) => entry.index === reference.index);
+    if (current === undefined || (current.curveKind !== 'line' && current.curveKind !== 'circle')) return;
+    edge = { kind: current.curveKind, length: current.length,
+      ends: [applyPlacementToPoint(placement, current.start), applyPlacementToPoint(placement, current.end)] };
+  });
+  if (!validBody) return { ok: false, code: 'missingSubShape', message: t('measure.dimension3d.reason.missingSubShape') };
+  return { ...resolved, id, ...(edge === undefined ? {} : { edge }) };
+}
+
+export function assemblyDimensionTargetFits(kind: DimensionKind, value: ResolvedDimensionTarget): boolean {
+  switch (kind) {
+    case 'pointDistance': return value.target.kind === 'point';
+    case 'planeDistance':
+    case 'planeAngle': return value.target.kind === 'plane';
+    case 'lineAngle': return value.edge?.kind === 'line';
+    case 'radius': return value.edge?.kind === 'circle';
+  }
+}
+
+function validSpan(span: DistanceSpan): AssemblyDimensionValue {
+  return Number.isFinite(span.value) && span.segment.every(isFiniteVec3)
+    ? { ok: true, ...span } : { ok: false, reason: 'invalidGeometry' };
+}
+
+function radiusValue(value: ResolvedDimensionTarget): AssemblyDimensionValue {
+  const { target, edge } = value;
+  const { radius, direction } = target;
+  // 円弧の軸上点は現在の形から取る。軸上点なしで合致の解決が通る円は全周で、重心が中心。
+  if (edge === undefined || radius === null || direction === null) return { ok: false, reason: 'invalidGeometry' };
+  const center = target.axisOrigin ?? target.point;
+  const toStart = subVec3(edge.ends[0], center);
+  const radial = subVec3(toStart, scaleVec3(direction, dotVec3(toStart, direction)));
+  const length = Math.hypot(...radial);
+  if (!Number.isFinite(length) || length === 0) return { ok: false, reason: 'invalidGeometry' };
+  return validSpan({ value: radius, segment: [center, addVec3(center, scaleVec3(radial, radius / length))] });
+}
+
+// 既存測定の弧と同じ尺度。直線が端点を共有するときはそこを頂にする。
+function sharedEnd(a: DimensionEdge, b: DimensionEdge): Vec3 | undefined {
+  return a.ends.find((point) => b.ends.some((other) => distanceVec3(point, other) <= 1e-6));
+}
+
+function angleValue(a: ResolvedDimensionTarget, b: ResolvedDimensionTarget): AssemblyDimensionValue {
+  const from = a.target.direction;
+  const to = b.target.direction;
+  const value = from === null || to === null ? null : angleDegreesBetween(from, to);
+  if (value === null || !Number.isFinite(value) || from === null || to === null) return { ok: false, reason: 'invalidGeometry' };
+  const points = lerpVec3(a.target.point, b.target.point, 0.5);
+  if (a.edge !== undefined && b.edge !== undefined && (a.edge.length <= 0 || b.edge.length <= 0)) {
+    return { ok: false, reason: 'invalidGeometry' };
+  }
+  const size = a.edge !== undefined && b.edge !== undefined
+    ? Math.min(a.edge.length, b.edge.length) : distanceVec3(a.target.point, b.target.point);
+  const apex = a.edge !== undefined && b.edge !== undefined ? sharedEnd(a.edge, b.edge) ?? points : points;
+  const radius = Math.max(2, size * 0.3);
+  if (!Number.isFinite(radius) || !isFiniteVec3(apex)) return { ok: false, reason: 'invalidGeometry' };
+  return { ok: true, value, segment: null, angle: { apex, radius, from, to: dotVec3(from, to) < 0 ? scaleVec3(to, -1) : to } };
+}
+
+/** 値は現在の世界座標で計算し、参照の再解決や幾何の条件が崩れたときは理由を返す。 */
+export function assemblyDimensionValue(kind: DimensionKind, a: DimensionTarget, b?: DimensionTarget): AssemblyDimensionValue {
   if (!a.ok) return { ok: false, reason: a.code };
+  if (!assemblyDimensionTargetFits(kind, a)) return { ok: false, reason: 'kind' };
+  if (kind === 'radius') return radiusValue(a);
+  if (b === undefined) return { ok: false, reason: 'kind' };
   if (!b.ok) return { ok: false, reason: b.code };
-  const wanted = TARGET_KIND[kind];
-  if (a.target.kind !== wanted || b.target.kind !== wanted) return { ok: false, reason: 'kind' };
-  if (kind === 'pointDistance') return { ok: true, ...pointPairDistance(a.target.point, b.target.point) };
+  if (!assemblyDimensionTargetFits(kind, b)) return { ok: false, reason: 'kind' };
+  if (a.id !== undefined && a.id === b.id) return { ok: false, reason: 'duplicate' };
+  if (kind === 'pointDistance') return validSpan(pointPairDistance(a.target.point, b.target.point));
+  if (kind !== 'planeDistance') return angleValue(a, b);
   const normal = a.target.direction;
   const other = b.target.direction;
-  if (normal === null || other === null) return { ok: false, reason: 'kind' };
+  if (normal === null || other === null) return { ok: false, reason: 'invalidGeometry' };
   const span = parallelPlaneDistance(a.target.point, normal, b.target.point, other);
-  return span === null ? { ok: false, reason: 'notParallel' } : { ok: true, ...span };
+  return span === null ? { ok: false, reason: 'notParallel' } : validSpan(span);
 }
 
 const valueCache = new WeakMap<AssemblyView, WeakMap<AssemblyDocument, ReadonlyMap<string, AssemblyDimensionValue>>>();
 
-/** 文書の全部の記入の値(記入の id → 値)。表示と文書の組ごとに 1 回だけ解く(描き直しのたびに解き直さない)。 */
 export function assemblyDimensionValues(document: AssemblyDocument, view: AssemblyView): ReadonlyMap<string, AssemblyDimensionValue> {
   let byDocument = valueCache.get(view);
   if (byDocument === undefined) {
@@ -65,65 +158,71 @@ export function assemblyDimensionValues(document: AssemblyDocument, view: Assemb
   const cached = byDocument.get(document);
   if (cached !== undefined) return cached;
   const values = new Map((document.assemblyDimensions ?? []).map((dimension) => [dimension.id, assemblyDimensionValue(dimension.kind,
-    resolveCurrentMateTarget(document, view, dimension.a), resolveCurrentMateTarget(document, view, dimension.b))] as const));
+    resolveAssemblyDimensionTarget(document, view, dimension.a),
+    dimension.b === undefined ? undefined : resolveAssemblyDimensionTarget(document, view, dimension.b))] as const));
   byDocument.set(document, values);
   return values;
 }
 
-const markCache = new WeakMap<ReadonlyMap<string, AssemblyDimensionValue>, readonly MeasurementState[]>();
+const markCache = new WeakMap<ReadonlyMap<string, AssemblyDimensionValue>, readonly MeasureLayerInput[]>();
 
-/**
- * 3D の画面に出す寸法線と値の札(値を出せた記入だけ。外れた記入は出さない)。寸法線は測った 2 点を札の置き場所のずれだけ
- * 平行に動かした線で、札はその真ん中(測る道具の層の札の置き方)。値は有効 6 桁(全部の桁は木の行の説明)。
- */
-export function assemblyDimensionMarks(document: AssemblyDocument, view: AssemblyView): readonly MeasurementState[] {
+export function assemblyDimensionText(kind: DimensionKind, value: number, full = false): string {
+  const number = displayNumber(value);
+  const unit = kind === 'planeAngle' || kind === 'lineAngle' ? 'measure.unit.degree' : 'numericInput.unit.mm';
+  return `${kind === 'radius' ? 'R' : ''}${full ? number.full : number.text} ${t(unit)}`;
+}
+
+function dimensionMark(dimension: AssemblyDimension, value: Extract<AssemblyDimensionValue, { readonly ok: true }>): MeasureLayerInput {
+  const { kind, leader } = dimension;
+  const text = assemblyDimensionText(kind, value.value);
+  if (value.segment === null) return {
+    result: { kind: kind === 'planeAngle' ? 'faceAngle' : 'edgeAngle', value: value.value, unit: 'degree', segment: null },
+    text, angle: { ...value.angle, apex: addVec3(value.angle.apex, leader) }, anchor: null,
+  };
+  const [a, b] = value.segment;
+  if (kind === 'radius') return {
+    result: { kind: 'radius', value: value.value, unit: 'mm', segment: value.segment },
+    text, angle: null, anchor: null, segmentLabel: addVec3(lerpVec3(a, b, 0.5), leader),
+  };
+  return {
+    result: { kind: kind === 'pointDistance' ? 'pointDistance' : 'faceDistance', value: value.value, unit: 'mm',
+      segment: [addVec3(a, leader), addVec3(b, leader)] },
+    text, angle: null, anchor: null,
+  };
+}
+
+export function assemblyDimensionMarks(document: AssemblyDocument, view: AssemblyView): readonly MeasureLayerInput[] {
   const values = assemblyDimensionValues(document, view);
   const cached = markCache.get(values);
   if (cached !== undefined) return cached;
-  const marks = (document.assemblyDimensions ?? []).flatMap((dimension): MeasurementState[] => {
+  const marks = (document.assemblyDimensions ?? []).flatMap((dimension) => {
     const value = values.get(dimension.id);
-    if (value?.ok !== true) return [];
-    const segment: readonly [Vec3, Vec3] = [addVec3(value.segment[0], dimension.leader), addVec3(value.segment[1], dimension.leader)];
-    return [{
-      result: { kind: dimension.kind === 'pointDistance' ? 'pointDistance' : 'faceDistance', value: value.value, unit: 'mm', segment },
-      text: `${displayNumber(value.value).text} ${t('numericInput.unit.mm')}`,
-      angle: null,
-      anchor: null,
-    }];
+    return value?.ok === true ? [dimensionMark(dimension, value)] : [];
   });
   markCache.set(values, marks);
   return marks;
 }
 
-/** 選んだ 2 つの対象の種類から、残せる記入の種類。頂点 2 つと平らな面 2 枚だけ(平行かは値の計算で確かめる)。 */
-export function assemblyDimensionKindOf(a: MateTargetKind, b: MateTargetKind): AssemblyDimension['kind'] | null {
-  if (a === 'point' && b === 'point') return 'pointDistance';
-  if (a === 'plane' && b === 'plane') return 'planeDistance';
-  return null;
-}
-
-/**
- * 記入を 1 つ足す。違う部品の 2 つだけ(合致の打ちかけと同じ制約。同じ部品の中の 2 つは最初の版では受けない)。
- * 記入を使った文書は保存形式の版 28 を名乗る(`Math.max`。版 27 の手動の直交の接合と同じ形)。
- */
+/** 確認済みの参照を文書に足す。距離は従来の二参照、半径は一参照で保存する。 */
 export function addAssemblyDimension(
   document: AssemblyDocument,
-  kind: AssemblyDimension['kind'],
-  targets: readonly [MateTarget, MateTarget],
+  kind: DimensionKind,
+  targets: readonly MateTarget[],
 ): { readonly document: AssemblyDocument; readonly dimension: AssemblyDimension } | null {
   const [a, b] = targets;
-  if (a.componentId === b.componentId) return null;
+  if (a === undefined || targets.length !== assemblyDimensionTargetCount(kind)) return null;
   const existing = document.assemblyDimensions ?? [];
-  const dimension: AssemblyDimension = {
+  const base = {
     id: nextSerialId(existing.map((item) => item.id), 'dimension-'),
     name: t('measure.dimension3d.defaultName').replace('{count}', String(existing.length + 1)),
-    kind,
     a,
-    b,
-    leader: [0, 0, 0],
+    leader: [0, 0, 0] as const,
   };
+  const dimension: AssemblyDimension | null = kind === 'radius' ? { ...base, kind }
+    : b === undefined || assemblyTargetId(a) === assemblyTargetId(b) ? null : { ...base, kind, b };
+  if (dimension === null) return null;
   return {
-    document: { ...document, schemaVersion: Math.max(document.schemaVersion, ASSEMBLY_DIMENSIONS_SCHEMA),
+    document: { ...document, schemaVersion: Math.max(document.schemaVersion, assemblyDimensionRequiredSchema(kind)),
       assemblyDimensions: [...existing, dimension] },
     dimension,
   };
@@ -147,7 +246,7 @@ export function renameAssemblyDimension(document: AssemblyDocument, id: string, 
     trimmed === '' || trimmed === dimension.name ? dimension : { ...dimension, name: trimmed });
 }
 
-/** 札の置き場所(測った 2 点の中点からのずれ、mm)を変える。有限でない数は受けない。 */
+/** 札の置き場所(既定位置からのずれ、mm)を変える。有限でない数は受けない。 */
 export function moveAssemblyDimensionLeader(
   document: AssemblyDocument,
   id: string,

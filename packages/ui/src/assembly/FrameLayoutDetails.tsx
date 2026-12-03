@@ -15,6 +15,7 @@ import {
   type FrameLayoutView, type FrameUp,
 } from './frameLayoutInput.js';
 import { slottedPlacementHosts, steelPlacementHosts } from './slottedPlacementPriority.js';
+import { FrameInnerSeatFields } from './FrameInnerSeatFields.js';
 import { frameMemberMiterSupported, type FrameMemberChoice } from './frameMembersPlacement.js';
 import { framePointsOrNull, frameStrokeFromLayout, withStrokePoints } from './frameStroke.js';
 import { AccessoryFields } from './AccessoryFields.js';
@@ -77,8 +78,10 @@ function FrameStrokeFields({ state, stroke, update }: { readonly state: FrameLay
   const edit = (patch: Partial<FrameLayoutState>, resetSwap?: boolean): void => {
     update(patch, resetSwap);
     const points = patch.pointsText === undefined ? null : framePointsOrNull(patch.pointsText);
+    const invalidPoints = points === null && patch.pointsText !== undefined && patch.pointsText !== state.pointsText;
     useAppStore.getState().updateFrameStroke({ ...(points === null ? {} : { points }),
-      ...(patch.closed === undefined ? {} : { closed: patch.closed }) });
+      ...(patch.closed === undefined ? {} : { closed: patch.closed }),
+      ...(invalidPoints && stroke?.innerSeatChoices?.length ? { innerSeatChoices: [] } : {}) });
   };
   // やめた後に打ち始める時は、残っている点の列の続きから打つ(状態が無ければ欄の点から)。
   const begin = (): void => {
@@ -217,8 +220,10 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
   useEffect(() => () => { const app = useAppStore.getState(); app.endFrameEdgePick(); app.endFrameStroke(); }, []);
   // 3D の画面で打った点は、点の欄の文字に入れて見せる(同じ点の列を表している文字はそのまま。欄を直すと店の点の列も直す)。
   // 辺から選ぶ形では、読み込んだ辺に 3D の画面で押して足した辺を重ねた一覧で読む(B-10)。
-  const state = local.source === 'edges' ? withPickedEdges(withAddedEdges(local, pick?.added ?? []), pick?.checked ?? [])
+  const layout = local.source === 'edges' ? withPickedEdges(withAddedEdges(local, pick?.added ?? []), pick?.checked ?? [])
     : local.source === 'stroke' && stroke !== null ? withStrokePoints(local, stroke) : local;
+  const state = layout.source === 'stroke' && stroke?.innerSeatChoices !== undefined
+    ? { ...layout, innerSeatChoices: stroke.innerSeatChoices } : layout;
   const assembly = useAppStore((app) => app.assembly);
   const placementView = useAppStore((app) => app.assemblyView);
   const computing = useAppStore((app) => app.isComputing);
@@ -239,15 +244,27 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
     if (patch.source === 'edges' && app.frameEdgePick === null) app.beginFrameEdgePick(null, []);
     if (patch.source !== undefined && patch.source !== 'stroke') app.endFrameStroke();
     if (patch.source === 'stroke') app.beginFrameStroke(frameStrokeFromLayout(state), state.up);
-    if (patch.up !== undefined) app.updateFrameStroke({ up: patch.up });
-    setState({ ...state, ...patch, ...(resetSwap ? { swapThrough: [] } : {}) });
+    const resetSeats = patch.up !== undefined || patch.quarterTurns !== undefined
+      || patch.corners !== undefined || patch.dimensionBasis !== undefined;
+    if (patch.up !== undefined || (resetSeats && stroke?.innerSeatChoices?.length)) {
+      app.updateFrameStroke({ ...(patch.up === undefined ? {} : { up: patch.up }),
+        ...(resetSeats && stroke?.innerSeatChoices?.length ? { innerSeatChoices: [] } : {}) });
+    }
+    setState({ ...layout, ...patch, ...(resetSwap ? { swapThrough: [] } : {}) });
     setMessage(null);
   };
   const place = (): void => {
     if (waiting || view.kind !== 'ready') return;
-    const placed = useAppStore.getState().placeFrameMembers({ ...view.request, accessory: layoutAccessory(member) });
+    const app = useAppStore.getState();
+    const currentStroke = app.frameStroke?.owner === 'layout' ? app.frameStroke : null;
+    const changed = member.kind === 'steel' && readsExisting
+      && (app.assembly !== assembly || app.assemblyView !== placementView || currentStroke !== stroke || app.isComputing);
+    const placed = changed ? { ok: false as const, reason: 'unavailable' as const, lineIndex: null }
+      : app.placeFrameMembers({ ...view.request, accessory: layoutAccessory(member) });
     // 一筆書きは、置いたら点の列を空にして、続けて次の線を打てるようにする(置いた物は元に戻す 1 回で消える)。
-    if (placed.ok && state.source === 'stroke') useAppStore.getState().updateFrameStroke({ points: [], closed: false });
+    if (placed.ok && state.source === 'stroke') {
+      useAppStore.getState().updateFrameStroke({ points: [], closed: false });
+    }
     setMessage(placed.ok ? { role: 'status', text: t('catalog.frameLayout.placed').replace('{count}', String(placed.componentIds.length)) }
       : { role: 'alert', text: frameRejectionText(placed) });
   };
@@ -301,10 +318,19 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
           }} />
         <span className="pcad-field__unit">mm</span>
       </label>)}
+      {member.kind === 'steel' && readsExisting ? <p>{t('catalog.frameLayout.innerSeat.hint')}</p> : null}
+      {view.innerSeats === undefined ? null : <FrameInnerSeatFields options={view.innerSeats}
+        onChoose={(endpoint, faceId) => {
+          const app = useAppStore.getState();
+          if (stroke === null || app.frameStroke !== stroke) return;
+          const otherEnds = (stroke.innerSeatChoices ?? []).filter(choice => choice.endpoint !== endpoint);
+          app.updateFrameStroke({ innerSeatChoices: faceId === '' ? otherEnds : [...otherEnds, { endpoint, faceId }] });
+          setMessage(null);
+        }} />}
       <AccessoryFields options={layoutAccessoryOptions(member)} lengthMm={null} showEnds={false} />
       {view.kind === 'error' ? <p className="pcad-field__message" role="alert">{view.message}</p> : null}
       {view.kind !== 'ready' ? null : <FramePreview view={view}
-        onSwap={(index) => { setState(toggleFrameCornerSwap(state, index)); setMessage(null); }} />}
+        onSwap={(index) => { setState(toggleFrameCornerSwap(layout, index)); setMessage(null); }} />}
       <button type="button" className="pcad-button pcad-button--action" disabled={waiting || view.kind !== 'ready'}
         title={t('catalog.frameLayout.placeGuide')} onClick={place}>{t('catalog.frameLayout.place')}</button>
       {message === null ? null : <p role={message.role}>{message.text}</p>}

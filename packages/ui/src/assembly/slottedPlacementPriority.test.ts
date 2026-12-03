@@ -4,7 +4,7 @@ import {
   addComponent, ALL_STEEL_PRODUCTS, applyPlacementToPoint, createAssemblyDocument, createComponentFor, IDENTITY_PLACEMENT,
   quaternionFromAxisAngle, type AssemblyDocument, type RigidPlacement,
 } from '@pointercad/model';
-import { frameMemberSection, frameMembersDocument, type FrameMembersRequest } from './frameMembersPlacement.js';
+import { frameMemberSection, frameMembersDocument, frameMembersPreview, type FrameMembersRequest } from './frameMembersPlacement.js';
 import { commitStandardPartChoice } from './standardPartPicker.js';
 import { seatOnPlacedSlottedMembers, steelPlacementHosts } from './slottedPlacementPriority.js';
 
@@ -246,5 +246,105 @@ describe('N-28 平鋼以外の鋼材の着座', () => {
     // 座れる区間を持たない(円に接する平面に座る)のは、輪に直線の辺が無い丸鋼と鋼管だけ。
     expect(new Set(hosts.filter(({ seatSpans }) => seatSpans === undefined).map(({ componentId }) => catalogs.get(componentId))))
       .toEqual(new Set(['roundBar', 'steelPipe']));
+  });
+});
+
+const IBEAM = 'steel:SS400:iBeam:I 100×75×5×8';
+
+function innerRequest(start: FrameMembersRequest['lines'][number]['start'],
+  end: FrameMembersRequest['lines'][number]['end'], choiceKey = ROUND): FrameMembersRequest {
+  return { member: { kind: 'steel', choiceKey }, lines: [{ start, end }], up: [0, 0, 1], quarterTurns: 0,
+    startExtension: 0, endExtension: 0, corners: 'butt', swapThrough: [], retainPlacedSlottedMembers: true };
+}
+
+describe('一筆書きの鋼材の内面着座', () => {
+  it.each([
+    { host: HBEAM, start: [50, 100, 60], end: [150, 100, 60], endpoint: 0, seat: [52.75, 100, 60], length: 97.25 },
+    { host: HBEAM, start: [-50, 100, 60], end: [50, 100, 60], endpoint: 1, seat: [47.25, 100, 60], length: 97.25 },
+    { host: IBEAM, start: [37.5, 50, 60], end: [137.5, 50, 60], endpoint: 0, seat: [40, 50, 60], length: 97.5 },
+    { host: CHANNEL, start: [25, 50, 60], end: [125, 50, 60], endpoint: 0, seat: [5, 50, 60], length: 120 },
+    { host: ANGLE, start: [25, 25, 60], end: [25, 125, 60], endpoint: 0, seat: [25, 6, 60], length: 119 },
+  ] as const)('$host の端 $endpoint を指定すると予告・長さ欄・配置が一致する',
+    ({ host, start, end, endpoint, seat, length }) => {
+      const { document, id } = withSteel(host, createAssemblyDocument('Inner seat'));
+      const hosts = steelPlacementHosts(document, new Map([[id, IDENTITY_PLACEMENT]]));
+      const request = innerRequest(start, end);
+      const offered = frameMembersPreview(request, hosts);
+      expect(offered).toMatchObject({ ok: true, members: [{ lengthMm: 100 }] });
+      const field = offered.innerSeats?.[0];
+      expect(field?.endpoint).toBe(endpoint);
+      expect(field?.candidates).toHaveLength(1);
+      const candidate = field?.candidates[0];
+      if (candidate === undefined) throw new Error('Expected the single inner seat');
+      const selected = { ...request, innerSeatChoices: [{ endpoint, faceId: candidate.id }] };
+      const preview = frameMembersPreview(selected, hosts);
+      const placed = frameMembersDocument(document, selected, hosts);
+      expect(firstLength(placed)).toBe(String(length));
+      expect(preview).toMatchObject({ ok: true, members: [{ lengthMm: length }] });
+      if (!preview.ok || !placed.ok) throw new Error('Expected a finished member');
+      const member = placed.document.components[1];
+      const [x, y, z] = member.placement.position;
+      expect(preview.members[0].placement).toEqual({ position: [x.value, y.value, z.value], rotation: member.placement.rotation });
+      const endCenter = applyPlacementToPoint(preview.members[0].placement, [0, 0, endpoint === 0 ? 0 : length]);
+      seat.forEach((value, axis) => { expect(endCenter[axis]).toBeCloseTo(value, 6); });
+      expect(placed.document.components[0]).toBe(document.components[0]);
+    });
+
+  it('相手を90度回しても局所 +X の面を選び、配置の世界座標が一致する', () => {
+    const { document, id } = withSteel(HBEAM, createAssemblyDocument('Rotated web'));
+    const placement: RigidPlacement = { position: [10, 20, 30], rotation: quaternionFromAxisAngle([0, 1, 0], Math.PI / 2) };
+    const hosts = steelPlacementHosts(document, new Map([[id, placement]]));
+    const request = innerRequest([70, 120, -20], [70, 120, -120]);
+    const face = frameMembersPreview(request, hosts).innerSeats?.[0]?.candidates[0];
+    expect(face?.face).toMatchObject({ axis: 0, outward: 1, coordinate: 52.75 });
+    if (face === undefined) throw new Error('Expected +X web');
+    const selected = { ...request, innerSeatChoices: [{ endpoint: 0, faceId: face.id }] };
+    expect(frameMembersPreview(selected, hosts)).toMatchObject({ ok: true, members: [{ lengthMm: 97.25,
+      placement: { position: [70, 120, -22.75] } }] });
+  });
+
+  it('丸み・フランジの遮り、長手端、斜めと共有点は内面候補にせず、断面を回すと隙間に入る場合は候補にする', () => {
+    const { document, id } = withSteel(HBEAM, createAssemblyDocument('Web clearance'));
+    const hosts = steelPlacementHosts(document, new Map([[id, IDENTITY_PLACEMENT]]));
+    // 直線の腹板は y=16 から。φ19 の下端が丸みへ 0.01 mm 入ると遮られる。
+    expect(frameMembersPreview(innerRequest([50, 25.49, 60], [150, 25.49, 60]), hosts).innerSeats).toBeUndefined();
+    expect(frameMembersPreview(innerRequest([50, 25.5, 60], [150, 25.5, 60]), hosts).innerSeats?.[0]?.candidates).toHaveLength(1);
+    expect(frameMembersPreview(innerRequest([50, 100, 120], [150, 100, 120]), hosts).innerSeats).toBeUndefined();
+    expect(frameMembersPreview(innerRequest([50, 100, 130], [150, 100, 130]), hosts).innerSeats).toBeUndefined();
+    expect(frameMembersPreview(innerRequest([50, 100, 60], [150, 101, 60]), hosts).innerSeats).toBeUndefined();
+    const flat = innerRequest([50, 40.5, 60], [150, 40.5, 60], THIN_FLAT);
+    expect(frameMembersPreview(flat, hosts).innerSeats).toBeUndefined();
+    expect(frameMembersPreview({ ...flat, quarterTurns: 1 }, hosts).innerSeats?.[0]?.candidates).toHaveLength(1);
+    const shared = innerRequest([50, 100, 60], [150, 100, 60]);
+    expect(frameMembersPreview({ ...shared, lines: [...shared.lines, { start: [50, 100, 60], end: [50, 220, 60] }] }, hosts)
+      .innerSeats).toBeUndefined();
+  });
+
+  it('相手が複数なら個別に表示し、未指定では既定の長さを保つ。隠れた選択は確定できない', () => {
+    const first = withSteel(HBEAM, createAssemblyDocument('Ambiguous webs'));
+    const second = withSteel(HBEAM, first.document);
+    const placements = new Map([[first.id, IDENTITY_PLACEMENT], [second.id, IDENTITY_PLACEMENT]]);
+    const request = innerRequest([50, 100, 60], [150, 100, 60]);
+    const view = frameMembersPreview(request, steelPlacementHosts(second.document, placements));
+    expect(view).toMatchObject({ ok: true, members: [{ lengthMm: 100 }] });
+    expect(view.innerSeats?.[0]?.candidates.map(candidate => candidate.componentId)).toEqual([first.id, second.id]);
+    const chosen = view.innerSeats?.[0]?.candidates[1];
+    if (chosen === undefined) throw new Error('Expected two independently selectable webs');
+    const hidden = { ...second.document, components: second.document.components.map(component =>
+      component.id === second.id ? { ...component, visible: false } : component) };
+    const selected = { ...request, innerSeatChoices: [{ endpoint: 0, faceId: chosen.id }] };
+    expect(frameMembersDocument(hidden, selected, steelPlacementHosts(hidden, placements)))
+      .toMatchObject({ ok: false, reason: 'seatUnavailable', lineIndex: 0 });
+
+    const original = second.document.components[1];
+    const suppressed = { ...second.document, components: [second.document.components[0], { ...original, suppressed: true }] };
+    expect(steelPlacementHosts(suppressed, placements).map(host => host.componentId)).toEqual([first.id]);
+    if (original.source.kind !== 'standardPart') throw new Error('Expected steel stock');
+    const miter = { ...original, source: { ...original.source, options: { ...original.source.options, startMiter: 'x+' } } };
+    const legacy = { ...original, source: { ...original.source, generatorRevision: '2-steel-1' } };
+    for (const component of [miter, legacy]) {
+      const changed = { ...second.document, components: [second.document.components[0], component] };
+      expect(steelPlacementHosts(changed, placements).map(host => host.componentId)).toEqual([first.id]);
+    }
   });
 });

@@ -33,7 +33,7 @@ import type { CanvasDraw } from './canvasLayer.js';
 import { assemblyAppearanceSpecs, type AssemblyGeometryBundle } from './createAssemblyLayer.js';
 import type { SolidFieldMesh } from '../solidAnalysis/solidFieldView.js';
 import type { SolidModeDrawing } from '../solidAnalysis/solidModeLayer.js';
-import type { MeasurementState } from './createMeasureLayer.js';
+import type { MeasureLayerInput, MeasurementState } from './createMeasureLayer.js';
 import type {
   CutPreview,
   PrintabilityHighlight,
@@ -203,7 +203,7 @@ export interface ViewportScene {
   /** 接合チェック(E-09)の印(留めていない・片側だけの接続)を独立層へ渡す。 */
   setJointCheck(markers: readonly FrameJointMarker[]): void;
   /** 組立の 3D の寸法記入(N-30)の寸法線と値の札を独立層へ渡す。空で消す。同じ並びを渡し直したときは並びを触らない。 */
-  setAssemblyDimensions(marks: readonly MeasurementState[]): void;
+  setAssemblyDimensions(marks: readonly MeasureLayerInput[]): void;
   /** 伸縮(E-13)の予告の印(面と、動く部品・伸び縮みする部材・断る部品の外接箱)を独立層へ渡す。 */
   setMemberStretch(markers: MemberStretchMarkers | null): void;
   /** ボルト締結の窓の当たり(J-02c。同じ穴フィーチャーのほかの穴)の破線の輪を独立層へ渡す。 */

@@ -63,7 +63,17 @@ export interface MeasureAngleSpec {
  * `text` は `formatMeasure` の文字列。**この場は値を計算しない**(測る規則は
  * `solid/measure.ts` の 1 か所だけに置く)。
  */
-export interface MeasurementState {
+/** 描画層が必要とする寸法線・弧と札のデータ。 */
+export interface MeasureLayerInput {
+  readonly result: LocalMeasureResult | (Omit<LocalMeasureResult, 'kind'> & { readonly kind: 'radius' });
+  readonly text: string;
+  readonly angle: MeasureAngleSpec | null;
+  readonly anchor: Vec3 | null;
+  /** 線の中点から札だけを移動する注記で指定する。 */
+  readonly segmentLabel?: Vec3;
+}
+
+export interface MeasurementState extends MeasureLayerInput {
   /** 測った結果(種類・値・単位・線を引く 2 点)。 */
   readonly result: LocalMeasureResult;
   /** 値の札に出す文字(`formatMeasure(result)`)。 */
@@ -200,7 +210,7 @@ const EMPTY_SHAPES: MeasureShapes = {
  * 測定が null なら空(何も描かない)。距離は線 1 本と両端の丸、角度は線 2 本と弧と
  * 頂の丸、線も角度も無いもの(面積・体積)は `anchor` に札だけを出す。
  */
-export function buildMeasureShapes(measurement: MeasurementState | null): MeasureShapes {
+export function buildMeasureShapes(measurement: MeasureLayerInput | null): MeasureShapes {
   if (measurement === null) {
     return EMPTY_SHAPES;
   }
@@ -222,7 +232,7 @@ export function buildMeasureShapes(measurement: MeasurementState | null): Measur
       endPositions,
       endCount: 2,
       // 札は 2 点の中点(線の真ん中)へ。
-      labelPosition: [
+      labelPosition: measurement.segmentLabel ?? [
         (segment[0][0] + segment[1][0]) / 2,
         (segment[0][1] + segment[1][1]) / 2,
         (segment[0][2] + segment[1][2]) / 2,
@@ -401,7 +411,7 @@ export interface MeasureLayer {
   /** シーンへ足す入れ物。 */
   readonly group: THREE.Group;
   /** 出す測定を差し替える。`null` で消す。同じものを渡し直したときは何も触らない。 */
-  update(measurement: MeasurementState | null): void;
+  update(measurement: MeasureLayerInput | null): void;
   /** 表示テーマの色を反映する(FR-908)。色を焼き込んだ絵(札・丸)は作り直す。 */
   setThemeColors(colors: ThemeColors): void;
   /**
@@ -476,7 +486,7 @@ export function createMeasureLayer(): MeasureLayer {
   group.add(label);
 
   let colors: ThemeColors = DEFAULT_THEME_COLORS;
-  let last: MeasurementState | null = null;
+  let last: MeasureLayerInput | null = null;
   let tag: ValueTag | null = null;
   // 丸の絵は色を持たない(材質の色が掛かる)ので、作るのは 1 回だけ。
   const dotTexture: THREE.CanvasTexture | null = createDotTexture();
@@ -532,7 +542,7 @@ export function createMeasureLayer(): MeasureLayer {
   }
 
   /** いまの測定を、同じ入れ物の中身として書き写す(部品は作り直さない)。 */
-  function apply(measurement: MeasurementState | null): void {
+  function apply(measurement: MeasureLayerInput | null): void {
     const shapes = buildMeasureShapes(measurement);
 
     linePositions.set(shapes.linePositions);

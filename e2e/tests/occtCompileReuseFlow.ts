@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, writeFile, lstat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type BrowserContext, type ConsoleMessage, type ElectronApplication, type Page, type PlaywrightWorkerArgs, type TestInfo, type Worker } from '@playwright/test';
+import { expect, type BrowserContext, type ConsoleMessage, type ElectronApplication, type Page, type PlaywrightWorkerArgs, type Request, type TestInfo, type Worker } from '@playwright/test';
 import { observeStartupReuse } from '../../packages/test-utils/src/releasePerformance.js';
 import { expressionValueFromNumber as value } from '../../packages/expression/src/index.js';
 import { absoluteCoordinate, createEmptyPartDocument, createPrimitiveFeature, type BooleanFeature, type PrimitiveFeature } from '../../packages/model/src/index.js';
 import { writePcadFile } from '../../packages/io/src/index.js';
-import { OFFLINE_MAX_TOTAL_BYTES, offlineAssetUrl, readOfflineAssetManifest } from '../../scripts/vite/offlineProtocol.mjs';
+import { OFFLINE_MANUAL_NAVIGATION, OFFLINE_MAX_TOTAL_BYTES, offlineAssetUrl, readOfflineAssetManifest } from '../../scripts/vite/offlineProtocol.mjs';
 import { collectOfflineAssetFiles } from '../../scripts/vite/offlineAssets.mjs';
 import { captureWebBuildSources } from '../../scripts/vite/webBuildSources.mjs';
 import { chooseToolMenuItem } from './assemblyTestSupport.js';
@@ -36,6 +36,38 @@ interface Observation {
   initialWebNavigation?: { readonly status: number; readonly fromServiceWorker: boolean };
   startupTiming?: Awaited<ReturnType<typeof readStartupEnvironment>>['timing'];
 }
+interface GeometryJob {
+  readonly generation: number;
+  readonly jobId: string;
+  readonly sentAt: number;
+  readonly operation: 'box-recompute' | 'material-diff';
+  readonly featureId?: string;
+  readonly recomputeGeneration?: number;
+  reply?: { readonly jobId: string; readonly receivedAt: number; readonly succeeded: boolean;
+    readonly triangleCount?: number };
+}
+interface OfflinePageEvidence {
+  readonly controllerStable: boolean;
+  readonly controllerUrl: string | null;
+  readonly mesh: {
+    readonly epochAnchorMs: number;
+    readonly monotonicAnchorMs: number;
+    readonly renderedThroughMonotonicMs: number;
+    readonly publications: readonly { readonly generation: number; readonly atMonotonicMs: number }[];
+  } | null;
+  readonly cacheName: string | null;
+  readonly incomplete: boolean;
+  readonly jobs: readonly GeometryJob[];
+}
+interface OfflineCapture {
+  readonly requests: Map<NetworkAsset, Request>;
+  readonly failedRequests: { readonly url: string; readonly error: string | null }[];
+  readonly decodedCompiles: unknown[];
+  readonly slotEvents: unknown[];
+  readonly moduleReceipts: unknown[];
+}
+const offlineCaptures = new WeakMap<Observation, OfflineCapture>();
+
 export interface OcctPair {
   readonly index: number; readonly offline: boolean; readonly profile: string;
   readonly cold: { readonly startupMs: number; readonly sha256: string };
@@ -156,8 +188,23 @@ function phase(value: unknown, stream: Phase['stream']): Phase {
     ...(typeof value.sha256 === 'string' ? { sha256: value.sha256 } : {}),
     ...(typeof value.byteLength === 'number' ? { byteLength: value.byteLength } : {}) };
 }
-function observe(page: Page): Observation {
+function isOfflineOcctInput(url: string): boolean {
+  const path = new URL(url).pathname;
+  return path.endsWith('/occt/manifest.json') || path.includes('/occt/stream/')
+    || (path.includes('opencascade.full') && /\.(wasm|bin)$/u.test(path));
+}
+
+function observe(page: Page, captureOffline = false): Observation {
   const result: Observation = { phases: [], workers: [], network: [], errors: [], pending: [] };
+  const offline: OfflineCapture | undefined = captureOffline
+    ? { requests: new Map(), failedRequests: [], decodedCompiles: [], slotEvents: [], moduleReceipts: [] } : undefined;
+  if (offline !== undefined) {
+    offlineCaptures.set(result, offline);
+    page.on('requestfailed', request => {
+      const url = request.url();
+      if (isOfflineOcctInput(url)) offline.failedRequests.push({ url, error: request.failure()?.errorText ?? null });
+    });
+  }
   page.on('pageerror', error => { result.errors.push(error.message); });
   const workers = new Set<Worker>();
   const observeWorker = (worker: Worker): void => {
@@ -176,6 +223,20 @@ function observe(page: Page): Observation {
   for (const worker of page.workers()) observeWorker(worker);
   const recordConsole = (message: ConsoleMessage): void => {
     const text = message.text();
+    if (offline !== undefined) {
+      const sourcePrefix = '[pcad:occt-decoded-compile] ';
+      const modulePrefix = '[pcad:occt-module-received] ';
+      const slotPrefix = '[pcad:occt-offline-slot] ';
+      const prefix = text.startsWith(sourcePrefix) ? sourcePrefix
+        : text.startsWith(modulePrefix) ? modulePrefix : text.startsWith(slotPrefix) ? slotPrefix : undefined;
+      if (prefix !== undefined) {
+        const records = prefix === sourcePrefix ? offline.decodedCompiles
+          : prefix === modulePrefix ? offline.moduleReceipts : offline.slotEvents;
+        try { const decoded: unknown = JSON.parse(text.slice(prefix.length)); records.push(decoded); }
+        catch { records.push(null); }
+        return;
+      }
+    }
     const prefix = text.startsWith('[pcad:occt-broker] ') ? '[pcad:occt-broker] '
       : text.startsWith('[pcad:kernel-startup] ') ? '[pcad:kernel-startup] ' : undefined;
     if (prefix === undefined) return;
@@ -207,10 +268,157 @@ function observe(page: Page): Observation {
   page.on('response', response => {
     if (!/occt\/|opencascade|\.wasm(?:$|\?)/u.test(response.url())) return;
     result.pending.push(response.allHeaders().then(headers => {
-      result.network.push({ url: response.url(), status: response.status(), headers, serviceWorker: response.fromServiceWorker() });
+      const asset = { url: response.url(), status: response.status(), headers, serviceWorker: response.fromServiceWorker() };
+      result.network.push(asset);
+      if (offline !== undefined && isOfflineOcctInput(asset.url)) offline.requests.set(asset, response.request());
     }).catch(error => { result.errors.push(String(error)); }));
   });
   return result;
+}
+
+/** The offline test observes real Comlink messages without changing their arguments or transfer lists. */
+function installOfflineWorkerObservation(format: typeof OFFLINE_MANUAL_NAVIGATION): void {
+  if (window.top !== window) return;
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    isRecord(value) ? value : undefined;
+  const channelOwner = navigator.serviceWorker;
+  const controller = channelOwner?.controller;
+  let controllerChanged = false;
+  channelOwner?.addEventListener('controllerchange', () => { controllerChanged = true; });
+  const jobs: GeometryJob[] = [];
+  const workers = new WeakMap<InstanceType<typeof globalThis.Worker>, { generation: number; jobs: Map<string, GeometryJob> }>();
+  let incomplete = false;
+  const send = globalThis.Worker.prototype.postMessage;
+  globalThis.Worker.prototype.postMessage = function (
+    this: InstanceType<typeof globalThis.Worker>, ...args: [message: unknown, transfer?: Transferable[] | StructuredSerializeOptions]
+  ): void {
+    Reflect.apply(send, this, args);
+    const message = record(args[0]);
+    if (message?.kind === 'occt-module-bootstrap' && typeof message.generation === 'number') {
+      const owned = { generation: message.generation, jobs: new Map<string, GeometryJob>() };
+      if (workers.has(this)) incomplete = true;
+      workers.set(this, owned);
+      this.addEventListener('message', (event: MessageEvent<unknown>) => {
+        const response = record(event.data);
+        if (typeof response?.id !== 'string') return;
+        const job = owned.jobs.get(response.id);
+        if (job === undefined) return;
+        if (job.reply !== undefined) { incomplete = true; return; }
+        const value = record(response.value);
+        const mesh = job.operation === 'box-recompute' && Array.isArray(value?.bodies)
+          ? record(value.bodies.find((body: unknown) => record(body)?.id === job.featureId)) : undefined;
+        const triangleCount = mesh?.triangleCount;
+        const hasMesh = typeof triangleCount === 'number' && Number.isSafeInteger(triangleCount) && triangleCount > 0;
+        const succeeded = response.type === 'RAW' && value !== undefined && (job.operation === 'material-diff'
+          ? value.kind === 'compared'
+          : value.cancelled === false && Array.isArray(value.failures) && value.failures.length === 0 && hasMesh);
+        job.reply = { jobId: response.id, receivedAt: Date.now(), succeeded, ...(hasMesh ? { triangleCount } : {}) };
+      });
+      return;
+    }
+    const owned = workers.get(this);
+    if (owned === undefined || message?.type !== 'APPLY' || typeof message.id !== 'string'
+        || !Array.isArray(message.path) || message.path.length !== 1 || !Array.isArray(message.argumentList)) return;
+    const method: unknown = message.path[0];
+    const first = record(message.argumentList[0]);
+    const request = first?.type === 'RAW' ? record(first.value) : undefined;
+    if (request === undefined) return;
+    let operation: GeometryJob['operation'];
+    let featureId: string | undefined;
+    let recomputeGeneration: number | undefined;
+    if (method === 'compareMaterials' && Array.isArray(request.beforeKeys) && request.beforeKeys.length > 0
+        && Array.isArray(request.afterKeys) && request.afterKeys.length > 0) {
+      operation = 'material-diff';
+    } else if (method === 'recomputeSolids' && Array.isArray(request.steps) && request.steps.length === 1
+        && request.partId !== 'comparison:before' && request.partId !== 'comparison:after') {
+      const step = record(request.steps[0]);
+      const primitive = record(step?.step);
+      if (typeof step?.id !== 'string' || step.visible !== true || primitive?.kind !== 'primitive'
+          || record(primitive.shape)?.kind !== 'box' || typeof request.generation !== 'number') return;
+      operation = 'box-recompute';
+      featureId = step.id;
+      recomputeGeneration = request.generation;
+    } else return;
+    if (jobs.length >= 32 || owned.jobs.has(message.id)) { incomplete = true; return; }
+    const job = { generation: owned.generation, jobId: message.id, sentAt: Date.now(), operation, featureId, recomputeGeneration };
+    jobs.push(job);
+    owned.jobs.set(message.id, job);
+  };
+
+  const collect = async (): Promise<OfflinePageEvidence> => {
+    const stable = () => controller != null && !controllerChanged && channelOwner?.controller === controller;
+    let cacheName: string | null = null;
+    if (controller != null && stable()) {
+      cacheName = await new Promise<string | null>(resolve => {
+        const channel = new MessageChannel();
+        const finish = (name: string | null) => {
+          clearTimeout(timer); channel.port1.close(); channel.port2.close(); resolve(name);
+        };
+        const timer = setTimeout(() => finish(null), 5_000);
+        channel.port1.onmessage = (event: MessageEvent<unknown>) => {
+          const reply = record(event.data);
+          finish(reply?.format === format && typeof reply.cacheName === 'string' ? reply.cacheName : null);
+        };
+        try { controller.postMessage({ format }, [channel.port2]); }
+        catch { finish(null); }
+      });
+    }
+    const meshReader: unknown = Reflect.get(window, 'pcadViewportMeshObservation');
+    const journal = typeof meshReader === 'function' ? record(Reflect.apply(meshReader, window, [])) : undefined;
+    const renderReader: unknown = Reflect.get(window, 'pcadViewportRenderStats');
+    const render = typeof renderReader === 'function' ? record(Reflect.apply(renderReader, window, [])) : undefined;
+    const renderedThrough = render?.lastCompletedAtMs;
+    const mesh = render?.cleanupStatus === 'active' && typeof renderedThrough === 'number' && Number.isFinite(renderedThrough)
+      && journal?.schemaVersion === 1 && journal.active === true && journal.droppedRecords === 0
+      && journal.clockDiscontinuity === false && typeof journal.epochAnchorMs === 'number'
+      && Number.isFinite(journal.epochAnchorMs) && typeof journal.monotonicAnchorMs === 'number'
+      && Number.isFinite(journal.monotonicAnchorMs) && Array.isArray(journal.events)
+      ? {
+        epochAnchorMs: journal.epochAnchorMs, monotonicAnchorMs: journal.monotonicAnchorMs,
+        renderedThroughMonotonicMs: renderedThrough,
+        publications: journal.events.flatMap((entry: unknown) => {
+          const item = record(entry);
+          return item?.kind === 'publish-complete' && item.reason === 'completed' && item.preview === false
+            && typeof item.publicationId === 'string' && item.publicationId.startsWith('solid-publication-')
+            && typeof item.documentId === 'string' && typeof item.generation === 'number'
+            && Number.isSafeInteger(item.generation) && typeof item.atMonotonicMs === 'number'
+            && Number.isFinite(item.atMonotonicMs)
+            ? [{ generation: item.generation, atMonotonicMs: item.atMonotonicMs }] : [];
+        }),
+      } : null;
+    return { controllerStable: stable(), controllerUrl: controller?.scriptURL ?? null, cacheName, incomplete, jobs, mesh };
+  };
+  Object.defineProperty(globalThis, Symbol.for('pcad.w21.offline-observation'), { value: collect });
+}
+
+async function readOfflineRoute(page: Page, observation: Observation, boxBaselineGeneration: number) {
+  const capture = offlineCaptures.get(observation);
+  if (capture === undefined) return undefined;
+  const published = { format: 'pointercad-w21-offline-route/2', boxBaselineGeneration, decodedCompiles: capture.decodedCompiles,
+    moduleReceipts: capture.moduleReceipts, failedRequests: capture.failedRequests };
+  try {
+    const requests = await Promise.all([...capture.requests].map(async ([asset, request]) => {
+      const requestHeaders = await request.allHeaders();
+      const headers: Record<string, string> = {};
+      for (const name of ['x-pointercad-occt-decoded', 'x-pointercad-occt-identity', 'x-pointercad-occt-slot']) {
+        const value = requestHeaders[name];
+        if (value !== undefined) headers[name] = value;
+      }
+      return { responseIndex: observation.network.indexOf(asset), url: request.url(), method: request.method(),
+        mainFrame: request.frame() === page.mainFrame(), redirected: request.redirectedFrom() !== null, headers };
+    }));
+    const pageEvidence = await page.evaluate(async () => {
+      const collect: unknown = Reflect.get(globalThis, Symbol.for('pcad.w21.offline-observation'));
+      if (typeof collect !== 'function') throw new Error('Offline Worker observation missing');
+      const observed: unknown = await Reflect.apply(collect, globalThis, []);
+      return observed;
+    });
+    return { ...published, requests, page: pageEvidence };
+  } catch (error) {
+    return { ...published, error: String(error) };
+  }
 }
 
 async function compareInSecondWorker(page: Page, info: TestInfo, mode: Mode, app?: ElectronApplication): Promise<void> {
@@ -307,10 +515,13 @@ async function profileInventory(profile: string) {
   await visit(profile); return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-async function cacheInventory(page: Page) {
-  return page.evaluate(async () => {
+async function cacheInventory(page: Page, skipDecodedSlot = false) {
+  return page.evaluate(async (skipSlot) => {
     const entries: { cache: string; url: string; bytes: number; sha256: string }[] = [];
     for (const name of await caches.keys()) {
+      // The offline lookup itself records its revision and full verified body. An audit
+      // after the edit must not read the slot a second time or race its asynchronous write.
+      if (skipSlot && name === 'pointercad-web-occt-decoded-v1') continue;
       const cache = await caches.open(name);
       for (const request of await cache.keys()) {
         const response = await cache.match(request);
@@ -322,7 +533,7 @@ async function cacheInventory(page: Page) {
       }
     }
     return { controller: navigator.serviceWorker?.controller?.scriptURL ?? null, entries };
-  });
+  }, skipDecodedSlot);
 }
 
 function completedStartup(observation: Observation, started: number) {
@@ -507,7 +718,7 @@ async function measure(page: Page, context: BrowserContext, info: TestInfo, mode
   expect(sampler.failures).toEqual([]);
   await Promise.all(observation.pending);
   expect(observation.errors).toEqual([]);
-  const caches = app === undefined ? await cacheInventory(page) : { controller: null, entries: [] };
+  const caches = app === undefined ? await cacheInventory(page, offline) : { controller: null, entries: [] };
   if (offline && app === undefined) {
     expect(caches.controller).not.toBeNull();
     expect(caches.entries.some(entry => entry.sha256 === measured.sha256)).toBe(true);
@@ -518,6 +729,7 @@ async function measure(page: Page, context: BrowserContext, info: TestInfo, mode
       uiPreparationMs: preparation.uiReadyAtEpochMs - preparation.launchStartedAtEpochMs,
       baselineMs: baselineReadyAtEpochMs - started, operationThroughMeasurementStopMs: measuredThroughAtEpochMs - operationStartedAtEpochMs },
     measured, observation, resources, twoWorkerResources, frames: sampler.frames, caches,
+    ...(offlineCaptures.has(observation) ? { offlineRoute: await readOfflineRoute(page, observation, token.requestedGeneration) } : {}),
     cacheSource: app === undefined ? 'CacheStorage and closed profile' : 'closed actual Electron profile',
     pageUrl: page.url(), offline, contextPages: context.pages().map(page => page.url()) }, null, 2), contentType: 'application/json' });
   return measured;
@@ -729,7 +941,8 @@ async function browserOcctPairOn(baseURL: string, playwright: Playwright, browse
     try {
       context = await launch(offline);
       context.setDefaultTimeout(info.project.use.actionTimeout ?? 15_000);
-      const page = context.pages()[0] ?? await context.newPage(); observation = observe(page);
+      if (offline) await context.addInitScript(installOfflineWorkerObservation, OFFLINE_MANUAL_NAVIGATION);
+      const page = context.pages()[0] ?? await context.newPage(); observation = observe(page, offline);
       stopCodeCacheDiagnostic = await beginCodeCacheDiagnostic(context, page, info, mode);
       const navigation = await page.goto(baseURL);
       if (navigation !== null) {
@@ -749,7 +962,19 @@ async function browserOcctPairOn(baseURL: string, playwright: Playwright, browse
         await info.attach(`${mode}-raw-processes`, { body: JSON.stringify({ launchStartedAtEpochMs, samplingStarted: sampler !== undefined, frames: sampler?.frames ?? [], failures: sampler?.failures ?? [] }), contentType: 'application/json' });
       } finally {
         try { await stopCodeCacheDiagnostic?.(); }
-        finally { await context?.close(); }
+        finally {
+          const closeRequestedAtEpochMs = Date.now();
+          await context?.close();
+          const closedAtEpochMs = Date.now();
+          const capture = observation === undefined ? undefined : offlineCaptures.get(observation);
+          if (capture !== undefined) {
+            await info.attach(`${mode}-offline-slot-lifecycle`, { body: JSON.stringify({
+              format: 'pointercad-w21-offline-slot-lifecycle/1', closeRequestedAtEpochMs, closedAtEpochMs,
+              events: capture.slotEvents,
+              decodedCompiles: capture.decodedCompiles, failedRequests: capture.failedRequests,
+            }), contentType: 'application/json' });
+          }
+        }
       }
       await info.attach(`${mode}-closed-profile`, { body: JSON.stringify(await profileInventory(profile)), contentType: 'application/json' });
     }

@@ -108,6 +108,7 @@ export {
   createKernelBridge,
   createKernelHealth,
   noteWebOcctGeometryApplied,
+  webOcctSolidVisit,
   KERNEL_BROKEN_MESSAGE,
   resolveSubShapeReference,
   resolveReplacementSubShapeReference,

@@ -36,12 +36,12 @@ function verified42(responses: Response[]) {
 }
 
 function worker(receiver: OcctModulePort): Worker {
-  return {
+  return Object.assign(new EventTarget(), {
     postMessage(message: unknown, ports: Transferable[]) {
       const transferred = ports.filter((port): port is MessagePort => port instanceof MessagePort);
       receiver.handleBootstrap(new MessageEvent('message', { data: message, ports: transferred }));
     },
-  } as Worker;
+  }) as Worker;
 }
 
 async function answer(module: WebAssembly.Module | undefined): Promise<number> {
@@ -574,6 +574,144 @@ describe('the parent acquisition begun with the first OCCT request', () => {
       expect(events.map(event => event.phase))
         .toEqual(['lease-open', 'fetch-verify-start', 'verified', 'compile-start', 'compile-end', 'module-delivered']);
     } finally { close(); receiver.close(); }
+  });
+
+  it.each([false, true])('keeps the pending selection load after begin and stale cancellation (another Worker: %s)',
+    async anotherWorker => {
+      const responses: Response[] = [], events: OcctBrokerObservation[] = [];
+      let finishSelection!: () => void;
+      const pending = new Promise<Awaited<ReturnType<typeof verified42>>>((resolve) => {
+        finishSelection = () => { resolve(verified42(responses)); };
+      });
+      const load = vi.fn<(signal: AbortSignal) => ReturnType<typeof verified42>>()
+        .mockReturnValueOnce(pending).mockImplementation(() => verified42(responses));
+      const compile = vi.fn(compileVerifiedOcctResponse);
+      const broker = new OcctModuleBroker(load, compile, 0, event => { events.push(event); });
+      const selected = new OcctModulePort(), selectedWorker = worker(selected);
+      const receiver = anotherWorker ? new OcctModulePort() : selected;
+      const target = anotherWorker ? worker(receiver) : selectedWorker;
+      const closeSelected = broker.attach(selectedWorker);
+      const closeTarget = anotherWorker ? broker.attach(target) : closeSelected;
+      try {
+        const cancelSelection = broker.prepareForSelection(selectedWorker);
+        if (cancelSelection === undefined) throw new Error('selection did not start an acquisition');
+        expect(load).toHaveBeenCalledTimes(1);
+        const selectionSignal = load.mock.calls[0]?.[0];
+        expect(compile).not.toHaveBeenCalled();
+        expect(events.filter(event => event.phase === 'module-delivered')).toHaveLength(0);
+
+        broker.begin(target);
+        cancelSelection();
+        selectedWorker.dispatchEvent(new Event('messageerror'));
+        if (anotherWorker) closeSelected();
+        expect(selectionSignal?.aborted).toBe(false);
+        expect(load).toHaveBeenCalledTimes(1);
+
+        const result = receiver.getModule();
+        expect(receiver.getModule()).toBe(result);
+        finishSelection();
+        expect(await answer(await result)).toBe(42);
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(compile).toHaveBeenCalledTimes(1);
+        expect(events.filter(event => event.phase === 'module-delivered').map(event => event.generation))
+          .toEqual([anotherWorker ? 2 : 1]);
+      } finally {
+        closeTarget();
+        closeSelected();
+        receiver.close();
+        selected.close();
+      }
+    });
+
+  it.each(['cancelled', 'failed'] as const)('starts a fresh real acquisition after a %s selection', async outcome => {
+    const responses: Response[] = [], events: OcctBrokerObservation[] = [];
+    let rejectSelection!: (reason: Error) => void;
+    const pending = new Promise<never>((_resolve, reject) => { rejectSelection = reject; });
+    const load = vi.fn<(signal: AbortSignal) => ReturnType<typeof verified42>>()
+      .mockReturnValueOnce(pending).mockImplementation(() => verified42(responses));
+    const compile = vi.fn(compileVerifiedOcctResponse);
+    const broker = new OcctModuleBroker(load, compile, 0, event => { events.push(event); });
+    const receiver = new OcctModulePort(), target = worker(receiver);
+    const close = broker.attach(target);
+    try {
+      const cancelSelection = broker.prepareForSelection(target);
+      if (cancelSelection === undefined) throw new Error('selection did not start an acquisition');
+      expect(load).toHaveBeenCalledTimes(1);
+      const selectionSignal = load.mock.calls[0]?.[0];
+      const selectionError = new Error('selection load failed');
+      if (outcome === 'cancelled') {
+        cancelSelection();
+        expect(selectionSignal?.aborted).toBe(true);
+      } else {
+        rejectSelection(selectionError);
+        await drainReactions();
+      }
+      expect(compile).not.toHaveBeenCalled();
+
+      broker.begin(target);
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(load.mock.calls[1]?.[0]).not.toBe(selectionSignal);
+      if (outcome === 'cancelled') rejectSelection(selectionError);
+      expect(await answer(await receiver.getModule())).toBe(42);
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(compile).toHaveBeenCalledTimes(1);
+      expect(events.filter(event => event.phase === 'module-delivered').map(event => event.generation)).toEqual([1]);
+    } finally { close(); receiver.close(); }
+  });
+
+  it('joins an already submitted compile after cancelling selection and verifying a fresh real request', async () => {
+    const responses: Response[] = [], events: OcctBrokerObservation[] = [];
+    let markSubmitted!: () => void;
+    let markCurrentVerified!: () => void;
+    let releaseCompile!: () => void;
+    const submitted = new Promise<void>(resolve => { markSubmitted = resolve; });
+    const currentVerified = new Promise<void>(resolve => { markCurrentVerified = resolve; });
+    const holdCompile = new Promise<void>(resolve => { releaseCompile = resolve; });
+    const load = vi.fn<(signal: AbortSignal) => ReturnType<typeof verified42>>()
+      .mockImplementation(() => verified42(responses));
+    const compile = vi.fn(compileVerifiedOcctResponse).mockImplementationOnce(verified => {
+      const native = compileVerifiedOcctResponse(verified);
+      markSubmitted();
+      return Promise.all([native, holdCompile]).then(([module]) => module);
+    });
+    const takeWrite = vi.spyOn(webOcctCache, 'takeWebOcctCacheWrite').mockReturnValue(undefined);
+    const broker = new OcctModuleBroker(load, compile, 0, event => {
+      events.push(event);
+      if (event.phase === 'verified' && responses.length === 2) markCurrentVerified();
+    });
+    const selected = new OcctModulePort(), selectedWorker = worker(selected);
+    const receiver = new OcctModulePort(), target = worker(receiver);
+    const closeSelected = broker.attach(selectedWorker), closeTarget = broker.attach(target);
+    try {
+      const cancelSelection = broker.prepareForSelection(selectedWorker);
+      if (cancelSelection === undefined) throw new Error('selection did not start an acquisition');
+      await submitted;
+      cancelSelection();
+      expect(load.mock.calls[0]?.[0].aborted).toBe(true);
+
+      broker.begin(target);
+      const result = receiver.getModule();
+      await currentVerified;
+      const currentSignal = load.mock.calls[1]?.[0];
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(currentSignal?.aborted).toBe(false);
+      expect(compile).toHaveBeenCalledTimes(1);
+      expect(events.filter(event => event.phase === 'compile-end')).toHaveLength(0);
+      expect(responses[1]?.bodyUsed).toBe(true);
+
+      releaseCompile();
+      expect(await answer(await result)).toBe(42);
+      expect(compile).toHaveBeenCalledTimes(1);
+      expect(events.filter(event => event.phase.startsWith('compile-')).map(event => event.phase))
+        .toEqual(['compile-start', 'compile-end']);
+      expect(events.filter(event => event.phase === 'module-delivered').map(event => event.generation)).toEqual([2]);
+      expect(takeWrite).toHaveBeenCalledTimes(1);
+      expect(takeWrite.mock.calls[0]?.[0].response).toBe(responses[1]);
+      expect(takeWrite.mock.calls[0]?.[1]).toBe(currentSignal);
+    } finally {
+      releaseCompile();
+      closeSelected(); closeTarget(); selected.close(); receiver.close();
+    }
   });
 
   it('starts nothing for an unknown Worker, a closed lease or an existing shared acquisition', async () => {

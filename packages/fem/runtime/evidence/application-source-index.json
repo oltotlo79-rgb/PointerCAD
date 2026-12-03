@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-03T22:49:05.018949+09:00",
+  "actualTime": "2026-12-04T04:02:01.572162+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -7963,18 +7963,18 @@
       "source": "packages/kernel/src/client/createKernelWorker.ts"
     },
     "packages/kernel/src/client/occtModuleBroker.test.ts": {
-      "sha256": "80bfe37737dbc9c5d2157aeb9c56a2ad03ed71dce2e09166c523c3d6ec7470d7",
-      "bytes": 34177,
+      "sha256": "8d6112729f50390cd48107a5376cf5f2bbd8dad0dab918eb59a0e441b15e2110",
+      "bytes": 41416,
       "source": "packages/kernel/src/client/occtModuleBroker.test.ts"
     },
     "packages/kernel/src/client/occtModuleBroker.ts": {
-      "sha256": "413631e1f0d845739df3acb631d982eb93dd7216f1a68220dedeed8cccc76085",
-      "bytes": 11790,
+      "sha256": "fa20c690c40ea74ef76317dfea36ce87b3060b105ac4915f5c8c01ef562d2588",
+      "bytes": 16451,
       "source": "packages/kernel/src/client/occtModuleBroker.ts"
     },
     "packages/kernel/src/index.ts": {
-      "sha256": "8fa112ceff887d777120c7505f38ccf1ff29cb3d8fafc81c3c3ffd5ee4621f3f",
-      "bytes": 21114,
+      "sha256": "f504e7e1ac4e803aaf27e52ee3f4061c9db9507102119fa4c4b6351d2f5d81ea",
+      "bytes": 21164,
       "source": "packages/kernel/src/index.ts"
     },
     "packages/kernel/src/math/magnitude.test.ts": {
@@ -8538,13 +8538,13 @@
       "source": "packages/kernel/src/occt/legacyOcctFixtures.ts"
     },
     "packages/kernel/src/occt/loadOcct.browser.test.ts": {
-      "sha256": "9edfb3c7d99bebb47aaa617b233c4b7328ec61f8c72e588209f603088ccd4135",
-      "bytes": 45971,
+      "sha256": "579a53b3f9a40c5358731801818f919d82f632b9fd74b73c9bee605220304423",
+      "bytes": 49692,
       "source": "packages/kernel/src/occt/loadOcct.browser.test.ts"
     },
     "packages/kernel/src/occt/loadOcct.browser.ts": {
-      "sha256": "98985cd269a46e6d74541810791935e33ddbf4c5b36116d28acbc86dc3aa9312",
-      "bytes": 22073,
+      "sha256": "850996c260b0c626fcbf25de5895e55ba31041ae4b4f6fa8893b977402c715d8",
+      "bytes": 23543,
       "source": "packages/kernel/src/occt/loadOcct.browser.ts"
     },
     "packages/kernel/src/occt/loadOcct.node.test.ts": {
@@ -9558,8 +9558,8 @@
       "source": "packages/kernel/src/occt/volumeProperties.ts"
     },
     "packages/kernel/src/occt/webOcctCache.ts": {
-      "sha256": "5bc3fcb439f362a8f07781b12927333265b972b4596db5fb3f28caa4f958477c",
-      "bytes": 17491,
+      "sha256": "6c58a86d7c345e585e991e5736c1faa885fa74d27e0c34c9a5dd83c90bc1ce68",
+      "bytes": 18903,
       "source": "packages/kernel/src/occt/webOcctCache.ts"
     },
     "packages/kernel/src/occt/writeCafMesh.test.ts": {
@@ -14158,8 +14158,8 @@
       "source": "packages/model/src/history/undoStack.ts"
     },
     "packages/model/src/index.ts": {
-      "sha256": "3fc4d1983526ea662aaaae004d54357c06d8109fa0cb21936913f02bbb82d110",
-      "bytes": 81167,
+      "sha256": "b1be60ec9d304997964d2923588390cd2eea218ac8ca08bb5dfd58046ba0086b",
+      "bytes": 81188,
       "source": "packages/model/src/index.ts"
     },
     "packages/model/src/kernelBridge.drawing.test.ts": {
@@ -14178,8 +14178,8 @@
       "source": "packages/model/src/kernelBridge.test.ts"
     },
     "packages/model/src/kernelBridge.ts": {
-      "sha256": "7ddfdc005eef9d603bdc6352f3da3655acfd9c016e97bc6a1afdf6801b5e5d3a",
-      "bytes": 135027,
+      "sha256": "b15be355155f1ca2036e40b096a02285de543220736933940c8b0f087c8a01e6",
+      "bytes": 135298,
       "source": "packages/model/src/kernelBridge.ts"
     },
     "packages/model/src/kernelBridge/analysisContracts.ts": {
@@ -16683,8 +16683,8 @@
       "source": "packages/ui/src/analysisReport/reportLayout.ts"
     },
     "packages/ui/src/app/PointerCadApp.tsx": {
-      "sha256": "2e84c61f86a383196740237257afeeef5d2115cdef33520a27a35f5bfeb35cfc",
-      "bytes": 20099,
+      "sha256": "48c0680662e234b20eec2d4cfe0c24b6c90e7f85da78993bf4cc6b7dd7fc6796",
+      "bytes": 20261,
       "source": "packages/ui/src/app/PointerCadApp.tsx"
     },
     "packages/ui/src/app/appVersion.test.ts": {
@@ -21688,8 +21688,8 @@
       "source": "packages/ui/src/scripting/scriptActions.test.ts"
     },
     "packages/ui/src/scripting/scriptActions.ts": {
-      "sha256": "62c646988e49ab2e02d30fd41c7aa4a04641f0896e8d7a39992fc5a0620a45cb",
-      "bytes": 9185,
+      "sha256": "8e1d644e75b2d0ea1cf10bfb67bf59ab8d42ff23fdbb245faa47756309dc41c7",
+      "bytes": 9354,
       "source": "packages/ui/src/scripting/scriptActions.ts"
     },
     "packages/ui/src/scripting/scriptDraft.ts": {
@@ -22258,8 +22258,8 @@
       "source": "packages/ui/src/sheetMetal/sheetCreationActions.test.ts"
     },
     "packages/ui/src/sheetMetal/sheetCreationActions.ts": {
-      "sha256": "943dce4fb4d778eb9bbece4d250bd63a03ad9b50ac0646cbea8e31eabe440345",
-      "bytes": 4049,
+      "sha256": "98b0f5bc906caa5a8e7bc52c5e70e27458dbb5580d6f33423218694e804fed80",
+      "bytes": 4215,
       "source": "packages/ui/src/sheetMetal/sheetCreationActions.ts"
     },
     "packages/ui/src/sheetMetal/sheetDraft.ts": {
@@ -22753,8 +22753,8 @@
       "source": "packages/ui/src/shell/menus/solidToolActions.test.ts"
     },
     "packages/ui/src/shell/menus/solidToolActions.ts": {
-      "sha256": "cc80b0c2f5ceb16b4d38edcad7508478b9a95655dd4139061faa1d8a3cbb4f1b",
-      "bytes": 10056,
+      "sha256": "8f99d8e32cf30200ae3f593a00e26e515f61c85e0bff5fd1a90bceb9b49b5389",
+      "bytes": 10166,
       "source": "packages/ui/src/shell/menus/solidToolActions.ts"
     },
     "packages/ui/src/shell/menus/templateDefaultsActions.test.ts": {
@@ -23103,8 +23103,8 @@
       "source": "packages/ui/src/sketch/commitToStore.test.ts"
     },
     "packages/ui/src/sketch/commitToStore.ts": {
-      "sha256": "e334e28987087139eada39d7006029c06c3b752df6f04c049ef30c65872e7d83",
-      "bytes": 33366,
+      "sha256": "2405422dd864f5100a69cf0c64cfdd68afd2ab1869d01587906f7a75d368d994",
+      "bytes": 32837,
       "source": "packages/ui/src/sketch/commitToStore.ts"
     },
     "packages/ui/src/sketch/connectSelectedPoints.test.ts": {
@@ -24743,8 +24743,8 @@
       "source": "packages/ui/src/store/attachKernel.test.ts"
     },
     "packages/ui/src/store/attachKernel.ts": {
-      "sha256": "6994331c45daa1b417922ee213889fa5e906a473b43da90c31efea9e2f96eb97",
-      "bytes": 29871,
+      "sha256": "401103d582c70f3d82d66c0602ac974670eedc09337525a86fde3a62552728f7",
+      "bytes": 32423,
       "source": "packages/ui/src/store/attachKernel.ts"
     },
     "packages/ui/src/store/beamSlice.ts": {
@@ -24873,8 +24873,8 @@
       "source": "packages/ui/src/store/documentSlice.test.ts"
     },
     "packages/ui/src/store/documentSlice.ts": {
-      "sha256": "fbdc1342ad81c75e443f9bd2e5407a266feba0431649066c9e67ca3539ebce09",
-      "bytes": 27144,
+      "sha256": "a485358859a8644d197c1d9908893a50a4219192fdb95e441ae7523e6b865373",
+      "bytes": 28046,
       "source": "packages/ui/src/store/documentSlice.ts"
     },
     "packages/ui/src/store/drawingSlice.test.ts": {
@@ -25018,8 +25018,8 @@
       "source": "packages/ui/src/store/partEditActions.test.ts"
     },
     "packages/ui/src/store/partEditActions.ts": {
-      "sha256": "023aaa531518f199eb292c8edc515f33a139884623763d0f9b1c33afd1c793ae",
-      "bytes": 18508,
+      "sha256": "4cfa436d182cf082e21f4db1b4553b46cfe5d3263481b10b66cd3aa18f044bf7",
+      "bytes": 19185,
       "source": "packages/ui/src/store/partEditActions.ts"
     },
     "packages/ui/src/store/plasticBarSlice.ts": {
@@ -26868,7 +26868,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "97de0a78c15be93ebf6607e9966642f099c09b275a8533d884bca0914fe137bd",
+  "archiveSha256": "022b109fcf98b7754a61bf7d9141cd5382888f6835e72bc78d39f15a0b5eb8bd",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -26878,7 +26878,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "a5d6de7655b346a1faa58691de099d5c77c3439472f2e846117a44b21c51cac7",
+  "derivedFrom": "2ef14889e55580560804fd7c30b2df69617918378385fdc26cf41b1986275895",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -26894,12 +26894,12 @@
       "sha256": "09739bab7fc7a94f6a671022dab4e9a918861cd2474a8a87410b10255a82c66d"
     },
     "previousIndex": {
-      "sha256": "ad3bb7db31828fbdacbb2e39f6ba25cc955551a10679bc85f6fc5e6160855393",
-      "bytes": 1288739
+      "sha256": "8f52b9c950f4bbcc4499c9d982a5820ce663e17f5a77120ffe74daaee4c66e73",
+      "bytes": 1289238
     },
     "previousArchive": {
-      "sha256": "d1c49dec1fb8fd67c599f060c7f8b34502010b1992b591d641732c3901bbe828",
-      "bytes": 17588975
+      "sha256": "97de0a78c15be93ebf6607e9966642f099c09b275a8533d884bca0914fe137bd",
+      "bytes": 17613754
     },
     "r5ProposedUnion": {
       "source": {
@@ -26957,27 +26957,27 @@
         "path": "scratchpad/claude/agents/cl-v103-delivery-env-1101/regen_index.py",
         "sha256": "29f2d2648fe225b8fb1f9f2226f6f0405386c372d0d27e83556bf630da754a97"
       },
-      "actualTime": "2026-12-03T16:57:12.576779+09:00",
-      "derivedFrom": "f30e2a9159910a8d986fb1afee0ee04e25de09e0087f623652df1f5c8dccec9a",
+      "actualTime": "2026-12-03T22:49:05.018949+09:00",
+      "derivedFrom": "a5d6de7655b346a1faa58691de099d5c77c3439472f2e846117a44b21c51cac7",
       "delta": {
-        "updated": 38,
-        "new": 3,
+        "updated": 82,
+        "new": 2,
         "removed": 0,
         "sourceFieldChanged": 0
       }
     },
     "domain": {
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
-      "gitHead": "11354c34cb93635dc51286b258ed7aee9716742a",
+      "gitHead": "ffee8981608c5c00c679ef1ed12075a0a7c6c940",
       "members": 5373,
-      "membersSha256": "78c7415713d344ca9697316e4bfb2d3791c7d2c1fe56f63ac3a09e29a4c71d87"
+      "membersSha256": "2ec5d57c9708e11eabc595ac023eb5f6789cbe5da4ef61135470826b2ae9000b"
     },
     "delta": {
-      "updated": 82,
-      "new": 2,
+      "updated": 16,
+      "new": 0,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "90f00f19a4aa51a1ce9f318e36f1a31d668c9278467af98186f6f576b7864755"
+    "deltaSha256": "e950b877449db69aba83eb5d633d2195a25c77f81855adf712dfae2e7fcbfa11"
   }
 }

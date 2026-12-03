@@ -1,4 +1,5 @@
 import { createDecodedOcctSlotResponse, verifyOcctDecodedResponse, type VerifiedOcctResponse } from './compiledOcctModule.js';
+import { desktopIdentity } from './desktopOcctPreparation.js';
 import type { OcctDiagnosticObserver, OcctDiagnosticTime } from './desktopOcctPreparation.js';
 import type { OcctAssetManifestStream } from './occtAssetManifest.js';
 
@@ -14,6 +15,42 @@ const OFFLINE_PREPARATION_LOCK = 'pointercad-offline-preparation-v1';
 const PREPARED_EDITION_PREFIX = 'pointercad-offline-edition-v1-';
 const SLOT_REVISION = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const pendingWrites = new WeakMap<VerifiedOcctResponse, (signal: AbortSignal) => Promise<void>>();
+
+interface WebOcctSolidVisit {
+  readonly usedBefore: boolean;
+  record(): void;
+}
+
+const SOLID_USE_MARKER = 'created';
+let solidVisit: WebOcctSolidVisit | null | undefined;
+
+function readSolidVisit(): WebOcctSolidVisit | null {
+  try {
+    if (typeof window === 'undefined' || !import.meta.env?.PROD || window.top !== window ||
+        !['http:', 'https:'].includes(location.protocol) || 'pointercadDesktop' in window ||
+        desktopIdentity() !== undefined) return null;
+    const manifest = new URL(`${import.meta.env.BASE_URL}occt/manifest.json`, location.href);
+    if (manifest.origin !== location.origin) return null;
+    const key = `pointercad-web-solid-use-v1:${manifest.pathname}`;
+    const storage = window.localStorage;
+    const usedBefore = storage.getItem(key) === SOLID_USE_MARKER;
+    let recorded = usedBefore;
+    return {
+      usedBefore,
+      record() {
+        if (recorded) return;
+        try { storage.setItem(key, SOLID_USE_MARKER); recorded = true; }
+        catch { /* A denied or full store cannot affect the committed geometry. */ }
+      },
+    };
+  } catch { return null; }
+}
+
+/** One immutable read per page lifetime, before this visit can commit a solid. */
+export function webOcctSolidVisit(): WebOcctSolidVisit | null {
+  if (solidVisit === undefined) solidVisit = readSolidVisit();
+  return solidVisit;
+}
 
 interface CacheLookup {
   readonly verified?: VerifiedOcctResponse;

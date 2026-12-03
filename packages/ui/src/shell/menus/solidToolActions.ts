@@ -25,6 +25,7 @@ import {
   type SolidToolReadiness,
 } from '../../solid/solidCommands.js';
 import { subShapeBodiesOf } from '../../solid/subShapeSelection.js';
+import { prepareSelectedSolidTool } from '../../store/attachKernel.js';
 import { commitWorkingPartDocument } from '../../store/partEditActions.js';
 import { useAppStore } from '../../store/useAppStore.js';
 import { viewportCenterAnchor } from './toolbarShared.js';
@@ -90,6 +91,8 @@ function openSolidInput(tool: SolidToolId, keepSingleProfile = false): void {
     solidAnchor(),
     useAppStore.getState().pickAvoidRect,
   );
+  // A sphere grid point adds a reference; the other admitted inputs request OCCT geometry.
+  if (tool !== 'sphereGridPoint') prepareSelectedSolidTool();
 }
 
 /**
@@ -103,10 +106,11 @@ function commitBooleanAction(operation: BooleanOperation): void {
     store.setSolidError(outcome.reasonKey);
     return;
   }
+  prepareSelectedSolidTool();
   void commitWorkingPartDocument(store, outcome.document, current => {
     current.setSelection([outcome.featureId]);
     current.setActiveTool('select');
-  });
+  }, { createdSolidFeatureIds: [outcome.featureId] });
 }
 
 /**

@@ -1,4 +1,4 @@
-import { compileVerifiedOcctResponse, type VerifiedOcctResponse } from '../occt/compiledOcctModule.js';
+import { assertVerifiedOcctResponse, compileVerifiedOcctResponse, type VerifiedOcctResponse } from '../occt/compiledOcctModule.js';
 import { startDesktopOcctPreparation } from '../occt/desktopOcctPreparation.js';
 import { takeWebOcctCacheWrite } from '../occt/webOcctCache.js';
 
@@ -41,16 +41,28 @@ interface Lease {
   begun: Promise<WebAssembly.Module | undefined> | undefined;
 }
 
+interface SelectionAcquisition {
+  readonly lease: Lease;
+  readonly controllerIsCurrent: () => boolean;
+  readonly unwatch: () => void;
+  readonly cancel: () => void;
+}
+
 /** Only this parent owns the HTTP verification and the resulting compile promise. */
 export class OcctModuleBroker {
   private readonly leases = new Set<Lease>();
   private readonly workerLeases = new WeakMap<Worker, Lease>();
+  private readonly pendingCompiles = new Map<string, {
+    readonly promise: Promise<WebAssembly.Module>;
+    readonly response: Response;
+  }>();
   private generation = 0;
   private shared: Promise<WebAssembly.Module | undefined> | undefined;
   private sharedReady = false;
   private cacheWrite: (() => void) | undefined;
   private controller: AbortController | undefined;
   private eviction: ReturnType<typeof setTimeout> | undefined;
+  private selection: SelectionAcquisition | undefined;
 
   constructor(
     private readonly loadVerified: VerifiedLoader = loadVerifiedInBrowser,
@@ -61,8 +73,15 @@ export class OcctModuleBroker {
 
   private readonly started = performance.now();
 
-  private observe(phase: string, detail: Pick<OcctBrokerObservation, 'generation' | 'sha256' | 'byteLength'> = {}): void {
-    try { this.observer({ phase, atEpochMs: Date.now(), elapsedMs: performance.now() - this.started, ...detail }); }
+  private observe(
+    phase: string,
+    detail: Pick<OcctBrokerObservation, 'generation' | 'sha256' | 'byteLength'> = {},
+    time?: Pick<OcctBrokerObservation, 'atEpochMs' | 'elapsedMs'>,
+  ): void {
+    try {
+      const timing = time ?? { atEpochMs: Date.now(), elapsedMs: performance.now() - this.started };
+      this.observer({ phase, ...timing, ...detail });
+    }
     catch { /* Diagnostics must not change lease ownership or initialization. */ }
   }
 
@@ -84,6 +103,7 @@ export class OcctModuleBroker {
       lease.closed = true;
       lease.cacheWrite = undefined;
       this.leases.delete(lease);
+      if (this.selection?.lease === lease) this.selection.cancel();
       this.observe('lease-close', { generation: lease.generation });
       try { lease.port.postMessage({ kind: 'occt-module-close', generation: lease.generation }); } catch { /* Worker already gone. */ }
       lease.port.close();
@@ -134,17 +154,58 @@ export class OcctModuleBroker {
   }
 
   /**
-   * The creator is sending this Worker a request for which the Worker loads OCCT. Start the one shared acquisition
-   * now instead of on the Worker's later module request (never earlier than such a request). Nothing starts for an
-   * unknown or closed lease, or while a shared acquisition already exists. The Worker's next module request receives
-   * this outcome once, so a failure reaches it exactly as a failure seen on its own request would.
+   * The creator is sending a real OCCT request. Join any preparation still valid for this page.
+   * An acquisition begun here is delivered once to the Worker's next module request, including failure.
    */
   begin(worker: Worker): void {
     const lease = this.workerLeases.get(worker);
-    if (lease === undefined || lease.closed || this.shared !== undefined) return;
+    if (lease === undefined || lease.closed) return;
+    const selected = this.claimSelection();
+    if (selected !== undefined && !lease.requested) lease.begun = selected;
+    if (this.shared !== undefined) return;
     const begun = this.getShared();
     lease.begun = begun;
     void begun.catch(() => undefined);
+  }
+
+  prepareForSelection(worker: Worker): (() => void) | undefined {
+    const lease = this.workerLeases.get(worker);
+    if (lease === undefined || lease.closed || lease.requested ||
+        this.shared !== undefined || this.selection !== undefined) return;
+    const container = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+    const controller = container?.controller;
+    const cancel = (): void => {
+      if (this.selection === selection) this.dropShared();
+    };
+    const selection: SelectionAcquisition = {
+      lease, controllerIsCurrent: () => {
+        try { return container?.controller === controller; } catch { return false; }
+      },
+      unwatch: () => {
+        container?.removeEventListener('controllerchange', cancel);
+        worker.removeEventListener('error', cancel);
+        worker.removeEventListener('messageerror', cancel);
+      },
+      cancel,
+    };
+    container?.addEventListener('controllerchange', cancel, { once: true });
+    worker.addEventListener('error', cancel, { once: true });
+    worker.addEventListener('messageerror', cancel, { once: true });
+    this.selection = selection;
+    // A failed preparation before the first real request leaves that request its ordinary acquisition.
+    void this.getShared().then(module => {
+      if (module === undefined) cancel();
+    }, cancel);
+    return cancel;
+  }
+
+  private claimSelection(): Promise<WebAssembly.Module | undefined> | undefined {
+    const selection = this.selection;
+    if (selection === undefined) return;
+    if (!selection.controllerIsCurrent()) { selection.cancel(); return; }
+    this.selection = undefined;
+    selection.unwatch();
+    return this.shared;
   }
 
   private getShared(): Promise<WebAssembly.Module | undefined> {
@@ -153,17 +214,23 @@ export class OcctModuleBroker {
     const controller = new AbortController();
     this.controller = controller;
     const promise: Promise<WebAssembly.Module | undefined> = this.loadBeforeDeadline(controller).then(async (verified) => {
-      if (verified === undefined) { this.observe('fallback'); return undefined; }
-      const identity = { sha256: verified.sha256, byteLength: verified.byteLength };
-      this.observe('verified', identity);
-      this.observe('compile-start', identity);
-      const module = await this.compile(verified);
-      this.observe('compile-end', identity);
-      if (controller.signal.aborted) throw new DOMException('OCCT compile was closed', 'AbortError');
-      if (this.shared === promise) {
-        this.sharedReady = true;
-        this.acceptCacheWrite(takeWebOcctCacheWrite(verified, controller.signal));
+      if (this.shared !== promise || controller.signal.aborted) {
+        this.releaseUnusedResponse(verified);
+        throw new DOMException('OCCT acquisition was closed before compilation', 'AbortError');
       }
+      if (verified === undefined) { this.observe('fallback'); return undefined; }
+      assertVerifiedOcctResponse(verified);
+      this.observe('verified', { sha256: verified.sha256, byteLength: verified.byteLength });
+      if (this.shared !== promise || controller.signal.aborted) {
+        this.releaseUnusedResponse(verified);
+        throw new DOMException('OCCT acquisition was closed before compilation', 'AbortError');
+      }
+      const module = await this.getPendingCompile(verified);
+      if (this.shared !== promise || controller.signal.aborted) {
+        throw new DOMException('OCCT compile was closed', 'AbortError');
+      }
+      this.sharedReady = true;
+      this.acceptCacheWrite(takeWebOcctCacheWrite(verified, controller.signal));
       return module;
     }).catch((error: unknown) => {
       if (this.shared === promise) {
@@ -175,6 +242,45 @@ export class OcctModuleBroker {
     });
     this.shared = promise;
     return promise;
+  }
+
+  private getPendingCompile(verified: VerifiedOcctResponse): Promise<WebAssembly.Module> {
+    const { sha256, byteLength } = verified;
+    const key = `${sha256}:${byteLength}`;
+    const pending = this.pendingCompiles.get(key);
+    if (pending !== undefined) {
+      this.releaseUnusedResponse(verified);
+      return pending.promise;
+    }
+    const identity = { sha256, byteLength };
+    // The native compile outlives a cancelled acquisition. Track it until it settles.
+    const start = { atEpochMs: Date.now(), elapsedMs: performance.now() - this.started };
+    try {
+      const compile = this.compile(verified).then(module => {
+        this.pendingCompiles.delete(key);
+        this.observe('compile-end', identity);
+        return module;
+      }, (error: unknown) => {
+        this.pendingCompiles.delete(key);
+        throw error;
+      });
+      this.pendingCompiles.set(key, { promise: compile, response: verified.response });
+      return compile;
+    } finally {
+      // Use the pre-call time while keeping the observer outside the submission step.
+      this.observe('compile-start', identity, start);
+    }
+  }
+
+  private releaseUnusedResponse(verified: VerifiedOcctResponse | undefined): void {
+    if (verified === undefined) return;
+    const { response, sha256, byteLength } = verified;
+    const body = response.body;
+    // A later verification can retain its bytes for the cache without keeping its unread HTTP branch.
+    if (this.pendingCompiles.get(`${sha256}:${byteLength}`)?.response !== response &&
+        body !== null && !body.locked && !response.bodyUsed) {
+      void body.cancel().catch(() => undefined);
+    }
   }
 
   private acceptCacheWrite(write: (() => Promise<void>) | undefined): void {
@@ -208,7 +314,10 @@ export class OcctModuleBroker {
       void new Promise<VerifiedOcctResponse | undefined>(start => {
         start(this.loadVerified(controller.signal));
       }).then(verified => {
-        if (settled) return;
+        if (settled) {
+          this.releaseUnusedResponse(verified);
+          return;
+        }
         cleanup();
         resolve(verified);
       }, (error: unknown) => {
@@ -224,7 +333,7 @@ export class OcctModuleBroker {
     const begun = lease.begun;
     lease.begun = undefined;
     try {
-      const module = await (begun ?? this.getShared());
+      const module = await (begun ?? this.claimSelection() ?? this.getShared());
       if (lease.closed || !lease.requested || lease.requestId !== requestId) return;
       if (module === undefined) {
         lease.port.postMessage({ kind: 'occt-module-fallback', generation: lease.generation, requestId });
@@ -251,6 +360,9 @@ export class OcctModuleBroker {
   }
 
   private dropShared(): void {
+    const selection = this.selection;
+    this.selection = undefined;
+    selection?.unwatch();
     if (this.eviction !== undefined) clearTimeout(this.eviction);
     this.eviction = undefined;
     this.controller?.abort();
@@ -277,4 +389,10 @@ export function closeOcctModuleBroker(worker: Worker): void {
 /** The kernel bridge calls this as it sends `worker` a request for which the Worker loads OCCT. */
 export function beginOcctModuleAcquisition(worker: Worker): void {
   broker.begin(worker);
+}
+
+/** Only the editor's admitted Web selection calls this; optional preparation has no RPC. */
+export function prepareOcctModuleForSolidTool(worker: Worker): (() => void) | undefined {
+  try { return broker.prepareForSelection(worker); }
+  catch { return undefined; }
 }

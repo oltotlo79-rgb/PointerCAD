@@ -290,11 +290,13 @@ export function applySolidCommit(commit: SolidInputCommit, advance?: () => void)
     // 断られたらポップアップを閉じない(理由は帯に出ている)。
     return false;
   }
-  return commitWorkingPartDocument(store, outcome.document, current => {
+  const onApplied = (current: typeof store): void => {
     current.setActiveTool('select');
     current.setSelection([outcome.featureId], { kind: 'sketch', sketchId: current.sketch.id });
     advance?.();
-  });
+  };
+  return commitWorkingPartDocument(store, outcome.document, onApplied,
+    commit.tool === 'sphereGridPoint' ? undefined : { createdSolidFeatureIds: [outcome.featureId] });
 }
 
 /**

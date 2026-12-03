@@ -183,11 +183,18 @@ describe('browser OCCT loader paths', () => {
     const order: string[] = [];
     const prepare = vi.fn(() => { order.push('prepare'); return Promise.resolve({ kind: 'http', url, ...identity }); });
     vi.stubGlobal('window', { pointercadDesktop: { prepareOcctTransport: prepare } });
-    const fetchMock = vi.fn(() => { order.push('fetch'); return Promise.resolve(asset(wasm,
-      { 'Content-Type': 'application/wasm', 'Content-Encoding': 'gzip' }, 200, url)); });
+    const original = asset(wasm, { 'Content-Type': 'application/wasm', 'Content-Encoding': 'gzip' }, 200, url);
+    const fetchMock = vi.fn<(input: string | URL, options: RequestInit) => Promise<Response>>(() => {
+      order.push('fetch');
+      return Promise.resolve(original);
+    });
     vi.stubGlobal('fetch', fetchMock);
-    const verified = await fetchVerifiedOcctForBroker();
+    const lifetime = new AbortController();
+    const verified = await fetchVerifiedOcctForBroker(lifetime.signal);
     if (verified === undefined) throw new Error('missing desktop HTTP verification');
+    lifetime.abort();
+    expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+    expect(verified.response).toBe(original);
     expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(verified)))).toBe(42);
     expect(order).toEqual(['prepare', 'fetch']);
     expect(prepare).toHaveBeenCalledWith();
@@ -199,13 +206,18 @@ describe('browser OCCT loader paths', () => {
     vi.stubGlobal('location', new URL('app://pointercad/index.html'));
     vi.stubGlobal('__PCAD_DESKTOP_OCCT_IDENTITY__', { sha256: sha256(wasm), byteLength: wasm.byteLength });
     vi.stubGlobal('window', { pointercadDesktop: { prepareOcctTransport: () => Promise.resolve({ kind: 'direct', reason: 'port-unavailable' }) } });
-    const fetchMock = vi.fn((input: string | URL) => {
+    const original = asset(wasm, { 'Content-Type': 'application/wasm' }, 200, direct);
+    const fetchMock = vi.fn<(input: string | URL, options: RequestInit) => Promise<Response>>((input) => {
       expect(String(input)).toBe(direct);
-      return Promise.resolve(asset(wasm, { 'Content-Type': 'application/wasm' }, 200, direct));
+      return Promise.resolve(original);
     });
     vi.stubGlobal('fetch', fetchMock);
-    const verified = await fetchVerifiedOcctForBroker(undefined, direct);
+    const lifetime = new AbortController();
+    const verified = await fetchVerifiedOcctForBroker(lifetime.signal, direct);
     if (verified === undefined) throw new Error('missing verified conflict fallback');
+    lifetime.abort();
+    expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+    expect(verified.response).toBe(original);
     expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(verified)))).toBe(42);
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(direct);
   });
@@ -324,11 +336,14 @@ describe('browser OCCT loader paths', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('lets the parent use the same manifest and decoded response verifier', async () => {
+  it('verifies the parent HTTP response and compiles it after document cancellation', async () => {
     vi.stubEnv('DEV', false);
+    vi.stubEnv('BASE_URL', '/');
     vi.stubGlobal('location', new URL('https://pointercad.example/app/'));
-    let delivered = wasm;
-    const fetchMock = vi.fn((input: string | URL) => {
+    const headers = { 'Content-Type': 'application/wasm', 'Content-Encoding': 'gzip' };
+    const original = asset(wasm, headers, 200, streamUrl);
+    let delivered = original;
+    const fetchMock = vi.fn<(input: string | URL, options: RequestInit) => Promise<Response>>((input) => {
       if (String(input).endsWith('/occt/manifest.json')) {
         const response = new Response(JSON.stringify(streamingManifest()), {
           headers: { 'Content-Type': 'application/json' },
@@ -336,20 +351,77 @@ describe('browser OCCT loader paths', () => {
         Object.defineProperty(response, 'url', { value: manifestUrl });
         return Promise.resolve(response);
       }
-      return Promise.resolve(asset(delivered, {
-          'Content-Type': 'application/wasm', 'Content-Encoding': 'gzip',
-        }, 200, streamUrl));
+      return Promise.resolve(delivered);
     });
     vi.stubGlobal('fetch', fetchMock);
-    const verified = await fetchVerifiedOcctForBroker(undefined, '');
+    const lifetime = new AbortController();
+    const verified = await fetchVerifiedOcctForBroker(lifetime.signal, '');
     if (verified === undefined) throw new Error('missing parent verification');
-    const module = await compileVerifiedOcctResponse(verified);
+    const transfer = fetchMock.mock.calls[1]?.[1].signal;
+    expect(transfer).not.toBe(lifetime.signal);
+    expect(transfer?.aborted).toBe(false);
+    expect(verified.response).toBe(original);
+    expect(original.bodyUsed).toBe(false);
+
+    const compile = vi.spyOn(WebAssembly, 'compileStreaming');
+    const compiling = compileVerifiedOcctResponse(verified);
+    lifetime.abort();
+    const module = await compiling;
+    expect(lifetime.signal.aborted).toBe(true);
+    expect(transfer?.aborted).toBe(false);
+    expect(compile).toHaveBeenCalledTimes(1);
+    expect(compile).toHaveBeenCalledWith(original);
+    expect(original.bodyUsed).toBe(true);
     expect(result(await WebAssembly.instantiate(module))).toBe(42);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    delivered = wasm.slice();
-    delivered[delivered.length - 2] = 43;
+    const changed = wasm.slice();
+    changed[changed.length - 2] = 43;
+    delivered = asset(changed, headers, 200, streamUrl);
     await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow('SHA-256');
     expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[3]?.[1].signal?.aborted).toBe(true);
+  });
+
+  it('aborts the parent HTTP transfer while the verifier reads the body', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('BASE_URL', '/');
+    vi.stubGlobal('location', new URL('https://pointercad.example/'));
+    const lifetime = new AbortController();
+    const pull = vi.fn(() => { lifetime.abort(); });
+    const fetchMock = vi.fn((input: string | URL, options: RequestInit) => {
+      if (new URL(input, location.href).href === manifestUrl) {
+        const manifestResponse = new Response(JSON.stringify(streamingManifest()), {
+          headers: { 'Content-Type': 'application/json' },
+        });
+        Object.defineProperty(manifestResponse, 'url', { value: manifestUrl });
+        return Promise.resolve(manifestResponse);
+      }
+      expect(String(input)).toBe(streamUrl);
+      const transfer = options.signal;
+      if (transfer == null) throw new Error('missing HTTP transfer signal');
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          transfer.addEventListener('abort', () => { controller.error(transfer.reason); }, { once: true });
+        },
+        pull,
+      }, { highWaterMark: 0 });
+      const response = new Response(body, { headers: {
+        'Content-Type': 'application/wasm', 'Content-Encoding': 'gzip',
+      } });
+      Object.defineProperty(response, 'url', { value: streamUrl });
+      return Promise.resolve(response);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchVerifiedOcctForBroker(AbortSignal.abort(), '')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(fetchVerifiedOcctForBroker(lifetime.signal, '')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(pull).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const transfer = fetchMock.mock.calls[1]?.[1].signal;
+    expect(transfer).not.toBe(lifetime.signal);
+    expect(transfer?.aborted).toBe(true);
+    expect(transfer?.reason).toBe(lifetime.signal.reason);
   });
 
   it('fails closed when the production parent cannot fetch its manifest', async () => {
@@ -463,7 +535,7 @@ describe('browser OCCT loader paths', () => {
   it('consumes a controlled decoded response only after the normal manifest and complete byte checks', async () => {
     vi.stubEnv('DEV', false);
     vi.stubGlobal('location', new URL('https://pointercad.example/'));
-    vi.stubGlobal('navigator', { onLine: false, serviceWorker: { controller: {} } });
+    vi.stubGlobal('navigator', { onLine: false, serviceWorker: Object.assign(new EventTarget(), { controller: {} }) });
     const match = vi.fn();
     vi.stubGlobal('caches', { match });
     let body = Uint8Array.from(wasm);
@@ -492,7 +564,7 @@ describe('browser OCCT loader paths', () => {
   it('compiles a bound offline stream only after its whole body and identity match', async () => {
     vi.stubEnv('DEV', false);
     vi.stubGlobal('location', new URL('https://pointercad.example/'));
-    const serviceWorker = { controller: {} };
+    const serviceWorker = Object.assign(new EventTarget(), { controller: {} });
     vi.stubGlobal('navigator', { onLine: false, serviceWorker });
     const match = vi.fn();
     vi.stubGlobal('caches', { match });
@@ -533,6 +605,7 @@ describe('browser OCCT loader paths', () => {
     await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow();
     expect(match).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(fetchMock.mock.calls[9]?.[1].signal?.aborted).toBe(true);
   });
 
 

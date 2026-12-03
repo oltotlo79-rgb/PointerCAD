@@ -32,7 +32,12 @@ function releasePrepared(prepared: PreparedScriptTransaction): void {
 function handOffPrepared(prepared: PreparedScriptTransaction): void {
   const initial = useAppStore.getState();
   const baseline = initial.completedGeneration;
-  useAppStore.getState().applyDocument(prepared.document);
+  const existingIds = new Set(prepared.base.solids.map(feature => feature.id));
+  const createdSolidFeatureIds = prepared.result.bodies
+    .filter(body => !existingIds.has(body.featureId) && body.isValid
+      && (body.bodyKind === 'solid' || body.bodyKind === 'mixed'))
+    .map(body => body.featureId);
+  initial.applyDocument(prepared.document, { createdSolidFeatureIds });
   const applied = useAppStore.getState().document;
   let unsubscribe = (): void => {};
   const check = (): void => {

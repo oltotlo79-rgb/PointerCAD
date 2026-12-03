@@ -17,6 +17,7 @@ import {
 import { beginRecompute, waitForRecompute, waitForRecomputeOutcome } from './recompute.js';
 import { commitPlacePartDialog, startNewAssemblyCapture } from './assemblyCaptureSupport.js';
 import { disableFilePickers } from './filePickers.js';
+import { watchPreviewLoadFailure } from './networkFailureEvidence.js';
 import { uiMessage } from './uiMessages.js';
 
 
@@ -191,11 +192,14 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     const errors: string[] = [];
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
     page.on('pageerror', (error) => errors.push(error.message));
+    const markPhase = watchPreviewLoadFailure(page, testInfo, 'assembly-50-parts');
     await disableFilePickers(page);
     const box = boxPartFile();
     const distinctAssembly = await distinctFiftyPartAssemblyFile();
 
+    markPhase('navigation');
     await page.goto('/');
+    markPhase('operation');
     // 手組みのpcadaを使わず、製品のファイルメニューから空のアセンブリを始める。
     const newAssemblyToken = await beginRecompute(page);
     await chooseFileMenu(page, '新しいアセンブリ');
@@ -348,6 +352,7 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     const distinctElapsed = await page.evaluate((startedAt) => performance.now() - startedAt, distinctStartedAt);
     console.log(`[実測] 異なる部品10種・合計50個を開いて描画: ${distinctElapsed.toFixed(1)} ms (改善目標5000ms)`);
     reportDuration(distinctElapsed, 5_000, '異なる10種50部品を開いて描画');
+    markPhase('assertion');
     expect(new Set((await readAssemblyStats(page)).components.map((component) => component.sourceRef)).size).toBe(10);
     expect(errors).toEqual([]);
   });

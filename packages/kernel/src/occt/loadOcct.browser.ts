@@ -239,7 +239,10 @@ export async function fetchVerifiedOcctForBroker(
   started?: StartedDesktopOcctPreparation,
 ): Promise<VerifiedOcctResponse | undefined> {
   const observe = started?.observe ?? diagnosticObserver('parent-fetch');
-  if (location.protocol === 'app:') return fetchVerifiedDesktopOcct(directWasmUrl, signal, observe, started);
+  if (location.protocol === 'app:') {
+    return withParentOcctTransfer(signal,
+      transfer => fetchVerifiedDesktopOcct(directWasmUrl, transfer, observe, started));
+  }
   // The desktop app's direct ?url WASM has no HTTP manifest/stream response.
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return undefined;
   // Vite's development server serves the direct ?url asset and may answer a
@@ -249,6 +252,7 @@ export async function fetchVerifiedOcctForBroker(
   // URL uses the same direct WASM path as the packaged app. Web builds have
   // no direct URL and must verify the manifest without falling back.
   if (directWasmUrl !== '') return undefined;
+  signal?.throwIfAborted();
   const serviceWorker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
   const controller = serviceWorker?.controller;
   const requestSlot = typeof window !== 'undefined' && window.top === window && controller != null
@@ -258,17 +262,47 @@ export async function fetchVerifiedOcctForBroker(
   if (fetched?.manifest.stream === undefined) return undefined;
   const owner = requestSlot && serviceWorker !== undefined && fetched.offlineEdition !== undefined
     ? { container: serviceWorker, controller, edition: fetched.offlineEdition } : undefined;
-  const verified = await fetchVerifiedStreamingOcct(fetched, signal, observe, true, owner);
-  if (serviceWorker?.controller !== controller) throw new Error('OCCT の取得中にオフライン版の制御が変更されました。');
-  return verified;
+  return withParentOcctTransfer(signal,
+    transfer => fetchVerifiedStreamingOcct(fetched, signal, observe, { transfer, owner }), serviceWorker, controller);
+}
+
+async function withParentOcctTransfer(
+  signal: AbortSignal | undefined,
+  verify: (transfer: AbortSignal) => Promise<VerifiedOcctResponse | undefined>,
+  serviceWorker?: ServiceWorkerContainer,
+  controller?: ServiceWorker | null,
+): Promise<VerifiedOcctResponse | undefined> {
+  // The fetch signal also owns the original HTTP body read by compileStreaming.
+  // Forward document cancellation only until verification and the controller check finish.
+  signal?.throwIfAborted();
+  const transfer = new AbortController();
+  const abortTransfer = (): void => { transfer.abort(signal?.reason); };
+  const checkController = (): void => {
+    if (serviceWorker?.controller !== controller) {
+      transfer.abort(new Error('OCCT の取得中にオフライン版の制御が変更されました。'));
+    }
+  };
+  let handedOff = false;
+  try {
+    signal?.addEventListener('abort', abortTransfer, { once: true });
+    serviceWorker?.addEventListener('controllerchange', checkController);
+    const verified = await verify(transfer.signal);
+    checkController();
+    transfer.signal.throwIfAborted();
+    handedOff = verified !== undefined;
+    return verified;
+  } finally {
+    signal?.removeEventListener('abort', abortTransfer);
+    serviceWorker?.removeEventListener('controllerchange', checkController);
+    if (!handedOff) transfer.abort();
+  }
 }
 
 async function fetchVerifiedStreamingOcct(
   fetched: FetchedOcctAssetManifest,
   signal?: AbortSignal,
   observe: OcctDiagnosticObserver = diagnosticObserver('parent-fetch'),
-  parentWebRequest = false,
-  owner?: Parameters<typeof lookupOfflineWebOcctSlot>[3],
+  parent?: { transfer: AbortSignal; owner: Parameters<typeof lookupOfflineWebOcctSlot>[3] | undefined },
 ): Promise<VerifiedOcctResponse | undefined> {
   // Both callers have already validated and normalized this manifest.
   const stream = fetched.manifest.stream;
@@ -285,9 +319,10 @@ async function fetchVerifiedStreamingOcct(
     throw new Error('OCCT streaming 資産の URL が不正です。');
   }
   const expected = { url: url.href, sha256: stream.decodedSha256, byteLength: stream.decodedByteLength };
-  const controlled = parentWebRequest && typeof navigator !== 'undefined'
+  const controlled = parent !== undefined && typeof navigator !== 'undefined'
     && navigator.serviceWorker?.controller != null;
   observe('fetch-start');
+  const owner = parent?.owner;
   const offlineSlot = owner === undefined ? undefined
     : await lookupOfflineWebOcctSlot(fetched.url, stream, expected, owner, observe, signal);
   signal?.throwIfAborted();
@@ -295,13 +330,14 @@ async function fetchVerifiedStreamingOcct(
     throw new Error('OCCT の取得中にオフライン版の制御が変更されました。');
   }
   if (offlineSlot?.verified !== undefined) return offlineSlot.verified;
-  const cache = parentWebRequest && !controlled ? await lookupWebOcctCache(fetched.url, stream, expected, observe, signal) : undefined;
+  const cache = parent !== undefined && !controlled ? await lookupWebOcctCache(fetched.url, stream, expected, observe, signal) : undefined;
   if (cache?.verified !== undefined) return cache.verified;
-  signal?.throwIfAborted();
+  const transfer = parent?.transfer ?? signal;
+  transfer?.throwIfAborted();
   const parentIdentity = controlled
     ? [expected.sha256, expected.byteLength, stream.transportSha256, stream.transportByteLength].join(':')
     : undefined;
-  const response = await fetch(url, { signal, mode: 'same-origin', redirect: 'error',
+  const response = await fetch(url, { signal: transfer, mode: 'same-origin', redirect: 'error',
     ...(parentIdentity === undefined ? {} : { headers: {
       [DECODED_OCCT_HEADER]: '1', [OCCT_IDENTITY_HEADER]: parentIdentity,
     } }),
@@ -319,13 +355,13 @@ async function fetchVerifiedStreamingOcct(
     // New service workers may hand off the body after matching both manifests. Old ones can still
     // return their verified body. In both cases compile gets only the private buffer checked here.
     const source = preparedIdentity === null ? 'offline' : 'offline-forwarded';
-    const verified = await verifyOcctDecodedResponse(response, expected, source, signal, observe);
+    const verified = await verifyOcctDecodedResponse(response, expected, source, transfer, observe);
     if (source === 'offline-forwarded') offlineSlot?.remember(verified);
     return verified;
   }
   let verified: VerifiedOcctResponse;
   try {
-    verified = await verifyOcctStreamingResponse(response, expected, signal, observe);
+    verified = await verifyOcctStreamingResponse(response, expected, transfer, observe);
   } catch (error) {
     if (!(error instanceof OcctStreamingUnavailableError)) throw error;
     await response.body?.cancel();

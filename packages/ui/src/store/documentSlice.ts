@@ -47,6 +47,8 @@ import {
 /** 文書を差し替えるときの添え物。 */
 export interface ApplyDocumentOptions {
   readonly preparedSession?: PreparedDocumentSession;
+  /** Feature IDs produced by this explicit user commit, including a batch. */
+  readonly createdSolidFeatureIds?: readonly string[];
   /**
    * 同じ鍵の変更が続いたら Undo の 1 段にまとめる。
    * 鍵があるときは「打っている途中」とみなし、計算中の札も立てない
@@ -85,6 +87,8 @@ export interface ApplyDocumentOptions {
 
 /** 文書・履歴・つまみのスライスが持つ欄と操作。 */
 export interface DocumentSlice {
+  /** Published with the applied edit. Only its new publication can tag the recompute it schedules. */
+  readonly solidCreationCommit: SolidCreationCommit | null;
   readonly documentName: string;
   readonly featureNames: readonly string[];
   /** 再計算(解決とカーネル)の最中か。計算中の札を出すのに使う。 */
@@ -218,6 +222,11 @@ export type DocumentInitialState = Pick<
   | 'canRedo'
 >;
 
+interface SolidCreationCommit {
+  readonly featureIds: readonly string[];
+  readonly cancelRequestCount: number;
+}
+
 export const createDocumentSlice: StateCreator<
   AppState,
   [],
@@ -227,6 +236,7 @@ export const createDocumentSlice: StateCreator<
   // 幾何カーネルは部品を作り直しても積み直さないので、文書まわりの初期値には含めない
   // (createInitialDocumentState は resetDocument の後には呼ばれない)。
   kernelLoaded: false,
+  solidCreationCommit: null,
   setError: (errorMessage) => {
     set({ errorMessage, isComputing: false, recomputeProgress: null });
   },
@@ -275,6 +285,7 @@ export const createDocumentSlice: StateCreator<
       const prepared = prepareDocumentEdit(state, incoming, replaces);
       const next = prepared.document;
       const coalesceKey = options?.coalesceKey;
+      const created = options?.createdSolidFeatureIds;
       const stack =
         opens
           ? // 別の文書は新しい履歴から始める(前の文書へ Undo で戻らない。`opensDocument`)。
@@ -287,6 +298,10 @@ export const createDocumentSlice: StateCreator<
         // 差し替えの欄(つまみ・知らせ・計算中の札・古い断りと測定)は
         // `documentEditPatch` の 1 か所で決める(段階計算の採用も同じ差分を使う)。
         ...documentEditPatch(state, prepared, stack, replaces, coalesceKey),
+        ...(replaces ? { solidCreationCommit: null } : {}),
+        ...(!replaces && options?.undoable !== false && created !== undefined && created.length > 0
+          ? { solidCreationCommit: { featureIds: created, cancelRequestCount: state.cancelRequestCount } }
+          : {}),
         // 別の文書を開いたら、前の文書の選択・取りかけ・断りを持ち越さない(新規と同じ)。
         // 添付の表は `documentPatch` が開いた文書の参照だけへ絞る(先に入れた添付を消さない)。
         ...(opens ? freshDocumentSession() : {}),
@@ -360,6 +375,7 @@ export const createDocumentSlice: StateCreator<
       }
       return {
         ...documentPatch(state, stack.present, stack),
+        solidCreationCommit: null,
         // 時をまたぐ差し替えなので、プロパティ欄の打ちかけの下書きは捨てる。
         documentVersion: state.documentVersion + 1,
         // 外観だけの取り消し(FR-1110、FR-505)では再計算が投げられないので札も立てない
@@ -397,6 +413,7 @@ export const createDocumentSlice: StateCreator<
       }
       return {
         ...documentPatch(state, stack.present, stack),
+        solidCreationCommit: null,
         documentVersion: state.documentVersion + 1,
         // 取り消し(`undo`)と同じ理由で、形に影響しない差し替えでは札を立てない。
         isComputing: affectsShape(state.document, stack.present) ? true : state.isComputing,
@@ -423,6 +440,7 @@ export const createDocumentSlice: StateCreator<
     get().resetAssembly((state) => ({
       // 新規・復元は丸ごとの差し替え。3D スケッチのままなら XY へ戻す。
       ...documentPatch(state, next, createUndoStack(next), true),
+      solidCreationCommit: null,
       // 新規・復元も文書の丸ごとの差し替え。
       documentVersion: state.documentVersion + 1,
       // 新しい部品のつまみは常に末尾から(FR-507)。

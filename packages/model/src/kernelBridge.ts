@@ -10,6 +10,7 @@
 import { exceedsMagnitude } from './numericTolerance.js';
 import {
   beginOcctModuleAcquisition,
+  prepareOcctModuleForSolidTool,
   createKernelWorker,
   createRuntimePhaseJournal,
   DEFAULT_ANGULAR_DEFLECTION,
@@ -60,7 +61,7 @@ import {
   unreportedSketchFailures,
   toOffsetItem, toOffsetResult, toProjectionItem, toSectionItem, toProjectionResult,
 } from './kernelBridge/sketchConversions.js';
-export { noteWebOcctGeometryApplied } from '@pointercad/kernel';
+export { noteWebOcctGeometryApplied, webOcctSolidVisit } from '@pointercad/kernel';
 export { toOffsetResult, fromPlaneCurve, toProjectionResult } from './kernelBridge/sketchConversions.js';
 import { toMeasureRequest, toMeasureOutcome } from './kernelBridge/measureConversions.js';
 import { toShapeInspectRequest, toShapeInspectItems, printabilityProgressOf, toPrintabilityOutcome } from './kernelBridge/inspectionConversions.js';
@@ -1672,7 +1673,7 @@ function createBridgeDisplayRecompute(transport: BridgeTransport, ownership: Bri
       return raceWithBroken(
         active,
         () => {
-          // Worker は面の分割で必ず OCCT を読む。親の照合済みの取得をこの依頼と同時に始める(先には読まない)。
+          // Worker は面の分割で必ず OCCT を読む。親はこの依頼で取得を始めるか、既に認めた準備を引き継ぐ。
           beginOcctModuleAcquisition(active.worker);
           return active.remote
             .tessellateSketch({
@@ -2150,7 +2151,9 @@ export function createMainPhaseObserver(readUi?: () => RuntimeUiContext) {
   } };
 }
 
-export function createKernelBridge(readUi?: () => RuntimeUiContext): MonitoredKernelBridge & DrawingKernelBridge & FunctionKernelBridge & MaterialComparisonBridge {
+export function createKernelBridge(readUi?: () => RuntimeUiContext): MonitoredKernelBridge & DrawingKernelBridge & FunctionKernelBridge & MaterialComparisonBridge & {
+  prepareForSolidTool(): (() => void) | undefined;
+} {
   const health = createKernelHealth();
   const ledger = createBridgeMeshLedger(false);
   try { if (typeof window !== 'undefined') window.pcadMeshLedgerDiagnostics = readMeshLedgerDiagnostics; }
@@ -2266,6 +2269,8 @@ export function createKernelBridge(readUi?: () => RuntimeUiContext): MonitoredKe
     closedHiddenOwners, pendingReplyCleanup, acknowledgeReceived };
   const meshPhases = { phaseGenerations, observe };
   return {
+    prepareForSolidTool: () => disposed || connection.closed || connection.interruption !== null
+      ? undefined : prepareOcctModuleForSolidTool(connection.worker),
     ...createBridgeRuntimeObservation(transport, ledger, phases, journal, ownership),
     ...createBridgeMeshOwnershipOperations(transport, ownership),
     ...createBridgeDrawingOperations(transport),

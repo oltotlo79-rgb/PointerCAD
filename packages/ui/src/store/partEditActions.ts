@@ -11,7 +11,7 @@ import type { AppState } from './appState.js';
 import type { AssemblySnapshot } from './assemblySlice.js';
 import { activeSketchOf, documentEditPatch, documentPatch, documentWithIssuanceLedger, prepareDocumentEdit, rememberTimelineHintShown,
   type DocumentEditPlacement } from './documentDerived.js';
-import { freshPartInteraction } from './documentSlice.js';
+import { freshPartInteraction, type ApplyDocumentOptions } from './documentSlice.js';
 import { captureDocumentIdentity, compareDocumentIdentity, type DocumentIdentity } from './documentRequestCore.js';
 
 /** The parent and embedded entry observed before an editing operation starts. */
@@ -105,7 +105,7 @@ const emptyResolvedSketch = resolveSketch(activeSketchOf(createEmptyPartDocument
 
 function clearPartResults(): Partial<AppState> {
   return { bodies: [], resolvedPartSketches: null, referenceRepairBodies: null, meshJsAccounting: null,
-    stagedSolid: null, recomputeProgress: null, sketchMesh: null, resolvedSketch: emptyResolvedSketch };
+    stagedSolid: null, solidCreationCommit: null, recomputeProgress: null, sketchMesh: null, resolvedSketch: emptyResolvedSketch };
 }
 
 export function finishAssemblyPartEdit(state: AppState): Partial<AppState> {
@@ -200,16 +200,26 @@ function ownsTarget(state: AppState, target: AssemblyPartEditTarget): boolean {
 /** Run the successful interaction changes in the same turn that adopts the working document. */
 export function commitWorkingPartDocument(
   state: AppState, document: PartDocument, onApplied: (state: AppState) => void,
-  isCurrent?: (state: AppState) => boolean,
+  options?: ((state: AppState) => boolean) | Pick<ApplyDocumentOptions, 'createdSolidFeatureIds'>,
 ): boolean | Promise<boolean> {
-  if (state.partEdit === null) {
-    state.applyDocument(document);
+  const documentOptions = typeof options === 'object' ? options : undefined;
+  const edit = state.partEdit;
+  if (edit === null) {
+    state.applyDocument(document, documentOptions);
     onApplied(state);
     return true;
   }
-  return state.commitAssemblyPartPlacement(prepareDocumentEdit(state, document, false), {
+  const isCurrent = typeof options === 'function' ? options : undefined;
+  const featureIds = documentOptions?.createdSolidFeatureIds;
+  const adoption: AssemblyPartAdoption = {
     onApplied, ...(isCurrent === undefined ? {} : { isCurrent }),
-  })
+    ...(featureIds === undefined ? {} : {
+      patch: (current, fields) => fields.partEdit?.id === edit.id && fields.document?.id === document.id
+        ? { solidCreationCommit: { featureIds, cancelRequestCount: current.cancelRequestCount } }
+        : {},
+    }),
+  };
+  return state.commitAssemblyPartPlacement(prepareDocumentEdit(state, document, false), adoption)
     .then(outcome => outcome === 'applied');
 }
 

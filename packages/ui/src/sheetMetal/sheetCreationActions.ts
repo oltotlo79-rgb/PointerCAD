@@ -11,6 +11,12 @@ function matches(state: AppState, session: SheetMetalToolSession): boolean {
   return state.sheetMetalTool === session && state.activeDocumentId === session.documentId && state.document === session.document
     && state.assembly === null && state.drawing === null;
 }
+function commitSheetCandidate(state: AppState, session: SheetMetalToolSession, candidate: SheetCreationCandidate): void {
+  state.applyDocument(candidate.document,
+    session.editingFeature === undefined ? { createdSolidFeatureIds: [candidate.feature.id] } : undefined);
+  useAppStore.getState().setSelection([candidate.feature.id]);
+}
+
 export async function applySheetCreation(session: SheetMetalToolSession, candidate: SheetCreationCandidate, commit: boolean): Promise<void> {
   const state = useAppStore.getState(), computer = state.sheetMetalComputer;
   if (!matches(state, session) || state.isComputing || state.sheetMetalRequestId !== null) return;
@@ -21,7 +27,8 @@ export async function applySheetCreation(session: SheetMetalToolSession, candida
   // 同じ文書セッションに限定し、式sourceと全参照を含めた入力を比較する。
   if (commit && ready?.session === session && (ready.candidate === candidate.document
     || JSON.stringify(previewFeature) === JSON.stringify(candidate.feature))) {
-    state.applyDocument(candidate.document); useAppStore.getState().setSelection([candidate.feature.id]); return;
+    commitSheetCandidate(state, session, candidate);
+    return;
   }
   const requestId = crypto.randomUUID();
   useAppStore.setState({ sheetMetalRequestId: requestId, sheetMetalError: null });
@@ -37,8 +44,7 @@ export async function applySheetCreation(session: SheetMetalToolSession, candida
       useAppStore.setState({ sheetMetalError: result.errors.length > 0 ? partErrorMessage(result.errors[0]) : t('sheetMetal.computeFailed') }); return;
     }
     if (commit) {
-      useAppStore.getState().applyDocument(candidate.document);
-      useAppStore.getState().setSelection([candidate.feature.id]);
+      commitSheetCandidate(useAppStore.getState(), session, candidate);
     } else {
       const volume = session.editingFeature === undefined ? body?.volume : result.bodies.reduce((sum, item) => sum + item.volume, 0);
       if (volume === undefined) throw new Error(t('sheetMetal.computeFailed'));

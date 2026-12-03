@@ -36,6 +36,7 @@ import {
   attachPartInspector,
   attachPartMeasure,
   attachPartRecompute,
+  attachSolidToolPreparation,
 } from '../store/attachKernel.js';
 import type { RecomputeOutcome } from '../store/recomputeSlice.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -241,6 +242,7 @@ export function PointerCadApp(): React.JSX.Element {
     useAppStore.getState().setSheetRecognitionLookup(sheetRecognitions.lookup);
     // attachPartRecompute より先に差し替えを見張る。板金の認識は外観だけの履歴移動で残す。
     const unwatchDocument = clearCachesOnDocumentChange([offsets, projections, subShapes], sheetRecognitions);
+    const solidToolPreparation = attachSolidToolPreparation(() => bridge.prepareForSolidTool());
     const detach = attachPartRecompute((document, options) =>
       recomputePart(document, bridge, { ...options, offsets, projections, subShapes, sheetRecognitions,
         onResolved: resolved => {
@@ -336,6 +338,7 @@ export function PointerCadApp(): React.JSX.Element {
       detachExchange();
       detachMeasure();
       detach();
+      solidToolPreparation?.();
       unwatchDocument();
       if (useAppStore.getState().sheetRecognitionLookup === sheetRecognitions.lookup) useAppStore.getState().setSheetRecognitionLookup(null);
       detachAssemblyInterference();

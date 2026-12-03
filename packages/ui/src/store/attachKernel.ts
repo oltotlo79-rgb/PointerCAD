@@ -7,6 +7,7 @@ import {
   affectsShape,
   documentUpTo,
   noteWebOcctGeometryApplied,
+  webOcctSolidVisit,
   type PartDocument,
   type PartRecomputeOptions,
   type PartRecomputeResult,
@@ -32,6 +33,43 @@ import {
 import { activePartDocument } from './documentKind.js';
 import { documentWithIssuanceLedger, prepareDocumentEdit } from './documentDerived.js';
 import { useAppStore } from './useAppStore.js';
+
+let onSolidToolSelected: (() => void) | undefined;
+
+export function prepareSelectedSolidTool(): void {
+  onSolidToolSelected?.();
+}
+
+export function attachSolidToolPreparation(prepare: () => (() => void) | undefined): (() => void) | undefined {
+  if (webOcctSolidVisit()?.usedBefore !== true) return undefined;
+  let cancel: (() => void) | undefined;
+  const unsubscribe = useAppStore.subscribe((next, previous) => {
+    if (next.activeDocumentId !== previous.activeDocumentId || next.documentVersion !== previous.documentVersion
+      || next.partEdit?.id !== previous.partEdit?.id || activePartDocument(next) === null) {
+      cancel?.();
+      cancel = undefined;
+    }
+  });
+  const selected = (): void => {
+    if (activePartDocument(useAppStore.getState()) !== null) cancel = prepare() ?? cancel;
+  };
+  onSolidToolSelected = selected;
+  return () => {
+    unsubscribe();
+    cancel?.();
+    if (onSolidToolSelected === selected) onSolidToolSelected = undefined;
+  };
+}
+
+/** Use the accepted display receipt, including its owner and generation checks. */
+function recordCreatedSolid(result: PartRecomputeResult, featureIds: readonly string[]): void {
+  const state = useAppStore.getState();
+  const accounting = state.meshJsAccounting;
+  if (state.lastOutcome !== 'success' || accounting?.receipt.final === undefined
+    || accounting.receipt.generation !== result.generation || accounting.bodies !== result.bodies) return;
+  if (result.bodies.some(body => featureIds.includes(body.featureId) && body.isValid
+    && (body.bodyKind === 'solid' || body.bodyKind === 'mixed'))) webOcctSolidVisit()?.record();
+}
 
 /**
  * 書き出し・読み込みの口を差し出す(FR-802、FR-803)。
@@ -167,9 +205,14 @@ function releaseScope(result: PartRecomputeResult | null): void {
   void scope.close().catch(() => false);
 }
 
+interface PartRecomputeRequest {
+  readonly document: PartDocument;
+  readonly solidCreationCommit?: NonNullable<AppState['solidCreationCommit']>;
+}
+
 interface PartRecomputeQueue {
   running: boolean;
-  queued: PartDocument | null;
+  queued: PartRecomputeRequest | null;
   generation: number;
 }
 
@@ -177,7 +220,7 @@ interface PartRecomputeQueue {
 function createPartRecomputeQueue(recompute: PartRecomputer, disconnected: () => boolean, resumeStaged: () => void, outcomeOf: (result: PartRecomputeResult) => Exclude<RecomputeOutcome, 'idle'>) {
   const queue: PartRecomputeQueue = { running: false, queued: null, generation: useAppStore.getState().requestedGeneration };
   /** 1 本分が終わったときの後始末。次に回す文書があれば返す。 */
-  function takeQueued(): PartDocument | null {
+  function takeQueued(): PartRecomputeRequest | null {
     queue.running = false;
     const next = queue.queued;
     queue.queued = null;
@@ -190,7 +233,7 @@ function createPartRecomputeQueue(recompute: PartRecomputer, disconnected: () =>
     return queue.generation;
   }
 
-  function start(document: PartDocument): void {
+  function start({ document, solidCreationCommit }: PartRecomputeRequest): void {
     queue.running = true;
     const current = nextGeneration();
     const owner = useAppStore.getState();
@@ -247,6 +290,11 @@ function createPartRecomputeQueue(recompute: PartRecomputer, disconnected: () =>
         const outcome = outcomeOf(result);
         useAppStore.getState().applyRecompute(document, result);
         useAppStore.getState().recordRecomputeCompletion(current, outcome);
+        const applied = useAppStore.getState();
+        if (solidCreationCommit !== undefined && applied.solidCreationCommit === solidCreationCommit
+          && applied.cancelRequestCount === solidCreationCommit.cancelRequestCount) {
+          recordCreatedSolid(result, solidCreationCommit.featureIds);
+        }
         if (outcome === 'success' && result.bodies.some(body => body.isValid)) {
           noteWebOcctGeometryApplied();
         }
@@ -273,12 +321,12 @@ function createPartRecomputeQueue(recompute: PartRecomputer, disconnected: () =>
     );
   }
 
-  function request(document: PartDocument): void {
+  function request(next: PartRecomputeRequest): void {
     if (queue.running) {
-      queue.queued = document;
+      queue.queued = next;
       return;
     }
-    start(document);
+    start(next);
   }
 
   return { queue, request, start, nextGeneration };
@@ -299,7 +347,7 @@ interface PartStageRun {
   readonly computeStaged: ComputePartStage;
   readonly ownedBy: (job: StagedJob) => boolean;
   readonly disconnected: () => boolean;
-  readonly start: (document: PartDocument) => void;
+  readonly start: ReturnType<typeof createPartRecomputeQueue>['start'];
   readonly resumeStaged: () => void;
   readonly releaseScope: (result: PartRecomputeResult | null) => void;
   readonly publish: (job: StagedJob, next: StagedSolidState) => void;
@@ -446,8 +494,10 @@ export function attachPartRecompute(recompute: PartRecomputer): () => void {
       staged = null;
       stagedGeneration += 1;
     }
+    const { result, batchExtrude, finalFeatureId } = job.state;
+    if (result !== null) recordCreatedSolid(result, batchExtrude?.resultBodyIds ?? [finalFeatureId]);
     job.onAdopted?.(job.state);
-    if (job.state.result?.bodies.some(body => body.isValid)) noteWebOcctGeometryApplied();
+    if (result?.bodies.some(body => body.isValid)) noteWebOcctGeometryApplied();
     return true;
   }
 
@@ -543,7 +593,8 @@ export function attachPartRecompute(recompute: PartRecomputer): () => void {
   }
 
   useAppStore.getState().setPartStager(stager);
-  if (activePartDocument(useAppStore.getState()) !== null) request(shownDocument(useAppStore.getState()));
+  const initial = useAppStore.getState();
+  if (activePartDocument(initial) !== null) request({ document: shownDocument(initial) });
 
   const unsubscribe = useAppStore.subscribe((next, previous) => {
     // 採用の札: 採用したその文書・つまみ・世代の通知だけは、もう計算済みなので投げない。
@@ -572,7 +623,9 @@ export function attachPartRecompute(recompute: PartRecomputer): () => void {
       (next.partEdit !== null && (next.documentVersion !== previous.documentVersion || next.importedShapes !== previous.importedShapes)) ||
       next.timelineIndex !== previous.timelineIndex || next.importedMeshes !== previous.importedMeshes
     ) {
-      request(shownDocument(next));
+      const solidCreationCommit = next.solidCreationCommit;
+      request({ document: shownDocument(next),
+        ...(solidCreationCommit !== null && solidCreationCommit !== previous.solidCreationCommit ? { solidCreationCommit } : {}) });
     }
   });
 

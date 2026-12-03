@@ -11,7 +11,7 @@ import { registerSixDofIpc } from './sixDofIpc.js';
 const ALLOWED_INVOKE_CHANNELS = [
   'pcad:cancelExportSave', 'pcad:clearTarget', 'pcad:closeAnswer', 'pcad:closeChoice', 'pcad:closeGuardReady', 'pcad:closeGuardState',
   'pcad:confirmTarget', 'pcad:hasTarget', 'pcad:openAbort', 'pcad:openAny', 'pcad:openBegin', 'pcad:openCamTool', 'pcad:openChunk',
-  'pcad:openExport', 'pcad:openFinish', 'pcad:openReread', 'pcad:prepareOcctTransport', 'pcad:print', 'pcad:saveAbort', 'pcad:saveAs',
+  'pcad:openExport', 'pcad:openFinish', 'pcad:openOrigin', 'pcad:openReread', 'pcad:prepareOcctTransport', 'pcad:print', 'pcad:saveAbort', 'pcad:saveAs',
   'pcad:saveBegin', 'pcad:saveChunk', 'pcad:saveCommit', 'pcad:saveExport',
   'pcad:sixDof:disable', 'pcad:sixDof:enable', 'pcad:sixDof:state',
 ];

@@ -83,7 +83,8 @@ export function openErrorMessage(error: ReadPcadFileErrorCode | ReadPcadFileErro
     && (diagnostic !== undefined || code === 'missingField' || code === 'invalidField')) {
     console.error('PointerCAD document read', error);
   }
-  const key = diagnostic === undefined ? OPEN_ERROR_KEYS[code] : ARCHIVE_DIAGNOSTIC_KEYS[diagnostic];
+  const key = code === 'unsupportedNewVersion' || diagnostic === undefined
+    ? OPEN_ERROR_KEYS[code] : ARCHIVE_DIAGNOSTIC_KEYS[diagnostic];
   const drawingField = typeof error === 'string' ? undefined : error.drawingField;
   const parameters = drawingField === undefined ? OPEN_ERROR_PARAMETERS[code] : { field: drawingField };
   return parameters === undefined ? { key } : { key, parameters };

@@ -27,7 +27,7 @@ export function parseHelpRequirements(markdown: string): readonly HelpRequiremen
     if (/^\|\s*ID\s*\|/u.test(line)) { inTable = false; continue; }
     if (!line.startsWith('|')) { inTable = false; continue; }
     if (/^\|[- :|]+\|$/u.test(line)) continue;
-    const match = /^\|\s*(FR-\d+)\s*\|\s*(.+)\s*\|\s*([^|]+)\s*\|$/u.exec(line);
+    const match = /^\|\s*(FR-1102a|FR-\d+)\s*\|\s*(.+)\s*\|\s*([^|]+)\s*\|$/u.exec(line);
     if (match === null) throw new Error(`Unrecognized requirement row at line ${String(index + 1)}`);
     const [, id, description, rawPriority] = match, priority = rawPriority.trim();
     if (seen.has(id)) throw new Error(`Duplicate requirement: ${id}`);

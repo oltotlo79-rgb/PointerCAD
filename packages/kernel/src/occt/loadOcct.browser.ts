@@ -30,6 +30,7 @@ import {
 import { lookupWebOcctCache } from './webOcctCache.js';
 
 const DECODED_OCCT_HEADER = 'X-PointerCAD-OCCT-Decoded';
+const OCCT_IDENTITY_HEADER = 'X-PointerCAD-OCCT-Identity';
 
 /**
  * Emscripten が出力したグルーコードのファクトリ。
@@ -241,9 +242,14 @@ export async function fetchVerifiedOcctForBroker(
   // URL uses the same direct WASM path as the packaged app. Web builds have
   // no direct URL and must verify the manifest without falling back.
   if (directWasmUrl !== '') return undefined;
+  const serviceWorker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+  const controller = serviceWorker?.controller;
   const fetched = await fetchAssetManifest(true, signal);
+  if (serviceWorker?.controller !== controller) throw new Error('OCCT の取得中にオフライン版の制御が変更されました。');
   if (fetched?.manifest.stream === undefined) return undefined;
-  return fetchVerifiedStreamingOcct(fetched, signal, observe, true);
+  const verified = await fetchVerifiedStreamingOcct(fetched, signal, observe, true);
+  if (serviceWorker?.controller !== controller) throw new Error('OCCT の取得中にオフライン版の制御が変更されました。');
+  return verified;
 }
 
 async function fetchVerifiedStreamingOcct(
@@ -273,15 +279,28 @@ async function fetchVerifiedStreamingOcct(
   const cache = parentWebRequest && !controlled ? await lookupWebOcctCache(fetched.url, stream, expected, observe, signal) : undefined;
   if (cache?.verified !== undefined) return cache.verified;
   signal?.throwIfAborted();
+  const parentIdentity = controlled
+    ? [expected.sha256, expected.byteLength, stream.transportSha256, stream.transportByteLength].join(':')
+    : undefined;
   const response = await fetch(url, { signal, mode: 'same-origin', redirect: 'error',
-    ...(controlled ? { headers: { [DECODED_OCCT_HEADER]: '1' } } : {}),
+    ...(parentIdentity === undefined ? {} : { headers: {
+      [DECODED_OCCT_HEADER]: '1', [OCCT_IDENTITY_HEADER]: parentIdentity,
+    } }),
   });
   observe('response-headers');
   if (!response.ok) {
     throw new Error(`OCCT streaming 資産を取得できませんでした(HTTP ${response.status})。`);
   }
   if (controlled && response.headers.get(DECODED_OCCT_HEADER) === '1') {
-    return verifyOcctDecodedResponse(response, expected, 'offline', signal, observe);
+    const preparedIdentity = response.headers.get(OCCT_IDENTITY_HEADER);
+    if (preparedIdentity !== null && preparedIdentity !== parentIdentity) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error('OCCT の選択版とオフライン準備済み版が一致しません。');
+    }
+    // New service workers may hand off the body after matching both manifests. Old ones can still
+    // return their verified body. In both cases compile gets only the private buffer checked here.
+    const source = preparedIdentity === null ? 'offline' : 'offline-forwarded';
+    return verifyOcctDecodedResponse(response, expected, source, signal, observe);
   }
   let verified: VerifiedOcctResponse;
   try {

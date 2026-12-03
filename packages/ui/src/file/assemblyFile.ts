@@ -1,3 +1,5 @@
+import { checkOpenedOrigins } from './checkExternalOrigins.js';
+import { openedOrigin, rememberOpenedOrigin } from './selectedOrigin.js';
 import { awaitThumbnailCapture } from './thumbnail.js';
 import { captureDocumentIdentity, compareDocumentIdentity } from '../store/documentRequest.js';
 /** アセンブリの文書・添付・保存先を一緒に開閉する。 */
@@ -104,6 +106,10 @@ export async function applyPickedAssembly(
     analysisResultsDropped: result.analysisResultIssue !== undefined });
   const openedId = useAppStore.getState().activeDocumentId;
   before.setAssemblyFileState(picked.name, { document: result.bundle.document, library });
+  const opened = useAppStore.getState();
+  rememberOpenedOrigin(opened, result.bundle.document, picked.origin ?? null,
+    { sourceKind: 'assembly', document: result.bundle.document, library });
+  checkOpenedOrigins('assembly', opened);
   try {
     if (saveTargetToken === null) before.fileGateway.clearSaveTarget?.();
     else await before.fileGateway.confirmSaveTarget?.(saveTargetToken);
@@ -154,11 +160,19 @@ export async function saveAssembly(deps: PartFileDeps, saveAs: boolean): Promise
     const parts = await encodeSaveParts(deps.encodeSave ?? before.saveDocumentEncoder, withThumbnail,
       { ...control, onAnalysisResultIssue: (analysisId, issue) => { resultIssues.push({ analysisId, issue }); } });
     if (!control.beginWriting()) return;
+    const chooseTarget = saveAs || !before.fileGateway.hasSaveTarget();
     const saved = await savePcadThrough(before.fileGateway,
       withPcadaExtension(active.fileName ?? active.document.name ?? t('assembly.untitled')),
-      parts, saveAs || !before.fileGateway.hasSaveTarget(), 'assembly');
+      parts, chooseTarget, 'assembly');
     if (saved === null || !isCurrent()) return;
     const name = withPcadaExtension(saved);
+    const savedState = useAppStore.getState();
+    const origin = openedOrigin(savedState);
+    if (encoding.kind === 'assembly' && origin !== undefined) {
+      rememberOpenedOrigin(savedState, snapshot.document, chooseTarget ? null : origin.origin, {
+        sourceKind: 'assembly', document: encoding.bundle.document, library: partLibraryOfBundle(encoding.bundle),
+      });
+    }
     before.setAssemblyFileState(name, snapshot);
     recordRecentFile(name, { storage: deps.recentFilesStorage });
     await completeDocumentSave(isCurrent, async () => {

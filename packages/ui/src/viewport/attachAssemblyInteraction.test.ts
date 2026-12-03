@@ -174,7 +174,7 @@ describe('P7-18 pointer drag ownership and release', () => {
 
 beforeEach(resetTestStore);
 
-function interactionFixture() {
+function interactionFixture(previewWindow: EventTarget | null = null) {
   const part: PartDocument = { ...createEmptyPartDocument(), solids: [{ id: 'box', name: 'box', kind: 'importedSolid',
     suppressed: false, shapeRef: 'box-shape', bodyKind: 'solid',
     source: { format: 'step', fileName: 'box.step', unit: 'mm', byteLength: 1 } }] };
@@ -187,7 +187,8 @@ function interactionFixture() {
   const view = { sourceDocument: document, resolved, bodies: new Map([['part', [body()]]]), appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() };
   useAppStore.setState({ assemblyView: view, isComputing: false, selectionKind: 'face' });
   // EventTargetで実listenerを駆動する。canvasの描画/WebGL/ブラウザは起動しない。
-  const canvas = Object.assign(new EventTarget(), { focus: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }) });
+  const canvas = Object.assign(new EventTarget(), { focus: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    ownerDocument: { defaultView: previewWindow } });
   const scene = {
     pickAssemblyFace: vi.fn((x: number) => ({ componentId: x < 50 ? 'component-1' : 'component-2', partKey: 'part', bodyFeatureId: 'box', faceIndex: 3 })),
     pickComponent: vi.fn((): string | null => 'component-1'), worldToScreen: (point: readonly [number, number, number]): readonly [number, number] => [point[0], point[1]],
@@ -201,6 +202,27 @@ function interactionFixture() {
     canvas.dispatchEvent(event); return event;
   };
   return { document, view, canvas, scene, interaction, downstream, send };
+}
+
+function steelDivisionInteractionFixture(keyTarget: EventTarget | null = null, steelBody = body()) {
+  const f = interactionFixture(keyTarget);
+  const host = f.document.components[0];
+  if (host === undefined) throw new Error('Missing placement host');
+  const row = steelProducts('SS400', 'equalAngle').find((entry) => entry.size === 'L 50×50×6');
+  if (row === undefined) throw new Error('Missing SS400 angle in the production catalogue');
+  const steel = { ...host, source: createStandardPartSource(row.catalog, row.size, { ...steelProductOptions(row), length: '400' }) };
+  const document = { ...f.document, components: [steel, ...f.document.components.slice(1)] };
+  const partKeys = new Map(f.view.resolved.partKeys).set(steel.id, 'quarter-steel');
+  const bodies = new Map(f.view.bodies).set('quarter-steel', [steelBody]);
+  const resolved = { ...f.view.resolved, partKeys,
+    placements: new Map(f.view.resolved.placements).set(steel.id, { position: [0, 0, 0], rotation: [0, 0, 0, 1] }) };
+  Object.assign(f.scene, { worldToScreen: ([x, , z]: readonly [number, number, number]) => [x, z],
+    screenToPlanePoint: () => [25, 40, 0] });
+  // Open the steel document so that Undo returns to it.
+  useAppStore.getState().openAssembly(document, useAppStore.getState().assemblyLibrary);
+  useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: document, resolved, bodies }, isComputing: false,
+    selectionKind: 'face', snapEnabled: true, snapKinds: ['midpoint'] });
+  return { ...f, document };
 }
 
 describe('assemblyの実listener', () => {
@@ -1531,54 +1553,76 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
     } finally { f.interaction.detach(); }
   });
 
-  it('鋼材の一筆書きに使う候補は軸に縛った点を示し、Esc で候補だけを消す', () => {
+  it.each([
+    { modifier: 'none', expectedX: 40 },
+    { modifier: 'shift', expectedX: 42 },
+  ] as const)('鋼材の一筆書きでは吸着の一時停止と独立に Shift で軸を固定し、Esc で候補だけを消す ($modifier)',
+  ({ modifier, expectedX }) => {
     const f = interactionFixture();
     try {
       Object.assign(f.scene, { screenToPlanePoint: () => [42, 19, 0] });
       const state = useAppStore.getState();
-      useAppStore.setState({ displaySettings: { ...state.displaySettings, grid: { mode: 'fixed', stepMm: 20, count: 10 } } });
+      useAppStore.setState({ displaySettings: { ...state.displaySettings, snapPauseModifier: modifier,
+        grid: { mode: 'fixed', stepMm: 20, count: 10 } } });
       state.beginFrameStroke({ points: [[3, 7, 0]], closed: false }, 'z');
       f.send('pointermove', { clientX: 42, clientY: 19, shiftKey: true });
-      expect(useAppStore.getState().snapIndicator?.screen).toEqual([40, 7]);
+      expect(useAppStore.getState().snapIndicator?.screen ?? null).toEqual(modifier === 'shift' ? null : [40, 7]);
       f.send('pointerdown', { clientX: 42, clientY: 19, shiftKey: true });
-      expect(useAppStore.getState().frameStroke?.points).toEqual([[3, 7, 0], [40, 7, 0]]);
+      expect(useAppStore.getState().frameStroke?.points).toEqual([[3, 7, 0], [expectedX, 7, 0]]);
       f.send('pointermove', { clientX: 42, clientY: 19, shiftKey: false });
       expect(useAppStore.getState().snapIndicator?.screen).toEqual([40, 20]);
       f.send('keydown', { key: 'Escape' });
       expect(useAppStore.getState().snapIndicator).toBeNull();
-      expect(useAppStore.getState().frameStroke).toMatchObject({ active: false, points: [[3, 7, 0], [40, 7, 0]] });
+      expect(useAppStore.getState().frameStroke).toMatchObject({ active: false, points: [[3, 7, 0], [expectedX, 7, 0]] });
     } finally { f.interaction.detach(); }
   });
 
-  it('uses the same finite steel quarter point for preview, confirmed part placement and Undo', () => {
-    const f = interactionFixture();
+  it.each([
+    { modifier: 'none', key: 'Control', flags: { ctrlKey: true }, paused: false },
+    { modifier: 'none', key: 'Shift', flags: { shiftKey: true }, paused: false },
+    { modifier: 'shift', key: 'Control', flags: { ctrlKey: true }, paused: false },
+    { modifier: 'shift', key: 'Shift', flags: { shiftKey: true }, paused: true },
+    { modifier: 'ctrl', key: 'Control', flags: { ctrlKey: true }, paused: true },
+    { modifier: 'ctrl', key: 'Meta', flags: { metaKey: true }, paused: true },
+  ] as const)('uses the same steel quarter point for preview and placement unless snap is paused ($modifier / $key)',
+  ({ modifier, key, flags, paused }) => {
+    const keyTarget = new EventTarget();
+    const f = steelDivisionInteractionFixture(keyTarget);
+    const { document } = f;
     try {
-      const host = f.document.components[0];
-      if (host === undefined) throw new Error('Missing placement host');
-      const row = steelProducts('SS400', 'equalAngle').find((entry) => entry.size === 'L 50×50×6');
-    if (row === undefined) throw new Error('Missing SS400 angle in the production catalogue');
-    const steel = { ...host, source: createStandardPartSource(row.catalog, row.size, { ...steelProductOptions(row), length: '400' }) };
-      const document = { ...f.document, components: [steel, ...f.document.components.slice(1)] };
-      const partKeys = new Map(f.view.resolved.partKeys).set(steel.id, 'quarter-steel');
-      const bodies = new Map(f.view.bodies).set('quarter-steel', [body()]);
-      const resolved = { ...f.view.resolved, partKeys,
-        placements: new Map(f.view.resolved.placements).set(steel.id, { position: [0, 0, 0], rotation: [0, 0, 0, 1] }) };
-      Object.assign(f.scene, { worldToScreen: ([x, , z]: readonly [number, number, number]) => [x, z] });
-      // Open the steel document so that Undo returns to it (setState would leave the opened two-box document as the base).
-      useAppStore.getState().openAssembly(document, useAppStore.getState().assemblyLibrary);
-      useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: document, resolved, bodies }, isComputing: false,
-        selectionKind: 'face', standardPartPickerOpen: true, snapEnabled: true, snapKinds: ['midpoint'] });
-
+      useAppStore.setState({ standardPartPickerOpen: true });
+      const state = useAppStore.getState();
+      state.setDisplaySettings({ ...state.displaySettings, snapPauseModifier: modifier });
       const { choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
       const recent = standardPlacedTarget('hexBolt', choiceKey, dimensionSeries, { material: 'SS400', shape: null }, lengthSource);
-      useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'standardPart', category: 'hexBolt',
+      state.toggleComponentPick('placementPoint', [], { kind: 'standardPart', category: 'hexBolt',
         choiceKey, lengthSource, dimensionSeries, threadSeries, accessory: undefined, recent });
       const pointer = { clientX: 25, clientY: 101 };
+      const quarter = { screen: [25, 100], kind: 'midpoint', division: '1/4', elementId: null };
+      const clearsPreview = paused || key === 'Shift';
       f.send('pointermove', pointer);
-      expect(useAppStore.getState().snapIndicator).toMatchObject({ screen: [25, 100], division: '1/4' });
+      expect(useAppStore.getState().snapIndicator).toEqual(quarter);
+      keyTarget.dispatchEvent(Object.assign(new Event('keydown'), { key, ...flags }));
+      expect(useAppStore.getState().snapIndicator).toEqual(clearsPreview ? null : quarter);
+      f.send('pointermove', { ...pointer, ...flags });
+      expect(useAppStore.getState().snapIndicator).toEqual(paused ? null : quarter);
+      // Pointer events carry fresh modifier flags even if the keyup has yet to reach this listener.
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toEqual(quarter);
+      keyTarget.dispatchEvent(Object.assign(new Event('keyup'), { key }));
+      expect(useAppStore.getState().snapIndicator).toEqual(clearsPreview ? null : quarter);
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toEqual(quarter);
       expect(useAppStore.getState().assembly).toBe(document);
-      f.send('pointerdown', pointer);
-      expect(useAppStore.getState().assembly?.components[2]?.placement.position.map(({ value }) => value)).toEqual([25, 25, 100]);
+      keyTarget.dispatchEvent(new Event('blur'));
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toEqual(quarter);
+      f.send('pointercancel', pointer);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      f.send('pointerdown', { ...pointer, ...flags });
+      expect(useAppStore.getState().assembly?.components[2]?.placement.position.map(({ value }) => value))
+        .toEqual(paused ? [25, 40, 0] : [25, 25, 100]);
       expect(useAppStore.getState().snapIndicator).toBeNull();
       useAppStore.getState().undoAssembly();
       expect(useAppStore.getState().assembly).toEqual(document);
@@ -1586,25 +1630,10 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
   });
 
   it('組立で中点(部材の分割点)の吸着を切ると、鋼材の 1/4 点へ吸い付かず、押した所の高さ0の面の点に置く', () => {
-    const f = interactionFixture();
+    const f = steelDivisionInteractionFixture();
+    const { document } = f;
     try {
-      const host = f.document.components[0];
-      if (host === undefined) throw new Error('Missing placement host');
-      const row = steelProducts('SS400', 'equalAngle').find((entry) => entry.size === 'L 50×50×6');
-      if (row === undefined) throw new Error('Missing SS400 angle in the production catalogue');
-      const steel = { ...host, source: createStandardPartSource(row.catalog, row.size, { ...steelProductOptions(row), length: '400' }) };
-      const document = { ...f.document, components: [steel, ...f.document.components.slice(1)] };
-      const partKeys = new Map(f.view.resolved.partKeys).set(steel.id, 'quarter-steel');
-      const bodies = new Map(f.view.bodies).set('quarter-steel', [body()]);
-      const resolved = { ...f.view.resolved, partKeys,
-        placements: new Map(f.view.resolved.placements).set(steel.id, { position: [0, 0, 0], rotation: [0, 0, 0, 1] }) };
-      // The quarter-point case above snaps this pointer to [25, 25, 100]; with the kind off the ground-plane point is used.
-      Object.assign(f.scene, { worldToScreen: ([x, , z]: readonly [number, number, number]) => [x, z],
-        screenToPlanePoint: vi.fn((): readonly [number, number, number] => [25, 40, 0]) });
-      useAppStore.getState().openAssembly(document, useAppStore.getState().assemblyLibrary);
-      useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: document, resolved, bodies }, isComputing: false,
-        selectionKind: 'face', standardPartPickerOpen: true, snapEnabled: true, snapKinds: [] });
-
+      useAppStore.setState({ standardPartPickerOpen: true, snapKinds: [] });
       const { choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
       const recent = standardPlacedTarget('hexBolt', choiceKey, dimensionSeries, { material: 'SS400', shape: null }, lengthSource);
       useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'standardPart', category: 'hexBolt',
@@ -1643,6 +1672,153 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
       expect(useAppStore.getState().selection).toEqual(['component-2']);
       expect(useAppStore.getState().assemblyMateDraft).toBeNull();
       expect(f.scene.pickComponent).not.toHaveBeenCalled();
+    } finally { f.interaction.detach(); }
+  });
+});
+
+describe('frame stroke axis lock at the real assembly listener', () => {
+  it.each([
+    { fraction: '1/2', division: undefined, z: 200 },
+    { fraction: '1/3', division: '1/3', z: 133.333 },
+    { fraction: '2/3', division: '2/3', z: 266.667 },
+    { fraction: '1/4', division: '1/4', z: 100 },
+    { fraction: '3/4', division: '3/4', z: 300 },
+  ] as const)('only labels the adopted point as $fraction when it remains at the division', ({ division, z }) => {
+    const f = steelDivisionInteractionFixture();
+    try {
+      const state = useAppStore.getState();
+      const pointer = { clientX: 25, clientY: z };
+      const locked = { ...pointer, shiftKey: true };
+      const marker = { screen: [25, z], kind: 'midpoint', elementId: null, ...(division === undefined ? {} : { division }) };
+      for (const { previous, adopted, snap } of [
+        { previous: [0, 0, 0], adopted: [0, 0, z], snap: null },
+        { previous: [25, 25, 0], adopted: [25, 25, z], snap: marker },
+      ] as const) {
+        state.beginFrameStroke({ points: [previous], closed: false }, 'z');
+        f.send('pointermove', pointer);
+        expect(useAppStore.getState().snapIndicator).toEqual(marker);
+        f.send('keydown', { key: 'Shift', shiftKey: true });
+        expect(useAppStore.getState().snapIndicator).toBeNull();
+        f.send('pointermove', locked);
+        expect(useAppStore.getState().snapIndicator).toEqual(snap);
+        f.send('pointerdown', locked);
+        expect(useAppStore.getState().frameStroke?.points).toEqual([previous, adopted]);
+        expect(useAppStore.getState().snapIndicator).toBeNull();
+        expect(useAppStore.getState().assembly).toBe(f.document);
+      }
+    } finally { f.interaction.detach(); }
+  });
+
+  it.each([
+    { modifier: 'shift', key: 'Shift', owner: 'layout', live: {}, paused: { shiftKey: true } },
+    { modifier: 'ctrl', key: 'Control', owner: 'layout', live: { shiftKey: true }, paused: { shiftKey: true, ctrlKey: true } },
+    { modifier: 'ctrl', key: 'Meta', owner: 'fence', live: { shiftKey: true }, paused: { shiftKey: true, metaKey: true } },
+  ] as const)('re-picks for $owner with $key held or released, and clears the preview on Escape',
+  ({ modifier, key, owner, live, paused }) => {
+    const keyTarget = new EventTarget();
+    const f = steelDivisionInteractionFixture(keyTarget);
+    try {
+      const state = useAppStore.getState();
+      state.setDisplaySettings({ ...state.displaySettings, snapPauseModifier: modifier });
+      const previous = [25, 25, 0] as const;
+      state.beginFrameStroke({ points: [previous], closed: false }, 'z', owner);
+      const pointer = { clientX: 25, clientY: 100 };
+      const marker = { screen: [25, 100], kind: 'midpoint', division: '1/4', elementId: null };
+      f.send('pointermove', { ...pointer, ...live });
+      expect(useAppStore.getState().snapIndicator).toEqual(marker);
+      keyTarget.dispatchEvent(Object.assign(new Event('keydown'), { key, ...paused }));
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      f.send('pointermove', { ...pointer, ...paused });
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      keyTarget.dispatchEvent(Object.assign(new Event('keyup'), { key, ...live }));
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      f.send('pointermove', { ...pointer, ...live });
+      expect(useAppStore.getState().snapIndicator).toEqual(marker);
+      // Click flags are fresh even after an unpaused hover.
+      f.send('pointerdown', { ...pointer, ...paused });
+      const points = [previous, [25, 40, 0]];
+      expect(useAppStore.getState().frameStroke?.points).toEqual(points);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toEqual(marker);
+      f.send('keydown', { key: 'Escape' });
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      expect(useAppStore.getState().frameStroke).toMatchObject({ active: false, owner, points });
+    } finally { f.interaction.detach(); }
+  });
+
+  it.each([
+    { onAxis: true, previous: [25, 25, 0], accepted: [25, 25, 100] },
+    { onAxis: false, previous: [0, 0, 0], accepted: [0, 0, 100] },
+  ] as const)('gives a coincident vertex priority and keeps its mark only on the axis ($onAxis)', ({ onAxis, previous, accepted }) => {
+    const f = steelDivisionInteractionFixture(null, { ...body(), vertices: [{ index: 0, position: [25, 25, 100] }] });
+    try {
+      useAppStore.setState({ snapKinds: ['endpoint', 'midpoint'] });
+      useAppStore.getState().beginFrameStroke({ points: [previous], closed: false }, 'z');
+      const pointer = { clientX: 25, clientY: 100 };
+      const marker = { screen: [25, 100], kind: 'endpoint', elementId: null };
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toEqual(marker);
+      const locked = { ...pointer, shiftKey: true };
+      f.send('pointermove', locked);
+      expect(useAppStore.getState().snapIndicator).toEqual(onAxis ? marker : null);
+      f.send('pointerdown', locked);
+      expect(useAppStore.getState().frameStroke?.points).toEqual([previous, accepted]);
+    } finally { f.interaction.detach(); }
+  });
+
+  it.each([
+    { previous: [25.00049, 24.99951, 0], accepted: [25, 25, 100], showsDivision: true, addsPoint: true },
+    { previous: [25, 25.00051, 0], accepted: [25, 25.001, 100], showsDivision: false, addsPoint: true },
+    { previous: [25, 25, 100.0000002], accepted: [25, 25, 100], showsDivision: true, addsPoint: false },
+  ] as const)('compares all three coordinates at the stored precision ($previous)', ({ previous, accepted, showsDivision, addsPoint }) => {
+    const f = steelDivisionInteractionFixture();
+    try {
+      useAppStore.getState().beginFrameStroke({ points: [previous], closed: false }, 'z');
+      const pointer = { clientX: 25, clientY: 100, shiftKey: true };
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator)
+        .toEqual(showsDivision ? { screen: [25, 100], kind: 'midpoint', division: '1/4', elementId: null } : null);
+      f.send('pointerdown', pointer);
+      expect(useAppStore.getState().frameStroke?.points).toEqual(addsPoint ? [previous, accepted] : [previous]);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+    } finally { f.interaction.detach(); }
+  });
+
+  it('closes on an aligned division without adding the first point twice', () => {
+    const f = steelDivisionInteractionFixture();
+    try {
+      const points = [[25, 25, 100], [25, 50, 100], [25, 25, 0]] as const;
+      useAppStore.getState().beginFrameStroke({ points, closed: false }, 'z');
+      const pointer = { clientX: 25, clientY: 100, shiftKey: true };
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator?.division).toBe('1/4');
+      f.send('pointerdown', pointer);
+      expect(useAppStore.getState().frameStroke).toMatchObject({ points, closed: true });
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+    } finally { f.interaction.detach(); }
+  });
+
+  it('drops the previous quarter preview when the next candidate moves off its division', () => {
+    const f = steelDivisionInteractionFixture();
+    try {
+      const state = useAppStore.getState();
+      state.setDisplaySettings({ ...state.displaySettings, snapPauseModifier: 'ctrl' });
+      state.beginFrameStroke({ points: [[0, 0, 0]], closed: false }, 'z', 'fence');
+      f.send('pointermove', { clientX: 25, clientY: 100 });
+      expect(useAppStore.getState().snapIndicator?.division).toBe('1/4');
+      const next = { clientX: 25, clientY: 300, shiftKey: true };
+      f.send('pointermove', next);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      f.send('pointerdown', next);
+      expect(useAppStore.getState().frameStroke?.points).toEqual([[0, 0, 0], [0, 0, 300]]);
+      f.send('keyup', { key: 'Shift' });
+      const quarter = { clientX: 25, clientY: 100 };
+      f.send('pointermove', quarter);
+      expect(useAppStore.getState().snapIndicator?.division).toBe('1/4');
+      f.send('pointerdown', quarter);
+      expect(useAppStore.getState().frameStroke?.points).toEqual([[0, 0, 0], [0, 0, 300], [25, 25, 100]]);
     } finally { f.interaction.detach(); }
   });
 });

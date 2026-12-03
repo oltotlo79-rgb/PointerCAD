@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-03T10:00:20.733609+09:00",
+  "actualTime": "2026-12-03T16:57:12.576779+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -87,6 +87,11 @@
       "bytes": 10789,
       "source": "apps/desktop/src/main/desktopDistribution.test.ts"
     },
+    "apps/desktop/src/main/desktopOriginFile.ts": {
+      "sha256": "f00841ba7f28fc3429e51a23cea5a8d289dc3a54f013503c72f0b116b245b375",
+      "bytes": 6154,
+      "source": "apps/desktop/src/main/desktopOriginFile.ts"
+    },
     "apps/desktop/src/main/desktopPackageTargets.test.ts": {
       "sha256": "219506245eb586c1ca7d2aa09ce42d91d28d8800f3dfb7e47cc6d46f71d2f3f9",
       "bytes": 7473,
@@ -158,8 +163,8 @@
       "source": "apps/desktop/src/main/fontNotices.test.ts"
     },
     "apps/desktop/src/main/ipcChannelInventory.test.ts": {
-      "sha256": "9cc08a5a03101fe85dde0ed22e0e1d79fc7be5478ca94d7ab6ff96d5c9dabf1d",
-      "bytes": 2796,
+      "sha256": "2640b0b777050b6b26e5d15348814f0b11253730b6af44723c6589e270d7c5f6",
+      "bytes": 2815,
       "source": "apps/desktop/src/main/ipcChannelInventory.test.ts"
     },
     "apps/desktop/src/main/main.ts": {
@@ -228,8 +233,8 @@
       "source": "apps/desktop/src/main/pcadDialogs.test.ts"
     },
     "apps/desktop/src/main/pcadDialogs.ts": {
-      "sha256": "339909b328c2b67130b1abd63aeaa144e353a5d5f88a4bc77619ce7587c8f66a",
-      "bytes": 61286,
+      "sha256": "0f78b0b05fee346a8487f2b59c2747015f12360a9c1910cdf9eae84be9bc8d45",
+      "bytes": 71268,
       "source": "apps/desktop/src/main/pcadDialogs.ts"
     },
     "apps/desktop/src/main/pcadIpcArguments.test.ts": {
@@ -243,18 +248,18 @@
       "source": "apps/desktop/src/main/pcadIpcSecurity.test.ts"
     },
     "apps/desktop/src/main/pcadIpcTargets.test.ts": {
-      "sha256": "4ce4584a207d8662ce5a41eb96f6f8f60ce3959b965f52371497929074d11e96",
-      "bytes": 12399,
+      "sha256": "ec0b0584984a0da3743f579962b8671585f6eed6308be1e071c213ae956e277f",
+      "bytes": 12410,
       "source": "apps/desktop/src/main/pcadIpcTargets.test.ts"
     },
     "apps/desktop/src/main/pcadOpenTransfer.test.ts": {
-      "sha256": "673653b42250ef6f1ddf0f8459e17f73f0dc54c1e738f4b889fc2492d6319690",
-      "bytes": 29781,
+      "sha256": "19cc781ac540d843bd62ad3c404e4d12c1ab4b9d8f341ca6c04ed73f3d9218be",
+      "bytes": 58520,
       "source": "apps/desktop/src/main/pcadOpenTransfer.test.ts"
     },
     "apps/desktop/src/main/pcadSaveTransfer.test.ts": {
-      "sha256": "555e5e6db33b2f276ecce0b633e302a6c95a028bc777c31f95a490749c48e13a",
-      "bytes": 22084,
+      "sha256": "1480cc4e9040e16af77684b315692e8d9fa1cb80b64a2c7615563c1c6f778791",
+      "bytes": 22537,
       "source": "apps/desktop/src/main/pcadSaveTransfer.test.ts"
     },
     "apps/desktop/src/main/pdfFontScan.test.ts": {
@@ -418,8 +423,8 @@
       "source": "apps/desktop/src/occtHttpPolicy.ts"
     },
     "apps/desktop/src/preload/preload.ts": {
-      "sha256": "2590e7985b5088d1de24022cfe535a988bb70b55159e7a9ec6513c2d1f0d8ba0",
-      "bytes": 9595,
+      "sha256": "4d6bf3c55b579ec9f405fe0e4580ae9f9aee43efc8101cf9ff76fa82879ee374",
+      "bytes": 9698,
       "source": "apps/desktop/src/preload/preload.ts"
     },
     "apps/desktop/src/renderer/application.tsx": {
@@ -443,8 +448,8 @@
       "source": "apps/desktop/src/renderer/desktopFileGateway.test.ts"
     },
     "apps/desktop/src/renderer/desktopFileGateway.ts": {
-      "sha256": "e2780c0686de78fe610ccb86024f05618a846655c9b3597f9ac48394ac14a5b4",
-      "bytes": 27635,
+      "sha256": "9fbd73192599abc2d66eac973f1a68376d50f6c1d6c5e182cea421fd45832ab8",
+      "bytes": 29473,
       "source": "apps/desktop/src/renderer/desktopFileGateway.ts"
     },
     "apps/desktop/src/renderer/desktopSixDofAccess.test.ts": {
@@ -663,18 +668,18 @@
       "source": "apps/web/src/pwa/offlineRouting.test.ts"
     },
     "apps/web/src/pwa/offlineRouting.ts": {
-      "sha256": "6f80d84aa42fc1b67167bd8b2ce10747891f038895d7b9aa380ef034d7110c70",
-      "bytes": 9189,
+      "sha256": "5e03d8b188fdafb000f4dbd037b744db4ae77c599009f35a30ec888c51a2ba6b",
+      "bytes": 9296,
       "source": "apps/web/src/pwa/offlineRouting.ts"
     },
     "apps/web/src/pwa/offlineServing.test.ts": {
-      "sha256": "6b06ee8b676c521619b522527166caf278eee84957cede299c2cf2c9dc3c8a5a",
-      "bytes": 9694,
+      "sha256": "b519c9138b9465cdeba48486b4a6488118ca5d9fd618ae653ee5749e4c98782c",
+      "bytes": 10889,
       "source": "apps/web/src/pwa/offlineServing.test.ts"
     },
     "apps/web/src/pwa/offlineServing.ts": {
-      "sha256": "c3920a3fd48ae48fd1c77d42510f330360749c193cde5f1f2d0b2046a060cac3",
-      "bytes": 3522,
+      "sha256": "1b776e8e737983d92913621fdd4e9306d368ebd371898ee5300c7eb8afa79fcf",
+      "bytes": 3572,
       "source": "apps/web/src/pwa/offlineServing.ts"
     },
     "apps/web/src/pwa/offlineTransfer.test.ts": {
@@ -683,8 +688,8 @@
       "source": "apps/web/src/pwa/offlineTransfer.test.ts"
     },
     "apps/web/src/pwa/offlineTransfer.ts": {
-      "sha256": "b0749171a2f99aa7e5a1a9091c034450c34de53bf001e14739036bd4e88ac8c4",
-      "bytes": 6544,
+      "sha256": "cf63b80e86228fb73e28320f854fdcb1fa40951ac09cede2289a26c7fa2f0b61",
+      "bytes": 7483,
       "source": "apps/web/src/pwa/offlineTransfer.ts"
     },
     "apps/web/src/startupBundle.test.ts": {
@@ -6578,18 +6583,18 @@
       "source": "packages/help-content/src/controlInventory.test.ts"
     },
     "packages/help-content/src/featureHelpBindings.ts": {
-      "sha256": "1899d3fe916717acf011e3fbb7cd28b8162cf82c7f260b5d4da20c4fa2aeccd1",
-      "bytes": 8732,
+      "sha256": "dec126e0b0d79ff7ea3cb7615019c8fb09a709afc146edb7d2f14eb05de5897d",
+      "bytes": 8682,
       "source": "packages/help-content/src/featureHelpBindings.ts"
     },
     "packages/help-content/src/helpFeatureCoverage.test.ts": {
-      "sha256": "930afa81e3250270366087735cb4168e06444908c46d182803e3fdd02e4ed0c4",
-      "bytes": 6747,
+      "sha256": "6fc73fb2a9d0afa9a1f06c3235df62fd582ef39a1c63a9ab27083cce135b214c",
+      "bytes": 7553,
       "source": "packages/help-content/src/helpFeatureCoverage.test.ts"
     },
     "packages/help-content/src/helpFeatureCoverage.ts": {
-      "sha256": "21eea8e090b4e7cab55ba89b256a95111c81c5ddecf6108c3f09758f60a5faf5",
-      "bytes": 5977,
+      "sha256": "dc2f3a13eb697e4bbc1eec7c23a4235fc998922f06c763a4805a0c20d3126846",
+      "bytes": 5986,
       "source": "packages/help-content/src/helpFeatureCoverage.ts"
     },
     "packages/help-content/src/index.ts": {
@@ -7588,8 +7593,8 @@
       "source": "packages/io/src/pcad/pcadFile.test.ts"
     },
     "packages/io/src/pcad/pcadFile.ts": {
-      "sha256": "b19dc253be3580283706e51a0bcc500b3536a27dc96dc751603c1a8676b51fa9",
-      "bytes": 92806,
+      "sha256": "74c8c078f9d0d78f6f3f24faf9dd19a1fbf16c954a14092ea1f679a15a201ae3",
+      "bytes": 91165,
       "source": "packages/io/src/pcad/pcadFile.ts"
     },
     "packages/io/src/pcad/pipeEndFittingRecords.test.ts": {
@@ -8208,8 +8213,8 @@
       "source": "packages/kernel/src/occt/compiledOcctModule.test.ts"
     },
     "packages/kernel/src/occt/compiledOcctModule.ts": {
-      "sha256": "777581b7c74cb76d0efe01019728c57f77029a3dae844dc688f7574b2b4cf9c5",
-      "bytes": 11865,
+      "sha256": "6089160d373a9bec3c794c7d2f662bf5f882ce78eacb326f5cbb60a11f638496",
+      "bytes": 12127,
       "source": "packages/kernel/src/occt/compiledOcctModule.ts"
     },
     "packages/kernel/src/occt/composeSubShapeOrigins.test.ts": {
@@ -8533,13 +8538,13 @@
       "source": "packages/kernel/src/occt/legacyOcctFixtures.ts"
     },
     "packages/kernel/src/occt/loadOcct.browser.test.ts": {
-      "sha256": "fc39edd0a238f8878acba7c9d9a928292a89ec1940ade7286e02652742d3c6ac",
-      "bytes": 34653,
+      "sha256": "1d65cb30f8d703fa4dc1d67a901e714e411b737b87182cb801313e2f56ae34c6",
+      "bytes": 37238,
       "source": "packages/kernel/src/occt/loadOcct.browser.test.ts"
     },
     "packages/kernel/src/occt/loadOcct.browser.ts": {
-      "sha256": "e18e78d96bfac0f3bbd9d23324fbfe5290919525d7108ff942a20f3a6ce175c9",
-      "bytes": 19188,
+      "sha256": "9837bb44bc32eebc42255a9d8eac5a203fa845eec138a4f3ea1510330f730cd6",
+      "bytes": 20532,
       "source": "packages/kernel/src/occt/loadOcct.browser.ts"
     },
     "packages/kernel/src/occt/loadOcct.node.test.ts": {
@@ -17758,8 +17763,8 @@
       "source": "packages/ui/src/assembly/placeComponentActions.test.ts"
     },
     "packages/ui/src/assembly/placeComponentActions.ts": {
-      "sha256": "bf3267a8035fd349f38f6efdff517607992b6fb92c46e2b719d1754e78d597ea",
-      "bytes": 11143,
+      "sha256": "8f2d893e8338e4932a6e12632cd3c7ecced798a5533aa025e0db0be1425384cf",
+      "bytes": 12050,
       "source": "packages/ui/src/assembly/placeComponentActions.ts"
     },
     "packages/ui/src/assembly/placementGridSnap.test.ts": {
@@ -17793,8 +17798,8 @@
       "source": "packages/ui/src/assembly/refreshPartActions.test.ts"
     },
     "packages/ui/src/assembly/replaceActions.ts": {
-      "sha256": "41cc98b5d35079b28debb48a2a411ad5cc8e54087cf18078af1332f9912799a5",
-      "bytes": 17301,
+      "sha256": "4f303d22aaa8e778b20b985ad663702f870a238d1bfd9dc65ea01541a4e1de3a",
+      "bytes": 17346,
       "source": "packages/ui/src/assembly/replaceActions.ts"
     },
     "packages/ui/src/assembly/replaceCommands.test.ts": {
@@ -17868,8 +17873,8 @@
       "source": "packages/ui/src/assembly/steelBendPicker.test.ts"
     },
     "packages/ui/src/assembly/steelBendPicker.ts": {
-      "sha256": "cdaab07fe5bcba2296ed1739a8b1220f86f278d3f5d85c7c13567b2b485e33d2",
-      "bytes": 9278,
+      "sha256": "a9c6d633ed5bf7ce9c5026734036fe1d5faf3aa9a2dd4953923810b96fe07a0f",
+      "bytes": 9635,
       "source": "packages/ui/src/assembly/steelBendPicker.ts"
     },
     "packages/ui/src/assembly/steelEditableMaterial.test.ts": {
@@ -19003,8 +19008,8 @@
       "source": "packages/ui/src/drawing/constructedViewDraft.ts"
     },
     "packages/ui/src/drawing/createDrawingCommands.ts": {
-      "sha256": "cb0ff9ce6ce1dbb07c1da7d2320f0243f707f167e7e884ebd1ab41f5310ca2bf",
-      "bytes": 8082,
+      "sha256": "e9d33ba91cf64d6b91143184e2496ebd25dd5ee9d149672cfcea99a1bd9ae5ee",
+      "bytes": 8460,
       "source": "packages/ui/src/drawing/createDrawingCommands.ts"
     },
     "packages/ui/src/drawing/dimensionCommands.test.ts": {
@@ -19348,8 +19353,8 @@
       "source": "packages/ui/src/drawing/refreshDrawingSource.test.ts"
     },
     "packages/ui/src/drawing/refreshDrawingSource.ts": {
-      "sha256": "d0837446142b0b2a9320a00de7361b8aa1b1c52222bce6bcf255a06b8ff07567",
-      "bytes": 2742,
+      "sha256": "3abf1c0b3fe13100dfe9078c47c54991ac4759e50af69371c8aa616fcb1a53e2",
+      "bytes": 3296,
       "source": "packages/ui/src/drawing/refreshDrawingSource.ts"
     },
     "packages/ui/src/drawing/selectedDrawingElementIds.test.ts": {
@@ -19708,8 +19713,8 @@
       "source": "packages/ui/src/file/assemblyFile.test.ts"
     },
     "packages/ui/src/file/assemblyFile.ts": {
-      "sha256": "5eec1cb4a33e006751eb9c09163665964ce38dbf67e5da1d9d98429366e43cd6",
-      "bytes": 10459,
+      "sha256": "5b60bf4fcfada3d83032366a1321c72abd21d4227e9193a2ae3175c249683381",
+      "bytes": 11271,
       "source": "packages/ui/src/file/assemblyFile.ts"
     },
     "packages/ui/src/file/attachAutoSave.test.ts": {
@@ -19737,6 +19742,11 @@
       "bytes": 14658,
       "source": "packages/ui/src/file/canvasFile.ts"
     },
+    "packages/ui/src/file/checkExternalOrigins.ts": {
+      "sha256": "ebf63e43159df2fba4dc12c4feb0b0459b6b9ab1b7f7ee089484c2855abedb3f",
+      "bytes": 11176,
+      "source": "packages/ui/src/file/checkExternalOrigins.ts"
+    },
     "packages/ui/src/file/csvReport.test.ts": {
       "sha256": "cb0a300aa99da4e2be87729f188d71c1f1787a7ffc85ebf1152c059d00b59dea",
       "bytes": 695,
@@ -19753,13 +19763,13 @@
       "source": "packages/ui/src/file/desktopCloseGuard.test.ts"
     },
     "packages/ui/src/file/documentOpenGuard.ts": {
-      "sha256": "067478f095fd612b6bd39c566cd74a50a9681104e1253b262e443224eb55629f",
-      "bytes": 12604,
+      "sha256": "7aca29be9690d7908aa5c6d83c7385bac41d9a7669c745a035fe817afb996a17",
+      "bytes": 12437,
       "source": "packages/ui/src/file/documentOpenGuard.ts"
     },
     "packages/ui/src/file/documentReadError.ts": {
-      "sha256": "265c53ee4b21edc4a24851a0f18fce886e085d359700bc18a85a36b00410765d",
-      "bytes": 5838,
+      "sha256": "fb40ecc41d4d9520967c105b4c6ae6c02383d5677c83c670dcbfec3fda975681",
+      "bytes": 5875,
       "source": "packages/ui/src/file/documentReadError.ts"
     },
     "packages/ui/src/file/documentSaveQueue.ts": {
@@ -19773,8 +19783,8 @@
       "source": "packages/ui/src/file/drawingFile.test.ts"
     },
     "packages/ui/src/file/drawingFile.ts": {
-      "sha256": "b90200d6c5d607b460f3c6b2b94419b9af33cd9caecda3150f13acaad9b8521c",
-      "bytes": 9620,
+      "sha256": "3765d9d42287a4b013134335d0475f88f3b51ff068a01e7bed85b72579fb8e9d",
+      "bytes": 9743,
       "source": "packages/ui/src/file/drawingFile.ts"
     },
     "packages/ui/src/file/drawingPrintSettings.ts": {
@@ -19838,8 +19848,8 @@
       "source": "packages/ui/src/file/fileGateway.test.ts"
     },
     "packages/ui/src/file/fileGateway.ts": {
-      "sha256": "632a6466d3649ff30c4ec9945cb11f539452a1a8c2926658618ccdb2a95fb252",
-      "bytes": 43990,
+      "sha256": "991f82b62807bab2b51bcebf222676547d1ad9be9458ff90e02ee8170235ee1b",
+      "bytes": 46012,
       "source": "packages/ui/src/file/fileGateway.ts"
     },
     "packages/ui/src/file/fileGatewayIgesAdmission.test.ts": {
@@ -19898,8 +19908,8 @@
       "source": "packages/ui/src/file/openDocumentGuard.test.ts"
     },
     "packages/ui/src/file/openDocumentHistory.test.ts": {
-      "sha256": "246438e175b76f18c83d4bc2f107aa0d2cb4aa8104c610455f5ee36ec5946463",
-      "bytes": 13612,
+      "sha256": "04cf5d526f08f9191e03ffa511a116119786be1c7787d3971959a34f119e0807",
+      "bytes": 29347,
       "source": "packages/ui/src/file/openDocumentHistory.test.ts"
     },
     "packages/ui/src/file/openWith.test.ts": {
@@ -19933,8 +19943,8 @@
       "source": "packages/ui/src/file/partFile.test.ts"
     },
     "packages/ui/src/file/partFile.ts": {
-      "sha256": "5279d539ffc967fc787ce00d8dccbfe520e76d3322f996c5f6c63cf5abde2126",
-      "bytes": 26824,
+      "sha256": "6eabfac1434db607fff2b1465b581dd08f4c85197cffde7d2bdb305406821a54",
+      "bytes": 27441,
       "source": "packages/ui/src/file/partFile.ts"
     },
     "packages/ui/src/file/pcadRead.worker.ts": {
@@ -20091,6 +20101,11 @@
       "sha256": "a309eb88b4d4370ae25d0dfdb78a712c18b913b1db34e18ccaff7095b812e0ef",
       "bytes": 4891,
       "source": "packages/ui/src/file/saveWriteFailure.ts"
+    },
+    "packages/ui/src/file/selectedOrigin.ts": {
+      "sha256": "14be3fcf58e687163bac0fbfb32078effe706e8d81a6c0462d667fa38849bb65",
+      "bytes": 7358,
+      "source": "packages/ui/src/file/selectedOrigin.ts"
     },
     "packages/ui/src/file/templateFile.test.ts": {
       "sha256": "595bb4e193c2fecc67ce5c14c67c7b61893e3a498f311cf24b07733ffcb3ac8b",
@@ -20673,8 +20688,8 @@
       "source": "packages/ui/src/i18n/ja/analysisReport.json"
     },
     "packages/ui/src/i18n/ja/assembly.json": {
-      "sha256": "c77f4a33ba674c6cdfa5e1a584c1de11b76ba6c1fb6afe334986def5b9f26801",
-      "bytes": 139902,
+      "sha256": "f4e007a553c304a26a08aa450658b14ffe1c60aa476fffd2a7858622417dca2f",
+      "bytes": 140127,
       "source": "packages/ui/src/i18n/ja/assembly.json"
     },
     "packages/ui/src/i18n/ja/assemblyStability.json": {
@@ -20723,8 +20738,8 @@
       "source": "packages/ui/src/i18n/ja/fatigueStrain.json"
     },
     "packages/ui/src/i18n/ja/file.json": {
-      "sha256": "0991f421175470aaccd0cca60047de1fa1b6c91ad64a70573c488182f9b24852",
-      "bytes": 34961,
+      "sha256": "4d58f9285722cbedbea5310b81e7bbbaa74d22fc8b41620ad9edc22ff7fa83fd",
+      "bytes": 35868,
       "source": "packages/ui/src/i18n/ja/file.json"
     },
     "packages/ui/src/i18n/ja/functionPlotDiagnostics.json": {
@@ -20853,8 +20868,8 @@
       "source": "packages/ui/src/i18n/ja/toolbar.json"
     },
     "packages/ui/src/i18n/ja/view.json": {
-      "sha256": "bc394220b65eccc53d1a0a298bc213b84ce9145cbd0c2f5fbb7683618a9bd1b4",
-      "bytes": 62414,
+      "sha256": "5f81cd21fe467c87a2a76deda45114db34fae4c99939156053404d5f351ce0cb",
+      "bytes": 61853,
       "source": "packages/ui/src/i18n/ja/view.json"
     },
     "packages/ui/src/i18n/jaMessages.test.ts": {
@@ -22403,8 +22418,8 @@
       "source": "packages/ui/src/shell/StatusBar.test.ts"
     },
     "packages/ui/src/shell/StatusBar.tsx": {
-      "sha256": "974c19098172df837171ca7af227a7c276bce11994aa1ec9a1eff1bdf677b1bc",
-      "bytes": 39479,
+      "sha256": "76ec770f36f338d7400e18d982aa206a99af8037f9ce981cb9e54d9726d00de9",
+      "bytes": 39862,
       "source": "packages/ui/src/shell/StatusBar.tsx"
     },
     "packages/ui/src/shell/Timeline.tsx": {
@@ -24898,8 +24913,8 @@
       "source": "packages/ui/src/store/fileSlice.test.ts"
     },
     "packages/ui/src/store/fileSlice.ts": {
-      "sha256": "5d66edf7f3da93b76a89aee8b4558d0d658e800a3a08fd744d8b45d724efcb44",
-      "bytes": 14564,
+      "sha256": "c9a701432fe56d1817804f5977ced3d9adac362a685de975ea0267379f50d9fa",
+      "bytes": 14474,
       "source": "packages/ui/src/store/fileSlice.ts"
     },
     "packages/ui/src/store/filletWeldActions.ts": {
@@ -24993,8 +25008,8 @@
       "source": "packages/ui/src/store/partEditActions.test.ts"
     },
     "packages/ui/src/store/partEditActions.ts": {
-      "sha256": "c46345397af22654a57ea299e9e107e240f6d39e10a311c98947061dbb05c525",
-      "bytes": 18586,
+      "sha256": "023aaa531518f199eb292c8edc515f33a139884623763d0f9b1c33afd1c793ae",
+      "bytes": 18508,
       "source": "packages/ui/src/store/partEditActions.ts"
     },
     "packages/ui/src/store/plasticBarSlice.ts": {
@@ -25413,13 +25428,13 @@
       "source": "packages/ui/src/viewport/assemblyOccurrenceRayHit.test.ts"
     },
     "packages/ui/src/viewport/attachAssemblyInteraction.test.ts": {
-      "sha256": "7951b208af31380fe5a151cefb2f2af91cd4e1e80997d46b3e5b54022a75f398",
-      "bytes": 100508,
+      "sha256": "e14f3d1a0eafc67046d0e5d50cde556e3c60c2e46ff523f4c53f2167d696bae1",
+      "bytes": 110159,
       "source": "packages/ui/src/viewport/attachAssemblyInteraction.test.ts"
     },
     "packages/ui/src/viewport/attachAssemblyInteraction.ts": {
-      "sha256": "6b5a8865ac333295ebaff24716172e93ebfec460805e5f1a4b4b24dd0443b0b5",
-      "bytes": 69095,
+      "sha256": "fc269b8c555de1c9cdf69a21c69df4a421b8f3711c8c04921d634ae36e13276f",
+      "bytes": 71631,
       "source": "packages/ui/src/viewport/attachAssemblyInteraction.ts"
     },
     "packages/ui/src/viewport/attachCameraControls.ts": {
@@ -26843,7 +26858,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "601191fe15cfde4f7859f3401b7da9469e89ccc629257c8f2273fe48f7664322",
+  "archiveSha256": "d1c49dec1fb8fd67c599f060c7f8b34502010b1992b591d641732c3901bbe828",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -26853,7 +26868,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "9889c193252f759604eabd75366663fa436b823bbf8b4d2fe949951dd76391cc",
+  "derivedFrom": "f30e2a9159910a8d986fb1afee0ee04e25de09e0087f623652df1f5c8dccec9a",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -26869,12 +26884,12 @@
       "sha256": "09739bab7fc7a94f6a671022dab4e9a918861cd2474a8a87410b10255a82c66d"
     },
     "previousIndex": {
-      "sha256": "9f6c9fd458e8726aad4c76952c9e8687504dad3d88b2e2c87849464f6bcd7be1",
-      "bytes": 1286172
+      "sha256": "b498b6ae46f9d3bb35ec3048dfdb7f8da7bbeeafc991dfb01da120b3c218a0fb",
+      "bytes": 1288066
     },
     "previousArchive": {
-      "sha256": "11b8186860c56331a71105eda66e10ecea962cebe846d24ba444cd004b001e91",
-      "bytes": 17528122
+      "sha256": "601191fe15cfde4f7859f3401b7da9469e89ccc629257c8f2273fe48f7664322",
+      "bytes": 17563243
     },
     "r5ProposedUnion": {
       "source": {
@@ -26932,27 +26947,27 @@
         "path": "scratchpad/claude/agents/cl-v103-delivery-env-1101/regen_index.py",
         "sha256": "29f2d2648fe225b8fb1f9f2226f6f0405386c372d0d27e83556bf630da754a97"
       },
-      "actualTime": "2026-12-02T15:49:14.140102+09:00",
-      "derivedFrom": "f1e17245245a126c8e4b419fd3ba0f7e8f8369d8a6b2561ccb935fef056e14b2",
+      "actualTime": "2026-12-03T10:00:20.733609+09:00",
+      "derivedFrom": "9889c193252f759604eabd75366663fa436b823bbf8b4d2fe949951dd76391cc",
       "delta": {
-        "updated": 19,
-        "new": 2,
+        "updated": 87,
+        "new": 8,
         "removed": 0,
         "sourceFieldChanged": 0
       }
     },
     "domain": {
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
-      "gitHead": "b5d296fba084ae9a15f9d522921e1835060ff53a",
-      "members": 5368,
-      "membersSha256": "69205a273c00f483af443941ed82d8e3d405c72c4afa5614239e2db9f9569e99"
+      "gitHead": "7fcf11a8adcdeeeffd24c268f14275915ef1346b",
+      "members": 5371,
+      "membersSha256": "a45c22725d8142a1bcca8387c3dea1a20070cc41c6d0cf9c026c591db55d4022"
     },
     "delta": {
-      "updated": 87,
-      "new": 8,
+      "updated": 38,
+      "new": 3,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "92adb4b9ccead74197488aeb6f086b7fbcea0828f3b2bc3e88f299efe4f4901b"
+    "deltaSha256": "d0ad96697f91d3308c17a6f2e84c9b93665ba5ea1cd85c5fa1fd694fe85e9f95"
   }
 }

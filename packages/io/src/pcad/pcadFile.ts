@@ -80,7 +80,7 @@ import {
   writeAssemblyDocument,
   type ReadAssemblyDocumentResult,
 } from './assemblyJson.js';
-import { parseDocument, serializeDocument, type ParseErrorCode } from './documentJson.js';
+import { parseDocument, serializeDocument, type ParseError, type ParseErrorCode } from './documentJson.js';
 import { parseDrawingWithDiagnostic, serializeDrawing } from './drawingJson.js';
 import { readDiagnosticMessage, type ArchiveDocumentDiagnostic } from './readDiagnostics.js';
 import {
@@ -1895,20 +1895,29 @@ export function readPcaddEntries(entries: ReadonlyMap<string, Uint8Array>): Read
       };
 }
 
+function pcaddSourceReadError(entry: string, reason: ParseError): ReadPcadFileError {
+  const tooNew = reason.code === 'unsupportedNewVersion';
+  return {
+    code: tooNew ? reason.code : 'invalidField',
+    diagnostic: 'embeddedDocument',
+    message: readDiagnosticMessage('embeddedDocument', entry, tooNew ? reason.message : ''),
+  };
+}
+
 function readPcaddSource(document: DrawingDocument, text: string, entry: string):
   { readonly ok: true; readonly value: DrawingSourceInput } | Extract<ReadPcaddFileResult, { readonly ok: false }> {
-  const message = readDiagnosticMessage('embeddedDocument', entry);
   if (document.source.sourceKind === 'part') {
     const parsed = parseDocument(text);
-    if (!parsed.ok) return { ok: false, error: { code: 'invalidField', diagnostic: 'embeddedDocument', message } };
+    if (!parsed.ok) return { ok: false, error: pcaddSourceReadError(entry, parsed.error) };
     const flat = document.source.flatSheet;
     if (flat !== undefined && sheetFlatReferenceIssue(parsed.document, flat) !== null) {
-      return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceFlatReference', message } };
+      return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceFlatReference',
+        message: readDiagnosticMessage('embeddedDocument', entry) } };
     }
     return { ok: true, value: { sourceKind: 'part', document: parsed.document, ...(flat === undefined ? {} : { flatSheet: flat }) } };
   }
   const parsed = readAssemblyDocument(text);
-  if (!parsed.ok) return { ok: false, error: { code: 'invalidField', diagnostic: 'embeddedDocument', message } };
+  if (!parsed.ok) return { ok: false, error: pcaddSourceReadError(entry, parsed.error) };
   return { ok: true, value: { sourceKind: 'assembly', document: parsed.document } };
 }
 

@@ -13,6 +13,7 @@ import { missingAppearanceCount } from '../appearance/appearanceCommands.js';
 import { nestedBoltedJointRefusalKey } from '../assembly/nestedBoltedJointDisplay.js';
 import { documentLabel } from '../file/partFile.js';
 import { failureMessage } from '../i18n/failureMessage.js';
+import { messageText } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { mathGeometryToolGuide, mathGeometryToolGuideText } from '../math/mathGeometryToolGuide.js';
 import { LENGTH_UNIT_LABEL_KEYS, nextLengthUnit } from '../settings/settings.js';
@@ -251,6 +252,13 @@ function OpenReadStatus(): React.JSX.Element | null {
   );
 }
 
+function ExternalOriginNotice(): React.JSX.Element | null {
+  const message = useAppStore((state) => state.externalOriginMessage);
+  if (message === null) return null;
+  const text = messageText(message);
+  return <span className="pcad-statusbar__text" title={text}>{text}</span>;
+}
+
 function renderStatusBar(content: StatusBarContent): React.JSX.Element {
   const { line, fileLabel, unsaved, setCommandFailure, saveOperation, recoveryState, fileMessage,
     cancelRecompute, documentKind, workPlaneId, customPlanes, snapEnabled, displaySettings, setDisplaySettings } = content;
@@ -304,6 +312,7 @@ function renderStatusBar(content: StatusBarContent): React.JSX.Element {
         <span className="pcad-statusbar__text" title={line.text}>
           {line.text}{fileMessage?.detail === undefined ? '' : ` ${fileMessage.detail}`}
         </span>
+        <ExternalOriginNotice />
         {/*
           案内に添える一言(3D スケッチで頂点を押せること、FR-330 / NFR-UX-7)。
           計算中の進み具合に添える一言は下の進捗の並びで出すので、ここでは案内のときだけ。

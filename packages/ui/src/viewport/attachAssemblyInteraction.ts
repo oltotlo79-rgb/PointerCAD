@@ -16,6 +16,7 @@ import { isCompositionKey } from '../commands/compositionKey.js';
 import { resolveAssignedShortcut, type ShortcutAssignments } from '../commands/shortcutAssignments.js';
 import { addsToSelection, LOCAL_SELECTION_MODIFIERS } from '../settings/selectionModifierSetting.js';
 import { currentShortcutAssignments } from '../settings/shortcutSettings.js';
+import { currentSnapPauseModifier, snapPauseHeld, type ModifierKeys } from '../settings/snapPauseSetting.js';
 import type { AppState } from '../store/appState.js';
 import { activeComponentPick, componentPickAccepts } from '../store/componentPickActions.js';
 import { pickSolidSubShape } from '../solid/pickSubShape.js';
@@ -26,7 +27,7 @@ import { flattenAssemblyGeometry } from './createAssemblyLayer.js';
 import type { AssemblyComponentPickObservation, AssemblyFacePickObservation, ViewportScene } from './createViewportScene.js';
 import { componentDragPlane } from './dragComponent.js';
 import { frameStrokeHitAt } from './frameStrokePick.js';
-import { nextFrameStrokePoint } from '../assembly/frameStroke.js';
+import { nextFrameStrokePoint, type FrameStrokeHit } from '../assembly/frameStroke.js';
 import { createSketchInteractionIndicators } from './sketchInteractionIndicators.js';
 import { pointSnapRadiusPixels, vertexSnapRadiusPixels } from '../settings/snapRadiusSetting.js';
 import { currentGridSetting } from '../settings/gridSetting.js';
@@ -54,9 +55,12 @@ function assignedSelectionKind(event: KeyboardEvent, state: AppState, assignment
 export interface AssemblyInteraction { readonly detach: () => void; readonly cancelDrag: () => void; }
 type AssemblyPickScene = Pick<ViewportScene, 'pickAssemblyFace' | 'pickComponent' | 'worldToScreen'>
   & Partial<Pick<ViewportScene, 'screenToPlanePoint' | 'assemblyDisplayInvalidated'>>;
+type PreviewKeyTarget = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 type AssemblyInputCanvas = Pick<HTMLCanvasElement, 'addEventListener' | 'removeEventListener' | 'focus'>
   & Partial<Pick<HTMLCanvasElement, 'setPointerCapture' | 'releasePointerCapture'>>
-  & { readonly getBoundingClientRect: () => Pick<DOMRect, 'left' | 'top'> & Partial<Pick<DOMRect, 'width' | 'height'>> };
+  & { readonly getBoundingClientRect: () => Pick<DOMRect, 'left' | 'top'> & Partial<Pick<DOMRect, 'width' | 'height'>>;
+    readonly ownerDocument?: { readonly defaultView: PreviewKeyTarget | null };
+  };
 /** Pointerdown-only diagnostics. Contains scalar copies, never store or mesh owners. */
 export interface AssemblyMateInputObservation {
   readonly eventTimeMs: number;
@@ -250,28 +254,42 @@ const GROUND_STROKE = { points: [], closed: false, up: 'z' } as const;
 
 /** 一筆書きと点指定配置の候補。吸着の設定は候補の表示と押下の両方で同じものを読む。 */
 function assemblyPlacementHitAt(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number],
-  stroke: Parameters<typeof frameStrokeHitAt>[3]): ReturnType<typeof frameStrokeHitAt> {
+  stroke: Parameters<typeof frameStrokeHitAt>[3], keys: ModifierKeys): ReturnType<typeof frameStrokeHitAt> {
   const { assembly, assemblyView } = state;
   if (assembly === null || assemblyView === null) return null;
-  const snapCurrentGeometry = state.snapEnabled && assemblyView.sourceDocument === assembly
+  const paused = snapPauseHeld(currentSnapPauseModifier(state.displaySettings), keys);
+  const snapCurrentGeometry = !paused && state.snapEnabled && assemblyView.sourceDocument === assembly
     && scene.assemblyDisplayInvalidated?.() !== true;
   const snapVertex = snapCurrentGeometry && state.snapKinds.includes('endpoint');
   const snapMidpoint = snapCurrentGeometry && state.snapKinds.includes('midpoint');
   return frameStrokeHitAt({ components: assembly.components, placements: assemblyView.resolved.placements,
     partKeys: assemblyView.resolved.partKeys, bodies: assemblyView.bodies,
     ...(snapMidpoint ? { midpointSnap: { document: assembly, radiusPixels: pointSnapRadiusPixels(state.displaySettings) } } : {}) },
-  scene, at, stroke, snapVertex ? vertexSnapRadiusPixels(state.displaySettings) : null, placementGridSnap(state));
+  scene, at, stroke, snapVertex ? vertexSnapRadiusPixels(state.displaySettings) : null, paused ? null : placementGridSnap(state));
 }
 
-/** 一筆書きは軸に縛った後の点、点指定配置は部品の原点を置く点に既存の吸着の印を出す。 */
-function placementSnapIndicator(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number], lockAxis: boolean):
+/** 一筆書きで確定する座標と、その座標で有効な吸着の印を同じ候補から決める。 */
+function frameStrokePlacementAt(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number],
+  stroke: NonNullable<MateInputState['frameStroke']>, keys: ModifierKeys):
+  { readonly strokeHit: FrameStrokeHit; readonly snap: FrameStrokeHit | null } | null {
+  if (stroke.closed) return null;
+  const hit = assemblyPlacementHitAt(state, scene, at, stroke, keys);
+  if (hit === null) return null;
+  const point = nextFrameStrokePoint(stroke, hit, stroke.up, keys.shiftKey);
+  // 比べる両点を欄に書く桁へ揃える。方眼は軸固定後も移動する成分への吸着として扱う。
+  const keepsSnap = hit.kind !== 'level' && (hit.kind === 'grid' || !keys.shiftKey
+    || nextFrameStrokePoint(stroke, hit, stroke.up, false).every((value, axis) => value === point[axis]));
+  return { strokeHit: { kind: hit.kind, point }, snap: keepsSnap ? { ...hit, point } : null };
+}
+
+/** 一筆書きと点指定配置の候補から既存の吸着の印を作る。 */
+function placementSnapIndicator(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number], keys: ModifierKeys):
   MateInputState['snapIndicator'] {
   const stroke = state.frameStroke?.active === true ? state.frameStroke : null;
-  if (stroke?.closed === true) return null;
-  const hit = assemblyPlacementHitAt(state, scene, at, stroke ?? GROUND_STROKE);
+  const hit = stroke === null ? assemblyPlacementHitAt(state, scene, at, GROUND_STROKE, keys)
+    : frameStrokePlacementAt(state, scene, at, stroke, keys)?.snap ?? null;
   if (hit === null || hit.kind === 'level') return null;
-  const point = stroke === null ? hit.point : nextFrameStrokePoint(stroke, hit, stroke.up, lockAxis);
-  const screen = scene.worldToScreen(point);
+  const screen = scene.worldToScreen(hit.point);
   return screen === null ? null : { screen, kind: hit.kind === 'vertex' ? 'endpoint' : hit.kind, elementId: null,
     ...(hit.kind === 'midpoint' && hit.division !== undefined ? { division: hit.division } : {}) };
 }
@@ -280,10 +298,10 @@ function placementSnapIndicator(state: MateInputState, scene: AssemblyPickScene,
  * 3D の画面で置く点を受ける頼み(G1。componentPickActions)の間の押下: 押した所の点を頼みへ渡し、選択・合致・ドラッグへは渡さない。
  * 頼みが無ければ false(呼び手は今までどおり振り分ける)。
  */
-function placementPointPointerDown(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number],
+function placementPointPointerDown(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number], keys: ModifierKeys,
   observation: AssemblyMateInputObservation | undefined, dragInput: AssemblyDragInput | undefined): boolean {
   if (componentPickAccepts(state) !== 'point') return false;
-  const hit = assemblyPlacementHitAt(state, scene, at, GROUND_STROKE);
+  const hit = assemblyPlacementHitAt(state, scene, at, GROUND_STROKE, keys);
   const accepted = hit !== null && state.answerComponentPickPoint(hit.point);
   if (observation !== undefined) observation.addAccepted = accepted;
   reportMateInput(observation, dragInput);
@@ -300,11 +318,12 @@ function snappedDragPoint(drag: NonNullable<MateInputState['assemblyDrag']>, poi
  * 一筆書きの配置(E-08)で点を打っている間の押下: 押した所(頂点か、前の点の高さの面の上)を点の列へ足す。Shift は軸に縛る。
  * 部品の選択・合致・ドラッグへは渡さない(点の列は文書に書かないので、表示の失効を待たない)。打っていなければ false。
  */
-function frameStrokePointerDown(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number], lockAxis: boolean,
+function frameStrokePointerDown(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number], keys: ModifierKeys,
   observation: AssemblyMateInputObservation | undefined, dragInput: AssemblyDragInput | undefined): boolean {
   if (state.frameStroke?.active !== true) return false;
-  const hit = assemblyPlacementHitAt(state, scene, at, state.frameStroke);
-  const added = hit !== null && state.addFrameStrokeHit(hit, lockAxis) !== 'unchanged';
+  const placement = frameStrokePlacementAt(state, scene, at, state.frameStroke, keys);
+  // 確定座標は軸固定済み。同点・閉路の判定は点を足す既存の入口に任せる。
+  const added = placement !== null && state.addFrameStrokeHit(placement.strokeHit, false) !== 'unchanged';
   if (observation !== undefined) observation.addAccepted = added;
   reportMateInput(observation, dragInput);
   return true;
@@ -737,8 +756,8 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
     const state = useAppStore.getState();
     // 一筆書きの配置(E-08)で点を打っている間は、押した所を点の列へ足し、3D の画面で置く点を受ける頼み(G1)の間は、押した所に置く。
     // どちらも、ほかの押下の流れへ渡さない。
-    if (frameStrokePointerDown(state, scene, pointer(event), event.shiftKey, observation, dragInput)
-      || placementPointPointerDown(state, scene, pointer(event), observation, dragInput)) return;
+    if (frameStrokePointerDown(state, scene, pointer(event), event, observation, dragInput)
+      || placementPointPointerDown(state, scene, pointer(event), event, observation, dragInput)) return;
     const bodySelection = bodyPickActive(state);
     const additive = addsToSelection(state.displaySettings.selectionModifier, event, LOCAL_SELECTION_MODIFIERS.assemblyViewport);
     // 部品の選択も同じ公開形状の所有証明が戻るまで保留し、失効した表示で空選択にしない。
@@ -802,6 +821,28 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
     applyPointerDown(event, additive, observation);
   };
   return onPointerDown;
+}
+
+function attachPlacementPreviewKeys(canvas: AssemblyInputCanvas, clearPreview: () => void): readonly (() => void)[] {
+  const previewWindow = canvas.ownerDocument?.defaultView;
+  const previewKeys: PreviewKeyTarget = previewWindow ?? canvas;
+  // 焦点が配置欄にあっても、修飾キーが変わったら以前の印を消す。次のポインタ入力で現在の修飾から拾い直す。
+  const onPreviewModifier = (event: Event): void => {
+    if (!('key' in event)) return;
+    const { key } = event;
+    if (key === 'Shift' || key === 'Alt' || ((key === 'Control' || key === 'Meta')
+      && currentSnapPauseModifier(useAppStore.getState().displaySettings) === 'ctrl')) clearPreview();
+  };
+  previewKeys.addEventListener('keydown', onPreviewModifier, true);
+  previewKeys.addEventListener('keyup', onPreviewModifier, true);
+  canvas.addEventListener('blur', clearPreview);
+  previewWindow?.addEventListener('blur', clearPreview);
+  return [
+    () => previewKeys.removeEventListener('keydown', onPreviewModifier, true),
+    () => previewKeys.removeEventListener('keyup', onPreviewModifier, true),
+    () => canvas.removeEventListener('blur', clearPreview),
+    () => previewWindow?.removeEventListener('blur', clearPreview),
+  ];
 }
 
 export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: AssemblyPickScene, dragInput?: AssemblyDragInput): AssemblyInteraction {
@@ -883,7 +924,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     if (event.altKey || event.buttons !== 0) { clearPlacementPreview(); return; }
     if (state.frameStroke?.active === true || componentPickAccepts(state) === 'point') {
       if (state.hoveredElementId !== null) state.setHovered(null);
-      const indicator = placementSnapIndicator(state, scene, pointer(event), event.shiftKey);
+      const indicator = placementSnapIndicator(state, scene, pointer(event), event);
       if (indicator === null) clearPlacementPreview();
       else placementIndicators.showSnap(indicator);
       return;
@@ -968,9 +1009,6 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     }
     // Unhandled keys continue to the common file and command shortcuts.
   };
-  const onPreviewModifier = (event: KeyboardEvent): void => {
-    if (event.key === 'Shift' || event.key === 'Alt') clearPlacementPreview();
-  };
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerleave', onPointerLeave);
@@ -978,8 +1016,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
   canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('lostpointercapture', onPointerCancel);
   canvas.addEventListener('keydown', onKeyDown);
-  canvas.addEventListener('keydown', onPreviewModifier);
-  canvas.addEventListener('keyup', onPreviewModifier);
+  const removePlacementPreviewKeys = attachPlacementPreviewKeys(canvas, clearPlacementPreview);
   canvas.addEventListener('wheel', clearPlacementPreview);
   const unsubscribe = useAppStore.subscribe((state, previous) => {
     if (state.assemblyComponentPick !== previous.assemblyComponentPick || state.frameStroke !== previous.frameStroke
@@ -1004,8 +1041,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
       () => canvas.removeEventListener('pointercancel', onPointerCancel),
       () => canvas.removeEventListener('lostpointercapture', onPointerCancel),
       () => canvas.removeEventListener('keydown', onKeyDown),
-      () => canvas.removeEventListener('keydown', onPreviewModifier),
-      () => canvas.removeEventListener('keyup', onPreviewModifier),
+      ...removePlacementPreviewKeys,
       () => canvas.removeEventListener('wheel', clearPlacementPreview), unsubscribe,
     ];
     let released = releaseInput();

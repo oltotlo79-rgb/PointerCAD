@@ -1,3 +1,5 @@
+import { cancelOriginCheck } from '../file/checkExternalOrigins.js';
+import { originDrawingHash, rememberOrigin } from '../file/selectedOrigin.js';
 import { readDocumentBundle } from '@pointercad/io';
 import { partLibraryOfBundle, replaceSource, type DrawingSourceInput } from '@pointercad/model';
 import { openErrorMessage } from '../file/partFile.js';
@@ -27,12 +29,17 @@ export async function refreshDrawingSource(): Promise<boolean> {
       : { sourceKind: 'assembly', document: bundle.document, library: partLibraryOfBundle(bundle) };
     if (input.sourceKind !== drawing.source.sourceKind) { before.setDrawingMessage(t('drawing.sourceRefresh.kind')); return false; }
     const next = await replaceSource(drawing, before.drawingSources, input);
+    const baseline = picked.origin === undefined ? undefined : { contentHash: await originDrawingHash(input) };
     if (!current()) return false;
     if (next === null) { before.setDrawingMessage(t('drawing.error.selectSource')); return false; }
     if (next.document.source.contentHash === drawing.source.contentHash) {
+      rememberOrigin(before.fileGateway, { kind: input.sourceKind, documentId: input.document.id, metadata: drawing.source },
+        picked.origin ?? null, baseline);
+      cancelOriginCheck();
       before.setDrawingMessage(t('drawing.sourceRefresh.unchanged')); return false;
     }
     const metadata = { ...next.document.source, fileName: picked.name };
+    rememberOrigin(before.fileGateway, { kind: input.sourceKind, documentId: input.document.id, metadata }, picked.origin ?? null, baseline);
     before.applyDrawing({ ...next.document, source: metadata }, { sources: next.library.sources.map((entry) =>
       entry.metadata.sourceRef === metadata.sourceRef ? { ...entry, metadata } : entry) });
     before.selectDrawingIds([]); before.setDrawingMessage(t('drawing.sourceRefresh.updated')); return true;

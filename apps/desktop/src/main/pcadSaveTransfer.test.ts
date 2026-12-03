@@ -332,7 +332,16 @@ describe('確定は一時ファイルをディスクへ書き出してから閉�
 });
 
 describe('終了の同期の片付けは、片付けを始めた途中の保存と確定中の保存も見る（レビュー S3）', () => {
-  it('取消の片付けが閉じるのを待っている間に終了したら、終了の片付けが一時ファイルを消す', async () => {
+  it('終了時に受信中の一時ファイルを同期で閉じて消し、本物を保つ', async () => {
+    await begin(5);
+    const [temporary] = temporaries();
+    runExitCleanup();
+    expect(disk.unlinkedAtExit).toEqual([temporary]);
+    expect(disk.closedAtExit).toHaveLength(1);
+    expect(disk.files.get(destination)).toEqual(original);
+  });
+
+  it('取消で close が進行中なら終了時に一時ファイルを消し、記述子は一度だけ閉じる', async () => {
     const { transferId } = await begin(5);
     await send(transferId, 0, Uint8Array.of(1, 1, 1, 1, 1));
     const [temporary] = temporaries();
@@ -341,10 +350,14 @@ describe('終了の同期の片付けは、片付けを始めた途中の保存�
     const aborting = invoke('pcad:saveAbort', transferId);
     await vi.waitFor(() => { expect(disk.calls).toContain('close'); });
     runExitCleanup();
-    expect(disk.unlinkedAtExit).toEqual([temporary]);
-    expect(disk.closedAtExit).toHaveLength(1);
-    held.open();
-    await aborting;
+    try {
+      expect(disk.unlinkedAtExit).toEqual([temporary]);
+      expect(disk.closedAtExit).toEqual([]);
+    } finally {
+      held.open();
+      await aborting;
+    }
+    expect(disk.calls.filter(call => call === 'close')).toHaveLength(1);
     expect(disk.files.get(destination)).toEqual(original);
   });
   it('確定の置き換えの前に終了したら、終了の片付けが一時ファイルを消し、本物は変えない', async () => {

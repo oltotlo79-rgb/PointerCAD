@@ -9,6 +9,8 @@ import { nativeFileFilter, isFileDialogKind, ARCHIVE_READ_CHUNK_BYTES, MAX_COMPR
   PCADA_EXTENSION, PCADD_EXTENSION, PCAD_EXTENSION as PCAD_DOTTED_EXTENSION, type NativeFileFilter as KindFilter } from '@pointercad/ui/file-contracts';
 
 import { enableNativeFileDiagnostics, nativeFileReply, NativeFileRejection } from './nativeFileRejection.js';
+import { canReplaceDesktopOrigin, captureDesktopOrigin, captureDesktopOriginReplacement, desktopOriginStillSelected, openDesktopOrigin,
+  sameDesktopOrigin, type DesktopOrigin } from './desktopOriginFile.js';
 import { validateAppSender } from './appSender.js';
 import { beginExportWrite, clearExportHandoff, registerExportHandoffIpc } from './exportHandoffIpc.js';
 
@@ -48,6 +50,7 @@ import { beginExportWrite, clearExportHandoff, registerExportHandoffIpc } from '
  * `PCAD_OPEN_CHUNK_BYTES` ずつ渡し、終わりで読む途中の変化が無いことを確かめて閉じる。
  */
 const PCAD_OPEN_BEGIN_CHANNEL = 'pcad:openBegin';
+const PCAD_OPEN_ORIGIN_CHANNEL = 'pcad:openOrigin';
 const PCAD_OPEN_CHUNK_CHANNEL = 'pcad:openChunk';
 const PCAD_OPEN_FINISH_CHANNEL = 'pcad:openFinish';
 const PCAD_OPEN_ABORT_CHANNEL = 'pcad:openAbort';
@@ -259,74 +262,71 @@ async function writeBytesTo(filePath: string, bytes: Uint8Array, signal?: AbortS
     signal === undefined ? { flag: 'wx', flush: true } : { flag: 'wx', flush: true, signal }), signal);
 }
 
-/**
- * 分けて受け取った保存の一時ファイルを、ディスクへ書き出してから閉じる(置換の前)。sync が失敗したら閉じてから
- * 失敗を返し、置換の手順は保存の失敗として一時ファイルを消す(本物は変えない)。
- */
-async function syncThenClose(handle: FileHandle): Promise<void> {
-  try {
-    await handle.sync();
-  } catch (cause) {
-    await handle.close().catch(() => undefined);
-    throw cause;
-  }
-  await handle.close();
+interface SaveReplacement {
+  readonly canReplace: () => boolean;
+  readonly closeTemporary: () => Promise<void>;
+  readonly afterRename: () => Promise<void>;
 }
 
 /**
  * `finishTemporary` で一時ファイルを完成させてから、保存先を置き換える。置き換えの前は保存先に触れない。
  * 書き出し(`writeBytesTo`)と、分けて受け取る「保存」(`commitSaveTransfer`)の両方がこの 1 つの手順を使う。
- * 成否に関わらず一時ファイルは消し、復元できなかった時の控えだけを残す。
+ * rename で置いた時は true、コピーで上書きした時は false、保存先が無効になり置換を見送った時は null。
+ * 成否に関わらず一時ファイルは消し、復元不能時の控えだけを残す。
  */
 async function replaceWithTemporary(filePath: string, temporaryPath: string,
-  finishTemporary: () => Promise<void>, signal?: AbortSignal): Promise<void> {
-  const directory = dirname(filePath);
-  const backupPath = join(directory, `${basename(filePath)}.backup-${crypto.randomUUID()}`);
-  let backupCreated = false;
-  let backupMayBeRemoved = false;
+  finishTemporary: () => Promise<void>, signal?: AbortSignal, save?: SaveReplacement): Promise<boolean | null> {
+  let removableBackup: string | undefined;
   try {
     requireExportCurrent(signal);
     await finishTemporary();
     requireExportCurrent(signal);
+    if (save?.canReplace() === false) return null;
     try {
       requireExportCurrent(signal);
       await fileSystem.rename(temporaryPath, filePath);
-      return;
     } catch {
+      // CopyFileW の共有条件に備え、置換で使った書込みハンドルを閉じてからコピーへ進む。
+      await save?.closeTemporary();
       requireExportCurrent(signal);
+      if (save?.canReplace() === false) return null;
+      const backupPath = join(dirname(filePath), `${basename(filePath)}.backup-${crypto.randomUUID()}`);
       try {
         await fileSystem.copyFile(filePath, backupPath, fileSystemConstants.COPYFILE_EXCL);
-        backupCreated = true;
       } catch (backupCause) {
         throw new Error('保存先を安全に置換できませんでした。', {
           cause: backupCause,
         });
       }
 
-      backupMayBeRemoved = true;
+      removableBackup = backupPath;
       requireExportCurrent(signal);
+      if (save?.canReplace() === false) return null;
       try {
         await fileSystem.copyFile(temporaryPath, filePath);
       } catch (copyCause) {
-        backupMayBeRemoved = false;
+        removableBackup = undefined;
         try {
           await fileSystem.copyFile(backupPath, filePath);
-          backupMayBeRemoved = true;
+          removableBackup = backupPath;
         } catch (restoreCause) {
           throw new SaveRecoveryCopyError([copyCause, restoreCause], { cause: restoreCause });
         }
         throw copyCause;
       }
-      backupMayBeRemoved = true;
+      return false;
     }
+    await save?.afterRename();
+    return true;
   } catch (cause) {
     if (cause instanceof SaveRecoveryCopyError) throw cause;
     if (cause instanceof ExportCancelledError || signal?.aborted) throw new ExportCancelledError('書き出しを取り消しました。');
     throw new NativeFileRejection('ファイルを保存できませんでした。', cause);
   } finally {
+    await save?.closeTemporary().catch(() => undefined);
     await removeTemporaryFile(temporaryPath);
     // 復元不能時の正常なコピーは回収用に残す。後始末の失敗で保存を巻き戻さない。
-    if (backupCreated && backupMayBeRemoved) await removeTemporaryFile(backupPath);
+    if (removableBackup !== undefined) await removeTemporaryFile(removableBackup);
   }
 }
 
@@ -400,6 +400,7 @@ export interface OpenedAnyFile {
   /** どの種類として開かれたか。頼まれた種類の中から、拡張子で選び直したもの。 */
   readonly kind: string;
   readonly bytes: Uint8Array;
+  readonly originToken?: string;
 }
 
 /** 表に載っている種類か。載っていなければ undefined。 */
@@ -456,6 +457,7 @@ function withKindExtension(filePath: string, kind: string): string {
 export async function openAnyDialog(
   window: BrowserWindow | null,
   kinds: readonly string[],
+  rememberOrigin?: (origin: DesktopOrigin) => string | undefined,
 ): Promise<OpenedAnyFile | null> {
   if (kinds.length === 1 && kinds[0] === 'dwg') throw new Error(DWG_GUIDE);
   // Electron の `FileFilter` は書き換えられる並びを求めるので、写しを渡す。
@@ -480,7 +482,25 @@ export async function openAnyDialog(
   if (kind === null) {
     throw new Error('この拡張子のファイルは、頼まれた種類として読めません。');
   }
+  if (kind === 'pcad' && rememberOrigin !== undefined) return readSelectedPart(filePath, rememberOrigin);
   return { name: basename(filePath), kind, bytes: await readBytesFrom(filePath) };
+}
+
+async function readSelectedPart(path: string, rememberOrigin: (origin: DesktopOrigin) => string | undefined): Promise<OpenedAnyFile> {
+  const opened = await openForChunkedRead(path);
+  try {
+    const origin = await captureDesktopOrigin(path, opened.handle);
+    const bytes = await readExactly(opened.handle, 0, opened.size);
+    const after = await opened.handle.stat();
+    if (after.size !== opened.size || after.mtimeMs !== opened.modifiedAt) throw new InputTooLargeError(READ_CHANGED_MESSAGE);
+    const originToken = origin === undefined ? undefined : rememberOrigin(origin);
+    return { name: basename(path), kind: 'pcad', bytes, ...(originToken === undefined ? {} : { originToken }) };
+  } catch (cause) {
+    if (cause instanceof InputTooLargeError) throw cause;
+    throw new NativeFileRejection('ファイルを読めませんでした。', cause);
+  } finally {
+    await opened.handle.close().catch(() => undefined);
+  }
 }
 
 /**
@@ -527,13 +547,21 @@ async function saveAsPathDialog(
   return path;
 }
 
+interface SaveOrigin {
+  readonly token: string;
+  readonly kind: 'part' | 'assembly';
+}
+
+interface SaveTarget {
+  readonly path: string;
+  readonly origin?: SaveOrigin;
+}
+
 /**
  * 覚えている上書き先。**画面ごとに1つ**持つ(鍵は画面の識別子)。
- *
- * 窓が2つあるときに1つの控えを共有すると、片方の Ctrl+S がもう片方のファイルを
- * 上書きしてしまうため分ける。画面が閉じたら控えも捨てる。
+ * 通常の「開く」を確定して得た原本の印だけを、同じ先の上書きに引き継ぐ。
  */
-const lastPaths = new Map<number, string>();
+const lastPaths = new Map<number, SaveTarget>();
 
 /** 検証を通るまでの上書き先候補。実パスは本体プロセスの外へ出さない。 */
 interface PendingSaveTarget {
@@ -542,14 +570,61 @@ interface PendingSaveTarget {
   /** 読み終えた時の大きさと更新時刻。読み直し(`pcad:openReread`)は、これと同じファイルの時だけ読む。 */
   readonly size: number;
   readonly modifiedAt: number;
+  readonly openedOrigin?: SaveOrigin & { readonly entry: DesktopOrigin };
   /** この候補を読み直した回数(`MAX_REREADS_PER_TARGET` まで)。 */
   rereads: number;
 }
 
 const pendingPaths = new Map<number, PendingSaveTarget>();
 const openSelections = new Map<number, object>();
-const targetRevisions = new Map<number, object>();
+
+/** 文書を確定・解除するまでの保存順。確定に成功した保存だけが採用順を進める。 */
+interface SaveDocument {
+  nextIntent: number;
+  adoptedIntent: number;
+}
+
+interface SaveIntent {
+  readonly senderId: number;
+  readonly document: SaveDocument;
+  readonly order: number;
+  readonly overwriteTarget?: SaveTarget;
+}
+
+const saveDocuments = new Map<number, SaveDocument>();
+
+function canAdoptSave({ senderId, document, order, overwriteTarget }: SaveIntent): boolean {
+  return saveDocuments.get(senderId) === document && order > document.adoptedIntent
+    && (overwriteTarget === undefined || lastPaths.get(senderId) === overwriteTarget);
+}
+
 const watchedWindowIds = new Set<number>();
+const originGrants = new Map<number, Map<string, DesktopOrigin>>();
+const MAX_ORIGIN_GRANTS = 512;
+
+/** Renderer-visible tokens never contain a path and belong to one sender until navigation. */
+function originRecorder(event: IpcMainInvokeEvent): (origin: DesktopOrigin) => string | undefined {
+  watchWindow(event);
+  const senderId = event.sender.id;
+  const grants = originGrants.get(senderId) ?? new Map<string, DesktopOrigin>();
+  originGrants.set(senderId, grants);
+  return origin => {
+    if (originGrants.get(senderId) !== grants) return undefined;
+    for (const [token, previous] of grants) {
+      if (!sameDesktopOrigin(previous, origin)) continue;
+      grants.delete(token);
+      grants.set(token, previous);
+      return token;
+    }
+    if (grants.size >= MAX_ORIGIN_GRANTS) {
+      const oldest = grants.keys().next().value;
+      if (oldest !== undefined) grants.delete(oldest);
+    }
+    const token = crypto.randomUUID();
+    grants.set(token, origin);
+    return token;
+  };
+}
 let nextSaveTargetToken = 1;
 
 /** 画面が閉じたとき、確定済み・未確定のどちらの控えも捨てる後始末を1度だけ付ける。 */
@@ -562,9 +637,6 @@ function watchWindow(event: IpcMainInvokeEvent): void {
   watchedWindowIds.add(id);
   contents.once('destroyed', () => {
     lastPaths.delete(id);
-    pendingPaths.delete(id);
-    targetRevisions.delete(id);
-    openSelections.delete(id);
     watchedWindowIds.delete(id);
     abortSenderWork(id);
   });
@@ -576,20 +648,23 @@ function watchWindow(event: IpcMainInvokeEvent): void {
 
 /** 送り手の途中の保存と途中の「開く」を、どちらも片付ける。 */
 function abortSenderWork(senderId: number): void {
+  originGrants.delete(senderId);
   openSelections.delete(senderId);
+  pendingPaths.delete(senderId);
+  saveDocuments.delete(senderId);
   abortSenderTransfers(senderId);
   abortSenderOpenReads(senderId);
 }
 
 /** 分けて受け取っている途中の「保存」1 回分。実パスと一時ファイルは本体プロセスの中だけで持つ。 */
-interface PcadSaveTransfer {
-  readonly senderId: number;
+interface PcadSaveTransfer extends SaveIntent {
   readonly path: string;
   readonly temporaryPath: string;
   readonly handle: FileHandle;
   readonly totalBytes: number;
-  /** 開始の時の `targetRevisions` の版。確定の時に変わっていれば上書き先として覚えない(今の `pcad:save` と同じ決まり)。 */
-  readonly revision: object;
+  readonly pendingTarget?: PendingSaveTarget;
+  readonly origin?: SaveOrigin;
+  closing?: Promise<void>;
   receivedBytes: number;
   nextIndex: number;
   busy: boolean;
@@ -608,7 +683,10 @@ interface PcadOpenRead {
   readonly modifiedAt: number;
   /** 読み直しの時だけ、その候補の token。終わりで候補を作り直さず、同じ token を返す。 */
   readonly rereadToken: string | null;
+  readonly selection?: object;
+  readonly openedOrigin?: PendingSaveTarget['openedOrigin'];
   readonly rangeSelection?: object;
+  readonly origin?: { readonly entry: DesktopOrigin; readonly token: string };
   sentBytes: number;
   nextIndex: number;
   busy: boolean;
@@ -624,11 +702,23 @@ const openReads = new Map<string, PcadOpenRead>();
 const settlingTransfers = new Set<PcadSaveTransfer>();
 const settlingReads = new Set<PcadOpenRead>();
 
+// 保存先は画面をまたいで共有され、別名保存は同じ文書の採用順を進める。確定区間だけを共通の列に入れる。
+let saveCommitTail = Promise.resolve();
+
 /** その画面の途中の保存・「開く」の数(上限の確かめに使う)。 */
 function countBySender(entries: Iterable<{ readonly senderId: number }>, senderId: number): number {
   let count = 0;
   for (const entry of entries) if (entry.senderId === senderId) count += 1;
   return count;
+}
+
+function closeSaveTemporary(transfer: PcadSaveTransfer): Promise<void> {
+  return transfer.closing ??= Promise.resolve().then(() => transfer.handle.close());
+}
+
+async function discardSaveTemporary(transfer: PcadSaveTransfer): Promise<void> {
+  await closeSaveTemporary(transfer).catch(() => undefined);
+  await removeTemporaryFile(transfer.temporaryPath);
 }
 
 /** 途中の保存を捨てる。一時ファイルを閉じて消し、保存先には触れない。2 回呼んでも片付けは 1 回。 */
@@ -638,8 +728,7 @@ async function abortSaveTransfer(transferId: string): Promise<void> {
   saveTransfers.delete(transferId);
   settlingTransfers.add(transfer);
   try {
-    await transfer.handle.close().catch(() => undefined);
-    await removeTemporaryFile(transfer.temporaryPath);
+    await discardSaveTemporary(transfer);
   } finally {
     settlingTransfers.delete(transfer);
   }
@@ -657,7 +746,11 @@ function abortSenderTransfers(senderId: number): void {
  */
 function removeTransfersAtExit(): void {
   for (const transfer of [...saveTransfers.values(), ...settlingTransfers]) {
-    try { closeSync(transfer.handle.fd); } catch { /* 閉じ済みでよい */ }
+    if (transfer.closing === undefined) {
+      // 非同期 close に渡した記述子は閉じ直さない。
+      transfer.closing = Promise.resolve();
+      try { closeSync(transfer.handle.fd); } catch { /* 終了時の片付けを続ける */ }
+    }
     try { unlinkSync(transfer.temporaryPath); } catch { /* 無い(置換の後)ならよい */ }
   }
   saveTransfers.clear();
@@ -695,6 +788,18 @@ async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return [...digest].map(value => value.toString(16).padStart(2, '0')).join('');
 }
 
+async function openSaveTemporary(path: string, needsIdentity: boolean): Promise<FileHandle> {
+  if (needsIdentity) {
+    try {
+      // Windows の fstat で作成時刻を取得できるよう、書込みに加えて読取りアクセスを得る。
+      return await fileSystem.open(path, 'wx+');
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && (error.code === 'EACCES' || error.code === 'EPERM'))) throw error;
+    }
+  }
+  return fileSystem.open(path, 'wx');
+}
+
 /**
  * 「保存」の開始。形を確かめ(合計は読込の上限 `MAX_COMPRESSED_INPUT_BYTES` まで。読めないファイルで開ける元を
  * 上書きしない)、保存先を決め、同じフォルダーに一時ファイルを排他で作る。取り消されたら null。
@@ -712,15 +817,23 @@ async function beginSaveTransfer(event: IpcMainInvokeEvent, args: readonly unkno
   }
   if (countBySender(saveTransfers.values(), event.sender.id) >= MAX_SAVE_TRANSFERS_PER_SENDER) throw new Error(SAVE_REQUEST_REFUSED);
   watchWindow(event);
-  const senderId = event.sender.id, revision = {};
-  targetRevisions.set(senderId, revision);
-  const path = await choosePcadSavePath(windowOf(event), suggestedName, saveAs, lastPaths.get(senderId) ?? null, kind);
-  // 窓の間に画面が閉じたら送り手がいないので、一時ファイルを作らない。
-  if (path === null || !watchedWindowIds.has(senderId)) return null;
+  const senderId = event.sender.id;
+  const document = saveDocuments.get(senderId) ?? { nextIntent: 1, adoptedIntent: 0 };
+  saveDocuments.set(senderId, document);
+  const pendingTarget = pendingPaths.get(senderId);
+  const lastTarget = lastPaths.get(senderId);
+  const overwriteTarget = saveAs ? undefined : lastTarget;
+  const intent: SaveIntent = { senderId, document, order: document.nextIntent,
+    ...(overwriteTarget === undefined ? {} : { overwriteTarget }) };
+  document.nextIntent += 1;
+  const targetOrigin = overwriteTarget?.origin;
+  const origin = targetOrigin?.kind === kind ? targetOrigin : undefined;
+  const path = await choosePcadSavePath(windowOf(event), suggestedName, saveAs, lastTarget?.path ?? null, kind);
+  if (path === null || !canAdoptSave(intent)) return null;
   const temporaryPath = temporaryPathFor(path);
   let handle: FileHandle;
   try {
-    handle = await fileSystem.open(temporaryPath, 'wx');
+    handle = await openSaveTemporary(temporaryPath, origin !== undefined);
   } catch (cause) {
     throw new NativeFileRejection('ファイルを保存できませんでした。', cause);
   }
@@ -731,9 +844,11 @@ async function beginSaveTransfer(event: IpcMainInvokeEvent, args: readonly unkno
     throw new Error(SAVE_REQUEST_REFUSED);
   }
   const transferId = crypto.randomUUID();
-  saveTransfers.set(transferId, { senderId, path, temporaryPath, handle, totalBytes, revision,
+  saveTransfers.set(transferId, { ...intent, path, temporaryPath, handle, totalBytes,
+    ...(pendingTarget === undefined ? {} : { pendingTarget }),
+    ...(origin === undefined ? {} : { origin }),
     receivedBytes: 0, nextIndex: 0, busy: false });
-  if (!watchedWindowIds.has(senderId)) {
+  if (!canAdoptSave(intent)) {
     await abortSaveTransfer(transferId);
     return null;
   }
@@ -779,27 +894,70 @@ async function receiveSaveChunk(event: IpcMainInvokeEvent, args: readonly unknow
   return true;
 }
 
-/**
- * 確定。全部届いたことを確かめ、一時ファイルをディスクへ書き出して(sync)から閉じ、書き出しと同じ置換の手順で
- * 保存先を置き換える。開始の後に保存先の解除・別の保存の開始があれば、書いたうえで上書き先としては覚えず null を返す(今の決まり)。
- */
+/** 全部届いた保存を受信表から外し、二重確定を断ってから置換の順番を待つ。 */
 async function commitSaveTransfer(event: IpcMainInvokeEvent, args: readonly unknown[]):
   Promise<string | null | typeof SAVE_RECOVERY_COPY_RECEIPT> {
   const { id, transfer } = ownTransfer(event, args[0]);
   if (args.length !== 1 || transfer.busy || transfer.receivedBytes !== transfer.totalBytes) return refuseSaveTransfer(id);
   saveTransfers.delete(id);
   settlingTransfers.add(transfer);
+  const committing = saveCommitTail.then(() => finalizeSaveTransfer(event, transfer));
+  saveCommitTail = committing.then(() => undefined, () => undefined);
   try {
-    await replaceWithTemporary(transfer.path, transfer.temporaryPath, () => syncThenClose(transfer.handle));
-  } catch (error) {
-    if (error instanceof SaveRecoveryCopyError) return SAVE_RECOVERY_COPY_RECEIPT;
-    throw error;
+    return await committing;
   } finally {
     settlingTransfers.delete(transfer);
   }
-  if (targetRevisions.get(event.sender.id) !== transfer.revision) return null;
-  rememberPath(event, transfer.path);
-  return basename(transfer.path);
+}
+
+async function finishSaveTemporary(transfer: PcadSaveTransfer, origin: DesktopOrigin | undefined): Promise<DesktopOrigin | undefined> {
+  await transfer.handle.sync();
+  if (origin !== undefined) {
+    const temporary = await captureDesktopOrigin(transfer.temporaryPath, transfer.handle);
+    if (temporary !== undefined && await canReplaceDesktopOrigin(origin, temporary)) return temporary;
+  }
+  await closeSaveTemporary(transfer);
+  return undefined;
+}
+
+/** 順番が来てから現在の文書・宛先・台帳を照合し、置換と結果の採用を続けて行う。 */
+async function finalizeSaveTransfer(event: IpcMainInvokeEvent, transfer: PcadSaveTransfer):
+  Promise<string | null | typeof SAVE_RECOVERY_COPY_RECEIPT> {
+  if (!canAdoptSave(transfer)) {
+    await discardSaveTemporary(transfer);
+    return null;
+  }
+  const { senderId, path, temporaryPath, handle, overwriteTarget, origin } = transfer;
+  const grants = origin === undefined ? undefined : originGrants.get(senderId);
+  const originEntry = origin === undefined ? undefined : grants?.get(origin.token);
+  let temporary: DesktopOrigin | undefined;
+  let committedOrigin: DesktopOrigin | undefined;
+  let replaced: boolean | null;
+  try {
+    replaced = await replaceWithTemporary(path, temporaryPath, async () => {
+      temporary = await finishSaveTemporary(transfer, originEntry);
+    }, undefined, {
+      canReplace: () => canAdoptSave(transfer),
+      closeTemporary: () => closeSaveTemporary(transfer),
+      afterRename: async () => {
+        if (originEntry !== undefined && temporary !== undefined && canAdoptSave(transfer)) {
+          committedOrigin = await captureDesktopOriginReplacement(originEntry, temporary, handle);
+        }
+      },
+    });
+  } catch (error) {
+    if (error instanceof SaveRecoveryCopyError) return SAVE_RECOVERY_COPY_RECEIPT;
+    throw error;
+  }
+  if (replaced === null || !canAdoptSave(transfer)) return null;
+  // コピー・復元では権限を移さず、通常の原本読取が旧実体を照合する。
+  if (committedOrigin !== undefined && origin !== undefined && grants !== undefined
+    && originGrants.get(senderId) === grants && grants.get(origin.token) === originEntry) {
+    grants.set(origin.token, committedOrigin);
+  }
+  transfer.document.adoptedIntent = transfer.order;
+  rememberPath(event, overwriteTarget ?? { path }, transfer.pendingTarget);
+  return basename(path);
 }
 
 /** 保存の 4 本の口を登録する。どの口も、許可していない送り手には副作用より先に答える。 */
@@ -859,7 +1017,7 @@ function ownOpenRead(event: IpcMainInvokeEvent, readId: unknown): { readonly id:
  * 省いた種類も undefined として 1 つ送る)で、数や種類が違えば窓を出さずに null。同じ画面の途中の「開く」が上限なら断る。
  */
 async function beginOpenRead(event: IpcMainInvokeEvent, args: readonly unknown[]):
-  Promise<{ readId: string; name: string; size: number; chunkBytes: number } | null> {
+  Promise<{ readId: string; name: string; size: number; chunkBytes: number; originToken?: string } | null> {
   if (args.length !== 1 && !(args.length === 2 && args[1] === true)) return null;
   const [kind = 'part', allowRanges = false] = args;
   if (kind !== 'part' && kind !== 'assembly' && kind !== 'drawing' && kind !== 'all') return null;
@@ -870,6 +1028,7 @@ async function beginOpenRead(event: IpcMainInvokeEvent, args: readonly unknown[]
   watchWindow(event);
   const selection = {};
   openSelections.set(senderId, selection);
+  const rememberOrigin = originRecorder(event);
   const opened = await openPcadDialog(windowOf(event), kind, allowRanges === true);
   const ranging = opened !== null && opened.size > MAX_COMPRESSED_INPUT_BYTES && allowRanges === true;
   if (opened === null) return null;
@@ -882,10 +1041,46 @@ async function beginOpenRead(event: IpcMainInvokeEvent, args: readonly unknown[]
     await opened.handle.close().catch(() => undefined);
     throw new Error(OPEN_REQUEST_REFUSED);
   }
+  const extension = extname(opened.path).toLowerCase();
+  const originKind = extension === PCAD_DOTTED_EXTENSION ? 'part' : extension === PCADA_EXTENSION ? 'assembly' : undefined;
+  const origin = originKind === undefined ? undefined : await captureDesktopOrigin(opened.path, opened.handle);
+  if (!watchedWindowIds.has(senderId) || (ranging && openSelections.get(senderId) !== selection)
+    || countBySender(openReads.values(), senderId) >= MAX_OPEN_READS_PER_SENDER) {
+    await opened.handle.close().catch(() => undefined);
+    return null;
+  }
+  const originToken = origin === undefined ? undefined : rememberOrigin(origin);
+  const openedOrigin: PcadOpenRead['openedOrigin'] = originToken === undefined || origin === undefined || originKind === undefined
+    ? undefined : { token: originToken, entry: origin, kind: originKind };
   const readId = crypto.randomUUID();
   openReads.set(readId, { senderId, path: opened.path, handle: opened.handle, size: opened.size,
-    modifiedAt: opened.modifiedAt, rereadToken: null, ...(ranging ? { rangeSelection: selection } : {}), sentBytes: 0, nextIndex: 0, busy: false });
-  return { readId, name: opened.name, size: opened.size, chunkBytes: ranging ? ARCHIVE_READ_CHUNK_BYTES : PCAD_OPEN_CHUNK_BYTES };
+    modifiedAt: opened.modifiedAt, rereadToken: null, selection, ...(ranging ? { rangeSelection: selection } : {}),
+    ...(openedOrigin === undefined ? {} : { openedOrigin }), sentBytes: 0, nextIndex: 0, busy: false });
+  return { readId, name: opened.name, size: opened.size, chunkBytes: ranging ? ARCHIVE_READ_CHUNK_BYTES : PCAD_OPEN_CHUNK_BYTES,
+    ...(originToken === undefined ? {} : { originToken }) };
+}
+
+async function beginOriginRead(event: IpcMainInvokeEvent, args: readonly unknown[]) {
+  const senderId = event.sender.id, [token] = args;
+  if (typeof token !== 'string' || args.length !== 1) return 'unavailable';
+  const grants = originGrants.get(senderId);
+  if (grants === undefined) return 'unavailable';
+  const origin = grants.get(token);
+  if (origin === undefined || countBySender(openReads.values(), senderId) >= MAX_OPEN_READS_PER_SENDER) return 'unavailable';
+  const opened = await openDesktopOrigin(origin);
+  if (originGrants.get(senderId) !== grants || grants.get(token) !== origin) {
+    if (opened.status === 'readable') await opened.handle.close().catch(() => undefined);
+    return 'unavailable';
+  }
+  if (opened.status !== 'readable') return opened.status;
+  if (countBySender(openReads.values(), senderId) >= MAX_OPEN_READS_PER_SENDER) {
+    await opened.handle.close().catch(() => undefined);
+    return 'unavailable';
+  }
+  const readId = crypto.randomUUID();
+  openReads.set(readId, { senderId, path: origin.path, handle: opened.handle, size: opened.size,
+    modifiedAt: opened.modifiedAt, origin: { entry: origin, token }, rereadToken: null, sentBytes: 0, nextIndex: 0, busy: false });
+  return { readId, name: basename(origin.path), size: opened.size, chunkBytes: ARCHIVE_READ_CHUNK_BYTES };
 }
 
 /**
@@ -928,13 +1123,18 @@ async function readExactly(handle: FileHandle, position: number, length: number)
   return piece;
 }
 
+function originGrantStillCurrent(read: PcadOpenRead): boolean {
+  return read.origin === undefined || originGrants.get(read.senderId)?.get(read.origin.token) === read.origin.entry;
+}
+
 function openChunkRange(read: PcadOpenRead, args: readonly unknown[]): readonly [number, number] | null {
-  if (read.rangeSelection === undefined) {
+  if (!originGrantStillCurrent(read)) return null;
+  if (read.rangeSelection === undefined && read.origin === undefined) {
     if (args.length !== 2 || read.sentBytes >= read.size) return null;
     return [read.sentBytes, Math.min(PCAD_OPEN_CHUNK_BYTES, read.size - read.sentBytes)];
   }
   const [, , offset, length] = args;
-  if (args.length !== 4 || openSelections.get(read.senderId) !== read.rangeSelection
+  if (args.length !== 4 || (read.origin === undefined && openSelections.get(read.senderId) !== read.rangeSelection)
     || typeof offset !== 'number' || typeof length !== 'number' || !validArchiveReadRange(read.size, offset, length)) return null;
   return [offset, length];
 }
@@ -964,8 +1164,9 @@ async function readOpenChunk(event: IpcMainInvokeEvent, args: readonly unknown[]
     read.busy = false;
   }
   if (openReads.get(id) !== read) throw new Error(OPEN_REQUEST_REFUSED);
+  if (!originGrantStillCurrent(read)) return refuseOpenRead(id);
   read.nextIndex += 1;
-  if (read.rangeSelection === undefined) read.sentBytes += length;
+  if (read.rangeSelection === undefined && read.origin === undefined) read.sentBytes += length;
   return piece;
 }
 
@@ -988,13 +1189,18 @@ async function statThenClose(handle: FileHandle): Promise<{ readonly size: numbe
  */
 async function finishOpenRead(event: IpcMainInvokeEvent, args: readonly unknown[]): Promise<string> {
   const { id, read } = ownOpenRead(event, args[0]);
-  const complete = read.rangeSelection === undefined ? read.sentBytes === read.size : read.nextIndex > 0;
+  const complete = read.rangeSelection === undefined && read.origin === undefined ? read.sentBytes === read.size : read.nextIndex > 0;
   if (args.length !== 1 || read.busy || !complete) return refuseOpenRead(id);
   openReads.delete(id);
   settlingReads.add(read);
   const current = await statThenClose(read.handle).finally(() => { settlingReads.delete(read); });
   if (current.size !== read.size) throw new InputTooLargeError(READ_SIZE_CHANGED_MESSAGE);
   if (current.modifiedAt !== read.modifiedAt) throw new InputTooLargeError(READ_CHANGED_MESSAGE);
+  if (read.origin !== undefined) {
+    if (!(await desktopOriginStillSelected(read.origin.entry))
+      || !originGrantStillCurrent(read)) throw new InputTooLargeError(READ_CHANGED_MESSAGE);
+    return 'origin-read';
+  }
   if (read.rereadToken !== null) {
     // 読み直しは候補を作り直さない。読む間に候補が替わっていたら(次の「開く」・確定・解除)断る。
     if (pendingPaths.get(event.sender.id)?.token !== read.rereadToken) throw new Error(OPEN_REQUEST_REFUSED);
@@ -1003,13 +1209,15 @@ async function finishOpenRead(event: IpcMainInvokeEvent, args: readonly unknown[
   if (read.rangeSelection !== undefined && openSelections.get(read.senderId) !== read.rangeSelection) {
     throw new Error(OPEN_REQUEST_REFUSED);
   }
-  return rememberPendingPath(event, read.path, current);
+  return rememberPendingPath(event, read, current);
 }
 
 /** 開く 5 本の口を登録する。どの口も、許可していない送り手には副作用より先に答える。 */
 function registerOpenReadIpc(): void {
   ipcMain.handle(PCAD_OPEN_BEGIN_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
     validateAppSender(event) ? nativeFileReply(event, () => beginOpenRead(event, args)) : null);
+  ipcMain.handle(PCAD_OPEN_ORIGIN_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
+    validateAppSender(event) ? beginOriginRead(event, args) : 'unavailable');
   ipcMain.handle(PCAD_OPEN_REREAD_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
     validateAppSender(event) ? nativeFileReply(event, () => beginOpenReread(event, args)) : null);
   ipcMain.handle(PCAD_OPEN_CHUNK_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
@@ -1025,20 +1233,24 @@ function registerOpenReadIpc(): void {
   });
 }
 
-/** 上書き先を確定し、同じ画面の未確定候補を消す。 */
-function rememberPath(event: IpcMainInvokeEvent, filePath: string): void {
+/** 上書き先を確定し、処理開始時の未確定候補が残っていれば消す。 */
+function rememberPath(event: IpcMainInvokeEvent, target: SaveTarget, pending: PendingSaveTarget | undefined): void {
   watchWindow(event);
-  lastPaths.set(event.sender.id, filePath);
-  pendingPaths.delete(event.sender.id);
+  const senderId = event.sender.id;
+  lastPaths.set(senderId, target);
+  if (pendingPaths.get(senderId) === pending) pendingPaths.delete(senderId);
 }
 
 /** 開いた実パスを、読み終えた時の大きさ・更新時刻と一緒に未確定の token に結び付ける。前の候補は呼び出し側で先に捨てる。 */
-function rememberPendingPath(event: IpcMainInvokeEvent, filePath: string,
+function rememberPendingPath(event: IpcMainInvokeEvent, read: PcadOpenRead,
   identity: { readonly size: number; readonly modifiedAt: number }): string {
-  watchWindow(event);
   const token = `save-target-${String(nextSaveTargetToken)}`;
   nextSaveTargetToken += 1;
-  pendingPaths.set(event.sender.id, { token, path: filePath, size: identity.size, modifiedAt: identity.modifiedAt, rereads: 0 });
+  // 古い通常読取はバイト列を返せても、後から確定できる保存先を作らない。
+  if (openSelections.get(event.sender.id) === read.selection && read.selection !== undefined) {
+    pendingPaths.set(event.sender.id, { token, path: read.path, size: identity.size, modifiedAt: identity.modifiedAt, rereads: 0,
+      ...(read.openedOrigin === undefined ? {} : { openedOrigin: read.openedOrigin }) });
+  }
   return token;
 }
 
@@ -1046,7 +1258,7 @@ function rememberPendingPath(event: IpcMainInvokeEvent, filePath: string,
 function clearSaveTargets(event: IpcMainInvokeEvent): void {
   clearExportHandoff(event.sender.id);
   watchWindow(event);
-  targetRevisions.set(event.sender.id, {});
+  saveDocuments.delete(event.sender.id);
   openSelections.delete(event.sender.id);
   lastPaths.delete(event.sender.id);
   pendingPaths.delete(event.sender.id);
@@ -1087,8 +1299,12 @@ export function registerPcadIpc(): void {
         // 古い確定依頼は、別の文書の確定済み保存先を解除しない。
         return false;
       }
-      targetRevisions.set(event.sender.id, {});
-      rememberPath(event, pending.path);
+      saveDocuments.delete(event.sender.id);
+      const opened = pending.openedOrigin;
+      const entry = opened === undefined ? undefined : originGrants.get(event.sender.id)?.get(opened.token);
+      const origin: SaveOrigin | undefined = opened !== undefined && entry !== undefined && sameDesktopOrigin(opened.entry, entry)
+        ? { token: opened.token, kind: opened.kind } : undefined;
+      rememberPath(event, { path: pending.path, ...(origin === undefined ? {} : { origin }) }, pending);
       return true;
     },
   );
@@ -1121,7 +1337,8 @@ export function registerPcadIpc(): void {
         throw new Error('読み込みの依頼の形が正しくありません。');
       }
       // `rememberPath` を呼ばない。ここで開いたものは上書き先にしない(§0.a-0.4)。
-      return nativeFileReply(event, () => openAnyDialog(windowOf(event), kinds));
+      const rememberOrigin = kinds.includes('pcad') ? originRecorder(event) : undefined;
+      return nativeFileReply(event, () => openAnyDialog(windowOf(event), kinds, rememberOrigin));
     },
   );
 

@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { completeToolbarStartup } from './startupHealth.js';
 
 /*
  * ツールバーの畳んだ一覧(「作る」「合わせる」「加工」「見た目」など)を引く補助。
@@ -30,6 +31,7 @@ export function toolMenuPanel(page: Page, menu: string): Locator {
 
 /** 畳んだ一覧を開く(開いていれば押さない)。開いて見えるまで待つ。 */
 export async function openToolMenu(page: Page, menu: string): Promise<void> {
+  await completeToolbarStartup(page);
   if ((await toolMenuPanel(page, menu).count()) === 0) {
     await toolMenuTrigger(page, menu).click();
   }

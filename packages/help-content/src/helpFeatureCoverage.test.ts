@@ -22,6 +22,8 @@ describe('要件と操作から説明の実在する章へ対応付ける', () =
     expect(coverage.entries.find(entry => entry.id === 'FR-1002')?.topicIds).toEqual(['local-data']);
     expect(coverage.entries.find(entry => entry.id === 'FR-1003')?.topicIds).toEqual(['startup-checks']);
     expect(coverage.entries.find(entry => entry.id === 'FR-1001')?.topicIds).toEqual(['web-version']);
+    expect(coverage.entries.find(entry => entry.id === 'FR-1102a')?.topicIds).toEqual(['mate']);
+    expect(coverage.entries.find(entry => entry.id === 'FR-1169')?.topicIds).toEqual(['assembly-place']);
     expect(coverage.pending).toEqual([]);
     expect(coverage.contentCertified).toBe(false);
     expect(() => assertDocumentedFeatureCoverage(coverage)).not.toThrow();
@@ -35,6 +37,14 @@ describe('要件と操作から説明の実在する章へ対応付ける', () =
     expect(() => parseHelpRequirements(table('| renamed-id | 新しい機能 | Must |'))).toThrow('Unrecognized');
     expect(() => parseHelpRequirements(table('| FR-1 | 点 | Must |\n| FR-1 | 線 | Must |'))).toThrow('Duplicate');
     expect(() => parseHelpRequirements('# 本文のみ')).toThrow('No primary');
+  });
+  it('FR-1102a を独立に読み、他の接尾辞付きの表記は受け付けない', () => {
+    const source = table('| FR-1102 | 測る | Must |\n| FR-1102a | 3D の距離寸法 | Should |');
+    expect(parseHelpRequirements(source).map(requirement => requirement.id)).toEqual(['FR-1102', 'FR-1102a']);
+    expect(() => parseHelpRequirements(source + '\n| FR-1102a | 寸法 | Should |')).toThrow('Duplicate');
+    for (const id of ['FR-1102A', 'FR-1102b', 'FR-1102aa', 'FR-1103a']) {
+      expect(() => parseHelpRequirements(table(`| ${id} | 点 | Must |`))).toThrow('Unrecognized');
+    }
   });
   it('空行の後の要件を残し、別の表や本文の後の引用は読み込まない', () => {
     const source = table('| FR-1 | 点 | Must |\n\n  \n| FR-2 | 線 | Should |')

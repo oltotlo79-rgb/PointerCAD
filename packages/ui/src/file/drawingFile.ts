@@ -1,4 +1,5 @@
 /** 図面と参照元一式を、文書ごとの保存キューを通して開く・保存する。 */
+import { checkOpenedOrigins } from './checkExternalOrigins.js';
 import { drawingSourceInputHash, drawingSourceInputOf } from '@pointercad/model';
 import type { DocumentRequest } from '../store/documentRequest.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -64,6 +65,7 @@ export async function applyPickedDrawing(
     opened.setTutorialSession(null);
   }
   const openedId = useAppStore.getState().activeDocumentId;
+  checkOpenedOrigins('drawing', useAppStore.getState());
   try {
     if (saveTargetToken === null) before.fileGateway.clearSaveTarget?.();
     else await before.fileGateway.confirmSaveTarget?.(saveTargetToken);

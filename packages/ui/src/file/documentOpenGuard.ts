@@ -10,6 +10,7 @@
  * - 後から別の「開く」が始まった: 先の依頼は黙ってやめる。
  */
 
+import { cancelOriginCheck } from './checkExternalOrigins.js';
 import { NativeFileFailure, openFailureMessageKey } from './saveFailure.js';
 import type { MessageKey } from '../i18n/t.js';
 import { beginDocumentRequest, type DocumentRequest } from '../store/documentRequest.js';
@@ -25,6 +26,7 @@ const cancelledOpenRequests = new WeakSet<DocumentRequest>();
 
 /** App disposal or a newer open cancels the complete operation, including picker/checkpoint waits. */
 export function cancelOpenReads(): void {
+  cancelOriginCheck();
   for (const [request, owner] of openOwners) {
     cancelledOpenRequests.add(request);
     openOwners.delete(request);

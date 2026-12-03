@@ -12,6 +12,7 @@ import {
   type PartDocument,
   type PartLibrary,
 } from '@pointercad/model';
+import { rememberOrigin, reselectOrigin, type SelectedOrigin } from '../file/selectedOrigin.js';
 import { openFileThrough, type FileGateway, type PickedTypedFile } from '../file/fileGateway.js';
 import { openErrorMessage } from '../file/partFile.js';
 import { createPartLineageId, createSecureUuid, SecurePartIdentityError } from '../store/documentIdentity.js';
@@ -39,6 +40,9 @@ const DEFAULT_DEPS: PlaceComponentDeps = {
   embed: (library, document, fileName, path, options) =>
     embedPart(library, document, fileName, path, options),
 };
+
+// A chooser grant lives as long as its decoded placement candidate and never enters the assembly snapshot.
+const pendingOrigins = new WeakMap<PartDocument, SelectedOrigin | null>();
 
 function isCurrentPlacement(state: AssemblyPlacementState | null, requestId: string, documentId: string): boolean {
   return state?.requestId === requestId && state.documentId === documentId;
@@ -119,6 +123,7 @@ export async function startPlaceComponent(deps: PlaceComponentDeps = DEFAULT_DEP
     current.setFileMessage({ key: 'file.openFailed', failed: true });
     return;
   }
+  pendingOrigins.set(result.bundle.document, picked.origin ?? null);
   useAppStore.setState({
     assemblyPlacement: {
       kind: 'ready', requestId, documentId, fileName: picked.fileName,
@@ -151,18 +156,33 @@ export async function commitPlaceComponent(
   if (!placement.ok) return placement;
   const assembly = before.assembly;
   const library = before.assemblyLibrary;
+  const ownsPlacement = () => {
+    const current = useAppStore.getState();
+    return isCurrentPlacement(current.assemblyPlacement, pending.requestId, pending.documentId)
+      && current.activeDocumentId === pending.documentId && current.fileGateway === before.fileGateway
+      && current.assembly === assembly && current.assemblyLibrary === library;
+  };
   useAppStore.setState({ assemblyPlacement: { ...pending, kind: 'committing' } });
   try {
     const embedded = await deps.embed(
       library, pending.document, pending.fileName, '', { attachments: pending.attachments },
     );
-    const current = useAppStore.getState();
-    if (!isCurrentPlacement(current.assemblyPlacement, pending.requestId, pending.documentId) ||
-        current.activeDocumentId !== pending.documentId || current.assembly !== assembly ||
-        current.assemblyLibrary !== library) return placement;
+    if (!ownsPlacement()) return placement;
     // 鋼材の部品文書(編集できる鋼材)は、元の鋼材の鋼種の材質を部品に付ける(K-06)。部品文書の形は変えない。
     const placed = placePart(assembly, embedded.partRef, pending.document.name, placement.placement,
       steelStockMaterialId(pending.document.steelStockSource));
+    const metadata = embedded.library.partFiles.find(file => file.ref === embedded.partRef);
+    const selectedOrigin = pendingOrigins.get(pending.document);
+    pendingOrigins.delete(pending.document);
+    if (metadata !== undefined && selectedOrigin !== undefined) {
+      const reference = { kind: 'part', documentId: pending.document.id, metadata } as const;
+      if (embedded.reused && selectedOrigin !== null) {
+        await reselectOrigin(before.fileGateway, reference, selectedOrigin, ownsPlacement);
+        if (!ownsPlacement()) return placement;
+      }
+      if (!embedded.reused) rememberOrigin(before.fileGateway, reference, selectedOrigin);
+    }
+    const current = useAppStore.getState();
     current.applyAssembly(placed.document, embedded.library);
     current.setSelection([placed.component.id]);
   } catch {

@@ -1,6 +1,7 @@
 import { autoScale, createPaperFrame, DEFAULT_TITLE_BLOCK_HEIGHT_MM, paperSizeOf, thirdAngleLayout, THIRD_ANGLE_DIRECTIONS, type DrawingView, type Vector3 } from '@pointercad/drawing';
 import { applyPlacementToPoint, createDrawingDocument, drawingFromTemplate, embedDrawingSource, emptyDrawingSourceLibrary,
   IDENTITY_PLACEMENT, type DrawingTemplate, type DrawingSourceInput, type RigidPlacement, type SolidBody } from '@pointercad/model';
+import { openedOrigin, rememberOrigin } from '../file/selectedOrigin.js';
 import { t } from '../i18n/t.js';
 import { DrawingCreationError } from './drawingCreationError.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -49,10 +50,16 @@ export async function createDrawingFromCurrentPart(template?: DrawingTemplate, f
     if (geometry.length === 0) throw new DrawingCreationError('drawing.error.noSolid');
     const embedded = await embedDrawingSource(emptyDrawingSourceLibrary(), source,
       (state.assembly === null ? state.fileName : state.assemblyFileName) ?? `${source.document.name}.${source.sourceKind === 'part' ? 'pcad' : 'pcada'}`, '');
+    const origin = openedOrigin(state);
+    const baseline = origin?.origin == null ? undefined : await origin.baseline().catch(() => undefined);
     const current = useAppStore.getState();
     if (current.document !== state.document || current.assembly !== state.assembly || current.assemblyLibrary !== state.assemblyLibrary
       || current.activeDocumentId !== state.activeDocumentId || current.drawing !== null
       || (flatPreview !== undefined && current.sheetMetalPreview !== flatPreview)) return false;
+    if (origin !== undefined && origin === openedOrigin(current)) {
+      rememberOrigin(state.fileGateway, { kind: source.sourceKind, documentId: source.document.id, metadata: embedded.source },
+        baseline === undefined ? null : origin.origin, baseline);
+    }
     if (template !== undefined) {
       const created = drawingFromTemplate(template, `${source.document.name} - ${template.name}`, embedded.source);
       if (!created.ok) throw new Error(t('drawing.template.invalid'));

@@ -395,6 +395,52 @@ describe('browser OCCT loader paths', () => {
     expect(match).not.toHaveBeenCalled();
   });
 
+  it('compiles a bound offline stream only after its whole body and identity match', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubGlobal('location', new URL('https://pointercad.example/'));
+    const serviceWorker = { controller: {} };
+    vi.stubGlobal('navigator', { onLine: false, serviceWorker });
+    const match = vi.fn();
+    vi.stubGlobal('caches', { match });
+    const manifest = streamingManifest();
+    const stream = manifest.stream;
+    if (stream === undefined) throw new Error('missing fixture stream');
+    const identity = [stream.decodedSha256, stream.decodedByteLength,
+      stream.transportSha256, stream.transportByteLength].join(':');
+    let preparedIdentity = identity, body = Uint8Array.from(wasm), switchController = false;
+    const fetchMock = vi.fn((input: string | URL, options: RequestInit) => {
+      if (String(input) === streamUrl) {
+        const requested = new Headers(options.headers);
+        expect(requested.get('X-PointerCAD-OCCT-Decoded')).toBe('1');
+        expect(requested.get('X-PointerCAD-OCCT-Identity')).toBe(identity);
+        if (switchController) serviceWorker.controller = {};
+        return Promise.resolve(asset(body, {
+          'Content-Type': 'application/wasm', 'X-PointerCAD-OCCT-Decoded': '1', 'X-PointerCAD-OCCT-Identity': preparedIdentity,
+        }, 200, streamUrl));
+      }
+      const response = new Response(JSON.stringify(manifest), { headers: { 'Content-Type': 'application/json' } });
+      Object.defineProperty(response, 'url', { value: manifestUrl });
+      return Promise.resolve(response);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const verified = await fetchVerifiedOcctForBroker(undefined, '');
+    if (verified === undefined) throw new Error('bound edition skipped the OCCT verifier');
+    expect(result(await WebAssembly.instantiate(await compileVerifiedOcctResponse(verified)))).toBe(42);
+
+    preparedIdentity = identity + ':other';
+    await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow();
+    preparedIdentity = identity;
+    body[body.length - 2] = 43;
+    await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow('SHA-256');
+    body = Uint8Array.of(...wasm, 0);
+    await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow('byteLength');
+    body = Uint8Array.from(wasm);
+    switchController = true;
+    await expect(fetchVerifiedOcctForBroker(undefined, '')).rejects.toThrow();
+    expect(match).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+  });
+
   it('verifies decoded HTTP bytes before native streaming compile and glue instantiation', async () => {
     const stages: string[] = [];
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(asset(wasm, {

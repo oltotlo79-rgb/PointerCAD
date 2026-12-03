@@ -157,7 +157,7 @@ describe('本体プロセスの保存先を文書切替で失効させる（レ�
     expect(await invoke(PCAD_HAS_TARGET_CHANNEL)).toBe(false);
   });
 
-  it('新文書Bの保存後にAが完了しても、次の上書きはBへ向かう', async () => {
+  it('新文書Bの保存後に旧文書Aの窓が戻ってもAを書かず、次の上書きはBへ向かう', async () => {
     const oldSelection = deferred<{ canceled: boolean; filePath: string }>();
     const pathA = resolve('memory-only', 'A.pcad'), pathB = resolve('memory-only', 'B.pcad');
     electron.showSaveDialog.mockReturnValueOnce(oldSelection.promise)
@@ -168,7 +168,7 @@ describe('本体プロセスの保存先を文書切替で失効させる（レ�
     oldSelection.resolve({ canceled: false, filePath: pathA });
     expect(await oldSave).toBeNull();
     expect(await save('B.pcad', Uint8Array.of(3), false)).toBe('B.pcad');
-    expect(memory.get(pathA)).toEqual(Uint8Array.of(1));
+    expect(memory.has(pathA)).toBe(false);
     expect(memory.get(pathB)).toEqual(Uint8Array.of(3));
     expect(electron.showSaveDialog).toHaveBeenCalledTimes(2);
   });

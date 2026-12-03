@@ -6,6 +6,7 @@ import {
 } from '@pointercad/model';
 import type { StoreApi } from 'zustand';
 import { sharedPartOccurrenceCount } from '../assembly/partOccurrenceCount.js';
+import { retainPartOrigin } from '../file/selectedOrigin.js';
 import type { AppState } from './appState.js';
 import type { AssemblySnapshot } from './assemblySlice.js';
 import { activeSketchOf, documentEditPatch, documentPatch, documentWithIssuanceLedger, prepareDocumentEdit, rememberTimelineHintShown,
@@ -312,6 +313,8 @@ export function createAssemblyPartEditActions(set: StoreApi<AppState>['setState'
       current.applyAssembly(parent, updated, adopt);
       const applied = get();
       if (applied.assemblyLibrary !== updated || applied.activeDocumentId !== target.identity.activeDocumentId) return 'stale';
+      const file = updated.partFiles.find(entry => entry.ref === target.file.ref);
+      if (file !== undefined) retainPartOrigin(current.fileGateway, part.id, target.file, file);
       if (applied.partEdit?.id === target.session && applied.numericInputRevision === target.numericInputRevision
         && applied.cancelRequestCount === target.cancelRequestCount) adopt?.onApplied?.(applied);
       return 'applied';

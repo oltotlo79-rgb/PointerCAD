@@ -7,6 +7,7 @@ import {
 
 import { useAppStore } from '../store/useAppStore.js';
 import { beginDocumentRequest } from '../store/documentRequest.js';
+import { retainPartOrigin } from '../file/selectedOrigin.js';
 
 export interface SteelBendSources {
   readonly directionDegrees?: string;
@@ -137,6 +138,9 @@ export async function commitSteelBendEdit(target: SteelBendEditTarget, sources: 
   try {
     const library = await replacePartDocument(target.library, target.partRef, result.document);
     if (!current()) return { ok: false, reason: 'unavailable' };
+    const previous = target.library.partFiles.find(file => file.ref === target.partRef);
+    const next = library.partFiles.find(file => file.ref === target.partRef);
+    if (previous !== undefined && next !== undefined) retainPartOrigin(before.fileGateway, target.document.id, previous, next);
     useAppStore.getState().applyAssembly(target.assembly, library);
     return result;
   } catch {

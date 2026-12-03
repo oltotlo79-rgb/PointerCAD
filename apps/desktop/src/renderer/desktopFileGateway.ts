@@ -27,6 +27,7 @@ interface DesktopFileApi {
   finishPcadOpen(readId: string): Promise<unknown>;
   abortPcadOpen(readId: string): Promise<unknown>;
   rereadPcadOpen(token: string): Promise<unknown>;
+  beginPcadOrigin?(token: string): Promise<unknown>;
   confirmSaveTarget(token: string): Promise<unknown>;
   clearSaveTarget(): Promise<unknown>;
   beginPcadSave(suggestedName: string, saveAs: boolean, kind: 'part' | 'assembly' | 'drawing', totalBytes: number): Promise<unknown>;
@@ -223,6 +224,34 @@ function isOpenReceipt(value: unknown): value is OpenReceipt {
     && Number.isSafeInteger(value.chunkBytes) && value.chunkBytes > 0;
 }
 
+type DesktopSelectedOrigin = NonNullable<PickedFile['origin']>;
+const selectedDesktopEntries = new WeakMap<DesktopSelectedOrigin, { readonly api: DesktopFileApi; readonly token: string }>();
+
+function desktopSelectedOrigin(api: DesktopFileApi, receipt: object): DesktopSelectedOrigin | undefined {
+  if (!('originToken' in receipt) || typeof receipt.originToken !== 'string' || typeof api.beginPcadOrigin !== 'function') return undefined;
+  const token = receipt.originToken, begin = api.beginPcadOrigin.bind(api);
+  const origin: DesktopSelectedOrigin = {
+    sameEntry(other) {
+      const selected = selectedDesktopEntries.get(other);
+      return Promise.resolve(selected?.api === api && selected.token === token);
+    },
+    async read(signal) {
+    signal.throwIfAborted();
+    const reply = await begin(token);
+    if (reply === 'missing') return { status: 'missing' };
+    if (reply === 'permission' || reply === 'location-changed' || reply === 'linked-entry' || reply === 'different-entry') {
+      return { status: 'unavailable', reason: reply };
+    }
+    if (!isOpenReceipt(reply)) return { status: 'unavailable' };
+    const picked = desktopNativeSource(api, reply, signal);
+    return { status: 'readable', source: picked.source,
+      async finish() { await picked.complete(); },
+      close: () => picked.close() };
+  } };
+  selectedDesktopEntries.set(origin, { api, token });
+  return origin;
+}
+
 /**
  * 「開く」の本文を、本体が開始で答えた大きさに区切って順に受け取り、この世界(主世界)の 1 本の並びへ組む
  * (2026-11-13。1 回で受けると、IPC の受け取り・世界の境目の写し・この世界の並びが同時に生き、読込の記憶量の山になった)。
@@ -234,7 +263,9 @@ async function readPcadInChunks(api: DesktopFileApi, receipt: OpenReceipt, signa
   const saveTargetToken = answer;
   // bytes はこの「開く」のために作った全域の並びで、ほかに持ち主はいない(読込の Worker へ写さずに移してよい)。
   // 移した後に中身が要った時は、同じ候補の token で本体に読み直させる。
-  return { name: receipt.name, bytes, saveTargetToken, owned: true, reread: () => rereadPcad(api, saveTargetToken) };
+  const origin = desktopSelectedOrigin(api, receipt);
+  return { name: receipt.name, bytes, saveTargetToken, owned: true, reread: () => rereadPcad(api, saveTargetToken),
+    ...(origin === undefined ? {} : { origin }) };
 }
 
 /** 区切りを順に受け取って 1 本の並びへ組み、終わりの答えを返す。途中や終わりで失敗したら取消を呼んでから失敗を返す。 */
@@ -304,8 +335,10 @@ function desktopNativeSource(api: DesktopFileApi, receipt: OpenReceipt, signal: 
   const cancel = (): void => { void close(); };
   signal.addEventListener('abort', cancel, { once: true });
   if (signal.aborted) cancel();
+  const origin = desktopSelectedOrigin(api, receipt);
   return {
     name,
+    ...(origin === undefined ? {} : { origin }),
     source: { size, async read(offset, length) {
       signal.throwIfAborted();
       if (closed !== undefined || !validArchiveReadRange(size, offset, length)) throw new Error(t('file.openFailed'));
@@ -552,7 +585,8 @@ export function createDesktopFileGateway(scope: object = globalThis): FileGatewa
         throw invalidFileTransfer('open exchange file payload', kind);
       }
       // `hasTarget` を触らない。ここで開いたものは部品の上書き先にならない(§0.a-0.4)。
-      return { kind, fileName: result.name, bytes };
+      const origin = kind === 'pcad' ? desktopSelectedOrigin(api, result) : undefined;
+      return { kind, fileName: result.name, bytes, ...(origin === undefined ? {} : { origin }) };
     },
 
     async saveFileAs(fileName, kind, bytes, control): Promise<boolean> {

@@ -43,9 +43,11 @@ import { t } from '../i18n/t.js';
 import { readBrowserFile, type BrowserReadableFile } from './readBrowserFile.js';
 import type { DrawingPrintOptions as TypeDrawingPrintOptions } from '@pointercad/drawing';
 
+import type { SelectedOrigin } from './selectedOrigin.js';
 
 /** 開いたファイル 1 つぶん。 */
 export interface PickedFile {
+  readonly origin?: SelectedOrigin;
   /** 拡張子を含むファイル名。パスは含まない(ブラウザは渡してくれない)。 */
   readonly name: string;
   readonly bytes: Uint8Array;
@@ -65,6 +67,7 @@ export interface PickedFile {
 
 /** 種類まで分かったファイル 1 つぶん。パスは含まない(NFR-SE-1)。 */
 export interface PickedTypedFile {
+  readonly origin?: SelectedOrigin;
   /** どの形式として読むか。頼んだ種類(`openFile` の引数)の中から選ばれる。 */
   readonly kind: FileKind;
   /** 拡張子を含むファイル名。 */
@@ -98,6 +101,7 @@ export type NativeOpenKind = 'part' | 'assembly' | 'drawing' | 'all';
 
 /** A selected native file whose compressed bytes stay with its provider. */
 export interface PickedNativeSource {
+  readonly origin?: SelectedOrigin;
   readonly name: string;
   readonly source: ArchiveReadSource;
   complete(): Promise<string | null>;
@@ -305,6 +309,22 @@ export function hasFileSystemAccess(scope: object = globalThis): boolean {
 interface ReadableFileHandle {
   readonly name: string;
   getFile(): Promise<unknown>;
+}
+
+interface ReopenableFileHandle extends ReadableFileHandle {
+  queryPermission(options: { readonly mode: 'read' }): Promise<unknown>;
+}
+
+interface ComparableFileHandle extends ReadableFileHandle {
+  isSameEntry(other: ReadableFileHandle): Promise<unknown>;
+}
+
+function canQueryReadPermission(handle: ReadableFileHandle): handle is ReopenableFileHandle {
+  return 'queryPermission' in handle && typeof handle.queryPermission === 'function';
+}
+
+function canCompareEntry(handle: ReadableFileHandle): handle is ComparableFileHandle {
+  return 'isSameEntry' in handle && typeof handle.isSameEntry === 'function';
 }
 
 /** 書くための手掛かり。 */
@@ -661,6 +681,44 @@ function browserNativeSource(file: ReadableFile, signal: AbortSignal): ArchiveRe
   return { size: source.size, read: (offset, length) => readArchiveRange(source, offset, length) };
 }
 
+const selectedBrowserHandles = new WeakMap<SelectedOrigin, ReadableFileHandle>();
+
+async function sameBrowserEntry(handle: ReadableFileHandle, other: SelectedOrigin): Promise<boolean> {
+  const selected = selectedBrowserHandles.get(other);
+  if (selected === undefined) return false;
+  if (selected === handle) return true;
+  return canCompareEntry(handle) && await handle.isSameEntry(selected) === true;
+}
+
+function browserSelectedOrigin(handle: ReadableFileHandle): SelectedOrigin | undefined {
+  if (!canQueryReadPermission(handle)) return undefined;
+  const selectedName = handle.name;
+  const origin: SelectedOrigin = { sameEntry: other => sameBrowserEntry(handle, other), async read(signal) {
+    signal.throwIfAborted();
+    if (handle.name !== selectedName) return { status: 'unavailable', reason: 'location-changed' };
+    if (await handle.queryPermission({ mode: 'read' }) !== 'granted') return { status: 'unavailable', reason: 'permission' };
+    signal.throwIfAborted();
+    try {
+      const file = await handle.getFile();
+      signal.throwIfAborted();
+      if (!isNamedReadableFile(file)) return { status: 'unavailable' };
+      if (file.name !== selectedName) return { status: 'unavailable', reason: 'location-changed' };
+      return { status: 'readable', source: browserNativeSource(file, signal),
+        async finish() {
+          signal.throwIfAborted();
+          if (await handle.queryPermission({ mode: 'read' }) !== 'granted') throw new Error(t('file.openFailed'));
+        },
+        close: () => Promise.resolve() };
+    } catch (error) {
+      if (await handle.queryPermission({ mode: 'read' }) !== 'granted') return { status: 'unavailable', reason: 'permission' };
+      if (error instanceof DOMException && error.name === 'NotFoundError') return { status: 'missing' };
+      return { status: 'unavailable' };
+    }
+  } };
+  selectedBrowserHandles.set(origin, handle);
+  return origin;
+}
+
 function assertPickedExtension(name: string, expected?: readonly string[]): void {
   const lower = name.toLowerCase();
   if (lower.endsWith('.dwg')) throw new Error(t('exchange.dwgGuide'));
@@ -752,7 +810,9 @@ export async function openFileInBrowser(
   if (!isReadableFile(file)) {
     throw new Error(t('file.openFailed'));
   }
-  return { kind, fileName: handle.name, bytes: await readBrowserFile(file, typedReadLimitOf(handle.name)) };
+  const origin = kind === 'pcad' ? browserSelectedOrigin(handle) : undefined;
+  return { kind, fileName: handle.name, bytes: await readBrowserFile(file, typedReadLimitOf(handle.name)),
+    ...(origin === undefined ? {} : { origin }) };
 }
 
 /**
@@ -914,7 +974,7 @@ export function createBrowserFileGateway(scope: object = globalThis): FileGatewa
   }
 
   async function pickNative<T>(kind: NativeOpenKind, signal: AbortSignal,
-    select: (file: ReadableFile, name: string, remember: () => string | null) => Promise<T>): Promise<T | null> {
+    select: (file: ReadableFile, name: string, remember: () => string | null, origin?: SelectedOrigin) => Promise<T>): Promise<T | null> {
     if (signal.aborted) return null;
     const revision = ++openRevision;
     pendingSaveTarget = null;
@@ -940,7 +1000,7 @@ export function createBrowserFileGateway(scope: object = globalThis): FileGatewa
         pendingSaveTarget = { token, handle };
         return token;
       };
-      return await select(file, handle.name, remember);
+      return await select(file, handle.name, remember, browserSelectedOrigin(handle));
     } catch (error) {
       if (signal.aborted || isAbortError(error)) return null;
       throw error;
@@ -948,22 +1008,23 @@ export function createBrowserFileGateway(scope: object = globalThis): FileGatewa
   }
 
   async function pickNativeBytes(file: ReadableFile, name: string, remember: () => string | null,
-    signal: AbortSignal): Promise<PickedFile> {
+    signal: AbortSignal, origin?: SelectedOrigin): Promise<PickedFile> {
     const picked = await selectedBytes(name, file, IO_LIMITS.archiveCompressedBytes, signal);
-    return { ...picked, saveTargetToken: remember() };
+    return { ...picked, saveTargetToken: remember(), ...(origin === undefined ? {} : { origin }) };
   }
 
   return {
     openPcad(kind = 'part', signal = new AbortController().signal): Promise<PickedFile | null> {
-      return pickNative(kind, signal, (file, name, remember) => pickNativeBytes(file, name, remember, signal));
+      return pickNative(kind, signal, (file, name, remember, origin) => pickNativeBytes(file, name, remember, signal, origin));
     },
 
     openPcadSource(kind, signal): Promise<PickedNativeFile | null> {
-      return pickNative<PickedNativeFile>(kind, signal, async (file, name, remember) => {
-        if (file.size <= IO_LIMITS.archiveCompressedBytes) return pickNativeBytes(file, name, remember, signal);
+      return pickNative<PickedNativeFile>(kind, signal, async (file, name, remember, origin) => {
+        if (file.size <= IO_LIMITS.archiveCompressedBytes) return pickNativeBytes(file, name, remember, signal, origin);
         return {
           name,
           source: browserNativeSource(file, signal),
+          ...(origin === undefined ? {} : { origin }),
           // Remember the target immediately and surface failures through the returned promise.
           complete: () => new Promise<string | null>((resolve) => { resolve(remember()); }),
           close: () => Promise.resolve(),

@@ -108,7 +108,7 @@ export async function verifyOcctDirectResponse(
 export async function verifyOcctDecodedResponse(
   response: Response,
   expected: OcctWasmExpectation,
-  source: 'storage' | 'offline',
+  source: 'storage' | 'offline' | 'offline-forwarded',
   signal?: AbortSignal,
   observe?: (phase: string) => void,
 ): Promise<VerifiedOcctResponse> {
@@ -119,7 +119,7 @@ async function verifyOcctResponse(
   response: Response,
   expected: OcctWasmExpectation,
   encoding: 'gzip' | 'identity',
-  source: 'http' | 'storage' | 'offline',
+  source: 'http' | 'storage' | 'offline' | 'offline-forwarded',
   signal?: AbortSignal,
   observe?: (phase: string) => void,
 ): Promise<VerifiedOcctResponse> {
@@ -139,7 +139,10 @@ async function verifyOcctResponse(
     throw new Error('OCCT streaming 資産の URL が一致しません。');
   }
   const preserveResponse = source === 'http';
-  if (!preserveResponse && response.headers.get('Content-Length') !== String(expected.byteLength)) {
+  // The matched offline hand-off has no HTTP framing length. The same bounded reader below
+  // checks the exact manifest length at end of stream, including excess bytes.
+  if (!preserveResponse && response.headers.get('Content-Length') !==
+      (source === 'offline-forwarded' ? null : String(expected.byteLength))) {
     throw new Error('展開済み OCCT 資産の Content-Length が一致しません。');
   }
   if (mediaType(response.headers.get('Content-Type')) !== 'application/wasm') {

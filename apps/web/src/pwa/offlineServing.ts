@@ -1,7 +1,7 @@
 import type { OfflineAssetManifest, OfflineAssetRecord } from '@pointercad/ui/offline-protocol';
 import { offlineAssetRequestUrl } from './offlineNetwork.js';
 import { inspectPreparedOfflineEdition, inspectPreparedOfflineNavigation, type OfflineReadStoragePort } from './offlineReady.js';
-import { verifyOfflineAssetResponse, verifyOfflineOcctResponse } from './offlineTransfer.js';
+import { prepareOfflineOcctResponse, verifyOfflineAssetResponse } from './offlineTransfer.js';
 
 export class OfflineServingError extends Error {
   constructor(readonly reason: 'route' | 'missing' | 'changed' | 'cancelled', options?: ErrorOptions) {
@@ -12,10 +12,10 @@ export class OfflineServingError extends Error {
 export interface PreparedOfflineResponder {
   readonly cacheName: string;
   readonly manifest: OfflineAssetManifest;
-  respond(url: URL, signal: AbortSignal, decodedOcct?: boolean): Promise<Response>;
+  respond(url: URL, signal: AbortSignal, occt?: { readonly parentIdentity: string | null }): Promise<Response>;
 }
 
-/** Verify the complete edition once at startup. Every later response still verifies its own bytes.
+/** Verify the complete edition once at startup. Every use still verifies its own bytes.
  * The responder has no network or write port: a missing old asset cannot become a newer one.
  */
 export async function loadPreparedOfflineResponder(baseUrl: URL, cacheName: string,
@@ -38,7 +38,7 @@ function createPreparedOfflineResponder(baseUrl: URL, storage: OfflineReadStorag
     routes.set(offlineAssetRequestUrl(baseUrl, asset.url).href, asset);
     routes.set(new URL(asset.url, baseUrl).href, asset);
   }
-  return Object.freeze({ ...ready, respond: async (url: URL, requestSignal: AbortSignal, decodedOcct = false): Promise<Response> => {
+  const respond: PreparedOfflineResponder['respond'] = async (url, requestSignal, occt) => {
     if (requestSignal.aborted) throw new OfflineServingError('cancelled');
     const asset = url.search === '' && url.hash === '' ? routes.get(url.href) : undefined;
     if (asset === undefined) throw new OfflineServingError('route');
@@ -47,8 +47,8 @@ function createPreparedOfflineResponder(baseUrl: URL, storage: OfflineReadStorag
       response = await storage.match(new URL(asset.url, baseUrl).href, { cacheName });
       requestSignal.throwIfAborted();
       if (response === undefined) throw new OfflineServingError('missing');
-      if (decodedOcct && asset.transport !== undefined && asset.url.startsWith('occt/stream/')) {
-        return await verifyOfflineOcctResponse(baseUrl, asset, response, requestSignal);
+      if (occt !== undefined && asset.transport !== undefined && asset.url.startsWith('occt/stream/')) {
+        return await prepareOfflineOcctResponse(baseUrl, asset, response, requestSignal, occt.parentIdentity);
       }
       return await verifyOfflineAssetResponse(baseUrl, asset, response, requestSignal, () => undefined);
     } catch (error) {
@@ -57,5 +57,6 @@ function createPreparedOfflineResponder(baseUrl: URL, storage: OfflineReadStorag
       if (error instanceof OfflineServingError) throw error;
       throw new OfflineServingError('changed', { cause: error });
     }
-  } });
+  };
+  return Object.freeze({ ...ready, respond });
 }

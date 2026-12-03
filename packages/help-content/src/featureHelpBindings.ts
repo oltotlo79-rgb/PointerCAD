@@ -75,6 +75,7 @@ export const FEATURE_HELP_BINDINGS: readonly FeatureHelpBinding[] = [
   ...chapters([1003], 'startup-checks'),
   ...chapters([1004], 'offline-use'),
   ...chapters([1101], 'mass-properties'), ...chapters([1102], 'measure'),
+  { featureId: 'FR-1102a', topicIds: ['mate'] },
   { featureId: 'FR-1103', topicIds: ['appearance-color', 'appearance-pattern', 'appearance-glass'], mergedInto: 'FR-1107' },
   ...chapters([1104], 'display-settings', 'shortcuts', 'template', 'save-and-open'),
   ...chapters([1105], 'feature-tree', 'assembly'), ...chapters([1106, 1110], 'appearance-color'),
@@ -137,4 +138,5 @@ export const FEATURE_HELP_BINDINGS: readonly FeatureHelpBinding[] = [
   ...chapters([1166], 'command-line'),
   ...chapters([1167], 'shape-edit'),
   ...chapters([1168], 'sheet-metal'),
+  ...chapters([1169], 'assembly-place'),
 ];

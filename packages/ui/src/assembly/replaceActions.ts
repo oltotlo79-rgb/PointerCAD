@@ -1,3 +1,5 @@
+import { rememberOrigin } from '../file/selectedOrigin.js';
+import { cancelOriginCheck } from '../file/checkExternalOrigins.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { readDocumentBundle, type ReadDocumentBundleResult } from '@pointercad/io';
 import {
@@ -348,8 +350,11 @@ export async function startRefreshPartSource(
     if (!ownsRequest()) return;
     const updated = next.partFiles.find(file => file.ref === partRef);
     if (updated === undefined || next.parts.get(partRef)?.id !== source.id) return;
-    if (updated.contentHash === provenance.contentHash
-      && updated.attachmentsDigest === provenance.attachmentsDigest) return;
+    if (updated.contentHash === provenance.contentHash && updated.attachmentsDigest === provenance.attachmentsDigest) {
+      rememberOrigin(before.fileGateway, { kind: 'part', documentId: source.id, metadata: provenance }, picked.origin ?? null);
+      cancelOriginCheck();
+      return;
+    }
     if (!hasPartLineageId(source)) {
       const occurrences = sharedPartOccurrenceCount(assembly, library, partRef);
       const approved = await useAppStore.getState().requestPartSourceConfirm({
@@ -359,6 +364,7 @@ export async function startRefreshPartSource(
       });
       if (!approved || !ownsRequest()) return;
     }
+    rememberOrigin(before.fileGateway, { kind: 'part', documentId: source.id, metadata: updated }, picked.origin ?? null);
     useAppStore.getState().applyAssembly(assembly, next);
     noticeBoltedJointRebuild(componentsUsingPart(assembly, partRef));
   } catch {

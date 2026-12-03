@@ -163,6 +163,7 @@ export class OfflineRouter {
     }
     const decodedOcct = request.destination === '' && request.mode === 'same-origin'
       && request.redirect === 'error' && request.headers.get('X-PointerCAD-OCCT-Decoded') === '1';
-    return responder.respond(assetUrl, request.signal, decodedOcct);
+    const occt = decodedOcct ? { parentIdentity: request.headers.get('X-PointerCAD-OCCT-Identity') } : undefined;
+    return responder.respond(assetUrl, request.signal, occt);
   }
 }

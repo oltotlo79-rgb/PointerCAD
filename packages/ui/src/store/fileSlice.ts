@@ -140,6 +140,8 @@ export interface FileSlice {
   readonly capturePrintFrame: (() => string | null) | null;
   /** ファイル操作の結果の知らせ。出すものが無ければ null。 */
   readonly fileMessage: FileMessage | null;
+  /** 現在の文書を開いたときの原本確認。ファイル操作の結果と同時に出せる。 */
+  readonly externalOriginMessage: FileMessage | null;
   /**
    * 自動保存の控えを書く人(FR-805)。起動時に `startAutoSave` が差し出し、
    * 片付けで取り下げる。まだ用意できていなければ null。
@@ -212,6 +214,7 @@ export const createFileSlice: StateCreator<
   [],
   Omit<FileSlice, keyof FileInitialState>
 > = (set, get) => ({
+  externalOriginMessage: null,
   partSourceConfirm: null,
   requestPartSourceConfirm: (request) => new Promise<boolean>((resolve) => {
     const previous = get().partSourceConfirm;

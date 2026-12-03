@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('pointercadDesktop', {
    * 本体は開いた時と同じファイルの時だけ答える(答えは開始と同じ形。本文は readPcadOpenChunk で受け取る)。
    */
   rereadPcadOpen: (token: string): Promise<unknown> => ipcRenderer.invoke('pcad:openReread', token),
+  beginPcadOrigin: (token: string): Promise<unknown> => ipcRenderer.invoke('pcad:openOrigin', token),
   /** 読み終えた部品について、開いた先を上書き先に確定する。 */
   confirmSaveTarget: (token: string): Promise<unknown> =>
     ipcRenderer.invoke('pcad:confirmTarget', token),

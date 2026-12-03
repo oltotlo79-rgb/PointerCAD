@@ -67,17 +67,32 @@ export async function verifyOfflineAssetResponse(baseUrl: URL, asset: OfflineAss
   return response;
 }
 
-/** Reply to the OCCT loader with the bytes already checked against its bound edition. */
-export async function verifyOfflineOcctResponse(baseUrl: URL, asset: OfflineAssetRecord, response: Response,
-  signal: AbortSignal): Promise<Response> {
+/** Negotiate which reader authenticates the entire decoded OCCT body before compilation. */
+export async function prepareOfflineOcctResponse(baseUrl: URL, asset: OfflineAssetRecord, response: Response,
+  signal: AbortSignal, parentIdentity: string | null): Promise<Response> {
   validateAssetResponse(baseUrl, asset, response);
-  const bytes = await verifyResponse(response, asset, signal, () => undefined);
   signal.throwIfAborted();
   const headers = new Headers(response.headers);
   headers.delete('Content-Encoding');
-  headers.set('Content-Length', String(bytes.byteLength));
+  headers.delete('X-PointerCAD-OCCT-Identity');
   headers.set('Cache-Control', 'no-store');
   headers.set('X-PointerCAD-OCCT-Decoded', '1');
+  if (parentIdentity !== null) {
+    const transport = asset.transport;
+    const identity = transport === undefined ? undefined
+      : [asset.sha256, asset.byteLength, transport.sha256, transport.byteLength].join(':');
+    if (parentIdentity !== identity || response.body === null) throw new OfflineTransferError('response', asset.url);
+    // The router fixed the client to this edition and we checked the cache response envelope.
+    // The parent bounds and digests this very body against the matching manifest before compile.
+    // Leave the body unframed by Content-Length so the parent can detect trailing bytes as well.
+    headers.delete('Content-Length');
+    headers.delete('Transfer-Encoding');
+    headers.set('X-PointerCAD-OCCT-Identity', parentIdentity);
+    return new Response(response.body, { headers });
+  }
+  const bytes = await verifyResponse(response, asset, signal, () => undefined);
+  signal.throwIfAborted();
+  headers.set('Content-Length', String(bytes.byteLength));
   // The bounded reader already owns these bytes. Hand them to Fetch without a Response clone or a second buffer.
   const body = new ReadableStream<Uint8Array>({
     start(controller) { controller.enqueue(bytes); controller.close(); },

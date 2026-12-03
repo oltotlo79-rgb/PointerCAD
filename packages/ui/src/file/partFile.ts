@@ -38,6 +38,7 @@ import { createPartLineageId, createSecureUuid, prepareDocumentSession, SecurePa
 import { currentPcadAttachments } from '../store/attachKernel.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { activeDocument } from '../store/documentKind.js';
+import { openedOrigin, rememberOpenedOrigin } from './selectedOrigin.js';
 import { activeHasUnsavedChanges, applyPickedAssembly, newAssembly, saveAssembly } from './assemblyFile.js';
 import { beginOpenRequest, finishOpenRequest, mayOpenAfterRead, mayReportOpenFailure, mayTransferPickedBytes,
   pickForOpen, readPickedCheckpoint, readPickedForOpen } from './documentOpenGuard.js';
@@ -351,6 +352,8 @@ export async function openPart(deps: PartFileDeps): Promise<void> {
   store.applyDocument(loaded.document, { opensDocument: true, preparedSession });
   store.setFileState(picked.name, loaded.document);
   const opened = useAppStore.getState();
+  rememberOpenedOrigin(opened, loaded.document, picked.origin ?? null,
+    { sourceKind: 'part', document: result.document, attachments: result.attachments });
   // Asset collision normalization can rewrite the document after the saved bytes were verified.
   // Its old checkpoint no longer describes the document now visible in the store.
   const sameSavedContent = loaded.document === result.document;
@@ -428,11 +431,12 @@ export async function savePart(deps: PartFileDeps, saveAs: boolean): Promise<voi
     if (!control.beginWriting()) return;
   const suggestedName = withPcadExtension(displayFileName(store.fileName));
 
+    const chooseTarget = saveAs || !store.fileGateway.hasSaveTarget();
     const savedName = await savePcadThrough(
       store.fileGateway,
       suggestedName,
       parts,
-      saveAs || !store.fileGateway.hasSaveTarget(),
+      chooseTarget,
     );
   if (savedName === null || !isCurrent()) {
     // 取り消された。今の状態のままにする。
@@ -440,6 +444,13 @@ export async function savePart(deps: PartFileDeps, saveAs: boolean): Promise<voi
   }
   const after = useAppStore.getState();
   const savedFileName = withPcadExtension(savedName);
+  const origin = openedOrigin(after);
+  if (snapshot.kind === 'part' && origin !== undefined) {
+    rememberOpenedOrigin(after, document, chooseTarget ? null : origin.origin, {
+      sourceKind: 'part', document,
+      ...(snapshot.options.attachments === undefined ? {} : { attachments: snapshot.options.attachments }),
+    });
+  }
   after.setFileState(savedFileName, document);
   if (guideSession !== null) {
     const latest = useAppStore.getState();

@@ -20,6 +20,7 @@ import {
 } from '../../packages/model/src/index.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { FileGateway } from '../../packages/ui/src/file/fileGateway.js';
+import { completeToolbarStartup } from './startupHealth.js';
 
 const SAVED_AT = '2026-09-09T00:00:00.000Z';
 
@@ -86,6 +87,7 @@ export function toolMenuPanel(page: Page, menu: string): Locator {
 }
 
 export async function openToolMenu(page: Page, menu: string): Promise<void> {
+  await completeToolbarStartup(page);
   const panel = toolMenuPanel(page, menu);
   if ((await panel.count()) === 0) {
     const trigger = page.locator('.pcad-toolbar')

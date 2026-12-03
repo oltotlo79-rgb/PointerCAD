@@ -17,8 +17,8 @@ test('起動中のエラーの後に本体が描けたら復旧画面を外し�
     await expect(page.getByRole('link', { name: uiMessage('view', 'bootstrap.retry'), exact: true })).toBeVisible();
     expect(await page.locator('#root').evaluate(root => root instanceof HTMLElement && root.inert)).toBe(true);
   } finally { release(); }
+  await expect(page.locator('#root')).toHaveJSProperty('inert', false);
   await waitForStartupHealth(page, info);
-  expect(await page.locator('#root').evaluate(root => root instanceof HTMLElement && root.inert)).toBe(false);
   await page.getByRole('tab', { name: 'パラメータ', exact: true }).click();
   await page.getByRole('button', { name: '名前を付けた数値を足します', exact: true }).click();
   await expect(page.locator('.pcad-parameter')).toHaveCount(1);

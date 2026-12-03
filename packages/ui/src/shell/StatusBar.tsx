@@ -29,6 +29,7 @@ import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
 import { currentStagedSolid } from '../store/recomputeSlice.js';
 import { solidToolReadiness } from '../solid/solidCommands.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { assemblyPlacementNotices } from '../assembly/assemblyPlacementNotices.js';
 import { CommandLine } from './CommandLine.js';
 import type { CommandLineFailure } from './commandLineActions.js';
 import { AlertIcon, MouseIcon, PlaneIcon, RecentFileIcon, SaveIcon, SnapIcon } from './icons.js';
@@ -161,9 +162,11 @@ function useAssemblyStatusInputs() {
   const checkingAssemblyInterference = useAppStore(
     (state) => state.isCheckingAssemblyInterference,
   );
-  const assemblyInterferenceCount = useAppStore(
-    (state) => state.assemblyInterferenceResult?.pairs.length ?? null,
-  );
+  const assemblyInterferenceCount = useAppStore((state) => {
+    const result = state.assemblyInterferenceResult;
+    return result?.kind === 'checked' && !result.cancelled && result.pendingPairCount === 0
+      && result.failures.length === 0 && result.checkedPairCount > 0 ? result.pairs.length : null;
+  });
   const viewingAssemblyBom = useAppStore((state) => state.selection.includes('bom'));
   return {
     mateDraft, mateDiagnosis, mateTargetErrors, assemblyDragNotice,
@@ -477,6 +480,7 @@ function renderStatusBar(content: StatusBarContent): React.JSX.Element {
 export function StatusBar(): React.JSX.Element {
   const isComputing = useAppStore((state) => state.isComputing);
   const assemblyStatusInputs = useAssemblyStatusInputs();
+  const assemblyNotices = useAppStore(assemblyPlacementNotices);
   // 幾何カーネルの初回読み込み中かどうかで帯の文言を分ける。
   const kernelLoaded = useAppStore((state) => state.kernelLoaded);
   const errorMessage = useAppStore((state) => state.errorMessage);
@@ -725,6 +729,7 @@ export function StatusBar(): React.JSX.Element {
     // 3D スケッチのときだけ案内へ一言を添える(FR-330)。
     workPlaneId,
   });
-  return renderStatusBar({ line, fileLabel, unsaved, setCommandFailure, saveOperation, recoveryState, fileMessage,
+  return renderStatusBar({ line: assemblyNotices === '' ? line : { ...line, text: line.text + ' ' + assemblyNotices },
+    fileLabel, unsaved, setCommandFailure, saveOperation, recoveryState, fileMessage,
     cancelRecompute, documentKind, workPlaneId, customPlanes, snapEnabled, displaySettings, setDisplaySettings });
 }

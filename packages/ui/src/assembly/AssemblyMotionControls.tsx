@@ -5,11 +5,12 @@ import { failureMessage } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { AssemblyJointDrive as AppStateJointDrive } from '../store/assemblySlice.js';
+import { displayedAssemblyPlacements } from './dragComponentActions.js';
+import { displayedJointAngleReference } from './assemblyPlacementNotices.js';
 import { ExportIcon } from '../shell/icons.js';
 import { animationExportNotice, createAnimationPlayer, exportAnimationPngSequence } from './animation.js';
 import {
   currentJointSliderValue, jointSliderBounds, jointSliderCoordinates, jointSliderDomain,
-  jointSliderReference,
 } from './jointSlider.js';
 
 function jointValueKey(jointId: string, coordinate: JointCoordinate): string {
@@ -26,11 +27,6 @@ function coordinateLabel(coordinate: JointCoordinate): string {
   return t(coordinate === 'angle' ? 'assembly.motion.angle' : 'assembly.motion.translation');
 }
 
-function formatBound(value: number | null, coordinate: JointCoordinate, lower: boolean): string {
-  if (value === null) return lower ? '−∞' : '+∞';
-  return `${String(value)}${coordinate === 'angle' ? '°' : 'mm'}`;
-}
-
 export function JointSliderControls(props: {
   readonly joint: Joint;
   readonly idPrefix: string;
@@ -38,7 +34,12 @@ export function JointSliderControls(props: {
   const document = useAppStore((state) => state.assembly);
   const view = useAppStore((state) => state.assemblyView);
   const values = useAppStore((state) => state.assemblyMotionJointValues);
-  const notice = useAppStore((state) => state.assemblyMotionNotice);
+  const placements = useAppStore(displayedAssemblyPlacements);
+  const referenceAngle = useAppStore((state) => {
+    if (state.assembly === null || !jointSliderCoordinates(props.joint).includes('angle')) return undefined;
+    const bounds = jointSliderBounds(state.assembly, props.joint, 'angle');
+    return bounds.ok ? displayedJointAngleReference(state, displayedAssemblyPlacements(state), props.joint.id, bounds.bounds) : undefined;
+  });
   const pending = useAppStore((state) => state.assemblyJointDrive);
   const requested = useRef<AppStateJointDrive | null>(null);
   // 外す時は、この部品自身が出した要求だけを止める(後の別の要求は持ち主が違うので残る)。
@@ -60,11 +61,14 @@ export function JointSliderControls(props: {
             {t('assembly.motion.invalidRange')}
           </p>
         );
-        const waiting = pending !== null && pending.path === undefined
+        const waiting = pending !== null && pending.document === document && pending.path === undefined
           && pending.jointId === props.joint.id && pending.coordinate === coordinate;
-        const value = (waiting ? pending.value : values.get(key)) ?? currentJointSliderValue({ document, joint: props.joint,
-          coordinate, placements: view.resolved.placements, frames,
-          referenceAngle: coordinate === 'angle' ? jointSliderReference(bounds.bounds) : undefined }) ?? 0;
+        const driven = values.get(key);
+        const actual = waiting || placements === undefined ? null : currentJointSliderValue({
+          document, joint: props.joint, coordinate, placements, frames,
+          referenceAngle: coordinate === 'angle' ? referenceAngle : undefined,
+        });
+        const value = waiting ? pending.value : actual === null ? driven ?? 0 : Number(actual.toFixed(7));
         const domain = jointSliderDomain(coordinate, value, bounds.bounds);
         if (domain === null) return (
           <p key={`joint-error:${key}`} className="pcad-field__message pcad-field__message--error">
@@ -94,16 +98,6 @@ export function JointSliderControls(props: {
                   {t('assembly.motion.cancel')}
                 </button>
               </span>
-            ) : notice?.kind === 'rangeEnd' ? (
-              <span className="pcad-field__message" role="status">
-                {t('assemblyError.jointRangeEnd')
-                  .replace('{min}', formatBound(notice.min, coordinate, true))
-                  .replace('{max}', formatBound(notice.max, coordinate, false))}
-              </span>
-            ) : notice?.kind === 'failed' ? (
-              <span className="pcad-field__message pcad-field__message--error" role="status">
-                {t('assembly.motion.failed')}
-              </span>
             ) : null}
           </label>
         );
@@ -125,8 +119,11 @@ export async function exportAssemblyMotionFrames(document: AssemblyDocument,
     assemblyMotionPlaying: false,
     assemblyMotionPlacements: state.assemblyMotionPlacements,
     assemblyMotionSourceDocument: state.assemblyMotionSourceDocument,
+    assemblyPresentationPose: state.assemblyPresentationPose,
     assemblyMotionJointValues: state.assemblyMotionJointValues,
     assemblyMotionNotice: state.assemblyMotionNotice,
+    assemblyOccurrenceDrives: state.assemblyOccurrenceDrives,
+    assemblyCrossLevelMotionNotice: state.assemblyCrossLevelMotionNotice,
   };
   state.setAssemblyMotionPlaying(false);
   const result = await exportAnimationPngSequence({

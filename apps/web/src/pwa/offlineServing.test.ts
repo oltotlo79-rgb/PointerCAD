@@ -75,9 +75,23 @@ describe('起動後も同じ版の検証済みファイルだけを画面と計�
       return Promise.resolve(undefined);
     } };
     const responder = await loadPreparedOfflineResponder(base, cacheName, storage, new AbortController().signal);
-    expect(await (await responder.respond(new URL(streamUrl, base), new AbortController().signal)).text()).toBe('hello');
+    const normal = await responder.respond(new URL(streamUrl, base), new AbortController().signal);
+    expect(await normal.text()).toBe('hello');
+    expect(normal.headers.get('Content-Encoding')).toBe('gzip');
+    expect(normal.headers.has('X-PointerCAD-OCCT-Decoded')).toBe(false);
+
+    const decoded = await responder.respond(new URL(streamUrl, base), new AbortController().signal, true);
+    expect(await decoded.text()).toBe('hello');
+    expect(decoded.headers.get('X-PointerCAD-OCCT-Decoded')).toBe('1');
+    expect(decoded.headers.has('Content-Encoding')).toBe(false);
+    expect(decoded.headers.get('Content-Length')).toBe('5');
+    const ordinaryAsset = await responder.respond(base, new AbortController().signal, true);
+    expect(ordinaryAsset.headers.has('X-PointerCAD-OCCT-Decoded')).toBe(false);
+
     changed = true;
     await expect(responder.respond(new URL(streamUrl, base), new AbortController().signal))
+      .rejects.toMatchObject({ reason: 'changed' });
+    await expect(responder.respond(new URL(streamUrl, base), new AbortController().signal, true))
       .rejects.toMatchObject({ reason: 'changed' });
     changed = false; encoded = true;
     await expect(responder.respond(new URL(streamUrl, base), new AbortController().signal))

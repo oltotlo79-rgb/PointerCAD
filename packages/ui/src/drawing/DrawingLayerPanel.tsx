@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DrawingDocument, DrawingLayer, DrawingLineType } from '@pointercad/drawing';
 import { removeDrawingLayer } from '@pointercad/model';
+import { messageText } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { commitDrawingLayer, deleteDrawingLayer, moveDrawingLayer } from './layerCommands.js';
@@ -55,7 +56,8 @@ function LayerForm({ drawing, layer }: { readonly drawing: DrawingDocument; read
         title={drawing.layers.length <= 1 ? t('drawing.layer.last') : t('drawing.layer.delete')}
         onClick={() => setConfirming(drawing)}>{t('drawing.layer.delete')}</button>
       {confirming !== drawing ? null : <div role="group" aria-label={t('drawing.layer.delete')}>
-        <p>{t('drawing.layer.deleteConfirm').replace('{name}', layer.name).replace('{count}', String(deletion?.removedElementCount ?? 0))}</p>
+        <p>{messageText({ key: 'drawing.layer.deleteConfirm',
+          parameters: { name: layer.name, count: String(deletion?.removedElementCount ?? 0) } })}</p>
         <button title={t('drawing.controlHint.confirmLayerDelete')} type="button" className="pcad-button" disabled={busy} onClick={() => deleteDrawingLayer(layer.id, confirming)}>{t('drawing.layer.confirmDelete')}</button>
         <button title={t('drawing.controlHint.cancelLayerDelete')} type="button" className="pcad-button" onClick={() => setConfirming(null)}>{t('drawing.action.close')}</button>
       </div>}

@@ -161,6 +161,8 @@ export class OfflineRouter {
         owned.controller?.abort();
       }
     }
-    return responder.respond(assetUrl, request.signal);
+    const decodedOcct = request.destination === '' && request.mode === 'same-origin'
+      && request.redirect === 'error' && request.headers.get('X-PointerCAD-OCCT-Decoded') === '1';
+    return responder.respond(assetUrl, request.signal, decodedOcct);
   }
 }

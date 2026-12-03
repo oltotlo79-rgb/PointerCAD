@@ -39,6 +39,7 @@ import {
   type RigidPlacement,
 } from './placementMath.js';
 import type { AssemblyComponent, AssemblyDocument, ComponentSource } from './types.js';
+import type { JointFramePair } from './joints/jointFrames.js';
 import { standardPartRejection } from './standard/buildStandardPart.js';
 
 /** 規格部品の出どころ(`ComponentSource` の 1 枝)。台本へ渡す形。 */
@@ -79,6 +80,8 @@ export interface AssemblyError {
  * 入らない。並び順は文書の `components` の順で、2 回解いても変わらない。
  */
 export interface ResolvedAssembly {
+  /** Local frames from the solve that produced these placements. Raw/fallback placements have none. */
+  readonly solvedJointFrames?: ReadonlyMap<string, JointFramePair>;
   /** 部品の鍵 → 部品 1 つの解決結果。**部品ごとに 1 回だけ**。 */
   readonly parts: ReadonlyMap<string, ResolvedPart>;
   /** インスタンスの id → 世界座標での配置(親と合成した後)。 */

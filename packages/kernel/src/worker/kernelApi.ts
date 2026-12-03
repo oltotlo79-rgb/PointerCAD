@@ -1232,9 +1232,9 @@ function createWorkerDrawingOperations(geometry: CachedWorkerGeometry): Pick<Ana
     async sectionViews(request, onProgress, cancelToken): Promise<SectionResult> {
       return withAcquiredKeys(request.bodyIds, async () => {
         const failures: SectionResult['failures'][number][] = [];
-        if (await cancelToken?.() === true) {
-          return { viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures, cancelled: true };
-        }
+        const empty = { viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures };
+        const cancelled: SectionResult = { ...empty, cancelled: true };
+        if (await cancelToken?.() === true) return cancelled;
         const oc = await loadOcct();
         const sections: Array<{
           readonly bodyId: string;
@@ -1246,33 +1246,47 @@ function createWorkerDrawingOperations(geometry: CachedWorkerGeometry): Pick<Ana
         try {
           const inputs: readonly (Pick<DrawingBodyInstance, 'bodyId'> & Partial<DrawingBodyInstance>)[] = request.instances ?? request.bodyIds.map((bodyId) => ({ bodyId }));
           for (const input of inputs) {
+            if (await cancelToken?.() === true) return cancelled;
             const { bodyId } = input;
             const cached = cache.get(bodyId);
             if (cached === undefined || !request.bodyIds.includes(bodyId)) {
               failures.push({ viewId: request.view.id, bodyId, message: MISSING_BODY_MESSAGE });
               continue;
             }
-            const placed = input.placement === undefined ? cached.shape : placements.keep(placeShape(oc, cached.shape, input.placement)).shape;
-            const outcome = makeSectionShape(oc, {
-              target: placed,
-              plane: request.plane,
-              projectionPlane: {
-                origin: request.view.origin, normal: request.view.normal, axisU: request.view.xDir,
-              },
-              keepSide: request.keepSide,
-              kind: request.kind,
-              boundary: request.boundary,
-            });
-            if (outcome.ok) sections.push({ bodyId, occurrenceId: input.occurrenceId, referenceShape: placed, result: placements.keep(outcome) });
-            else failures.push({ viewId: request.view.id, bodyId, message: outcome.message });
+            try {
+              const placed = input.placement === undefined ? cached.shape : placements.keep(placeShape(oc, cached.shape, input.placement)).shape;
+              const outcome = makeSectionShape(oc, {
+                target: placed,
+                plane: request.plane,
+                projectionPlane: {
+                  origin: request.view.origin, normal: request.view.normal, axisU: request.view.xDir,
+                },
+                keepSide: request.keepSide,
+                kind: request.kind,
+                boundary: request.boundary,
+              });
+              if (outcome.ok) sections.push({ bodyId, occurrenceId: input.occurrenceId, referenceShape: placed, result: placements.keep(outcome) });
+              else failures.push({ viewId: request.view.id, bodyId, message: outcome.message,
+                ...(outcome.code === undefined ? {} : { code: outcome.code }) });
+            } catch (error) {
+              failures.push({ viewId: request.view.id, bodyId, message: error instanceof Error ? error.message : String(error) });
+            }
           }
-          if (await cancelToken?.() === true) {
-            return { viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], failures, cancelled: true };
+          if (await cancelToken?.() === true) return cancelled;
+          if (sections.length === 0) {
+            await Promise.resolve(onProgress?.({ completed: 1, total: 1, viewId: request.view.id }));
+            if (await cancelToken?.() === true) return cancelled;
+            const noSection = failures.length > 0 && failures.every((failure) => failure.code === 'noSection');
+            return { ...empty, sectionStatus: noSection ? 'noSection' : 'failed', cancelled: false };
           }
-          const cuttingAreas = sections.flatMap((section) => section.result.cutFaces
+          const facingAreas = sections.flatMap((section) => section.result.cutFaces
             .filter((face) => request.kind === 'revolved' || face.normal.reduce((sum, value, axis) => sum + value * request.view.normal[axis], 0) > 1e-9)
             .map((face) => ({ bodyId: section.bodyId, occurrenceId: section.occurrenceId ?? null,
               point: face.point, normal: face.normal, curves: face.curves })));
+          const missingProjection = new Set(facingAreas.filter((area) => area.curves.length === 0).map((area) => area.bodyId));
+          for (const bodyId of missingProjection) failures.push({ viewId: request.view.id, bodyId, code: 'sectionProjection',
+            message: '切り口を図の平面へ投影できませんでした。' });
+          const cuttingAreas = facingAreas.filter((area) => area.curves.length > 0);
           if (request.kind === 'revolved') {
             const visible = sections.flatMap((section) => section.result.cutFaces.flatMap((face) => face.curves.map((curve) => ({
               curve,
@@ -1280,7 +1294,8 @@ function createWorkerDrawingOperations(geometry: CachedWorkerGeometry): Pick<Ana
                 faceIndex: face.index, generated: 'outline' as const, dimensionTarget: false as const },
             }))));
             await Promise.resolve(onProgress?.({ completed: 1, total: 1, viewId: request.view.id }));
-            return { viewId: request.view.id, visible, hidden: [], cuttingCurves: visible.map((item) => item.curve), cuttingAreas, failures, cancelled: false };
+            if (await cancelToken?.() === true) return cancelled;
+            return { viewId: request.view.id, sectionStatus: 'cut', visible, hidden: [], cuttingCurves: visible.map((item) => item.curve), cuttingAreas, failures, cancelled: false };
           }
           const hlr = hiddenLineViewForBodies(oc, {
             viewId: request.view.id,
@@ -1297,9 +1312,11 @@ function createWorkerDrawingOperations(geometry: CachedWorkerGeometry): Pick<Ana
             includeHidden: request.view.includeHidden,
           });
           await Promise.resolve(onProgress?.({ completed: 1, total: 1, viewId: request.view.id }));
+          if (await cancelToken?.() === true) return cancelled;
           return hlr.ok
             ? {
                 viewId: request.view.id,
+                sectionStatus: 'cut',
                 visible: hlr.result.visible,
                 hidden: hlr.result.hidden,
                 cuttingCurves: cuttingAreas.flatMap((area) => area.curves),
@@ -1309,10 +1326,11 @@ function createWorkerDrawingOperations(geometry: CachedWorkerGeometry): Pick<Ana
               }
             : {
                 viewId: request.view.id,
+                sectionStatus: 'cut',
                 visible: [], hidden: [],
                 cuttingCurves: cuttingAreas.flatMap((area) => area.curves),
                 cuttingAreas,
-                failures: [...failures, { viewId: request.view.id, bodyId: null, message: hlr.message }],
+                failures: [...failures, { viewId: request.view.id, bodyId: null, code: 'sectionProjection', message: hlr.message }],
                 cancelled: false,
               };
         } finally {

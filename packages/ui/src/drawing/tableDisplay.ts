@@ -24,6 +24,20 @@ export interface DrawingTablesDisplay {
   readonly elements: readonly DrawingRenderElement[];
   readonly items: readonly DrawingTableDisplay[];
   readonly unresolved: readonly string[];
+  readonly paperOverflows?: ReadonlySet<string>;
+}
+
+export function drawingTableNotices(display: DrawingTablesDisplay, source: DrawingSourceResolution | null): readonly string[] {
+  const messages: string[] = [];
+  if (display.paperOverflows?.size) messages.push(t('drawing.error.tableOverflow'));
+  if (display.unresolved.some((id) => display.paperOverflows?.has(id) !== true && source?.holeTableErrors?.has(id) !== true)) {
+    messages.push(t('drawing.table.unresolved'));
+  }
+  for (const id of display.unresolved) {
+    const error = source?.holeTableErrors?.get(id);
+    if (error !== undefined) messages.push(error);
+  }
+  return [...new Set(messages)];
 }
 function isBomColumn(value: string): value is BomColumnId { return BOM_COLUMN_IDS.some((id) => id === value); }
 function numericOption(table: DrawingTable, key: string, fallback: number): number {
@@ -52,11 +66,12 @@ export function displayDrawingTables(document: DrawingDocument, source: DrawingS
   const paper = paperSizeOf(document.sheet.paperSizeId);
   if (paper === undefined) return { elements, items, unresolved: document.tables.map((table) => table.id) };
   const bounds = createPaperFrame(paper).inner;
+  const paperOverflows = new Set<string>();
   const measureText = (text: string, size: number) => outline(text, size).metrics;
   for (const table of document.tables) {
     let geometry: TableGeometry | null = null;
     let rowComponentIds: readonly (readonly string[])[] = [];
-    const common = { position: table.position, bounds, measureText,
+    const common = { position: table.position, bounds, measureText, reportPaperOverflow: () => { paperOverflows.add(table.id); },
       textHeightMm: numericOption(table, 'textHeight', document.sheet.textHeight ?? 3.5), rowHeightMm: numericOption(table, 'rowHeight', 7) };
     if (table.kind === 'bom' && table.options.stockList === true && source?.steelStockList !== undefined) {
       const stock = source.steelStockList;
@@ -153,5 +168,5 @@ export function displayDrawingTables(document: DrawingDocument, source: DrawingS
     items.push({ id: item.id, bounds: { left: center[0] - radius, right: center[0] + radius,
       top: center[1] + radius, bottom: center[1] - radius }, rowHeights: [], rowComponentIds: [item.componentIds] });
   }
-  return { elements, items, unresolved };
+  return { elements, items, unresolved, ...(paperOverflows.size === 0 ? {} : { paperOverflows }) };
 }

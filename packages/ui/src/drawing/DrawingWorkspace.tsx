@@ -30,13 +30,22 @@ export function DrawingStatusBar(): React.JSX.Element {
   const fileMessage = useAppStore((state) => state.fileMessage);
   const busy = useAppStore((state) => state.drawingBusy);
   const resolution = useAppStore((state) => state.drawingResolution);
+  const scaleOverflow = useAppStore((state) => state.drawingScaleOverflow);
+  const projection = !busy && resolution?.ok === true && resolution.document === drawing ? resolution.projection : null;
+  const notices = [
+    projection?.sectionMissing === true ? t('drawing.error.noSection') : null,
+    projection?.sectionFailed === true ? t('drawing.error.viewFailed') : null,
+    !busy && scaleOverflow ? t('drawing.error.scaleOverflow') : null,
+  ].filter((notice) => notice !== null);
   const geometry = drawingStatusGeometry(drawing, resolution, selected);
   const unresolved = geometry.unresolvedCount ?? 0;
   return (
     <footer className="pcad-statusbar">
       <span className="pcad-statusbar__message" aria-live="polite">
-        <span className="pcad-statusbar__text">{fileMessage === null ? message ?? (busy ? t('drawing.status.computing')
-          : unresolved > 0 ? t('drawing.dimension.unresolvedCount').replace('{count}', String(unresolved)) : t('drawing.status.ready')) : messageText(fileMessage)}</span>
+        <span className="pcad-statusbar__text">{[
+          fileMessage === null ? message : messageText(fileMessage), ...notices,
+        ].filter((notice) => notice !== null).join(' ') || (busy ? t('drawing.status.computing')
+          : unresolved > 0 ? t('drawing.dimension.unresolvedCount').replace('{count}', String(unresolved)) : t('drawing.status.ready'))}</span>
       </span>
       <span className="pcad-statusbar__spacer" />
       <span className="pcad-statusbar__state" title={geometry.viewName ?? t('drawing.property.sheet')} data-testid="drawing-status-scale">

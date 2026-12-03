@@ -75,13 +75,15 @@ export function createAssemblyJointDriveActions(set: (patch: Partial<AppState>) 
       }
       stopJointDrive();
       // A presentation step that turns a coupled parent joint carries its cross-level group, or is refused whole.
-      const follow = get().followAssemblyCrossLevelMotion(motion.placements, state.assemblyMotionJointValues);
+      const follow = get().followAssemblyCrossLevelMotion(motion.placements, motion.jointValues);
       if (!follow.ok) {
         set({ assemblyMotionPlaying: false, assemblyCrossLevelMotionNotice: follow.notice });
         return false;
       }
       set({ assemblyMotionTime: time, assemblyMotionPlacements: motion.placements,
-        assemblyMotionSourceDocument: state.assembly, assemblyMotionNotice: null, assemblyJointDrive: null, assemblyOccurrenceDrives: follow.drives, assemblyCrossLevelMotionNotice: null });
+        assemblyMotionSourceDocument: state.assembly, assemblyPresentationPose: motion,
+        assemblyMotionJointValues: follow.values, assemblyMotionNotice: null, assemblyJointDrive: null,
+        assemblyOccurrenceDrives: follow.drives, assemblyCrossLevelMotionNotice: null });
       return true;
     },
     setAssemblyMotionPlaying: (playing) => {
@@ -132,8 +134,7 @@ export function createAssemblyJointDriveActions(set: (patch: Partial<AppState>) 
         },
       });
       jointDriveRun = { owner, run };
-      set({ assemblyJointDrive: owner, assemblyMotionPlaying: false,
-        ...(state.assemblyMotionNotice?.kind === 'internal' ? { assemblyMotionNotice: null } : {}) });
+      set({ assemblyJointDrive: owner, assemblyMotionPlaying: false, assemblyMotionNotice: null });
       const release = (): void => {
         if (jointDriveRun?.owner === owner) jointDriveRun = null;
       };
@@ -144,14 +145,16 @@ export function createAssemblyJointDriveActions(set: (patch: Partial<AppState>) 
           return;
         }
         const { ok, update } = result.value;
-        set({ assemblyMotionNotice: ok ? null : { kind: 'failed' }, ...update, assemblyJointDrive: null });
+        const notice = update.assemblyMotionNotice;
+        set({ ...update, assemblyMotionNotice: notice?.kind === 'internal' || notice?.kind === 'rangeEnd' ? notice
+          : ok ? null : { kind: 'failed', path: owner.path, jointId: owner.jointId }, assemblyJointDrive: null });
       }, () => {
         release();
         if (!ownsJointDrive(owner, state)) {
           dropJointDrive(owner);
           return;
         }
-        set({ assemblyJointDrive: null, assemblyMotionPlaying: false, assemblyMotionNotice: { kind: 'failed' } });
+        set({ assemblyJointDrive: null, assemblyMotionPlaying: false, assemblyMotionNotice: { kind: 'failed', path: owner.path, jointId: owner.jointId } });
       });
       return true;
     },

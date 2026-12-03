@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as drawingOutput from '@pointercad/drawing';
 import type { OutlinedText } from '@pointercad/drawing';
 import { createDrawingDocument } from '@pointercad/model';
 import { useAppStore } from '../store/useAppStore.js';
@@ -93,7 +94,54 @@ describe('PDF・DXF・PNG・JPEGの出力境界(P8-47/48)', () => {
     const fake = setup(); state().setFileMessage({ key: 'file.saved', failed: false }); expect(await exportDrawing({ format: 'dxf' })).toBe(true);
     expect(fake.saveFileAs.mock.calls[0][1]).toBe('dxf');
     expect(new TextDecoder().decode(fake.saveFileAs.mock.calls[0][2])).toContain('AC1009');
-    expect(state().drawingMessage).toContain('省略 0件'); expect(state().fileMessage).toBeNull();
+    expect(state().drawingMessage).toBe('DXFを保存しました。省略 0件、近似した色 0件、折れ線にした曲線 4件、輪郭線にした文字 0件。線の太さは保存されません。');
+    expect(state().fileMessage).toBeNull();
+  });
+  it.each([true, false])('DXFは実際の省略数を保存成功時だけ通知する (saved=%s)', async (saved) => {
+    const { saveFileAs, savePcad } = setup();
+    saveFileAs.mockResolvedValue(saved);
+    const { drawing, savedDrawing, drawingUndoStack, drawingMessage } = state();
+    const render = drawingOutput.renderDrawing;
+    const fixture = vi.spyOn(drawingOutput, 'renderDrawing').mockImplementationOnce((...args) => {
+      const result = render(...args);
+      const [first, second] = result.document.primitives;
+      if (first === undefined || second === undefined) throw new Error('DXF の省略確認に必要な図面要素がありません');
+      const omitted = [first, second].map(primitive => ({ ...primitive, layerId: 'not-in-drawing' }));
+      return { ...result, document: { ...result.document, primitives: [...result.document.primitives, ...omitted] } };
+    });
+    try {
+      expect(await exportDrawing({ format: 'dxf' })).toBe(saved);
+      expect(fixture).toHaveBeenCalledOnce();
+      expect(saveFileAs).toHaveBeenCalledOnce();
+      const [name, kind, bytes] = saveFileAs.mock.calls[0];
+      expect([name, kind]).toEqual(['加工図.dxf', 'dxf']);
+      expect(new TextDecoder().decode(bytes)).toContain('AC1009');
+      expect(state().drawingMessage).toBe(saved
+        ? 'DXFを保存しました。省略 2件、近似した色 0件、折れ線にした曲線 4件、輪郭線にした文字 0件。線の太さは保存されません。'
+        : drawingMessage);
+      expect(state().drawing).toBe(drawing);
+      expect(state().savedDrawing).toBe(savedDrawing);
+      expect(state().drawingUndoStack).toBe(drawingUndoStack);
+      expect(savePcad).not.toHaveBeenCalled();
+    } finally {
+      fixture.mockRestore();
+    }
+  });
+  it('PDFの変換に失敗すると理由を帯に示し、保存せず文書と履歴を保つ', async () => {
+    const { saveFileAs } = setup();
+    const { drawing, savedDrawing, drawingUndoStack } = state();
+    const converter = vi.spyOn(drawingOutput, 'toPdf').mockReturnValueOnce({ ok: false, reason: 'invalidContent' });
+    try {
+      expect(await exportDrawing({ format: 'pdf' })).toBe(false);
+      expect(converter).toHaveBeenCalledOnce();
+      expect(state().drawingMessage).toBe('図面を書き出せませんでした。');
+      expect(saveFileAs).not.toHaveBeenCalled();
+      expect(state().drawing).toBe(drawing);
+      expect(state().savedDrawing).toBe(savedDrawing);
+      expect(state().drawingUndoStack).toBe(drawingUndoStack);
+    } finally {
+      converter.mockRestore();
+    }
   });
   it.each(['png', 'jpg'] as const)('%sは指定600dpiで画像化したバイト列を保存する', async (format) => {
     const fake = setup(); expect(await exportDrawing({ format, dpi: 600 })).toBe(true);

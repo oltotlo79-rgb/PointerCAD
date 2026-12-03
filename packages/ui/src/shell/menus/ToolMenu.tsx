@@ -10,7 +10,7 @@ import { useAppStore } from '../../store/useAppStore.js';
  * 一覧ごとに 1 ファイルへ分けた。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type MessageKey, t } from '../../i18n/t.js';
 import type { EditToolReadiness } from '../../sketch/editCommands.js';
 import { useMenuOpenerTracking } from '../dialogFocus.js';
@@ -57,6 +57,79 @@ interface ToolMenuProps<Id extends string> {
   /** 項目を選んだときの処理。`pressed` は「同じ道具をもう一度押した」かどうか。 */
   readonly commandGroup?: ToolbarCommandGroup;
   readonly onChoose?: (id: Id, pressed: boolean) => void;
+  /** 最初の表示後に読む行がある一覧へ、実際の開閉を知らせる。 */
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly onItemIntent?: (id: Id, button: HTMLButtonElement) => void;
+}
+
+interface FocusedMenuItem<Id extends string> {
+  readonly id: Id;
+  readonly button: HTMLButtonElement;
+  index: number;
+}
+
+function useToolMenuFocus<Id extends string>(open: boolean, items: readonly ToolMenuItem<Id>[],
+  trigger: RefObject<HTMLButtonElement | null>) {
+  const buttons = useRef(new Map<Id, HTMLButtonElement>());
+  const focused = useRef<FocusedMenuItem<Id> | null>(null);
+  const opening = useRef<string | null>(null);
+  const availableAt = (item: ToolMenuItem<Id> | undefined): HTMLButtonElement | undefined => {
+    const button = item === undefined ? undefined : buttons.current.get(item.id);
+    return button?.getAttribute('aria-disabled') === 'false' ? button : undefined;
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (opening.current !== null) {
+      const preferred = items.find(item => item.id === opening.current);
+      opening.current = null;
+      (availableAt(preferred) ?? items.map(availableAt).find(Boolean) ?? trigger.current)?.focus();
+      return;
+    }
+    const previous = focused.current;
+    if (previous === null) return;
+    const page = previous.button.ownerDocument;
+    const index = items.findIndex(item => item.id === previous.id);
+    if (page.activeElement === previous.button && index >= 0) {
+      previous.index = index;
+      return;
+    }
+    if (previous.button.isConnected || page.activeElement !== page.body || !page.hasFocus()) return;
+    focused.current = null;
+    const after = items.slice(previous.index).map(availableAt).find(Boolean);
+    const before = items.slice(0, previous.index).reverse().map(availableAt).find(Boolean);
+    (availableAt(items[index]) ?? after ?? before ?? trigger.current)?.focus();
+  });
+
+  function move(key: string): boolean {
+    const active = trigger.current?.ownerDocument.activeElement;
+    const current = items.findIndex(item => buttons.current.get(item.id) === active);
+    const candidate = nextHighlightIndex(current < 0 && key === 'ArrowUp' ? 0 : current, key, items.length);
+    if (candidate === null) return false;
+    const direction = key === 'ArrowUp' || key === 'End' ? 'ArrowUp' : 'ArrowDown';
+    let index = candidate;
+    for (let remaining = items.length; remaining > 0; remaining -= 1) {
+      const button = availableAt(items[index]);
+      if (button !== undefined) { button.focus(); break; }
+      index = nextHighlightIndex(index, direction, items.length) ?? index;
+    }
+    return true;
+  }
+
+  function leave(event: FocusEvent<HTMLDivElement>): void {
+    if (event.relatedTarget !== null) {
+      if (!event.currentTarget.contains(event.relatedTarget)) focused.current = null;
+      return;
+    }
+    // Removal may blur the old button during commit. Restore in layout before clearing a genuine blur.
+    const previous = focused.current;
+    queueMicrotask(() => {
+      if (focused.current === previous && previous?.button.isConnected
+        && previous.button.ownerDocument.activeElement !== previous.button) focused.current = null;
+    });
+  }
+
+  return { buttons, focused, opening, move, leave };
 }
 
 /**
@@ -84,18 +157,23 @@ export function ToolMenu<Id extends string>({
   showPressed = true,
   onChoose,
   commandGroup,
+  onOpenChange,
+  onItemIntent,
 }: ToolMenuProps<Id>): React.JSX.Element {
   const documentKind = useAppStore(state => activeDocumentKind(state));
   const assignments = useAppStore(state => currentShortcutAssignments(state.displaySettings));
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const { buttons, focused, opening, move, leave } = useToolMenuFocus(open, items, triggerRef);
+  const setMenuOpen = useCallback((next: boolean): void => {
+    if (!next) { focused.current = null; opening.current = null; }
+    setOpen(next);
+    onOpenChange?.(next);
+  }, [focused, onOpenChange, opening]);
   const [recentId, setRecentId] = useState<Id | null>(null);
   // 項目から開いた窓を閉じた時に、この釦へ焦点を戻せるよう、項目の押下を見張る(C-03)。
   useMenuOpenerTracking();
-  /** キーボードで選んでいる位置(0 起点)。開くたびに今の道具の行から始める。 */
-  const [highlight, setHighlight] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (!open) {
@@ -105,22 +183,14 @@ export function ToolMenu<Id extends string>({
     const onPointerDown = (event: PointerEvent): void => {
       const container = containerRef.current;
       if (container !== null && event.target instanceof Node && !container.contains(event.target)) {
-        setOpen(false);
+        setMenuOpen(false);
       }
     };
     globalThis.addEventListener('pointerdown', onPointerDown);
     return () => {
       globalThis.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open]);
-
-  // 開いている間は選んでいる行そのものに焦点を移す。こうすると決めるのは Enter / Space の
-  // 既定の動きで済み、押せない項目の理由もその場で読み上げられる(NFR-UX-7)。
-  useEffect(() => {
-    if (open) {
-      itemRefs.current[highlight]?.focus();
-    }
-  }, [open, highlight]);
+  }, [open, setMenuOpen]);
 
   const groupLabel = t(groupLabelKey);
   const shown = triggerItemOf(items, activeTool, recentId);
@@ -143,9 +213,8 @@ export function ToolMenu<Id extends string>({
   const activeHere = items.some((item) => item.id === activeTool);
 
   function openMenu(): void {
-    const index = items.findIndex((item) => item.id === activeTool);
-    setHighlight(index < 0 ? 0 : index);
-    setOpen(true);
+    opening.current = activeTool;
+    setMenuOpen(true);
   }
 
   // ツールチップは「名前: 説明」を重ねる(FR-904)。畳んだ図柄が何の道具なのかと、
@@ -163,10 +232,11 @@ export function ToolMenu<Id extends string>({
       className="pcad-menu"
       data-help-topic={helpItem === undefined ? undefined : commandOf(helpItem.id)?.helpTopic}
       ref={containerRef}
+      onBlur={leave}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && open) {
           event.stopPropagation();
-          setOpen(false);
+          setMenuOpen(false);
           triggerRef.current?.focus();
           return;
         }
@@ -178,12 +248,7 @@ export function ToolMenu<Id extends string>({
           }
           return;
         }
-        const next = nextHighlightIndex(highlight, event.key, items.length);
-        if (next === null) {
-          return;
-        }
-        event.preventDefault();
-        setHighlight(next);
+        if (move(event.key)) event.preventDefault();
       }}
     >
       <button
@@ -202,7 +267,7 @@ export function ToolMenu<Id extends string>({
         data-guide-commands={commandGroup && items.map(item => toolbarCommandId(commandGroup, item.id)).join(' ')}
         onClick={() => {
           if (open) {
-            setOpen(false);
+            setMenuOpen(false);
             return;
           }
           openMenu();
@@ -224,7 +289,8 @@ export function ToolMenu<Id extends string>({
                 key={item.id}
                 type="button"
                 ref={(element) => {
-                  itemRefs.current[index] = element;
+                  if (element === null) buttons.current.delete(item.id);
+                  else buttons.current.set(item.id, element);
                 }}
                 className="pcad-button pcad-menu__item"
                 title={
@@ -236,8 +302,12 @@ export function ToolMenu<Id extends string>({
                 data-help-topic={commandOf(item.id)?.helpTopic}
                 aria-pressed={activeTool === item.id}
                 aria-disabled={!ready}
-                onFocus={() => {
-                  setHighlight(index);
+                onPointerEnter={onItemIntent === undefined ? undefined : (event) => {
+                  onItemIntent(item.id, event.currentTarget);
+                }}
+                onFocus={(event) => {
+                  focused.current = { id: item.id, button: event.currentTarget, index };
+                  onItemIntent?.(item.id, event.currentTarget);
                 }}
                 onClick={() => {
                   const command = commandOf(item.id);
@@ -249,7 +319,7 @@ export function ToolMenu<Id extends string>({
                     onChoose(item.id, activeTool === item.id);
                     if (ready) setRecentId(rememberRecentTool(items, recentId, item.id));
                   }
-                  setOpen(false);
+                  setMenuOpen(false);
                 }}
               >
                 <item.Icon />

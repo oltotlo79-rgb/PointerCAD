@@ -1,7 +1,7 @@
 import type { OfflineAssetManifest, OfflineAssetRecord } from '@pointercad/ui/offline-protocol';
 import { offlineAssetRequestUrl } from './offlineNetwork.js';
 import { inspectPreparedOfflineEdition, inspectPreparedOfflineNavigation, type OfflineReadStoragePort } from './offlineReady.js';
-import { verifyOfflineAssetResponse } from './offlineTransfer.js';
+import { verifyOfflineAssetResponse, verifyOfflineOcctResponse } from './offlineTransfer.js';
 
 export class OfflineServingError extends Error {
   constructor(readonly reason: 'route' | 'missing' | 'changed' | 'cancelled', options?: ErrorOptions) {
@@ -12,7 +12,7 @@ export class OfflineServingError extends Error {
 export interface PreparedOfflineResponder {
   readonly cacheName: string;
   readonly manifest: OfflineAssetManifest;
-  respond(url: URL, signal: AbortSignal): Promise<Response>;
+  respond(url: URL, signal: AbortSignal, decodedOcct?: boolean): Promise<Response>;
 }
 
 /** Verify the complete edition once at startup. Every later response still verifies its own bytes.
@@ -38,7 +38,7 @@ function createPreparedOfflineResponder(baseUrl: URL, storage: OfflineReadStorag
     routes.set(offlineAssetRequestUrl(baseUrl, asset.url).href, asset);
     routes.set(new URL(asset.url, baseUrl).href, asset);
   }
-  return Object.freeze({ ...ready, respond: async (url: URL, requestSignal: AbortSignal): Promise<Response> => {
+  return Object.freeze({ ...ready, respond: async (url: URL, requestSignal: AbortSignal, decodedOcct = false): Promise<Response> => {
     if (requestSignal.aborted) throw new OfflineServingError('cancelled');
     const asset = url.search === '' && url.hash === '' ? routes.get(url.href) : undefined;
     if (asset === undefined) throw new OfflineServingError('route');
@@ -47,6 +47,9 @@ function createPreparedOfflineResponder(baseUrl: URL, storage: OfflineReadStorag
       response = await storage.match(new URL(asset.url, baseUrl).href, { cacheName });
       requestSignal.throwIfAborted();
       if (response === undefined) throw new OfflineServingError('missing');
+      if (decodedOcct && asset.transport !== undefined && asset.url.startsWith('occt/stream/')) {
+        return await verifyOfflineOcctResponse(baseUrl, asset, response, requestSignal);
+      }
       return await verifyOfflineAssetResponse(baseUrl, asset, response, requestSignal, () => undefined);
     } catch (error) {
       void response?.body?.cancel().catch(() => undefined);

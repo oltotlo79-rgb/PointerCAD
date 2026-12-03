@@ -1,3 +1,4 @@
+
 import { drawingViewFailure, type DrawingViewFailureText } from './drawingViewFailure.js';
 import type { CenterMark, DrawingDocument, DrawingLayoutFailureText, DrawingRenderElement, DrawingSource, DrawingView, Point2, Vector3 } from '@pointercad/drawing';
 import { applyBreak, breakDrawingCurve, checkedHatchArea, clipCurves, detailOutside, drawingViewBasis, hatchStyle, sectionBoundaryLoops, type ClipRegion } from '@pointercad/drawing';
@@ -47,6 +48,7 @@ export interface DrawingSourceResolution {
   readonly bomRows?: readonly BomRow[];
   readonly steelStockList?: SteelStockList;
   readonly holeTables?: ReadonlyMap<string, HoleScheduleResult>;
+  readonly holeTableErrors?: ReadonlyMap<string, string>;
   readonly dimensionInstances?: readonly DrawingDimensionInstance[];
   readonly bodyIds: readonly string[];
   readonly instances?: readonly DrawingInstance[];
@@ -73,7 +75,8 @@ export interface DrawingProjectionResult {
     readonly visible: readonly DrawingProjectionCurve[];
     readonly hidden: readonly DrawingProjectionCurve[];
   }[];
-  readonly failures: readonly { readonly viewId: string | null; readonly bodyId: string | null; readonly message: string }[];
+  readonly failures: readonly { readonly viewId: string | null; readonly bodyId: string | null;
+    readonly message: string; readonly code?: 'noSection' | 'sectionProjection' }[];
   readonly cancelled: boolean;
 }
 
@@ -95,7 +98,7 @@ export interface DrawingSectionRequest {
   readonly boundary?: readonly Point2[];
 }
 
-export interface DrawingSectionResult {
+export type DrawingSectionResult = {
   readonly viewId: string;
   readonly visible: readonly DrawingProjectionCurve[];
   readonly hidden: readonly DrawingProjectionCurve[];
@@ -103,8 +106,10 @@ export interface DrawingSectionResult {
   readonly cuttingAreas?: readonly { readonly bodyId: string; readonly occurrenceId: string | null;
     readonly point: Vector3; readonly normal: Vector3; readonly curves: readonly ResolvedDrawingCurve[] }[];
   readonly failures: DrawingProjectionResult['failures'];
-  readonly cancelled: boolean;
-}
+} & (
+  | { readonly cancelled: true; readonly sectionStatus?: never }
+  | { readonly cancelled: false; readonly sectionStatus: 'cut' | 'noSection' | 'failed' }
+);
 
 /** 文書の切断線などから得た指定。平面の式は既存のPlaneSpec解決器へ渡す。 */
 export interface DrawingResolutionOptions {
@@ -147,6 +152,8 @@ export type ResolvedDrawing =
       readonly views: readonly ResolvedDrawingView[];
       readonly viewFrames?: ReadonlyMap<string, ConstructedDrawingView>;
       readonly failures: DrawingProjectionResult['failures'];
+      readonly sectionMissing?: true;
+      readonly sectionFailed?: true;
       readonly cancelled: boolean;
     }
   | { readonly ok: false; readonly message: string; readonly text?: DrawingLayoutFailureText | DrawingViewFailureText };
@@ -262,6 +269,9 @@ export async function resolveDrawingWithSource(
   }
 
   let failures: DrawingProjectionResult['failures'] = [];
+  let sectionMissing = false;
+  let sectionFailed = false;
+  const partialSections = new Map<string, CachedProjection>();
   let cancelled = false;
   if (representatives.size > 0) {
     const entries = [...representatives.entries()].filter(([, view]) => !sections.has(view.id));
@@ -280,14 +290,22 @@ export async function resolveDrawingWithSource(
       const section = sections.get(view.id);
       if (section === undefined) continue;
       const cut = await kernel.sectionViews({ ...section, view: { ...section.view, id: key } });
-      failures = [...failures, ...cut.failures]; cancelled = cut.cancelled;
-      if (!cut.cancelled && cut.failures.length === 0) cache.set(key, cut);
+      failures = [...failures, ...cut.failures.filter((failure) => cut.sectionStatus !== 'cut' || failure.code !== 'noSection')];
+      cancelled = cut.cancelled;
+      // 一部のボディと切断面が交わらなくても、切り口を作れた図にはこの知らせを出さない。
+      sectionMissing ||= cut.sectionStatus === 'noSection';
+      const internalFailure = cut.sectionStatus === 'failed' || cut.failures.some((failure) => failure.code !== 'noSection');
+      sectionFailed ||= internalFailure;
+      if (cut.cancelled || cut.sectionStatus === 'noSection') continue;
+      if (!internalFailure) cache.set(key, cut);
+      else if (cut.sectionStatus === 'cut') partialSections.set(key, cut);
     }
   }
 
   const views: ResolvedDrawingView[] = [];
   for (const view of effectiveViews) {
-    const raw = cache.get(directionKey(view, document.source.contentHash, source.bodyIds, sections.get(view.id), source.instances));
+    const key = directionKey(view, document.source.contentHash, source.bodyIds, sections.get(view.id), source.instances);
+    const raw = cache.get(key) ?? partialSections.get(key);
     if (raw === undefined) continue;
     const scale = view.scale ?? document.sheet.scale;
     if (!Number.isFinite(scale) || scale <= 0) return drawingViewFailure('drawing.error.projectionScale', '図の縮尺を正しく指定してください。');
@@ -363,7 +381,9 @@ export async function resolveDrawingWithSource(
   }
   const decorated = addDrawingViewDecorations(document, views, viewFrames);
   return { ok: true, views: source.sheetFlat === undefined ? decorated
-    : addSheetBendDecorations(document, decorated, viewFrames, source.center, source.sheetFlat.bends), viewFrames, failures, cancelled };
+    : addSheetBendDecorations(document, decorated, viewFrames, source.center, source.sheetFlat.bends), viewFrames, failures, cancelled,
+    ...(sectionMissing && !cancelled ? { sectionMissing: true as const } : {}),
+    ...(sectionFailed && !cancelled ? { sectionFailed: true as const } : {}) };
 }
 
 function projectionRequest(id: string, view: DrawingView): DrawingProjectionRequest['views'][number] {

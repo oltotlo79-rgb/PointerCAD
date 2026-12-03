@@ -151,12 +151,18 @@ export type MateDiagnosisMessageCode =
   | 'provenConstantConflict' | 'suspectedConflict' | 'iterationLimit' | 'timeLimit'
   | 'stalled' | 'variableLimit' | 'skippedTarget' | 'unsupportedJoint' | 'incompleteDiagnosis';
 
+const skippedMateTranslation: Readonly<Partial<Record<SkippedMateResidual['reason'], string>>> = {
+  angleNearParallel: 'assemblyError.nearParallelAngle',
+  negativeDistance: 'assemblyError.negativeDistance',
+};
+
 export interface MateDiagnosisMessage {
   readonly jointIds?: readonly string[];
   readonly code: MateDiagnosisMessageCode;
   readonly severity: 'info' | 'warning' | 'error';
   readonly mateIds: readonly string[];
   readonly text: string;
+  readonly translation?: FailureText;
 }
 
 export interface MateDiagnosisCandidate {
@@ -239,6 +245,8 @@ export type SolveDrivenJointOutcome = {
   readonly target: number;
   readonly actual: number;
   readonly referenceAngle?: number;
+  /** Branches measured along accepted steps of the driven mechanism, in the returned placements. */
+  readonly mechanismAngles?: ReadonlyMap<string, number>;
   readonly atLimit: boolean;
   readonly outOfRange: boolean;
 } | {
@@ -294,12 +302,13 @@ function* solveDrivenJointUncollapsedSteps(
     ...constraintExpressionContext(assembly, options) });
   if (!prepared.ok) return failure(prepared.reason);
   const remaining = options.maxTimeMs === undefined ? undefined : Math.max(0, options.maxTimeMs - (now() - start));
-  const { drivenValue, ...outcome } = yield* solveMatesCoreSteps(assembly, targets, initial,
+  const { drivenValue, drivenMechanismAngles, ...outcome } = yield* solveMatesCoreSteps(assembly, targets, initial,
     { ...options, maxTimeMs: remaining, now }, prepared.drive, budget);
   if (!outcome.converged || drivenValue === undefined || !Number.isFinite(drivenValue)) return failure('solveFailed', outcome);
   return { ok: true, placements: outcome.placements, outcome, requested: prepared.drive.requested,
     target: prepared.drive.target, actual: drivenValue,
     referenceAngle: request.coordinate === 'angle' ? drivenValue : undefined,
+    ...(drivenMechanismAngles === undefined ? {} : { mechanismAngles: drivenMechanismAngles }),
     atLimit: prepared.drive.atLimit, outOfRange: prepared.drive.outOfRange };
 }
 
@@ -624,7 +633,7 @@ function* solveMatesCoreSteps(
   assembly: AssemblyDocument, targets: ReadonlyMap<string, MateResidualTargetPair>,
   initial: ReadonlyMap<string, RigidPlacement>, options: SolveMatesOptions,
   drive: PreparedJointDrive | undefined, budget: RigidWorkBudget,
-): Generator<RigidWorkPoint, SolveMatesOutcome & { readonly drivenValue?: number }, void> {
+): Generator<RigidWorkPoint, SolveMatesOutcome & { readonly drivenValue?: number; readonly drivenMechanismAngles?: ReadonlyMap<string, number> }, void> {
   const work = new RigidWorkSequence(budget);
   yield* work.boundary();
   const now = options.now ?? (() => performance.now());
@@ -685,6 +694,7 @@ function* solveMatesCoreSteps(
   let maxResidual = 0;
   let iterations = 0;
   let drivenValue: number | undefined;
+  let drivenMechanismAngles: ReadonlyMap<string, number> | undefined;
 
   for (const group of solveGroups) {
     yield* work.boundary();
@@ -733,7 +743,11 @@ function* solveMatesCoreSteps(
     const driven = mechanism ?? (solveInput === null || groupDrive === undefined
       ? null : yield* work.forward(solveDrivenGroupSteps(solveInput, variableSet, groupDrive, budget)));
     const result = solveInput === null ? null : driven?.result ?? (yield* work.forward(solveRigidSteps(solveInput, budget)));
-    if (groupDrive !== undefined && driven !== null) drivenValue = driven.actual;
+    if (groupDrive !== undefined && driven !== null) {
+      drivenValue = driven.actual;
+      drivenMechanismAngles = mechanism === null ? undefined
+        : new Map([...mechanism.references].filter(([id]) => group.jointIds.includes(id)));
+    }
     if (result !== null) {
       for (const id of group.componentIds) {
         const placement = result.base.get(id);
@@ -818,7 +832,7 @@ function* solveMatesCoreSteps(
     residualNorm: Math.sqrt(residualSquare), maxResidual,
     diagnosis: { status, components, limits, constantConflicts, constantJointConflicts, unsupportedJointIds },
     skipped, branchViolations, skippedJoints, jointBranchViolations,
-    ...(drive === undefined ? {} : { drivenValue }) };
+    ...(drive === undefined ? {} : { drivenValue, drivenMechanismAngles }) };
 }
 
 /** 転置QRは行の独立集合だけに使う。rank/gaugeはsolverの結果を上書きしない。 */
@@ -981,9 +995,12 @@ export function* diagnoseMatesSteps(document: AssemblyDocument, outcome: SolveMa
   const redundantMateIds = mateSummary.redundantIds, provenConflictMateIds = mateSummary.provenIds;
   const suspectedConflictMateIds = mateSummary.suspectedIds, unresolvedMateIds = mateSummary.unresolvedIds;
   const messages: MateDiagnosisMessage[] = [];
-  const add = (code: MateDiagnosisMessageCode, severity: MateDiagnosisMessage['severity'], text: string,
+  const add = (code: MateDiagnosisMessageCode, severity: MateDiagnosisMessage['severity'],
+    description: string | { readonly fallback: string; readonly key: string },
     mateIds: readonly string[] = [], jointIds: readonly string[] = []) => {
-    messages.push({ code, severity, text, mateIds, ...(jointIds.length > 0 ? { jointIds } : {}) });
+    const text = typeof description === 'string' ? description : description.fallback;
+    messages.push({ code, severity, text, mateIds, ...(jointIds.length > 0 ? { jointIds } : {}),
+      ...(typeof description === 'string' ? {} : { translation: { key: description.key, parameters: {} } }) });
   };
   if (remainingDegreesOfFreedom !== null && remainingDegreesOfFreedom > 0) {
     add('remainingDegreesOfFreedom', 'info', remainingMessage(remainingDegreesOfFreedom));
@@ -1004,7 +1021,8 @@ export function* diagnoseMatesSteps(document: AssemblyDocument, outcome: SolveMa
       'この合致がほかの条件と両立しない可能性があります。対象や値を見直してください。', [candidate.constraint.id]);
   }
   if (redundantMateIds.length > 0 || jointSummary.redundantIds.length > 0) {
-    add('redundant', 'info', '同じ条件が重なっています。', redundantMateIds, jointSummary.redundantIds);
+    add('redundant', 'info', { key: 'assemblyError.redundantMates', fallback: '同じ条件が重なっています。' },
+      redundantMateIds, jointSummary.redundantIds);
   }
   const noVariable = mateSummary.noVariable;
   if (noVariable.length > 0 || jointSummary.noVariable.length > 0) {
@@ -1014,8 +1032,20 @@ export function* diagnoseMatesSteps(document: AssemblyDocument, outcome: SolveMa
   if (stopped.some((component) => component.limit === 'time')) add('timeLimit', 'warning', '計算時間の上限に達しました。合致はまだ解けていません。');
   if (stopped.some((component) => component.limit !== 'time')) add('iterationLimit', 'warning', '計算回数の上限に達しました。合致はまだ解けていません。');
   if (components.some((component) => component.status === 'stalled')) add('stalled', 'warning', '計算が進まなくなりました。配置や合致の対象を見直してください。');
-  if (outcome.diagnosis.limits.length > 0) add('variableLimit', 'warning', '動かせる部品の数が計算の上限を超えています。');
-  for (const skipped of outcome.skipped) add('skippedTarget', 'warning', skipped.message, [skipped.mateId]);
+  for (const limit of outcome.diagnosis.limits) {
+    const scope = limit.scope === 'assembly' ? '組立全体' : '合致やジョイントでつながった組';
+    const group = limit.scope === 'component' ? components.find((component) => component.status === 'variableLimit'
+      && component.componentIds[0] === limit.componentIds[0]) : undefined;
+    add('variableLimit', 'warning',
+      `${scope}の変数が ${limit.variables} 個あり、上限 ${limit.maximum} 個を超えたため解けませんでした。`
+      + ' 関連する合致やジョイントを見直すか、組をサブアセンブリに分けてください。'
+      + ` 対象の配置ID: ${limit.componentIds.join('、')}。`,
+      group?.mateIds, group?.jointIds);
+  }
+  for (const skipped of outcome.skipped) {
+    const key = skippedMateTranslation[skipped.reason];
+    add('skippedTarget', 'warning', key === undefined ? skipped.message : { fallback: skipped.message, key }, [skipped.mateId]);
+  }
   for (const skipped of outcome.skippedJoints ?? []) add('skippedTarget', 'warning', skipped.message, [], [skipped.jointId]);
   if (outcome.diagnosis.unsupportedJointIds.length > 0) add('unsupportedJoint', 'warning', 'まだ計算に対応していないジョイントがあります。');
   if (!complete) add('incompleteDiagnosis', 'warning', '診断に必要な情報が揃っていません。未確定の条件があります。');

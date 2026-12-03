@@ -8,6 +8,7 @@ import { applicationInputDigest, CAPTURE_SCREEN_REQUIREMENTS, classifyCaptureVie
 import { sourceFileHash } from '../../scripts/release/desktopFileInventory.mjs';
 import { readRecomputeStats, waitForSettledRecompute } from './recompute.js';
 import { assertRenderedControlDescriptions } from './controlDescriptions.js';
+import { waitForDrawingReady } from './drawingManufacturingFixture.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -453,6 +454,8 @@ export async function captureManualDetail(page: Page, info: TestInfo, input: {
 }): Promise<void> {
   expect(input.name).toMatch(/^[a-z][a-z0-9-]*$/u);
   await input.dialog.waitFor({ state: 'visible' });
+  // Drawing edits can appear in SVG before the sheet accepts input again.
+  if (await page.locator('.pcad-drawing-sheet').count() > 0) await waitForDrawingReady(page);
   await page.evaluate(async () => { await document.fonts.ready; });
   // 世代の帳簿(isComputing・世代)だけでなく、ドラッグ等に伴う個別の計算部呼び出し
   // (pendingWaiters)も含めて落ち着くまで待つ。個別 flow の waitForRecompute に頼らない。

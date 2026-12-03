@@ -117,8 +117,10 @@ test.describe('P7 規格部品とジョイント', () => {
     await numberInput.fill('145');
     await expect(numberInput).toHaveValue('120');
     await expect.poll(async () => (await readAssemblyStats(page)).jointValues[0]?.value).toBeCloseTo(120, 5);
-    await expect(motion.locator('.pcad-field__message[role="status"]'))
-      .toContainText('可動範囲の端です(30°〜120°)。');
+    const rangeEnd = '可動範囲の端です(30°〜120°)。';
+    await expect(page.locator('.pcad-statusbar__text')).toContainText(rangeEnd);
+    await expect(page.getByText(rangeEnd, { exact: false })).toHaveCount(1);
+    await expect(motion).not.toContainText(rangeEnd);
     expect(errors).toEqual([]);
   });
 });

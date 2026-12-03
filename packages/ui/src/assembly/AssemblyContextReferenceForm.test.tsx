@@ -173,7 +173,7 @@ describe('EX18 context refusal translations', () => {
     for (const [code, text] of Object.entries(expected)) {
       const entry = Object.entries(CONTEXT_REFERENCE_REJECTION_MESSAGES).find(([key]) => key === code);
       if (entry === undefined) throw new Error(`Missing refusal translation: ${code}`);
-      expect(t(entry[1])).toBe(text); expect(t(entry[1])).not.toBe(t('assembly.context.rejected'));
+      expect(t(entry[1])).toBe(text); expect(t(entry[1])).not.toBe("参照を作れませんでした。部品を他でも使っていない、同じ基準点を別の参照が決めていない、循環しないことを確かめてください。");
     }
   });
 });

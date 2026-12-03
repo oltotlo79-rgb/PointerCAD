@@ -1,6 +1,6 @@
 import { addVec3, relativePlacement, scaleVec3, solveCanvasHomography } from '@pointercad/model';
 import type { DecodedCanvasImage } from '../file/canvasFile.js';
-import { componentDragPlacements } from '../assembly/dragComponentActions.js';
+import { displayedAssemblyPlacements } from '../assembly/assemblyDisplayPlacements.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
 import { currentMathGeometry } from '../math/mathGeometryResults.js';
 import { resolveCutPlane } from '../solid/cutCommands.js';
@@ -246,9 +246,7 @@ export function assemblyBundleOf(
   const flattened = flattenAssemblyGeometry(
     assembly,
     resolved,
-    componentDragPlacements(state)
-      ?? (state.assemblyMotionSourceDocument === assembly ? state.assemblyMotionPlacements : null)
-      ?? resolved.placements,
+    displayedAssemblyPlacements(state) ?? resolved.placements,
     shownOccurrencePlacements(state),
   );
   const selectedRoots = new Set([

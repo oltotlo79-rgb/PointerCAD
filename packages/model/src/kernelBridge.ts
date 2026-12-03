@@ -1582,7 +1582,8 @@ function createBridgeDrawingOperations(transport: BridgeTransport): Pick<BridgeW
     async sectionViews(request, options = {}) {
       if (health.broken && !transport.disposed) restart();
       const active = transport.connection;
-      const failed = (): DrawingSectionResult => ({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [], cancelled: false,
+      const failed = (): DrawingSectionResult => ({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [],
+        sectionStatus: 'failed', cancelled: false,
         failures: [{ viewId: request.view.id, bodyId: null, message: KERNEL_BROKEN_MESSAGE }] });
       const callbacks = callbackScope();
       const progress = options.onProgress;

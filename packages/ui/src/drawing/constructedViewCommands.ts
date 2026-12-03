@@ -40,6 +40,10 @@ export function commitConstructedDrawingView(expected: DrawingDocument, draft: {
   const resolved = resolveViewConstructions(next, source);
   if (!resolved.ok) { state.setDrawingMessage(resolved.text === undefined ? resolved.message : failureMessage(resolved.text)); return false; }
   if (previous !== undefined && JSON.stringify(previous) === JSON.stringify(view)) return true;
-  state.applyDrawing(next); state.selectDrawingIds([view.id]); state.setDrawingMessage(null);
+  const detailScale = draft.construction.kind === 'detail' ? draft.construction.scale.value : undefined;
+  const previousDetailScale = previous?.construction?.kind === 'detail' ? previous.construction.scale.value : undefined;
+  const scaleEdited = detailScale !== previousDetailScale || view.scale !== (previous?.scale ?? null);
+  state.applyDrawing(next, undefined, scaleEdited ? { viewId: view.id } : null);
+  state.selectDrawingIds([view.id]); state.setDrawingMessage(null);
   return true;
 }

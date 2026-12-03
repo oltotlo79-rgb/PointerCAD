@@ -6,6 +6,7 @@ import { useAppStore } from '../store/useAppStore.js';
 import type { MeasurementState } from '../viewport/createMeasureLayer.js';
 import { MEASURE_FAILED_MESSAGE_KEY, MEASURE_TIMEOUT_MS } from '../solid/measure.js';
 import { createAssemblyInterferenceRunner } from './interferenceActions.js';
+import { sameInterferenceInputs } from './assemblyInterferenceInput.js';
 
 type AssemblyView = NonNullable<AppState['assemblyView']>;
 
@@ -114,6 +115,8 @@ export function attachAssemblyInterference(bridge: Pick<InterferenceKernelBridge
 
   sync(useAppStore.getState());
   const unsubscribe = useAppStore.subscribe((next, previous) => {
+    if ((next.isCheckingAssemblyInterference || next.assemblyInterferenceResult !== null)
+      && !sameInterferenceInputs(previous, next)) next.invalidateAssemblyInterference();
     if (next.assembly !== previous.assembly || next.assemblyView !== previous.assemblyView
       || next.selection !== previous.selection
       || next.assemblyMotionPlacements !== previous.assemblyMotionPlacements
@@ -127,6 +130,9 @@ export function attachAssemblyInterference(bridge: Pick<InterferenceKernelBridge
     if (inFlight !== null) clearTimeout(inFlight.timer);
     const state = useAppStore.getState();
     clearGap(state);
-    if (state.assemblyInterferenceRunner === runner) state.setAssemblyInterferenceRunner(null);
+    if (state.assemblyInterferenceRunner === runner) {
+      if (state.isCheckingAssemblyInterference || state.assemblyInterferenceResult !== null) state.invalidateAssemblyInterference();
+      state.setAssemblyInterferenceRunner(null);
+    }
   };
 }

@@ -46,6 +46,7 @@ export function commitDrawingView(draft: {
     layerId: previous?.layerId ?? layer.id };
   if (previous !== undefined && JSON.stringify(previous) === JSON.stringify(view)) return true;
   state.applyDrawing({ ...document, views: previous === undefined ? [...document.views, view]
-    : document.views.map((entry) => entry.id === view.id ? view : entry) });
+    : document.views.map((entry) => entry.id === view.id ? view : entry) }, undefined,
+  view.scale !== (previous?.scale ?? null) ? { viewId: view.id } : null);
   state.selectDrawingIds([view.id]); return true;
 }

@@ -26,6 +26,7 @@ import { recomputePartWithMath as recomputePart } from '../math/recomputePartWit
 import type { AppearanceInput } from '../viewport/buildSolidGeometry.js';
 import type { AssemblyReplacementRunner } from './replaceCommands.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
+import { mateTargetMessage } from './mateTargetMessage.js';
 
 /** Diagnostic metadata only: not native/GPU/high-water acceptance evidence. */
 export interface AssemblyGateEvent {
@@ -291,6 +292,7 @@ async function solveChildOccurrences(document: AssemblyDocument, resolved: Resol
 export function retainSuccessfulPlacements(
   document: AssemblyDocument, outcome: SolveMatesOutcome,
   initial: ReadonlyMap<string, RigidPlacement>, lastGood: Map<string, RigidPlacement>,
+  fallbackIds?: Set<string>,
 ): ReadonlyMap<string, RigidPlacement> {
   const fixed = new Set(document.components.filter((component) => component.fixed).map((component) => component.id));
   const failed = outcome.internalFailure !== undefined ? new Set(initial.keys())
@@ -320,8 +322,18 @@ export function retainSuccessfulPlacements(
       ? outcome.placements.get(id) ?? original : lastGood.get(id) ?? original;
     placements.set(id, placement);
     if (successful) lastGood.set(id, placement);
+    if (!fixed.has(id) && (!successful || !outcome.placements.has(id))) fallbackIds?.add(id);
   }
   return placements;
+}
+
+function unmeasurableJoints(outcome: SolveMatesOutcome, activeJointIds: readonly string[]): ReadonlySet<string> {
+  if (outcome.internalFailure !== undefined) return new Set(activeJointIds);
+  return new Set([
+    ...outcome.diagnosis.components.filter((component) => component.status !== 'converged').flatMap((component) => component.jointIds ?? []),
+    ...outcome.diagnosis.unsupportedJointIds, ...(outcome.diagnosis.constantJointConflicts ?? []),
+    ...(outcome.skippedJoints?.map((entry) => entry.jointId) ?? []), ...(outcome.jointBranchViolations ?? []),
+  ]);
 }
 
 /** Same units as joint drive. Scheduling is replaceable for checkpoint tests; the model solve is always real. */
@@ -635,8 +647,8 @@ function prepareAssemblyConstraintTargets(document: Request['document'], resolve
     const errors: string[] = [];
     const a = resolveTarget(mate.a);
     const b = resolveTarget(mate.b);
-    if (!a.ok) errors.push(a.message);
-    if (!b.ok) errors.push(b.message);
+    if (!a.ok) errors.push(mateTargetMessage(a));
+    if (!b.ok) errors.push(mateTargetMessage(b));
     if (a.ok && b.ok) targets.set(mate.id, { a: a.target, b: b.target });
     if (errors.length > 0) mateTargetErrors.set(mate.id, errors);
   }
@@ -645,8 +657,8 @@ function prepareAssemblyConstraintTargets(document: Request['document'], resolve
     const errors: string[] = [];
     const a = resolveTarget(joint.a);
     const b = resolveTarget(joint.b);
-    if (!a.ok) errors.push(a.message);
-    if (!b.ok) errors.push(b.message);
+    if (!a.ok) errors.push(mateTargetMessage(a));
+    if (!b.ok) errors.push(mateTargetMessage(b));
     if (a.ok && b.ok) {
       const pair = jointFramePairFromTargets(joint, { a: a.target, b: b.target }, resolved.placements);
       if (pair === null) errors.push(t('assembly.joint.invalidTargets'));
@@ -952,6 +964,8 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
   const constraintsStartedAt = performance.now();
   timing.resolveMs = constraintsStartedAt - resolveStartedAt;
   let nextGoodPlacements = new Map(lifetime.lastGoodPlacements);
+  const placementFallbackIds = new Set<string>();
+  let unmeasurableJointIds: ReadonlySet<string> | undefined;
   if (activeMates.length > 0 || activeJoints.length > 0) {
     gate(request, 'constraints-start', 'solve');
     const solved = await execute(solveMatesSteps(request.document, targets, resolved.placements, { jointFrames }, constraints.budget));
@@ -964,7 +978,9 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
       if (diagnosed.status === 'cancelled' || obsolete(request)) return;
       diagnosis = diagnosed.value;
     }
-    resolved = { ...resolved, placements: retainSuccessfulPlacements(request.document, solved.value, resolved.placements, nextGoodPlacements) };
+    unmeasurableJointIds = unmeasurableJoints(solved.value, activeJoints.map((joint) => joint.id));
+    resolved = { ...resolved, placements: retainSuccessfulPlacements(request.document, solved.value, resolved.placements,
+      nextGoodPlacements, placementFallbackIds) };
   } else {
     nextGoodPlacements = new Map(resolved.placements);
   }
@@ -1003,7 +1019,7 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
     ...assemblyCalculationPatch(state, { completedGeneration: request.generation, lastOutcome,
       isComputing: false, recomputeProgress: null, recomputeCancelled: false, cacheHits,
       errorMessage: messages.length === 0 ? null : messages.join('\n') }),
-    assemblyView: { sourceDocument: request.document, resolved, bodies, appearances, diagnosis,
+    assemblyView: { sourceDocument: request.document, resolved, bodies, appearances, diagnosis, placementFallbackIds, unmeasurableJointIds,
       // 解いた入力(resolveAssembly に渡した文書・一式・子の組)を、解と同じ1回の公開で添える。
       source: jointOccurrenceInputsOf(request.document, request.library),
       mateTargetErrors, mateTargets: targets, jointFrames, jointTargetErrors, meshOwnership, projectContextFace: faceProjector(bridge, cache, () => lastOutcome !== 'success' || obsolete(request)) },

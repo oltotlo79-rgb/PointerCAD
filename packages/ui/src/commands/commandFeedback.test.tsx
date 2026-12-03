@@ -1,58 +1,62 @@
-import React, { useState } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { Children, isValidElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addComponent, appendSolid, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createPrimitiveFeature,
   EMPTY_PART_LIBRARY, resolveAssembly, resolvePart } from '@pointercad/model';
 import { addMateTarget, startMate, updateMateSource } from '../assembly/mateActions.js';
+import { AssemblyInterferencePanel } from '../assembly/AssemblyInterferencePanel.js';
 import type { AssemblyInterferenceRunner } from '../assembly/interferenceActions.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { AssemblyGroup } from '../shell/menus/AssemblyGroup.js';
 import { StatusBar } from '../shell/StatusBar.js';
 import { CombineGroupIcon } from '../shell/icons.js';
+import * as menuItem from '../shell/menus/menuItem.js';
 import { COMBINE_MENU_ITEMS } from '../shell/menus/solidMenuItems.js';
 import { ToolMenu } from '../shell/menus/ToolMenu.js';
+import { LABEL_SEPARATOR } from '../shell/menus/toolbarShared.js';
 import { solidToolReadiness } from '../solid/solidCommands.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
+import { renderCurrentStore } from '../store/testing/renderCurrentStore.testSupport.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { dispatchCommandKey, executeCommand } from './commandRegistry.js';
 import { validateShortcutAssignments } from './shortcutAssignments.js';
-import type * as ImportedReactTypes from 'react';
 import type * as ImportedJsxRuntimeTypes from 'react/jsx-runtime';
 import type * as ImportedJsxDevRuntimeTypes from 'react/jsx-dev-runtime';
 
 interface ButtonProps {
+  readonly 'aria-disabled'?: boolean;
+  readonly 'aria-expanded'?: boolean;
+  readonly 'aria-label'?: string;
   readonly 'data-command-id'?: string;
+  readonly 'data-guide-commands'?: string;
   readonly onClick?: () => void;
 }
-const rendered = vi.hoisted(() => ({ buttons: [] as ButtonProps[] }));
-vi.mock('react', async importOriginal => {
-  const react = await importOriginal<typeof ImportedReactTypes>();
-  return { ...react, useState: vi.fn(react.useState) };
-});
+
+type ObserveHost = (type: string, props: unknown) => void;
+const host = vi.hoisted(() => ({ observe: undefined as ObserveHost | undefined }));
+
 vi.mock('react/jsx-runtime', async importOriginal => {
   const runtime = await importOriginal<typeof ImportedJsxRuntimeTypes>();
-  const capture = (factory: typeof runtime.jsx): typeof runtime.jsx => (type, props, key) => {
-    if (type === 'button') rendered.buttons.push(props as ButtonProps);
-    return factory(type, props, key);
+  const observe = (factory: typeof runtime.jsx): typeof runtime.jsx => (type, props, key) => {
+    const element = factory(type, props, key);
+    if (typeof type === 'string') host.observe?.(type, props);
+    return element;
   };
-  return { ...runtime, jsx: capture(runtime.jsx), jsxs: capture(runtime.jsxs) };
+  return { ...runtime, jsx: observe(runtime.jsx), jsxs: observe(runtime.jsxs) };
 });
 vi.mock('react/jsx-dev-runtime', async importOriginal => {
   const runtime = await importOriginal<typeof ImportedJsxDevRuntimeTypes>();
   const jsxDEV: typeof runtime.jsxDEV = (type, props, key, isStatic, source, self) => {
-    if (type === 'button') rendered.buttons.push(props as ButtonProps);
-    return runtime.jsxDEV(type, props, key, isStatic, source, self);
+    const element = runtime.jsxDEV(type, props, key, isStatic, source, self);
+    if (typeof type === 'string') host.observe?.(type, props);
+    return element;
   };
   return { ...runtime, jsxDEV };
 });
 
 const state = () => useAppStore.getState();
-const recent = vi.fn();
-const close = vi.fn();
 
 beforeEach(() => {
   resetTestStore();
-  vi.clearAllMocks();
   // Node has no DOM. These tests invoke real React handlers and the key dispatcher;
   // focus, pointer hit testing and live announcements remain real-screen checks.
   vi.stubGlobal('Element', class {});
@@ -75,43 +79,68 @@ function openAssembly(count = 2, hidden = false, suppressed = false): void {
     bodies: new Map(), appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
 }
 
-function render(element: React.ReactElement): string {
-  const snapshot = vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
-  try { return renderToStaticMarkup(element); }
-  finally { snapshot.mockRestore(); }
+function render(element: React.JSX.Element, observe?: ObserveHost): string {
+  host.observe = observe;
+  try { return renderCurrentStore(() => element); }
+  finally { host.observe = undefined; }
 }
 
-function buttonHandler(id: string): () => void {
-  rendered.buttons = [];
-  // Both menus in AssemblyGroup are open. Capture actual onClick handlers without
-  // replacing executeCommand, the readiness checks or the store actions.
-  for (let menu = 0; menu < 2; menu++) {
-    vi.mocked(useState).mockReturnValueOnce([true, close]);
-    vi.mocked(useState).mockReturnValueOnce([null, recent]);
-    vi.mocked(useState).mockReturnValueOnce([0, vi.fn()]);
+function click(button: ButtonProps, id: string): void {
+  if (button.onClick === undefined) {
+    throw new Error(`No onClick for ${id}`);
   }
-  render(<AssemblyGroup />);
-  const buttons = rendered.buttons.filter(button => button['data-command-id'] === id);
-  expect(buttons).toHaveLength(1);
-  const handler = buttons[0]?.onClick;
-  if (handler === undefined) throw new Error(`No command button: ${id}`);
-  return handler;
+  button.onClick();
 }
 
-function solidButtonHandler(id: string): () => void {
-  rendered.buttons = [];
-  vi.mocked(useState).mockReturnValueOnce([true, close]);
-  vi.mocked(useState).mockReturnValueOnce([null, recent]);
-  vi.mocked(useState).mockReturnValueOnce([0, vi.fn()]);
-  render(<ToolMenu items={COMBINE_MENU_ITEMS} groupLabelKey="toolbar.combine.groupLabel"
+interface ButtonInteraction {
+  readonly beforeClick?: (button: ButtonProps) => void;
+  readonly recentLabel?: string;
+}
+
+function clickCommandButton(element: React.JSX.Element, id: string, interaction?: ButtonInteraction): void {
+  let initialTrigger: ButtonProps | undefined;
+  let trigger: ButtonProps | undefined;
+  let clicked = false;
+  const observe: ObserveHost = (type, props) => {
+    if (type !== 'button') return;
+    const button = props as ButtonProps;
+    if (button['data-guide-commands']?.split(' ').includes(id)) {
+      trigger = button;
+      if (initialTrigger === undefined) {
+        expect(button['aria-expanded']).toBe(false);
+        initialTrigger = button;
+        click(button, `menu trigger for ${id}`);
+      }
+    }
+    if (button['data-command-id'] !== id) return;
+    expect(clicked).toBe(false);
+    if (trigger !== undefined) expect(trigger['aria-expanded']).toBe(true);
+    clicked = true;
+    interaction?.beforeClick?.(button);
+    click(button, id);
+  };
+  // In the Node renderer, call each host handler while its owner is rendering.
+  // React then applies that owner's state updates before producing the final markup.
+  // The active tool can hide the recent tool in the label, so also observe the real update helper.
+  const remember = vi.spyOn(menuItem, 'rememberRecentTool');
+  try {
+    render(element, observe);
+    if (interaction?.recentLabel === undefined) expect(remember).not.toHaveBeenCalled();
+    else expect(remember).toHaveBeenCalledOnce();
+  } finally { remember.mockRestore(); }
+  expect(clicked, `command button for ${id}`).toBe(true);
+  if (trigger !== undefined) {
+    expect(trigger['aria-expanded']).toBe(false);
+    expect(trigger['aria-label']).toBe(interaction?.recentLabel ?? initialTrigger?.['aria-label']);
+  }
+  if (interaction?.recentLabel !== undefined) expect(trigger).toBeDefined();
+}
+
+function clickSolidButton(id: string): void {
+  clickCommandButton(<ToolMenu items={COMBINE_MENU_ITEMS} groupLabelKey="toolbar.combine.groupLabel"
     groupTooltipKey="toolbar.combine.tooltip" GroupIcon={CombineGroupIcon}
     activeTool={state().activeTool} commandGroup="solidCombine"
-    readinessOf={operation => solidToolReadiness(state().document, state().selection, operation, [])} />);
-  const buttons = rendered.buttons.filter(button => button['data-command-id'] === id);
-  expect(buttons).toHaveLength(1);
-  const handler = buttons[0]?.onClick;
-  if (handler === undefined) throw new Error(`No solid command button: ${id}`);
-  return handler;
+    readinessOf={operation => solidToolReadiness(state().document, state().selection, operation, [])} />, id);
 }
 
 function partWithBoxes(count: number): void {
@@ -123,6 +152,42 @@ function partWithBoxes(count: number): void {
 
 function expectStatusText(text: string): void {
   expect(render(<StatusBar />)).toContain(render(<span className="pcad-statusbar__text" title={text}>{text}</span>));
+}
+
+interface DetailsProps {
+  readonly children?: React.ReactNode;
+  readonly onToggle?: (event: { readonly currentTarget: { readonly open: boolean } }) => void;
+}
+
+function expectSelectedInterferencePanel(reason: string): void {
+  const scope = t('assembly.interference.scopeSelection').replace('{pair}', 'Part:3 × Part:1');
+  const summary = t('assembly.interference.failures').replace('{count}', '1');
+  const target = render(<p title="component-3 × component-1">{scope}</p>);
+  const collapsedDetails = render(<details><summary>{summary}</summary></details>);
+  const panel = <AssemblyInterferencePanel />;
+  const collapsed = render(panel);
+  expect(collapsed).toContain(target);
+  expect(collapsed).toContain(t('assembly.interference.incomplete'));
+  expect(collapsed).toContain(collapsedDetails);
+  expect(collapsed).not.toContain('Part:1 × Part:3');
+  expect(collapsed).not.toContain(reason);
+  expect(collapsed).not.toContain(t('assembly.interference.none'));
+
+  let toggled = false;
+  const expanded = render(panel, (type, props) => {
+    if (type !== 'details' || toggled) return;
+    const { children, onToggle } = props as DetailsProps;
+    const hasFailureSummary = Children.toArray(children).some(child =>
+      isValidElement<{ readonly children?: React.ReactNode }>(child)
+      && child.type === 'summary' && child.props.children === summary);
+    if (!hasFailureSummary) return;
+    if (onToggle === undefined) throw new Error('No toggle handler for interference failures');
+    toggled = true;
+    onToggle({ currentTarget: { open: true } });
+  });
+  expect(toggled).toBe(true);
+  expect(expanded).toContain(target);
+  expect(expanded).toContain(render(<div><dt title="component-1 × component-3">Part:1 × Part:3</dt><dd>{reason}</dd></div>));
 }
 
 function assignKey(id: string): void {
@@ -159,18 +224,20 @@ function keyEvent(): KeyboardEvent {
   return new CommandKeyEvent('keydown', { cancelable: true });
 }
 
-function refuseAcrossEntrances(id: string, reasonKey: MessageKey, handler = buttonHandler(id)): void {
+function refuseAcrossEntrances(id: string, reasonKey: MessageKey, beforeClick?: ButtonInteraction['beforeClick']): void {
   assignKey(id);
-  const before = state();
+  let before = state();
+  clickCommandButton(<AssemblyGroup />, id, { beforeClick: (button) => {
+    beforeClick?.(button);
+    before = state();
+  } });
   const expected = { ...before, fileMessage: { key: reasonKey, failed: true } };
   const result = { status: 'disabled', commandId: id, ready: false, reasonKey };
+  expect(state()).toEqual(expected);
+  state().setFileMessage(null);
   expect(executeCommand(id)).toEqual(result);
   expect(state()).toEqual(expected);
   expect(render(<StatusBar />)).toContain(t(reasonKey));
-  state().setFileMessage(null);
-  handler();
-  expect(state()).toEqual(expected);
-  expect(recent).not.toHaveBeenCalled();
   state().setFileMessage(null);
   const event = keyEvent();
   expect(dispatchCommandKey(event, 'bubble')).toEqual(result);
@@ -189,7 +256,7 @@ describe.each([0, 1])('Solid refusals with %i selected bodies', count => {
     state().setFileMessage({ key: 'command.unavailable.undo', failed: true });
     const before = state();
     const result = { status: 'disabled', commandId: id, ready: false, reasonKey: 'solidError.needTwoBodies' };
-    if (entrance === 'button') solidButtonHandler(id)();
+    if (entrance === 'button') clickSolidButton(id);
     else if (entrance === 'key') {
       const event = keyEvent();
       expect(dispatchCommandKey(event, 'bubble')).toEqual(result);
@@ -197,7 +264,6 @@ describe.each([0, 1])('Solid refusals with %i selected bodies', count => {
     } else expect(executeCommand(id)).toEqual(result);
     expect(state()).toEqual({ ...before, fileMessage: null, solidErrorKey: 'solidError.needTwoBodies' });
     expectStatusText(`${t('statusBar.solidError')} ${t('solidError.needTwoBodies')}`);
-    expect(recent).not.toHaveBeenCalled();
   });
 });
 
@@ -290,7 +356,6 @@ describe('Shared refusal feedback from buttons, menus and assigned keys', () => 
   it('missing fixed targets change neither inputs nor the recent tool', () => {
     openAssembly();
     refuseAcrossEntrances('toolbar.assembly.toggleFixed', 'assembly.tool.selectOneComponentReason');
-    expect(close).toHaveBeenCalledWith(false);
   });
 
   it.each([0, 1])('mating with %d components suggests placement and does not start', count => {
@@ -321,17 +386,19 @@ describe('Shared refusal feedback from buttons, menus and assigned keys', () => 
 
   it('uses current computation state even when the menu was opened earlier', () => {
     openAssembly();
-    const handler = buttonHandler('toolbar.mate.coincident');
-    useAppStore.setState({ isComputing: true });
-    refuseAcrossEntrances('toolbar.mate.coincident', 'command.unavailable.computing', handler);
+    refuseAcrossEntrances('toolbar.mate.coincident', 'command.unavailable.computing', button => {
+      expect(button['aria-disabled']).toBe(false);
+      useAppStore.setState({ isComputing: true });
+    });
   });
 
   it('two components allow the mate selection step and update the recent tool', () => {
     openAssembly();
     const before = state();
-    buttonHandler('toolbar.mate.coincident')();
+    clickCommandButton(<AssemblyGroup />, 'toolbar.mate.coincident', {
+      recentLabel: `${t('assembly.menu.mate')}${LABEL_SEPARATOR}${t('assembly.tool.mateCoincident')}`,
+    });
     expect(state().assemblyMateDraft?.kind).toBe('coincident');
-    expect(recent).toHaveBeenCalledWith('coincident');
     expect(state().assembly).toBe(before.assembly);
     expect(state().assemblyUndoStack).toBe(before.assemblyUndoStack);
   });
@@ -357,7 +424,7 @@ describe('Shared refusal feedback from buttons, menus and assigned keys', () => 
     const id = 'toolbar.assemblyUtility.interference';
     assignKey(id);
     const before = state();
-    if (entrance === 'button') buttonHandler(id)();
+    if (entrance === 'button') clickCommandButton(<AssemblyGroup />, id);
     else if (entrance === 'key') expect(dispatchCommandKey(keyEvent(), 'bubble').status).toBe('executed');
     else expect(executeCommand(id).status).toBe('executed');
     expect(check).toHaveBeenCalledOnce();
@@ -369,13 +436,72 @@ describe('Shared refusal feedback from buttons, menus and assigned keys', () => 
     await Promise.resolve();
   });
 
+  it.each(['command', 'button', 'key'] as const)('passes a snapshot of the selected occurrences via %s', async entrance => {
+    openAssembly(3);
+    const target = ['component-3', 'component-1'];
+    const reason = 'ソリッドが未計算です。';
+    state().setSelection(target);
+    const check = vi.fn<AssemblyInterferenceRunner['check']>(input => Promise.resolve({
+      kind: 'checked', failure: null, requestId: input.requestId, pairs: [], skips: [],
+      failures: [{ pair: ['component-1', 'component-3'], stage: 'input', code: 'missingBody', message: reason }],
+      totalPairCount: 1, checkedPairCount: 0, skippedPairCount: 0, pendingPairCount: 0, cancelled: false,
+    }));
+    const measureGap = vi.fn(() => Promise.resolve(null));
+    state().setAssemblyInterferenceRunner({ check, measureGap });
+    const id = 'toolbar.assemblyUtility.interferenceSelection';
+    assignKey(id);
+    const before = state();
+    if (entrance === 'button') clickCommandButton(<AssemblyGroup />, id);
+    else if (entrance === 'key') expect(dispatchCommandKey(keyEvent(), 'bubble').status).toBe('executed');
+    else expect(executeCommand(id).status).toBe('executed');
+    expect(check).toHaveBeenCalledOnce();
+    expect(check.mock.calls[0]?.[0].components.map(component => component.id)).toEqual(expect.arrayContaining(target));
+    expect(check.mock.calls[0]?.[0].components.map(component => component.source)).toEqual([
+      { kind: 'part', partRef: 'part' }, { kind: 'part', partRef: 'part' },
+    ]);
+    expect(check.mock.calls[0]?.[1]?.pairs).toEqual([target]);
+    expect(measureGap).not.toHaveBeenCalled();
+    state().setSelection(['component-2']);
+    await Promise.resolve();
+    expect(state().assemblyInterferenceTarget?.pair).toEqual(target);
+    expect(state().assemblyInterferenceResult?.failures[0]?.pair).toEqual(['component-1', 'component-3']);
+    expect(state().assemblyUndoStack).toBe(before.assemblyUndoStack);
+    expect(state().assembly).toBe(before.assembly);
+    expectSelectedInterferencePanel(reason);
+    expect(render(<StatusBar />)).not.toContain('干渉している組は 0 件です。');
+  });
+
+  it.each([0, 1, 3])(
+    'selection interference refuses %d selected items', (count) => {
+      openAssembly(3);
+      const check = vi.fn<AssemblyInterferenceRunner['check']>();
+      state().setAssemblyInterferenceRunner({ check, measureGap: () => Promise.resolve(null) });
+      state().setSelection(['component-1', 'component-2', 'component-3'].slice(0, count));
+      refuseAcrossEntrances('toolbar.assemblyUtility.interferenceSelection', 'assembly.interference.selectionCount');
+      expect(check).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['component-1', 'component-1', 'assembly.interference.sameOccurrence'],
+    ['component-1', 'missing', 'assembly.interference.selectionUnavailable'],
+    ['component-1', 'component-2', 'assembly.interference.selectionExcluded'],
+  ] as const)('refuses unusable occurrences %s and %s for the selected-pair check', (a, b, reasonKey) => {
+    openAssembly(2, true);
+    const check = vi.fn<AssemblyInterferenceRunner['check']>();
+    state().setAssemblyInterferenceRunner({ check, measureGap: () => Promise.resolve(null) });
+    useAppStore.setState({ selection: [a, b] });
+    refuseAcrossEntrances('toolbar.assemblyUtility.interferenceSelection', reasonKey);
+    expect(check).not.toHaveBeenCalled();
+  });
+
   it.each(['command', 'button', 'key'] as const)('starts an explode draft for the selected component via %s', entrance => {
     openAssembly();
     state().setSelection(['component-1']);
     const id = 'toolbar.assemblyUtility.explode';
     assignKey(id);
     const before = state();
-    if (entrance === 'button') buttonHandler(id)();
+    if (entrance === 'button') clickCommandButton(<AssemblyGroup />, id);
     else if (entrance === 'key') expect(dispatchCommandKey(keyEvent(), 'bubble').status).toBe('executed');
     else expect(executeCommand(id).status).toBe('executed');
     expect(state().assemblyExplodeDraft).not.toBeNull();

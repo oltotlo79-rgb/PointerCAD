@@ -13,6 +13,8 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { readCaptureEquivalence } from './captureEquivalence.mjs';
 import { sourceFileHash } from '../release/desktopFileInventory.mjs';
 import { captureWebBuildSources } from '../vite/webBuildSources.mjs';
 
@@ -161,7 +163,9 @@ async function projectCaptureApplicationSource(root, inputs) {
  *
  * Reuses `captureWebBuildSources` (scripts/vite/webBuildSources.mjs; the same Web input inventory
  * `scripts/release/build-web-offline.mjs` and `scripts/release/build-release-manifest.mjs` record),
- * minus everything under `packages/help-content/docs/` (the manual's own chapter text and images).
+ * minus the manual's own chapter text/images and the registry's audit test. The test is not
+ * loaded by the app, and its temporary allowances can be retired only after adopting the new captures.
+ * The complete Web build input inventory still includes the test.
  * Excluding the manual's docs is required for the same reason a Git commit id does not work: without
  * it, registering a newly captured image (which edits files under
  * packages/help-content/docs/ja/images/ and capture-manifest.json) would change this digest and mark
@@ -179,7 +183,8 @@ export async function applicationInputDigest(root) {
   const inputs = await captureWebBuildSources(root);
   await projectCaptureApplicationSource(root, inputs);
   const manifest = Object.entries(inputs)
-    .filter(([path]) => !path.startsWith(MANUAL_DOCS_PREFIX))
+    .filter(([path]) => !path.startsWith(MANUAL_DOCS_PREFIX)
+      && path !== 'packages/help-content/src/captureRegistry.test.ts')
     .sort(([left], [right]) => compare(left, right))
     .map(([path, digest]) => `${path} ${digest}`)
     .join('\n');
@@ -277,6 +282,46 @@ const BUILD_ID = /^[0-9a-f]{64}$/u;
 const PROVENANCE_KEYS = ['format', 'releaseCertified', 'applicationBuildId', 'adoptedAt', 'scripts', 'captures'];
 const PROVENANCE_ENTRY_KEYS = ['name', 'selectedImage', 'script', 'capture', 'fixture'];
 const encodeUtf8 = value => new globalThis.TextEncoder().encode(value);
+// Only the repository reader can attach a verified historical capture to this registry instance.
+const verifiedEquivalence = new WeakMap();
+
+function matchesVerifiedEntry(entry, evidence, buildId) {
+  return evidence?.applicationBuildId === buildId
+    && evidence.sha256 === entry.sha256 && evidence.capturedAt === entry.capturedAt
+    && evidence.originBuildId === entry.applicationBuildId && evidence.fixtureSha256 === entry.fixtureSha256
+    && evidence.script === entry.script && evidence.scriptSha256 === entry.scriptSha256
+    && sameSize(evidence.viewport, entry.viewport)
+    && entry.records.some(ref => isDeepStrictEqual(ref, evidence.ref));
+}
+
+function ordinaryCapture(files, row, png) {
+  const { image, part, old } = row;
+  const published = files.find(file => file.name === image);
+  if (published === undefined || !png.equals(published.bytes)) return null;
+  const oldRecords = [];
+  for (const { name, bytes } of files) {
+    if (!DETAILS_FILE.test(name)) continue;
+    const bundle = JSON.parse(utf8.decode(bytes));
+    if (bundle.format !== CAPTURE_PROVENANCE_FORMAT || bundle.applicationBuildId !== old.applicationBuildId) continue;
+    const problems = [];
+    const records = readProvenanceBundle(name, bundle, problems);
+    const record = records.find(record => record.image === image && record.capturedAt === old.capturedAt);
+    if (record === undefined) continue;
+    const preserved = bundle.captures.find(capture => capture.capture[part].filename === image);
+    if (record.sha256 === old.selectedPngSha256 && record.fixtureSha256 === old.fixtureSha256
+      && record.script === row.script && record.scriptSha256 === row.scriptSha256 && sameSize(record.viewport, row.viewport)
+      && preserved?.capture.sourceTest === row.sourceTest && isDeepStrictEqual(preserved.capture.dialogBounds, row.dialogBounds)
+      && preserved.capture.screen.sha256 === old.fullScreenSha256) oldRecords.push(record);
+  }
+  if (oldRecords.length !== 1) return null;
+  return { ...oldRecords[0], originBuildId: old.applicationBuildId };
+}
+
+function loadCaptureEquivalence(root, files) {
+  return readCaptureEquivalence(root, {
+    ordinary: (row, png) => ordinaryCapture(files, row, png),
+  });
+}
 
 /**
  * Problems that keep one `pointercad-manual-detail/1` record (as written by captureManualDetail) from being
@@ -746,7 +791,8 @@ export function auditCaptureRegistry(registry, { files, chapters }) {
 
 /**
  * Release check of "images of the current version": every given image (bare file name → bytes) must be
- * registered with the same SHA-256 and captured from `applicationBuildId`; with `scripts` (path → bytes),
+ * registered with the same SHA-256 and captured from `applicationBuildId`, or independently verified
+ * against a real capture of that build by the repository reader. With `scripts` (path → bytes),
  * the recorded capture script must also be unchanged. A script is compared by sourceFileHash (CRLF read as
  * LF, as e2e/tests/captureManualDetail.ts records it), so a CRLF and an LF checkout of one commit agree.
  */
@@ -766,7 +812,10 @@ export function assessCaptureImages(registry, images, { applicationBuildId, scri
     }
     if (sha256Hex(bytes) !== entry.sha256) report.mismatched.push(name);
     if (entry.applicationBuildId === null) report.buildUnknown.push(name);
-    else if (entry.applicationBuildId !== applicationBuildId) report.buildMismatch.push(name);
+    else if (entry.applicationBuildId !== applicationBuildId
+      && !matchesVerifiedEntry(entry, verifiedEquivalence.get(registry)?.get(name), applicationBuildId)) {
+      report.buildMismatch.push(name);
+    }
     if (scripts !== undefined) {
       if (entry.script === null || entry.scriptSha256 === null) {
         report.scriptMissing.push(name);
@@ -782,27 +831,50 @@ export function assessCaptureImages(registry, images, { applicationBuildId, scri
   return { ...report, current };
 }
 
-/** Every file of the image folder and every chapter, read from the repository. */
-export async function readCaptureFolder(root) {
-  const imageFolder = join(root, CAPTURE_IMAGE_FOLDER), chapterFolder = join(root, CAPTURE_CHAPTER_FOLDER);
-  const files = [], chapters = [];
+async function readCaptureImageFolder(root) {
+  const imageFolder = join(root, CAPTURE_IMAGE_FOLDER), files = [];
   for (const entry of await readdir(imageFolder, { withFileTypes: true })) {
     if (OS_METADATA_FILES.has(entry.name)) continue;
     if (!entry.isFile()) throw new Error(`The capture image folder must contain only plain files: ${entry.name}`);
     files.push({ name: entry.name, bytes: await readFile(join(imageFolder, entry.name)) });
   }
+  files.sort((left, right) => compare(left.name, right.name));
+  return files;
+}
+
+/** Every file of the image folder and every chapter, read from the repository. */
+export async function readCaptureFolder(root) {
+  const chapterFolder = join(root, CAPTURE_CHAPTER_FOLDER), chapters = [];
+  const files = await readCaptureImageFolder(root);
+  await loadCaptureEquivalence(root, files);
   for (const entry of await readdir(chapterFolder, { withFileTypes: true })) {
     if (!entry.name.endsWith('.md')) continue;
     if (!entry.isFile()) throw new Error(`Chapters must be plain files: ${entry.name}`);
     chapters.push({ name: entry.name, text: await readFile(join(chapterFolder, entry.name), 'utf8') });
   }
-  files.sort((left, right) => compare(left.name, right.name));
   chapters.sort((left, right) => compare(left.name, right.name));
   return { files, chapters };
 }
 
+function compareStoredCaptureRegistry(files, stored) {
+  const registry = buildCaptureRegistry(files);
+  const upToDate = stored !== null && JSON.stringify(stored) === JSON.stringify(registry);
+  return { registry, upToDate };
+}
+
+/** Read a current-format registry and verify it against its capture records and PNGs. */
 export async function readCaptureRegistry(root) {
-  return parseCaptureRegistry(await readFile(join(root, CAPTURE_IMAGE_FOLDER, CAPTURE_REGISTRY_FILE), 'utf8'));
+  const files = await readCaptureImageFolder(root);
+  const storedBytes = files.find(file => file.name === CAPTURE_REGISTRY_FILE)?.bytes;
+  if (storedBytes === undefined) throw new CaptureRegistryError([`${CAPTURE_REGISTRY_FILE} is missing`]);
+  const stored = parseCaptureRegistry(utf8.decode(storedBytes));
+  const { upToDate } = compareStoredCaptureRegistry(files, stored);
+  if (!upToDate) {
+    throw new CaptureRegistryError([`${CAPTURE_REGISTRY_FILE} differs from the registry rebuilt from capture records and PNGs`]);
+  }
+  const equivalent = await loadCaptureEquivalence(root, files);
+  if (equivalent.size > 0) verifiedEquivalence.set(stored, equivalent);
+  return stored;
 }
 
 /**
@@ -838,14 +910,13 @@ async function main(args) {
   const storedBytes = folder.files.find(file => file.name === CAPTURE_REGISTRY_FILE)?.bytes ?? null;
   const previousProblems = [];
   const previousFiles = storedBytes === null ? new Set() : new Set(readPreviousRegistry(storedBytes, previousProblems).keys());
-  const registry = buildCaptureRegistry(folder.files);
   let stored;
   try {
     stored = storedBytes === null ? null : parseCaptureRegistry(utf8.decode(storedBytes));
   } catch {
     stored = null; // The former array or a broken file is reported as outdated below.
   }
-  const upToDate = stored !== null && JSON.stringify(stored) === JSON.stringify(registry);
+  const { registry, upToDate } = compareStoredCaptureRegistry(folder.files, stored);
   // `check` audits the stored registry when it is valid; otherwise it shows what `register` would store.
   const audited = command === 'check' && stored !== null ? 'stored' : 'rebuilt';
   const audit = auditCaptureRegistry(audited === 'stored' ? stored : registry, folder);

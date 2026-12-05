@@ -39,25 +39,27 @@ async function verifyOffline(server: OfflineCandidateServer, step: string, actio
  * パラメータタブ→名前を付けた数値を足す→数式で入力)。
  */
 export async function verifyOfflineExactMath(page: Page, server: OfflineCandidateServer): Promise<void> {
-  await verifyOffline(server, '数学の厳密な計算(積分)', async () => {
-    await page.getByRole('tab', { name: 'パラメータ', exact: true }).click();
-    await page.getByRole('button', { name: '名前を付けた数値を足します', exact: true }).click();
-    const row = page.locator('.pcad-parameter').last();
-    const dialog = page.locator('.pcad-math-dialog');
-    // 名前は Enter で確定してから数式の窓を開く(packagedDesktop.spec.ts の (d-2) と同じ理由。確定しないまま
-    // 開くと、窓へ焦点が移った時の名前の確定で文書が変わり、窓は古い文書のものとして閉じる)。
-    const name = row.locator('.pcad-field').first().locator('input');
-    await name.fill('厳密係数'); await name.press('Enter');
-    await expect(page.getByRole('textbox', { name: '名前 厳密係数', exact: true }), '名前の確定が文書へ入ったこと').toHaveValue('厳密係数');
-    await row.getByRole('button', { name: '数式で入力', exact: true }).click();
-    await waitForMathEditorText(dialog);
-    const input = dialog.locator('textarea');
-    const result = dialog.locator('.pcad-math-editor__result[role="status"]');
-    await input.fill('integrate(t^2,t,0,3)');
-    await expect(result).toHaveText('= 9', { timeout: 225_000 });
-    await dialog.getByRole('button', { name: 'この式を使う', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-  });
+  await verifyOffline(server, '数学の厳密な計算(積分)', () => verifyCandidateExactMath(page));
+}
+
+export async function verifyCandidateExactMath(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'パラメータ', exact: true }).click();
+  await page.getByRole('button', { name: '名前を付けた数値を足します', exact: true }).click();
+  const row = page.locator('.pcad-parameter').last();
+  const dialog = page.locator('.pcad-math-dialog');
+  // 名前は Enter で確定してから数式の窓を開く(packagedDesktop.spec.ts の (d-2) と同じ理由。確定しないまま
+  // 開くと、窓へ焦点が移った時の名前の確定で文書が変わり、窓は古い文書のものとして閉じる)。
+  const name = row.locator('.pcad-field').first().locator('input');
+  await name.fill('厳密係数'); await name.press('Enter');
+  await expect(page.getByRole('textbox', { name: '名前 厳密係数', exact: true }), '名前の確定が文書へ入ったこと').toHaveValue('厳密係数');
+  await row.getByRole('button', { name: '数式で入力', exact: true }).click();
+  await waitForMathEditorText(dialog);
+  const input = dialog.locator('textarea');
+  const result = dialog.locator('.pcad-math-editor__result[role="status"]');
+  await input.fill('integrate(t^2,t,0,3)');
+  await expect(result).toHaveText('= 9', { timeout: 225_000 });
+  await dialog.getByRole('button', { name: 'この式を使う', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 }
 
 /**

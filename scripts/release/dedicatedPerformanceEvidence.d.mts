@@ -3,8 +3,17 @@ export interface DedicatedPerformanceEvidence {
   records: Record<string, DedicatedRawReference>;
   manifest: string;
   currentInputs: Record<string, string>;
+  /** Digest of the index bytes checked by the CLI loader. */
+  indexSha256?: string;
   w21?: readonly Record<string, unknown>[];
   w22?: readonly Record<string, unknown>[];
+}
+export const W21_FINAL_VERSION: '1.0.4';
+/** The observed Web distribution identity pinned by the /2 release decision. */
+export interface FinalW21WebIdentity {
+  readonly webBuildSha256: string;
+  readonly offlineAssetsSha256: string;
+  readonly buildId: string;
 }
 /** One W21 host × network: the recorded cold/warm medians and whether the original warm <= cold * 0.8 condition holds. */
 export interface DedicatedW21Ratio {
@@ -23,7 +32,7 @@ export function readDedicatedPlaywrightTests(report: unknown): readonly { projec
  * twenty-percent condition is the sole reason for refusal.
  */
 export function checkDedicatedPerformanceEvidence(kind: string, evidence: unknown,
-  sourceInputs: { web: Record<string, string>; desktop: Record<string, string> } | null | undefined):
+  sourceInputs: { web: Record<string, string>; desktop: Record<string, string> } | null | undefined, finalW21?: { readonly commit: string; readonly measuredWeb?: FinalW21WebIdentity }):
   { status: 'pending' | 'pass' | 'fail'; summary: string; problems?: string[]; w21Ratios?: readonly DedicatedW21Ratio[]; ratioOnly?: boolean };
 /** Check the byte observations recorded under the same exclusive W21 Electron run. */
 export function checkDesktopBuildObservation(value: unknown, binding: {

@@ -30,7 +30,7 @@ export async function dwgFlow(page: Page, info: TestInfo): Promise<void> {
     await expect(help.getByRole('heading', { level: 1 })).toHaveText('DXF を読み書きする');
     const section = help.getByRole('heading', { name: 'DWGのファイルを持っているとき', exact: true });
     await section.scrollIntoViewIfNeeded();
-    const picture = help.getByRole('img', { name: 'DWGを選ぶと、変換手順と変換済みDXFを選ぶ入口が表示される', exact: true });
+    const picture = help.getByRole('img', { name: '形式一覧で「DWG (変換が必要)」を選んだ画面。「DWGをDXFへ変換する手順」と「変換したDXFを選ぶ」が出る', exact: true });
     await picture.scrollIntoViewIfNeeded();
     await expect.poll(() => picture.evaluate((element) => element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0)).toBe(true);
     await expect(help.getByRole('link', { name: /ODA DWG-DXF Converter/u })).toHaveAttribute('href', 'https://www.opendesign.com/guestfiles/oda_file_converter');

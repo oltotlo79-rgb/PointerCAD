@@ -93,7 +93,7 @@ test.describe('P9 幾何公差の実操作', () => {
     await form.getByLabel('公差の値・式', { exact: true }).focus(); await page.keyboard.press('F1');
     const help = page.getByRole('dialog', { name: 'PointerCAD ヘルプ', exact: true });
     await expect(help.getByRole('article').getByRole('heading', { level: 1 })).toHaveText('幾何公差とデータムを記入する');
-    const screenshot = help.getByRole('img', { name: '平面度とデータム参照付き直角度を記入した実画面', exact: true });
+    const screenshot = help.getByRole('img', { name: '平面度0.05と、データムBを参照する直角度0.02を記入した例', exact: true });
     await expect(screenshot).toBeVisible(); await expect.poll(() => screenshot.evaluate((element) => element instanceof HTMLImageElement ? element.naturalWidth : 0)).toBe(1440);
     await page.keyboard.press('Escape'); await expect(form.getByLabel('公差の値・式', { exact: true })).toBeFocused(); expect(errors).toEqual([]);
   });

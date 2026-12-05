@@ -224,12 +224,12 @@ export function MassPropertiesSection({
         <dl className="pcad-properties">
           <dt className="pcad-properties__key">{t('propertyPanel.massVolume')}</dt>
           <dd className="pcad-properties__value"
-            title={`${formatVolume(massProperties.volume, units.lengthUnit)} ${t(VOLUME_UNIT_KEYS[units.lengthUnit])}`}>
+            title={`${formatVolume(massProperties.volume, units.lengthUnit, 'full')} ${t(VOLUME_UNIT_KEYS[units.lengthUnit])}`}>
             {`${formatVolume(massProperties.volume, units.lengthUnit, shortNumber)} ${t(VOLUME_UNIT_KEYS[units.lengthUnit])}`}
           </dd>
           <dt className="pcad-properties__key">{t('propertyPanel.massArea')}</dt>
           <dd className="pcad-properties__value"
-            title={`${formatArea(massProperties.area, units.lengthUnit)} ${t(AREA_UNIT_KEYS[units.lengthUnit])}`}>
+            title={`${formatArea(massProperties.area, units.lengthUnit, 'full')} ${t(AREA_UNIT_KEYS[units.lengthUnit])}`}>
             {`${formatArea(massProperties.area, units.lengthUnit, shortNumber)} ${t(AREA_UNIT_KEYS[units.lengthUnit])}`}
           </dd>
           <dt className="pcad-properties__key">{t('propertyPanel.massMass')}</dt>

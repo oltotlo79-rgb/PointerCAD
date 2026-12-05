@@ -5,7 +5,7 @@
 #
 # 公開前モード(既定)。5つの名前は dist/ 直下のフォルダー名(配布CI release.yml の combine と同じ並び):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 `
-#     -Windows desktop-stage-windows -Linux desktop-stage-linux -Web web-candidate -Release release-output -Sbom sbom-output
+#     -Windows desktop-stage-windows -Linux desktop-stage-linux -Web web-candidate -Release release-output -Sbom sbom-output -ReleaseRun $releaseRun
 # 説明書モード(P12-20)。配布候補を組む前に、scripts/manual/generate.mjs が作った説明書 dist/<名前>/ だけを、
 # 公開前モードと同じ説明書の5項目(①章と題名 ②操作名・ボタン名 ③機能の双方向の対応 ④今の版の画像、出力全体の一致)で判定する。
 # 公開前モード(P13-15)はこの5項目を同じ判定処理で含むので、説明書の検査は二重に実装しない:
@@ -15,7 +15,7 @@
 # 終了コードを止めない。README の Web アプリ版の行は「後日公開」を許し、説明書の導線は GitHub Release の PDF 全巻で満たす。
 # -Scope を付けない(All)ときは今までどおり Web 版を含む全条件を要求する:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Scope Desktop `
-#     -Windows desktop-stage-windows -Linux desktop-stage-linux -Web web-candidate -Release release-output -Sbom sbom-output
+#     -Windows desktop-stage-windows -Linux desktop-stage-linux -Web web-candidate -Release release-output -Sbom sbom-output -ReleaseRun $releaseRun
 # 公開後モードのデスクトップ部分(P13-20 の Desktop 側)。GitHub Release から配布物3種と説明書の PDF 全巻を取得して
 # release-manifest.json と大きさ・hash を照合し、README の Desktop の導線が同じ実物に届くことを確かめる(通信する):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Mode PostRelease -Scope Desktop `
@@ -28,12 +28,9 @@
 # 終了コード: 0 合格(-Scope Desktop では[後回し]を除く全項目) / 1 不合格 / 2 保留(未接続の条件がある) / 3 公開後モードの全体は未実装
 #           / 64 引数の誤り / 70 内部の誤り
 
-# W21/W22 dedicated evidence remains mandatory in All and Desktop pre-release modes.
-# Its acceptance adapter is unconnected: candidate-only, pending/nonzero, never publication-ready.
-# W21 の比の例外(v1.0.3 に限る。利用者の決定 2026-11-13 21:23、CLAUDE.md):
-#   -PerformanceEvidence <索引> -PerformanceEvidenceSha256 <SHA> に加えて -W21RatioException <JSON> -W21RatioExceptionSha256 <SHA>。
-#   W21 の比(warm <= cold × 0.8)だけの未達を[許容（利用者の決定）]として終了コード 0 を止めない(合格とは表示しない)。
-#   測定の欠け・RUN の失敗や重なり・manifest の不一致・W22 は通さない。版が 1.0.3 でなければ例外を断る。
+# v1.0.4 以降は -ReleaseRun <配布CI run ID> を指定。GitHubの配布回の実出力と操作を照合する。
+# -PerformanceEvidence と -PerformanceEvidenceSha256 は専用計測を参考に表示する場合に指定する。
+# -W21RatioException と -W21RatioExceptionSha256 は既存の /1 と /2 を読む入口。
 [CmdletBinding()]
 param(
     [ValidateSet('PreRelease', 'PostRelease', 'Manual')]
@@ -52,7 +49,8 @@ param(
     [string]$PerformanceEvidence = '',
     [string]$PerformanceEvidenceSha256 = '',
     [string]$W21RatioException = '',
-    [string]$W21RatioExceptionSha256 = ''
+    [string]$W21RatioExceptionSha256 = '',
+    [string]$ReleaseRun = ''
 )
 
 Set-StrictMode -Version Latest
@@ -81,6 +79,7 @@ if ($Scope -eq 'Desktop') {
 $pairs = @(
     @('--windows', $Windows), @('--linux', $Linux), @('--web', $Web), @('--release', $Release), @('--sbom', $Sbom),
     @('--web-url', $WebUrl), @('--download-url', $DownloadUrl), @('--manual', $Manual), @('--report', $ReportPath),
+    @('--release-run', $ReleaseRun),
     @('--performance-evidence', $PerformanceEvidence), @('--performance-evidence-sha256', $PerformanceEvidenceSha256),
     @('--w21-ratio-exception', $W21RatioException), @('--w21-ratio-exception-sha256', $W21RatioExceptionSha256)
 )
@@ -110,13 +109,13 @@ try {
         0 {
             if ($Mode -eq 'Manual') { '合格: 説明書の整合4条件と出力全体の一致を満たしています。' }
             elseif ($Scope -eq 'Desktop' -and $Mode -eq 'PostRelease') { '合格: 公開した Release の配布物・説明書の PDF・README の Desktop の導線が公開一覧と一致しました(Web 版は[後回し])。' }
-            elseif ($Scope -eq 'Desktop') { '合格: デスクトップ版の公開前の全項目を満たしています(Web 版の項目は[後回し]。Web 版の公開前は -Scope を付けずに再検査してください)。' }
-            else { '合格: 公開前の全項目を満たしています。' }
+            elseif ($Scope -eq 'Desktop') { '合格: デスクトップ版の公開前の必須条件を満たしています(Web 版の項目は[後回し]。Web 版の公開前は -Scope を付けずに再検査してください)。' }
+            else { '合格: 公開前の必須条件を満たしています。' }
         }
         1 {
             if ($Mode -eq 'Manual') { '不合格: 一覧の[不合格]の項目を直し、説明書を新しい名前で生成し直してから再検査してください。' }
             elseif ($Mode -eq 'PostRelease') { '不合格: 一覧の[不合格]の項目(取得できない・大きさや hash が違う配布物、README の導線)を確かめてください。' }
-            else { '不合格: 一覧の[不合格]の項目を直し、候補を作り直してから再検査してください。' }
+            else { '不合格: 一覧の[不合格]の項目と同じ候補の原票を確かめてください。' }
         }
         2 { '保留: 未接続の条件(一覧の[保留])があるため、公開できるとは判定できません。' }
         3 { '未実装: 公開後モードの全体(Web を含む)は Web 版の公開時に実装します。デスクトップ部分は -Scope Desktop で確かめられます。' }
@@ -124,7 +123,7 @@ try {
         default { '内部の誤り: 上の出力を確認してください。' }
     }
     if ($exitCode -eq 0 -and $W21RatioException -ne '') {
-        $meaning = "$meaning 一覧に[許容（利用者の決定）]があれば、その項目は合格ではなく v1.0.3 に限る例外です(実測の比と 0.8 との差は一覧の(参考))。"
+        $meaning = '公開前の判定が完了しました。[許容（利用者の決定）]がある場合、W21 の実測の比と 0.8 との差は一覧の（参考）に記録されています。'
     }
     Write-Host "check-release-ready: $meaning (終了コード $exitCode)"
     # 説明書の章に画像が要るかの判定(scripts/manual/chapterImagePolicy.mjs)は generate.mjs 自身が

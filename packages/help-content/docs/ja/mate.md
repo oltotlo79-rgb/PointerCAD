@@ -26,10 +26,6 @@
 
 保存した組立を開き直したときや、形や配置が変わったときは、現在の形から値を計算し直します。対象が見つからなくなったり、距離を取った 2 面が平行でなくなったりした場合は、左の一覧に寸法と理由が残り、値と寸法線は表示されません。角度や半径を追加した組立を開くには、この機能に対応した版が必要です。
 
-### 3D dimensions in an assembly
-
-Open **3D dimensions** in the assembly toolbar and choose a dimension type. For distance, select two distinct points or two parallel planar faces, on the same component or on different components. For an angle, select two planar faces or two straight edges. For radius, select one circular edge or arc. Choose **Keep as dimension**. The 3D view and model tree show the result. Angles are given in degrees from 0 to 90, and radii are marked with R. The tree retains the dimension and shows a reason if a reference can no longer be resolved. Assemblies saved with angle or radius dimensions require a version that supports them.
-
 ## 対象の面や辺が見つからない・曖昧になったとき
 
 形を編集した後に、合致で選んでいた面や辺が見つからなくなったり、似た面や辺が複数あって1つに決められなくなったりすることがあります。そのときは近い面や辺へ勝手に付け替えず、その合致を解いた結果には使いません。

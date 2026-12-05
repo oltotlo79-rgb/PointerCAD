@@ -17,6 +17,8 @@ export async function faceAndColorCaptureFlow(page: Page, info: TestInfo): Promi
   await waitForStartupHealth(page, info);
 
   await drawRectangle(page, ['0', '0'], ['40', '30']);
+  // 面を張る前に、いまの文書の再計算が終わるのを待つ(届く前の Enter は製品が「まだ計算が終わっていません」と断る)。
+  await waitForRecompute(page);
   await treeRow(page, '矩形1').click();
   await page.getByRole('group', { name: 'スケッチ', exact: true }).getByRole('button', { name: '面', exact: true }).click();
   await page.locator('canvas.pcad-viewport__canvas').press('Enter');

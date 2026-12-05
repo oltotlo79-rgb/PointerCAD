@@ -1,0 +1,191 @@
+{
+  "format": "pointercad-capture-provenance/1",
+  "releaseCertified": false,
+  "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
+  "adoptedAt": "2026-12-05T19:35:09.838Z",
+  "scripts": {
+    "e2e/tests/dwgFlow.ts": "7fc24ead907416690ad70268bda3ed6bfa6c12832c9772b1427b6c8bc6ed9fcf",
+    "e2e/tests/gdt.spec.ts": "78cfca4b5519cb686b1e4b0bcf5fb721f15beb199baffccbe1bc2cb45a4c5fb8"
+  },
+  "captures": [
+    {
+      "name": "dwg-conversion-guide",
+      "selectedImage": "screen",
+      "script": "e2e/tests/dwgFlow.ts",
+      "capture": {
+        "format": "pointercad-manual-detail/1",
+        "releaseCertified": false,
+        "capturedAt": "2026-12-05T19:34:11.321Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
+        "project": "functional",
+        "sourceTest": "P11b DWGは選択前に変換手順へ案内し文書を変えない",
+        "script": "e2e/tests/dwgFlow.ts",
+        "scriptSha256": "7fc24ead907416690ad70268bda3ed6bfa6c12832c9772b1427b6c8bc6ed9fcf",
+        "fixture": {
+          "filename": "dwg-conversion-guide-fixture.json",
+          "sha256": "b7c124a055c8fb2be01d50a98f89daf58ca383e01b7edd574c677feba2622e27"
+        },
+        "screen": {
+          "filename": "dwg-conversion-guide-screen.png",
+          "sha256": "dbfa7521c908675d54da34639b6b809b04ebbe17c4901b27e6d431a6fb48fbd7"
+        },
+        "detail": {
+          "filename": "dwg-conversion-guide-detail.png",
+          "sha256": "e676d4930a463f97d9b7c58d4f859c9fa1be9ca11b0685a95147d037f190a87d"
+        },
+        "recompute": {
+          "pendingWaiters": 0,
+          "activeDocumentKind": "part",
+          "cacheHits": 0,
+          "isComputing": false,
+          "requestedGeneration": 1,
+          "completedGeneration": 1,
+          "lastOutcome": "success"
+        },
+        "viewportRender": {
+          "completedRenders": 3,
+          "lastCompletedAtMs": 2104.4449999928474
+        },
+        "dialogBounds": {
+          "x": 179,
+          "y": 62.5,
+          "width": 286,
+          "height": 358.59375
+        },
+        "screenState": {
+          "width": 1440,
+          "height": 900,
+          "deviceScaleFactor": 1,
+          "fontStatus": "loaded",
+          "url": "http://127.0.0.1:4173/",
+          "theme": "dark",
+          "uiScale": "100"
+        },
+        "viewportClass": "standard"
+      },
+      "fixture": {
+        "before": {
+          "pendingWaiters": 0,
+          "activeDocumentKind": "part",
+          "cacheHits": 0,
+          "isComputing": false,
+          "requestedGeneration": 1,
+          "completedGeneration": 1,
+          "lastOutcome": "success"
+        }
+      }
+    },
+    {
+      "name": "gdt-flatness-perpendicularity",
+      "selectedImage": "screen",
+      "script": "e2e/tests/gdt.spec.ts",
+      "capture": {
+        "format": "pointercad-manual-detail/1",
+        "releaseCertified": false,
+        "capturedAt": "2026-12-05T19:34:18.056Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
+        "project": "functional",
+        "sourceTest": "平面度とデータム参照付き直角度を作成し、編集・移動・削除Undo・保存・SVGでも意味が残る(P9-8〜18)",
+        "script": "e2e/tests/gdt.spec.ts",
+        "scriptSha256": "78cfca4b5519cb686b1e4b0bcf5fb721f15beb199baffccbe1bc2cb45a4c5fb8",
+        "fixture": {
+          "filename": "gdt-flatness-perpendicularity-fixture.json",
+          "sha256": "825b5b1561e17f40ce4772c299560580081bbb1140b208e6a85de0e719cf8ebf"
+        },
+        "screen": {
+          "filename": "gdt-flatness-perpendicularity-screen.png",
+          "sha256": "570306f08d0857a6f083dea86e322986d52680b24372f93ef6a92d7c9dbf2f23"
+        },
+        "detail": {
+          "filename": "gdt-flatness-perpendicularity-detail.png",
+          "sha256": "74722ace2985ffcf681356f1b3074ded50eb3d2eba8606f84f7ef040015ae05e"
+        },
+        "recompute": {
+          "pendingWaiters": 0,
+          "activeDocumentKind": "drawing",
+          "cacheHits": 0,
+          "isComputing": false,
+          "requestedGeneration": 2,
+          "completedGeneration": 2,
+          "lastOutcome": "success"
+        },
+        "viewportRender": null,
+        "dialogBounds": {
+          "x": 1161,
+          "y": 95,
+          "width": 279,
+          "height": 895.1875
+        },
+        "screenState": {
+          "width": 1440,
+          "height": 900,
+          "deviceScaleFactor": 1,
+          "fontStatus": "loaded",
+          "url": "http://127.0.0.1:4173/",
+          "theme": "dark",
+          "uiScale": "100"
+        },
+        "viewportClass": "standard"
+      },
+      "fixture": {
+        "step": "flatness-perpendicularity"
+      }
+    },
+    {
+      "name": "gdt-restored",
+      "selectedImage": "screen",
+      "script": "e2e/tests/gdt.spec.ts",
+      "capture": {
+        "format": "pointercad-manual-detail/1",
+        "releaseCertified": false,
+        "capturedAt": "2026-12-05T19:34:32.213Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
+        "project": "functional",
+        "sourceTest": "平面度とデータム参照付き直角度を作成し、編集・移動・削除Undo・保存・SVGでも意味が残る(P9-8〜18)",
+        "script": "e2e/tests/gdt.spec.ts",
+        "scriptSha256": "78cfca4b5519cb686b1e4b0bcf5fb721f15beb199baffccbe1bc2cb45a4c5fb8",
+        "fixture": {
+          "filename": "gdt-restored-fixture.json",
+          "sha256": "3aef265c7962098765ff971a823a77c17798bea131e043d30104c68854c0bf6d"
+        },
+        "screen": {
+          "filename": "gdt-restored-screen.png",
+          "sha256": "61780567a749ac7e6cd680bb7b44eff4cd4e709e89be9f2407817f3ed24ab766"
+        },
+        "detail": {
+          "filename": "gdt-restored-detail.png",
+          "sha256": "74722ace2985ffcf681356f1b3074ded50eb3d2eba8606f84f7ef040015ae05e"
+        },
+        "recompute": {
+          "pendingWaiters": 0,
+          "activeDocumentKind": "drawing",
+          "cacheHits": 0,
+          "isComputing": false,
+          "requestedGeneration": 1,
+          "completedGeneration": 1,
+          "lastOutcome": "success"
+        },
+        "viewportRender": null,
+        "dialogBounds": {
+          "x": 1161,
+          "y": 95,
+          "width": 279,
+          "height": 895.1875
+        },
+        "screenState": {
+          "width": 1440,
+          "height": 900,
+          "deviceScaleFactor": 1,
+          "fontStatus": "loaded",
+          "url": "http://127.0.0.1:4173/",
+          "theme": "dark",
+          "uiScale": "100"
+        },
+        "viewportClass": "standard"
+      },
+      "fixture": {
+        "step": "restored"
+      }
+    }
+  ]
+}

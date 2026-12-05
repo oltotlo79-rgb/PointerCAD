@@ -46,6 +46,21 @@ describe('同じ版の本体・説明書・全PDF巻を揃えてから通信な�
     expect(manifest.assets.some(asset => asset.url === 'service-worker.js')).toBe(false);
     expect(result.files.has('service-worker.js')).toBe(true); expect(result.files.has('_headers')).toBe(true);
   });
+  it('ヘルプと説明書が指す同じPNGを1つだけ収録し、内容の差を拒否する', () => {
+    const image = bytes('same image'), path = 'manual/images/example.png';
+    const f = fixture(image);
+    const standalone = f.assemble();
+    f.web.set(path, image);
+    refreshWebBuild(f);
+    const shared = f.assemble();
+    expect(shared.files.size).toBe(standalone.files.size);
+    expect(shared.files.get(path)).toEqual(image);
+    expect(shared.manifest.assets.filter(asset => asset.url === path).map(asset => asset.sha256)).toEqual([hash(image)]);
+
+    f.web.set(path, bytes('other image'));
+    refreshWebBuild(f);
+    expect(f.assemble).toThrow('Web help and manual images differ: ' + path);
+  });
   it.each(['index.html', 'service-worker.js', '_headers', 'web-build.json'])('本体の必要な出力%sの欠落を拒否する', name => {
     const f = fixture(); f.web.delete(name); expect(f.assemble).toThrow();
   });

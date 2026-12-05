@@ -1121,6 +1121,15 @@ describe('synthetic complete dedicated original populations', () => {
     evidence.records.result.sha256 = performanceFixtureHash('sha256').update(evidence.records.result.bytes).digest('hex');
     expect(checkDedicatedPerformanceEvidence('w21-dedicated', evidence, sourceInputs).status).toBe('fail');
   });
+  it('refuses invalid W21 times even when every recorded Playwright result passed', () => {
+    for (const warmMs of [0, -1, Number.POSITIVE_INFINITY]) {
+      const { evidence, sourceInputs } = syntheticDedicatedPopulation({ warmMs });
+      const outcome = checkDedicatedPerformanceEvidence('w21-dedicated', evidence, sourceInputs);
+      expect(outcome.status).toBe('fail');
+      expect(outcome.ratioOnly).toBeUndefined();
+      expect(outcome.w21Ratios).toBeUndefined();
+    }
+  });
   it('leaves a one-pair diagnostic population pending rather than accepting its success', () => {
     const { evidence, sourceInputs } = syntheticDedicatedPopulation(); evidence.w21 = evidence.w21.slice(0, 1);
     expect(checkDedicatedPerformanceEvidence('w21-dedicated', evidence, sourceInputs).status).toBe('pending');
@@ -1292,6 +1301,27 @@ describe('W21 の比の例外（v1.0.3 に限る利用者の決定 2026-11-13 21
     expect(parseReleaseReadinessArguments([...base, ...evidence, ...exception])).toMatchObject({ w21RatioException: 'x.json', w21RatioExceptionSha256: 'b'.repeat(64) });
     expect(() => parseReleaseReadinessArguments([...base, ...exception])).toThrow(ReleaseReadinessUsageError);
     expect(() => parseReleaseReadinessArguments([...base, ...evidence, '--w21-ratio-exception', 'x.json'])).toThrow(ReleaseReadinessUsageError);
+  });
+
+  it('速度資料の有無と同じ候補の実操作の成否を別々に報告する', async () => {
+    const candidate = await buildCandidate();
+    const inputs = { ...candidate, packageFiles: { ...candidate.packageFiles, root: json({ version: '1.0.4' }) } };
+    const unconfirmed = await evaluateReleaseReadiness(inputs);
+    expect(statusOf(unconfirmed, 'functional-release')).toBe('pending');
+    expect(statusOf(unconfirmed, 'w21-dedicated')).toBe('reference');
+    expect(statusOf(unconfirmed, 'w22-dedicated')).toBe('reference');
+    const selfReported = await evaluateReleaseReadiness({ ...inputs, functionalRelease: { runId: '123', attempt: 1, checkedSteps: [] } });
+    expect(statusOf(selfReported, 'functional-release')).toBe('fail');
+    const { evidence, sourceInputs: measured } = syntheticDedicatedPopulation({ warmMs: 90 });
+    const failed = await evaluateReleaseReadiness({ ...inputs,
+      dedicatedPerformanceEvidence: evidence, sourceInputs: { ...sourceInputs, ...measured },
+      readErrors: { functionalRelease: 'Web配布候補の対象ケースが失敗' } });
+    expect(statusOf(failed, 'functional-release')).toBe('fail');
+    expect(statusOf(failed, 'w21-dedicated')).toBe('reference');
+    expect(problemsOf(failed, 'functional-release')).toContain('対象ケースが失敗');
+    const pass = { id: 'other', group: '', title: '', status: 'pass' as const, summary: '', problems: [], notes: [] };
+    const measurements = failed.checks.filter(check => DEDICATED_MEASUREMENT_CHECK_IDS.includes(check.id));
+    expect(summarizeReleaseReadinessChecks([pass, ...measurements]).exitCode).toBe(RELEASE_READINESS_EXIT.ready);
   });
 
   it('例外の読込みの誤りは、W21 を不合格にする（保留のまま見逃さない）', async () => {

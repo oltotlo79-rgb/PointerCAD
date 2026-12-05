@@ -17,7 +17,7 @@ export interface ActiveCancellation {
   readonly finishedAt: number;
   readonly status: string;
 }
-/** Only the W22 measurement passes this: its page observer emits the client evidence the step waits on. */
+/** Enable the active-cancellation step when the passive transport observer is installed. */
 export interface MathInputFlowOptions { readonly activeCancellations: ActiveCancellation[] }
 
 type ConsoleRow = Readonly<Record<string, unknown>>;

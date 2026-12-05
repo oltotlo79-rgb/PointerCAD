@@ -23,7 +23,7 @@ const object = (value: unknown): RecordValue | null =>
   value !== null && typeof value === 'object' ? value as RecordValue : null;
 
 /** Runs in the page, including after reopen/reload. Never changes a message or a deadline. */
-function installTransportObserver(): void {
+export function installTransportObserver(): void {
   const marker = Symbol.for('pcad.w22.transport-observer');
   if (Reflect.get(globalThis, marker) === true) return;
   Reflect.set(globalThis, marker, true);

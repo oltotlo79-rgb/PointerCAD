@@ -28,12 +28,32 @@
 |---|---|---|---|
 | D1 | 版を公開する版(例 `1.0.0`)へそろえ、機能凍結 | ルート・`apps/desktop`・`apps/web`の`package.json`(rules/05 §11.1) | `0.0.0`のままでは公開前検査の「公開用の版」が不合格 |
 | D2 | `README.md`の`pointercad:release-links`区間をデスクトップ先行の形にする | `README.md`(下の「READMEの形」) | 公開前検査の「README」が合格 |
-| D3 | 配布CIで5つの候補を作る(Web候補も作る。公開一覧と説明書のPDFの元になる) | `.github/workflows/release.yml`(対象commitとタグ`v<版>`を入力) | desktop・web・combineの3jobが成功 |
-| D4 | 公開前検査(デスクトップ先行) | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Scope Desktop -Windows <名前> -Linux <名前> -Web <名前> -Release <名前> -Sbom <名前>` | 終了コード0。[後回し]はWebのファイルの大きさ・数(Cloudflareの上限)の2項目だけで、ほかの12項目が[合格] |
-| D4b | (v1.0.3に限る)W21の比の例外 | D4に`-PerformanceEvidence <索引> -PerformanceEvidenceSha256 <SHA> -W21RatioException <JSON> -W21RatioExceptionSha256 <SHA>`を足す(利用者の決定 2026-11-13 21:23「3は今の改良が終わったら届かなくても今回のみ許容する」、`CLAUDE.md`) | W21が[許容（利用者の決定）]で、ほかは合格・後回し、終了コード0。比の条件以外(測定の欠け・RUNの重なり・manifestの不一致・W22)は通らない。次の版では使わない(0.8に戻る)。実測値と未達は公開の解説と次の版の計画に書く |
+| D3 | 配布CIで5つの候補を作る(Web候補も作る。公開一覧と説明書のPDFの元になる) | `.github/workflows/release.yml`(対象commitとタグ`v<版>`を入力) | 対象のdesktop・web・combineの手順が成功 |
+| D4 | 公開前検査(デスクトップ先行) | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Scope Desktop -Windows <名前> -Linux <名前> -Web <名前> -Release <名前> -Sbom <名前> -ReleaseRun <D3のrun ID>` | v1.0.4以降は同じ配布CIの実操作と実出力を照合し、終了コード0で次へ進む。[後回し]はWebのファイルの大きさ・数の2項目。速度計測は[参考] |
+| D4b | (v1.0.3に限る)W21の比の例外 | D4に`-PerformanceEvidence <索引> -PerformanceEvidenceSha256 <SHA> -W21RatioException <JSON> -W21RatioExceptionSha256 <SHA>`を足す(利用者の決定 2026-11-13 21:23「3は今の改良が終わったら届かなくても今回のみ許容する」、`CLAUDE.md`) | W21が[許容（利用者の決定）]で、ほかは合格・後回し、終了コード0。比の条件以外(測定の欠け・RUNの重なり・manifestの不一致・W22)は通らない。この例外の適用は1.0.3に限る。実測値と未達は公開の解説と次の版の計画に書く |
 | D5 | タグとGitHub Release(統括) | `git tag v<版>`、`gh release create v<版>` | 下の「Releaseに添付するもの」を全て添付する。本文は`docs/releases/v<版>.md` |
 | D6 | 公開後の確認(デスクトップ部分。通信する) | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Mode PostRelease -Scope Desktop -Release <名前> -DownloadUrl https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v<版>/` | 終了コード0(配布物3つとPDF全巻を取得して大きさ・SHA-256が`release-manifest.json`と一致し、READMEのDesktopの導線が同じ実物に届く)。結果を`docs/報告記録.md`へ |
 | W | Web版の公開時 | READMEのWeb行を`後日公開`から実際のWebアプリのリンクへ替え、説明書の目次(`https://<公開先>/manual/`)を説明書の行へ足す。`-Scope`なしの公開前検査と、11.のデプロイ確認 | 全体モードの公開前検査で終了コード0(公開後の全体モードはWeb版の公開時に実装する。今は終了コード3) |
+
+### v1.0.4 以降の D4
+
+1. D3 は最終 commit の ref から配布 CI を起動し、入力にも同じフルSHAを指定する。通常 CI は同じ commit の両OSを使う。配布 CI の Web では公開候補の接続・切断後の操作を Chromium/Firefox で、Windowsでは配布本体の外部通信遮断後の操作と単一exeの起動・終了を確認する。
+2. D3 の同じ run から候補を取得する。D4 が公式配布 CI の対象手順の成功と combine の公開一覧・SBOMの実バイトを照合し、その公開一覧をローカルの配布実物から再計算する。実操作が失敗、未実行、または同じ候補に結べない時は D5 を保留する。導入・更新・削除など既存の受入も確認する。
+3. W21/W22 の専用計測は実値・達否・計測条件を記録する。目標未達、速度資料の不足、速度比較の反復数・負荷の認定だけで進行を止めない。確認された停止・誤表示・取消不成立・保存不能は実際の操作の不成立として扱う。独立評価は通常の配点・証拠で行い、撮影中は当該画像に依存しない確認を進める。
+
+デスクトップ先行では、5つの候補を取得した D3 の公式配布 CI（`release.yml`）の run ID を
+`$releaseRun` に設定し、次のいずれかで D4 を実行する。5つの名前は `dist/` 直下のフォルダー名。
+
+```powershell
+# 公開前モード(既定)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Scope Desktop -Windows desktop-stage-windows -Linux desktop-stage-linux -Web web-candidate -Release release-output -Sbom sbom-output -ReleaseRun $releaseRun
+# 同じ判定をnodeで直接(引数はpsと同じ意味)
+node scripts/release/releaseReadiness.mjs --mode pre-release --scope desktop --windows desktop-stage-windows --linux desktop-stage-linux --web web-candidate --release release-output --sbom sbom-output --release-run $releaseRun
+```
+
+[配布手順](../../scripts/release/README.md)の「デスクトップ先行」の公開前の例を
+v1.0.4 以降で使う場合も、PowerShell には `-ReleaseRun $releaseRun`、Node には
+`--release-run $releaseRun` を加え、5つの候補を取得した同じ D3 の run ID を渡す。
 
 ### READMEの形(デスクトップ先行)
 
@@ -52,7 +72,7 @@
 
 ## 配布CI(`release.yml`)を通しで動かす前提
 
-上表3.〜5.・10.・11.をまとめて実行する`.github/workflows/release.yml`は、`workflow_dispatch`(手動起動)だけで動く。起動時に対象commitのフルSHA(40桁16進小文字)を入力する(ブランチ名・タグ名・短縮SHAは拒否される)。任意でタグ(`vX.Y.Z`)も入力でき、指定すると`package.json`の`version`と一致するかを確認する。`resolve`jobが通常CI(`ci.yml`)の集約チェック「`checks (windows-latest)`」「`checks (ubuntu-latest)`」の成功を確認できない限り、以降の`desktop`・`web`・`combine`の各jobは実行されない。生成した各artifactの保持期間は14日、署名は行わない。詳細は`scripts/release/README.md`の「配布CI(P13-16)」節を参照。
+上表3.〜5.・10.・11.をまとめて実行する`.github/workflows/release.yml`は、`workflow_dispatch`(手動起動)だけで動く。起動時に対象commitのフルSHA(40桁16進小文字)を入力する(ブランチ名・タグ名・短縮SHAは拒否される)。任意でタグ(`vX.Y.Z`)も入力でき、指定すると`package.json`の`version`と一致するかを確認する。`combine`jobは通常CI(`ci.yml`)の集約チェック「`checks (windows-latest)`」「`checks (ubuntu-latest)`」の成功を確認してから公開一覧を作る。生成した各artifactの保持期間は14日、署名は行わない。詳細は`scripts/release/README.md`の「配布CI(P13-16)」節を参照。
 
 ## この表の実在確認(2026-09-24 実施)
 

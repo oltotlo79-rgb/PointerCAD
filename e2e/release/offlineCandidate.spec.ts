@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+/// <reference lib="dom" />
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chooseToolMenuItem } from '../tests/assemblyTestSupport.js';
@@ -7,6 +8,7 @@ import { helpReaderFlow } from '../tests/helpReaderFlow.js';
 import {
   verifyOfflineAssemblyPlacement,
   verifyOfflineDrawingSheet,
+  verifyCandidateExactMath,
   verifyOfflineExactMath,
   verifyOfflineScript,
   verifyOfflineSheetMetalBaseFlange,
@@ -15,6 +17,54 @@ import {
 const volume = (page: Page) => page.locator('.pcad-panel--right dt.pcad-properties__key', { hasText: '体積' })
   .locator('xpath=following-sibling::dd[1]');
 const treeBox = (page: Page) => page.locator('.pcad-panel--left').getByRole('button', { name: '箱1', exact: true });
+
+// Exercise the shipped download/input-file fallback supported by both browsers.
+function useDownloadAndFileInput(): void {
+  for (const name of ['showSaveFilePicker', 'showOpenFilePicker']) {
+    Object.defineProperty(window, name, { configurable: true, value: undefined });
+  }
+}
+
+async function verifyBoxSaveReopen(page: Page, info: TestInfo, mode: 'online' | 'offline'): Promise<string> {
+  await chooseToolMenuItem(page, '作る', '箱');
+  const fields = page.locator('.pcad-popover input.pcad-field__input');
+  await expect(fields).toHaveCount(3);
+  for (const [i, size] of ['20mm', '30mm', '40mm'].entries()) await fields.nth(i).fill(size);
+  await fields.first().press('Enter');
+  await expect(treeBox(page)).toBeVisible();
+  if (await page.locator('.pcad-popover').count()) await page.locator('.pcad-popover input').first().press('Escape');
+  await treeBox(page).click();
+  await expect(volume(page)).toHaveText('24000 mm³', { timeout: 90_000 });
+  await page.screenshot({ path: info.outputPath(`${mode}-solid.png`) });
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  const download = await saving, saved = info.outputPath(`${mode}-box.pcad`);
+  await download.saveAs(saved); expect((await readFile(saved)).byteLength).toBeGreaterThan(1_000);
+  await page.getByRole('button', { name: '新規', exact: true }).click();
+  await expect(treeBox(page)).toHaveCount(0);
+  const opening = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '開く', exact: true }).click();
+  await (await opening).setFiles(saved);
+  await treeBox(page).click();
+  await expect(volume(page)).toHaveText('24000 mm³', { timeout: 90_000 });
+  return saved;
+}
+
+test('P12 配布候補で接続時にも作図・数式・保存再開を使う', async ({ page, context }, info) => {
+  test.setTimeout(600_000);
+  const server = await serveOfflineCandidate();
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => { void dialog.accept(); });
+  try {
+    await context.addInitScript(useDownloadAndFileInput);
+    await page.goto(server.url);
+    await expect(page.locator('canvas.pcad-viewport__canvas')).toBeVisible();
+    await verifyBoxSaveReopen(page, info, 'online');
+    await verifyCandidateExactMath(page);
+    expect(errors).toEqual([]);
+  } finally { await server.close(); }
+});
 
 test('P12 配布候補を設定から保存し、切断後に実CADの作図・保存再開・全説明書と全PDFを使う', async ({ page, context }, info) => {
   // 追加計算部・自動作図・組立・図面・板金の5操作(P12-22①)を切断後の後半で足すため、
@@ -26,12 +76,7 @@ test('P12 配布候補を設定から保存し、切断後に実CADの作図・�
   const completedChapters: string[] = [];
   context.on('page', opened => { opened.on('pageerror', error => errors.push(error.message)); });
   page.on('pageerror', error => errors.push(error.message));
-  await context.addInitScript(() => {
-    // Exercise the shipped download/input-file fallback supported by both browsers.
-    for (const name of ['showSaveFilePicker', 'showOpenFilePicker']) {
-      Object.defineProperty(globalThis, name, { configurable: true, value: undefined });
-    }
-  });
+  await context.addInitScript(useDownloadAndFileInput);
   const manual = JSON.parse(await readFile(join(server.folder, 'manual/manifest.json'), 'utf8')) as {
     chapters: { id: string; title: string }[]; volumes: { id: string; topics: string[] }[];
   };
@@ -58,27 +103,7 @@ test('P12 配布候補を設定から保存し、切断後に実CADの作図・�
     const offline = await context.newPage(); offline.on('dialog', dialog => { void dialog.accept(); });
     await offline.goto(server.url);
     await expect(offline.locator('canvas.pcad-viewport__canvas')).toBeVisible();
-    await chooseToolMenuItem(offline, '作る', '箱');
-    const fields = offline.locator('.pcad-popover input.pcad-field__input');
-    await expect(fields).toHaveCount(3);
-    for (const [i, size] of ['20mm', '30mm', '40mm'].entries()) await fields.nth(i).fill(size);
-    await fields.first().press('Enter');
-    await expect(treeBox(offline)).toBeVisible();
-    if (await offline.locator('.pcad-popover').count()) await offline.locator('.pcad-popover input').first().press('Escape');
-    await treeBox(offline).click();
-    await expect(volume(offline)).toHaveText('24000 mm³', { timeout: 90_000 });
-    await offline.screenshot({ path: info.outputPath('offline-solid.png') });
-    const saving = offline.waitForEvent('download');
-    await offline.getByRole('button', { name: '保存', exact: true }).click();
-    const download = await saving, saved = info.outputPath('offline-box.pcad');
-    await download.saveAs(saved); expect((await readFile(saved)).byteLength).toBeGreaterThan(1_000);
-    await offline.getByRole('button', { name: '新規', exact: true }).click();
-    await expect(treeBox(offline)).toHaveCount(0);
-    const opening = offline.waitForEvent('filechooser');
-    await offline.getByRole('button', { name: '開く', exact: true }).click();
-    await (await opening).setFiles(saved);
-    await treeBox(offline).click();
-    await expect(volume(offline)).toHaveText('24000 mm³', { timeout: 90_000 });
+    const saved = await verifyBoxSaveReopen(offline, info, 'offline');
     // Every PDF and the adopted mathematics runtime can be read with the network removed.
     await helpReaderFlow(offline, info);
     // P12-22①: 追加計算部・自動作図・組立・図面・板金も、通信を切ったこの実CADで

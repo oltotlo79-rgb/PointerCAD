@@ -1,4 +1,4 @@
-import { checkDedicatedPerformanceEvidence, loadDedicatedPerformanceEvidence } from './dedicatedPerformanceEvidence.mjs';
+import { checkDedicatedPerformanceEvidence, loadDedicatedPerformanceEvidence, W21_FINAL_VERSION } from './dedicatedPerformanceEvidence.mjs';
 /**
  * Release gate (P12-20, P13-15, rules/05 §11.2): check one assembled release candidate before publication and
  * finish non-zero when any condition is not met. evaluateReleaseReadiness() is the judgement: it receives bytes that
@@ -27,6 +27,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process, { argv } from 'node:process';
 import { log } from 'node:console';
 import { fileURLToPath, URL } from 'node:url';
+import { matchesVerifiedRelease, verifyReleaseWorkflow } from './releaseWorkflowEvidence.mjs';
 import { verifyReleaseManifest } from './releaseManifest.mjs';
 import { DESKTOP_RENDERER_PREFIX, ELECTRON_EXECUTABLE_NOTICES, assertSbomMatchesReleaseManifest, assertSbomPublishable, findSbomGaps,
   matchSbomToDesktopPackage, matchSbomToReleaseManifest, sbomElectronComponent } from './sbom.mjs';
@@ -104,10 +105,13 @@ const CHECKS = Object.freeze([
   { id: 'w22-dedicated', group: 'W22', title: 'Original normal/slow owned-CPU measurements are accepted for these release inputs' },
 ]);
 export const RELEASE_READINESS_CHECK_IDS = Object.freeze(CHECKS.map(check => check.id));
-/** The checks of manual mode (P12-20); pre-release mode runs them too, before the mandatory dedicated measurements. */
+/** The checks of manual mode (P12-20); pre-release mode runs them too. */
 export const MANUAL_CHECK_IDS = Object.freeze(CHECKS.filter(check => check.id.startsWith('manual-')).map(check => check.id));
 
-const STATUS_LABELS = Object.freeze({ pass: '合格', fail: '不合格', pending: '保留', 'not-implemented': '未実装', deferred: '後回し',
+const FUNCTIONAL_CHECK = Object.freeze({ id: 'functional-release', group: '実操作',
+  title: '同じ候補の通常 CI と配布物の機能・表示を照合する' });
+
+const STATUS_LABELS = Object.freeze({ reference: '参考', pass: '合格', fail: '不合格', pending: '保留', 'not-implemented': '未実装', deferred: '後回し',
   tolerated: '許容（利用者の決定）' });
 
 /**
@@ -115,22 +119,27 @@ const STATUS_LABELS = Object.freeze({ pass: '合格', fail: '不合格', pending
  * for this release only, the original W21 condition warm median <= cold median × 0.8 may stay unmet after the current
  * improvement. The 0.8 formula in dedicatedPerformanceEvidence.mjs is not changed: an explicit, hashed exception file can
  * only turn a W21 refusal whose sole reason is that ratio into the separate status `tolerated` (never `pass`). Missing,
- * failed or overlapping runs, a manifest mismatch and W22 are never covered. Any other version refuses the exception.
+ * failed or overlapping runs, a manifest mismatch and W22 are never covered. The /1 record refuses every other version.
  */
 export const W21_RATIO_EXCEPTION_FORMAT = 'pointercad-w21-ratio-exception/1';
 export const W21_RATIO_EXCEPTION_VERSION = '1.0.3';
 export const W21_RATIO_EXCEPTION_DECISION = Object.freeze({ date: '2026-11-13', time: '21:23',
   text: '3は今の改良が終わったら届かなくても今回のみ許容する' });
+const W21_FINAL_RATIO_FORMAT = 'pointercad-w21-ratio-exception/2';
+const W21_FINAL_AUTHORITY = 'docs/requirements.md';
+const W21_FINAL_HEADING = 'v1.0.4 最終公開時の W21 の比の判定（2026-12-04 利用者の指示）';
+const W21_FINAL_DIRECTION = '速度は根拠がなければこだわらなくていい。想定通りに動けばリリースしなさい';
+const W21_FINAL_QUOTE = `利用者の原文「${W21_FINAL_DIRECTION}」`;
 const W21_RATIO_EXCEPTION_CONDITION = 'w21-startup-ratio';
 const W21_RATIO_EXCEPTION_AUTHORITY = 'CLAUDE.md';
 const W21_RATIO_HOSTS = Object.freeze(['functional', 'firefox', 'electron']);
 const W21_RATIO_NETWORKS = Object.freeze(['online', 'offline']);
 /** The recorded ratio may be rounded to three decimals; the medians themselves must equal the index exactly. */
 const W21_RATIO_ROUNDING = 0.0005;
-const EXIT_MEANINGS = Object.freeze({ 0: '公開前の全項目を満たす', 1: '公開できない', 2: '未接続の条件があり判定できない',
+const EXIT_MEANINGS = Object.freeze({ 0: '公開前の必須条件を満たす', 1: '公開できない', 2: '未接続の条件があり判定できない',
   3: '公開後モードは未実装', 64: '引数の誤り', 70: '内部の誤り' });
 const MANUAL_EXIT_MEANINGS = Object.freeze({ ...EXIT_MEANINGS, 0: '説明書の整合4条件と出力全体の一致を満たす', 1: '説明書が今のヘルプ・画面・機能・撮影と合わない' });
-const DESKTOP_EXIT_MEANINGS = Object.freeze({ ...EXIT_MEANINGS, 0: 'デスクトップ版の公開前の全項目を満たす（Web 版の項目は後回し）' });
+const DESKTOP_EXIT_MEANINGS = Object.freeze({ ...EXIT_MEANINGS, 0: 'デスクトップ版の公開前の必須条件を満たす（Web 版の項目は後回し）' });
 const POST_RELEASE_DESKTOP_EXIT_MEANINGS = Object.freeze({ ...EXIT_MEANINGS,
   0: '公開した Release の配布物・説明書の PDF・README の Desktop の導線が公開一覧と一致する（Web 版は後回し）', 1: '公開した Release が公開一覧と合わない' });
 function exitMeanings(report) {
@@ -284,15 +293,15 @@ async function runCheck(definition, body) {
  * nothing and fails, like an empty one.
  */
 /**
- * Counts per status and the exit code. A `tolerated` check (the v1.0.3 W21 ratio exception) does not block exit code 0,
+ * Counts per status and the exit code. A `tolerated` check (an explicit W21 ratio decision) does not block exit code 0,
  * like a deferred one, and is counted only when present so that the summary of a report without it keeps its shape.
  */
 export function summarizeReleaseReadinessChecks(checks) {
   const count = status => checks.filter(check => check.status === status).length;
-  const tolerated = count('tolerated');
+  const tolerated = count('tolerated'), reference = count('reference');
   const summary = Object.freeze({ pass: count('pass'), fail: count('fail'), pending: count('pending'), notImplemented: count('not-implemented'),
-    deferred: count('deferred'), ...(tolerated > 0 ? { tolerated } : {}) });
-  const exitCode = summary.fail > 0 || checks.length === summary.deferred ? RELEASE_READINESS_EXIT.failed
+    deferred: count('deferred'), ...(tolerated > 0 ? { tolerated } : {}), ...(reference > 0 ? { reference } : {}) });
+  const exitCode = summary.fail > 0 || checks.length === summary.deferred + reference ? RELEASE_READINESS_EXIT.failed
     : summary.notImplemented > 0 ? RELEASE_READINESS_EXIT.notImplemented
       : summary.pending > 0 ? RELEASE_READINESS_EXIT.pending : RELEASE_READINESS_EXIT.ready;
   return { summary, exitCode };
@@ -986,13 +995,25 @@ const CHECK_BODIES = Object.freeze({
 });
 
 const W21_RATIO_EXCEPTION_KEYS = Object.freeze(['format', 'version', 'condition', 'requiredRatio', 'decision', 'authority', 'measurements']);
+const W21_FINAL_RATIO_KEYS = Object.freeze([...W21_RATIO_EXCEPTION_KEYS,
+  'commit', 'releaseManifestSha256', 'performanceEvidenceSha256', 'qaManifestSha256', 'measuredWeb', 'userDirection', 'functionalCi']);
+const W21_WEB_IDENTITY_FIELDS = Object.freeze(['webBuildSha256', 'offlineAssetsSha256', 'buildId']);
+
+function validW21RecordReference(value) {
+  return record(value) && typeof value.path === 'string' && value.path.length > 0
+    && typeof value.sha256 === 'string' && SHA256_PATTERN.test(value.sha256)
+    && Object.keys(value).length === 2;
+}
 
 /** The W21 ratio exception file's own shape, read before judging (no `accepted` or other unknown field). */
 export function parseW21RatioException(text) {
   let value;
   try { value = JSON.parse(text); } catch { throw new Error('W21 の比の例外を JSON として読めない'); }
-  if (!record(value) || value.format !== W21_RATIO_EXCEPTION_FORMAT) throw new Error(`W21 の比の例外の形式が ${W21_RATIO_EXCEPTION_FORMAT} でない`);
-  const unknown = Object.keys(value).filter(key => !W21_RATIO_EXCEPTION_KEYS.includes(key));
+  if (!record(value) || ![W21_RATIO_EXCEPTION_FORMAT, W21_FINAL_RATIO_FORMAT].includes(value.format)) {
+    throw new Error('W21 の比の判断記録の形式が違う');
+  }
+  const keys = value.format === W21_FINAL_RATIO_FORMAT ? W21_FINAL_RATIO_KEYS : W21_RATIO_EXCEPTION_KEYS;
+  const unknown = Object.keys(value).filter(key => !keys.includes(key));
   if (unknown.length > 0) throw new Error(`W21 の比の例外に知らない欄がある: ${unknown.join('・')}`);
   if (typeof value.version !== 'string' || typeof value.condition !== 'string' || typeof value.requiredRatio !== 'number'
     || !record(value.decision) || !record(value.authority) || !Array.isArray(value.measurements)) throw new Error('W21 の比の例外の欄が欠けている');
@@ -1002,11 +1023,21 @@ export function parseW21RatioException(text) {
       throw new Error('W21 の比の例外の実測値の行の形が違う（project・network・coldMedianMs・warmMedianMs・ratio）');
     }
   }
+  if (value.format === W21_FINAL_RATIO_FORMAT
+    && (value.version !== W21_FINAL_VERSION || typeof value.commit !== 'string' || !COMMIT_PATTERN.test(value.commit)
+      || ![value.releaseManifestSha256, value.performanceEvidenceSha256, value.qaManifestSha256]
+        .every(hash => typeof hash === 'string' && SHA256_PATTERN.test(hash))
+      || !record(value.measuredWeb) || Object.keys(value.measuredWeb).length !== W21_WEB_IDENTITY_FIELDS.length
+      || !W21_WEB_IDENTITY_FIELDS.every(key => typeof value.measuredWeb[key] === 'string' && SHA256_PATTERN.test(value.measuredWeb[key]))
+      || !validW21RecordReference(value.userDirection) || !validW21RecordReference(value.functionalCi))) {
+    throw new Error('W21 最終版の commit・公開一覧・測定・原票の指紋が欠けているか形が違う');
+  }
   return value;
 }
 
 function w21RatioExceptionProblems(value, { packageVersion, authorityText }) {
   const problems = [], decision = W21_RATIO_EXCEPTION_DECISION;
+  if (value.format !== W21_RATIO_EXCEPTION_FORMAT) problems.push('従来の W21 の例外には /1 の記録が必要');
   if (value.version !== W21_RATIO_EXCEPTION_VERSION) problems.push(`版 ${value.version} の例外は受け付けない（v${W21_RATIO_EXCEPTION_VERSION} に限る利用者の決定）`);
   if (value.version !== packageVersion) problems.push(`例外の版 ${value.version} が package.json の版 ${String(packageVersion)} と違う`);
   if (value.condition !== W21_RATIO_EXCEPTION_CONDITION) problems.push(`対象は W21 の比の条件（${W21_RATIO_EXCEPTION_CONDITION}）だけ: ${value.condition}`);
@@ -1022,7 +1053,7 @@ function w21RatioExceptionProblems(value, { packageVersion, authorityText }) {
   return problems;
 }
 
-function w21RatioMismatches(measurements, ratios) {
+function w21RatioMismatches(measurements, ratios, rounding = W21_RATIO_ROUNDING) {
   const keyOf = row => `${String(row.project)} ${String(row.network)}`;
   const expected = W21_RATIO_HOSTS.flatMap(project => W21_RATIO_NETWORKS.map(network => `${project} ${network}`));
   const given = measurements.map(keyOf), problems = [];
@@ -1032,7 +1063,7 @@ function w21RatioMismatches(measurements, ratios) {
   for (const row of ratios) {
     const recorded = measurements.find(item => keyOf(item) === keyOf(row));
     if (recorded === undefined) continue;
-    if (recorded.coldMedianMs !== row.coldMedianMs || recorded.warmMedianMs !== row.warmMedianMs || Math.abs(recorded.ratio - row.ratio) > W21_RATIO_ROUNDING) {
+    if (recorded.coldMedianMs !== row.coldMedianMs || recorded.warmMedianMs !== row.warmMedianMs || Math.abs(recorded.ratio - row.ratio) > rounding) {
       problems.push(`例外の実測値が索引と違う: ${keyOf(row)}（索引 cold ${row.coldMedianMs}・warm ${row.warmMedianMs}・比 ${row.ratio}、`
         + `例外 cold ${recorded.coldMedianMs}・warm ${recorded.warmMedianMs}・比 ${recorded.ratio}）`);
     }
@@ -1067,16 +1098,119 @@ export function applyW21RatioException(outcome, exception, { packageVersion, aut
     problems: [], notes: [...outcome.w21Ratios.map(w21RatioLine), `根拠: ${exception.value.authority.document} の「${exception.value.authority.heading}」`, fullText] };
 }
 
+function finalW21AuthorityMatches(exception) {
+  const { value, authorityText, userDirection } = exception;
+  const { decision, authority } = value;
+  return authority.document === W21_FINAL_AUTHORITY && authority.heading === W21_FINAL_HEADING
+    && typeof authorityText === 'string'
+    && sourceText(authorityText).includes(`\n#### ${W21_FINAL_HEADING}\n\n${W21_FINAL_QUOTE}\n`)
+    && decision.date === '2026-12-04' && decision.text === W21_FINAL_DIRECTION
+    && userDirection?.version === W21_FINAL_VERSION && userDirection?.sourceKind === '利用者のこの会話での直接の追加指示'
+    && typeof userDirection.at === 'string' && Number.isFinite(Date.parse(userDirection.at))
+    && userDirection.at.slice(0, 16) === `${decision.date}T${decision.time}`
+    && Array.isArray(userDirection.verbatim) && userDirection.verbatim.includes(W21_FINAL_DIRECTION);
+}
+
+function finalW21CiSucceeded(ci, commit) {
+  if (ci?.headSha !== commit || ci.workflowName !== 'CI' || ci.status !== 'completed'
+    || ci.conclusion !== 'success' || !Number.isSafeInteger(ci.databaseId) || ci.databaseId <= 0
+    || !Number.isSafeInteger(ci.attempt) || ci.attempt <= 0 || !Array.isArray(ci.jobs)) return false;
+  const names = ci.jobs.map(job => job.name);
+  return names.length === new Set(names).size && ci.jobs.every(job => job.status === 'completed' && job.conclusion === 'success')
+    && ['windows-latest', 'ubuntu-latest'].every(os => names.includes(`checks (${os})`));
+}
+
+function finalW21Bindings(input, value, packageVersionText) {
+  if (value.version !== W21_FINAL_VERSION || packageVersionText !== W21_FINAL_VERSION
+    || value.condition !== W21_RATIO_EXCEPTION_CONDITION || value.requiredRatio !== 0.8
+    || input.sourceCommit !== value.commit || input.releaseManifest === null
+    || sha256(input.releaseManifest) !== value.releaseManifestSha256) return null;
+  const manifest = parseJson(input.releaseManifest, 'release-manifest.json');
+  const evidence = input.dedicatedPerformanceEvidence;
+  if (manifest?.format !== 'pointercad-release/1' || manifest.version !== value.version || manifest.sourceCommit !== value.commit
+    || evidence?.indexSha256 !== value.performanceEvidenceSha256
+    || evidence.records[evidence.manifest]?.sha256 !== value.qaManifestSha256) return null;
+  // W21 observes a build with its measurement hooks enabled. The production manifest is verified separately by checkReleaseManifest.
+  return { commit: value.commit, measuredWeb: value.measuredWeb };
+}
+
+function judgeFinalW21(input, exception, packageVersionText) {
+  const { value, path, sha256: fileSha256, text, functionalCi } = exception;
+  const notes = [`最終版の W21 判断記録（${path}、SHA-256 ${fileSha256}）: ${text}`];
+  const refuse = summary => ({ status: 'fail', summary, notes });
+  if (!finalW21AuthorityMatches(exception)) return refuse('最終版の W21 判断記録が利用者の原文・正本と一致しない');
+  const bindings = finalW21Bindings(input, value, packageVersionText);
+  if (!bindings) return refuse('最終版の W21 判断記録が版・commit・公開一覧または専用測定と一致しない');
+  if (!finalW21CiSucceeded(functionalCi, bindings.commit)) return refuse('最終版の commit に対する両 OS の通常 CI 成功を確認できない');
+  const outcome = checkDedicatedPerformanceEvidence('w21-dedicated', input.dedicatedPerformanceEvidence, input.sourceInputs, bindings);
+  if (!Array.isArray(outcome.w21Ratios)) return { ...outcome, notes };
+  const mismatches = w21RatioMismatches(value.measurements, outcome.w21Ratios, 0);
+  if (mismatches.length > 0) return { ...refuse('最終版の W21 判断記録の実測値が索引と違う'), problems: mismatches };
+  notes.unshift(...outcome.w21Ratios.map(w21RatioLine));
+  if (outcome.status !== 'fail' || outcome.ratioOnly !== true) return { ...outcome, notes };
+  const unmet = outcome.w21Ratios.filter(row => !row.meetsOriginalCondition);
+  return { status: 'tolerated', summary: `v1.0.4 の利用者の決定により、0.8 未達の ${unmet.length} 群の比を参考値として記録。W21 の機能と測定の条件は成立`,
+    problems: outcome.problems, notes };
+}
+
 /** W21 with the optional exception; a read error of the exception file fails W21 instead of leaving it pending. */
 function judgeW21(input) {
   if (input.readErrors?.w21RatioException) return { status: 'fail', summary: 'W21 の比の例外を読めない', problems: [input.readErrors.w21RatioException] };
-  const outcome = checkDedicatedPerformanceEvidence('w21-dedicated', input.dedicatedPerformanceEvidence, input.sourceInputs);
   const exception = input.w21RatioException ?? null;
-  if (exception === null) return outcome;
-  const packageVersionText = (() => {
+  const rootVersion = () => {
     try { return packageVersion(input.packageFiles?.root, 'package.json'); } catch { return null; }
-  })();
-  return applyW21RatioException(outcome, exception, { packageVersion: packageVersionText, authorityText: exception.authorityText });
+  };
+  const version = rootVersion();
+  if (exception?.value.format === W21_FINAL_RATIO_FORMAT) return judgeFinalW21(input, exception, version);
+  const outcome = checkDedicatedPerformanceEvidence('w21-dedicated', input.dedicatedPerformanceEvidence, input.sourceInputs);
+  if (exception === null) return outcome;
+  return applyW21RatioException(outcome, exception, { packageVersion: version, authorityText: exception.authorityText });
+}
+
+function usesStandingPolicy(input) {
+  if (input.mode !== 'pre-release') return false;
+  try {
+    const [major, minor, patch] = packageVersion(input.packageFiles?.root, 'package.json').split(/[+-]/u)[0].split('.').map(Number);
+    return major > 1 || (major === 1 && (minor > 0 || patch >= 4));
+  } catch { return false; }
+}
+
+function measurementOutcome(check, input) {
+  if (input.readErrors?.dedicatedPerformanceEvidence) {
+    return { status: 'fail', summary: input.readErrors.dedicatedPerformanceEvidence };
+  }
+  return check.id === 'w21-dedicated' ? judgeW21(input)
+    : checkDedicatedPerformanceEvidence(check.id, input.dedicatedPerformanceEvidence, input.sourceInputs);
+}
+
+function measurementReference(check, input) {
+  if (!input.dedicatedPerformanceEvidence && !input.readErrors?.dedicatedPerformanceEvidence
+    && (check.id !== 'w21-dedicated' || !input.readErrors?.w21RatioException)) {
+    return { status: 'reference', summary: '最終候補の専用計測原票なし（未測定・未提出）' };
+  }
+  const outcome = measurementOutcome(check, input);
+  const notes = [...(outcome.notes ?? outcome.w21Ratios?.map(w21RatioLine) ?? [])];
+  if (input.dedicatedPerformanceEvidence?.indexSha256) {
+    notes.push(`計測索引 SHA-256: ${input.dedicatedPerformanceEvidence.indexSha256}`);
+  }
+  const result = outcome.ratioOnly === true || outcome.status === 'tolerated' ? '速度目標の未達あり'
+    : outcome.status === 'pass' ? '元の測定条件に到達'
+      : '専用計測の成立を確認できない';
+  return { ...outcome, status: 'reference', summary: `${result}。原判定: ${outcome.summary}`, notes };
+}
+
+function judgeReleaseFunction(input) {
+  if (input.readErrors?.functionalRelease) {
+    return { status: 'fail', summary: '同じ候補の実操作または配布 CI の照合が不成立',
+      problems: [input.readErrors.functionalRelease] };
+  }
+  if (!input.functionalRelease) return { status: 'pending', summary: '同じ候補の配布 CI run が未指定' };
+  if (!matchesVerifiedRelease(input.functionalRelease, input.sourceCommit, input.releaseManifest, input.sbom)) {
+    return { status: 'fail', summary: '同じ候補の公式配布 CI を照合できない' };
+  }
+  return { status: 'pass', summary: '配布 CI の同じ実出力と操作を確認',
+    notes: [`配布 CI run ${input.functionalRelease.runId} / attempt ${input.functionalRelease.attempt}`,
+      ...input.functionalRelease.checkedSteps] };
 }
 
 /**
@@ -1090,17 +1224,15 @@ export async function evaluateReleaseReadiness(input) {
   if (input.mode !== 'pre-release' && input.mode !== 'manual') throw new TypeError(`Unknown release readiness mode: ${String(input.mode)}`);
   if (input.mode === 'manual' && scope !== 'all') throw new TypeError('Manual mode has no desktop scope');
   const context = createContext(input), checks = [];
+  const standing = usesStandingPolicy(input);
   for (const check of CHECKS) {
     if (input.mode === 'manual' && !MANUAL_CHECK_IDS.includes(check.id)) continue;
-    // Dedicated raw evidence remains mandatory independently of ordinary CI.
     const body = DEDICATED_MEASUREMENT_CHECK_IDS.includes(check.id)
-      ? () => input.readErrors?.dedicatedPerformanceEvidence
-        ? ({ status: 'fail', summary: input.readErrors.dedicatedPerformanceEvidence })
-        : check.id === 'w21-dedicated' ? judgeW21(input)
-          : checkDedicatedPerformanceEvidence(check.id, input.dedicatedPerformanceEvidence, input.sourceInputs)
+      ? () => standing ? measurementReference(check, input) : measurementOutcome(check, input)
       : () => CHECK_BODIES[check.id](context);
     checks.push(scope === 'desktop' && DESKTOP_DEFERRED_CHECK_IDS.includes(check.id) ? await deferredCheck(check, body) : await runCheck(check, body));
   }
+  if (standing) checks.push(await runCheck(FUNCTIONAL_CHECK, () => judgeReleaseFunction(input)));
   return finish(input.mode, checks, scope);
 }
 
@@ -1118,8 +1250,9 @@ export function formatReleaseReadinessReport(report, { targets = [] } = {}) {
   const { summary } = report;
   lines.push(`合計: 合格 ${summary.pass}・不合格 ${summary.fail}・保留 ${summary.pending}・未実装 ${summary.notImplemented}`
     + (summary.deferred > 0 ? `・後回し ${summary.deferred}` : '')
+    + ((summary.reference ?? 0) > 0 ? `・参考 ${summary.reference}` : '')
     + ((summary.tolerated ?? 0) > 0 ? `・${STATUS_LABELS.tolerated} ${summary.tolerated}` : '')
-    + ` → 終了コード ${report.exitCode}（${exitMeanings(report)[report.exitCode] ?? '不明'}）`);
+    + ` → 終了コード ${report.exitCode}（${report.exitCode === 0 && summary.tolerated ? '利用者の決定による W21 の扱いあり' : exitMeanings(report)[report.exitCode] ?? '不明'}）`);
   return lines.join('\n');
 }
 
@@ -1132,12 +1265,13 @@ const USAGE = [
   '  公開後（デスクトップ先行）: node scripts/release/releaseReadiness.mjs --mode post-release --scope desktop --release <名前> --download-url https://github.com/<所有者>/<リポジトリ>/releases/download/v<版>/ [--report <JSON の保存先>]',
   '  --scope: all（既定。Web 版を含む全条件）・desktop（デスクトップ先行。Web 版だけの条件は後回し）',
   '  説明書: node scripts/release/releaseReadiness.mjs --mode manual --manual <名前（scripts/manual/generate.mjs の出力名）> [--report <JSON の保存先>]',
+  '  実操作・配布 CI: --release-run <GitHub Actions run ID>（pre-release、v1.0.4 以降）',
   '  専用の測定: --performance-evidence <索引> --performance-evidence-sha256 <SHA-256>（pre-release。W21・W22）',
-  '  W21 の比の例外（v1.0.3 に限る。利用者の決定 2026-11-13 21:23）: --w21-ratio-exception <JSON> --w21-ratio-exception-sha256 <SHA-256>（専用の測定と一緒に）',
+  '  W21 の比の判断記録（v1.0.3 の例外、または 保存済みの v1.0.4 /2 の読取り）: --w21-ratio-exception <JSON> --w21-ratio-exception-sha256 <SHA-256>（専用の測定と一緒に）',
 ].join('\n');
 const FLAGS = Object.freeze({ '--mode': 'mode', '--windows': 'windows', '--linux': 'linux', '--web': 'web', '--release': 'release', '--sbom': 'sbom',
   '--web-url': 'webUrl', '--download-url': 'downloadUrl', '--manual': 'manual', '--report': 'report', '--scope': 'scope', '--performance-evidence': 'performanceEvidence', '--performance-evidence-sha256': 'performanceEvidenceSha256',
-  '--w21-ratio-exception': 'w21RatioException', '--w21-ratio-exception-sha256': 'w21RatioExceptionSha256' });
+  '--release-run': 'releaseRun', '--w21-ratio-exception': 'w21RatioException', '--w21-ratio-exception-sha256': 'w21RatioExceptionSha256' });
 const MODE_KEYS = Object.freeze({ 'pre-release': ['windows', 'linux', 'web', 'release', 'sbom'], 'post-release': ['release', 'webUrl', 'downloadUrl'],
   manual: ['manual'] });
 /** The desktop-first post-release check has no Web site to visit, so it takes no --web-url. */
@@ -1159,6 +1293,9 @@ export function parseReleaseReadinessArguments(args) {
   }
   if (options.mode === 'manual' && options.scope !== undefined) throw new ReleaseReadinessUsageError('manual では使わない引数: --scope');
   options.scope ??= 'all';
+  if (options.releaseRun !== undefined && (options.mode !== 'pre-release' || !/^[1-9][0-9]*$/u.test(options.releaseRun))) {
+    throw new ReleaseReadinessUsageError('--release-run は pre-release の正の GitHub Actions run ID');
+  }
   const performanceKeys = ['performanceEvidence', 'performanceEvidenceSha256'];
   if (performanceKeys.some(key => options[key] !== undefined) && (options.mode !== 'pre-release' || performanceKeys.some(key => options[key] === undefined))) throw new ReleaseReadinessUsageError('Performance evidence path and digest require pre-release and must be supplied together');
   const exceptionKeys = ['w21RatioException', 'w21RatioExceptionSha256'];
@@ -1167,7 +1304,7 @@ export function parseReleaseReadinessArguments(args) {
   }
   const keys = modeKeys(options);
   for (const key of Object.values(FLAGS)) {
-    if (key !== 'mode' && key !== 'report' && key !== 'scope' && !performanceKeys.includes(key) && !exceptionKeys.includes(key) && options[key] !== undefined && !keys.includes(key)) {
+    if (key !== 'mode' && key !== 'report' && key !== 'scope' && key !== 'releaseRun' && !performanceKeys.includes(key) && !exceptionKeys.includes(key) && options[key] !== undefined && !keys.includes(key)) {
       const where = options.mode === 'post-release' && options.scope === 'desktop' ? 'post-release --scope desktop' : options.mode;
       throw new ReleaseReadinessUsageError(`${where} では使わない引数: --${key.replace(/[A-Z]/gu, letter => `-${letter.toLowerCase()}`)}`);
     }
@@ -1340,20 +1477,30 @@ export function loadCaptureFreshness() {
   };
 }
 
-/**
- * Reads the W21 ratio exception file (inside the project, not redirected) with its SHA-256, and the authority document
- * (CLAUDE.md) whose heading and original words the exception must quote.
- */
-async function loadW21RatioException(root, path, expectedSha256) {
+async function readW21Record(root, path, expectedSha256) {
   const target = resolve(root, path), actual = realpathSync(target), local = relative(root, actual);
   if (actual !== target || local === '' || local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local)) {
     throw new Error(`W21 の比の例外はプロジェクトの中の実ファイルを指す: ${path}`);
   }
   const bytes = await readFile(target);
-  if (!/^[a-f0-9]{64}$/u.test(expectedSha256) || sha256(bytes) !== expectedSha256) throw new Error('W21 の比の例外の SHA-256 が違う');
+  if (!SHA256_PATTERN.test(expectedSha256) || sha256(bytes) !== expectedSha256) throw new Error(`W21 判断の SHA-256 が違う: ${path}`);
   const text = new globalThis.TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  const authorityText = await readFile(join(root, W21_RATIO_EXCEPTION_AUTHORITY), 'utf8');
-  return { path: local.split(sep).join('/'), sha256: expectedSha256, text, value: parseW21RatioException(text), authorityText };
+  return { path: local.split(sep).join('/'), sha256: expectedSha256, text };
+}
+
+/** Load the pinned decision and original records from real files inside the same checkout. */
+async function loadW21RatioException(root, path, expectedSha256) {
+  const file = await readW21Record(root, path, expectedSha256);
+  const value = parseW21RatioException(file.text);
+  if (value.format === W21_RATIO_EXCEPTION_FORMAT) {
+    const authorityText = await readFile(join(root, W21_RATIO_EXCEPTION_AUTHORITY), 'utf8');
+    return { ...file, value, authorityText };
+  }
+  const readOriginal = async ref => JSON.parse((await readW21Record(root, ref.path, ref.sha256)).text);
+  const [authorityText, userDirection, functionalCi] = await Promise.all([
+    readFile(join(root, W21_FINAL_AUTHORITY), 'utf8'), readOriginal(value.userDirection), readOriginal(value.functionalCi),
+  ]);
+  return { ...file, value, authorityText, userDirection, functionalCi };
 }
 
 export async function readPreReleaseInput(root, options) {
@@ -1389,7 +1536,9 @@ export async function readPreReleaseInput(root, options) {
   const dedicatedPerformanceEvidence = options.performanceEvidence === undefined ? null : await attempt('dedicatedPerformanceEvidence', () => loadDedicatedPerformanceEvidence(root, options.performanceEvidence, options.performanceEvidenceSha256, sourceInputs));
   const w21RatioException = options.w21RatioException === undefined ? null
     : await attempt('w21RatioException', () => loadW21RatioException(root, options.w21RatioException, options.w21RatioExceptionSha256));
-  return { dedicatedPerformanceEvidence, mode: 'pre-release', scope: scopeOf(options.scope), packageFiles, builderConfig, readme, releaseManifest, sbom, webFiles, candidates,
+  const functionalRelease = options.releaseRun === undefined ? null
+    : await attempt('functionalRelease', () => verifyReleaseWorkflow(root, options.releaseRun, sourceCommit, releaseManifest, sbom));
+  return { functionalRelease, dedicatedPerformanceEvidence, mode: 'pre-release', scope: scopeOf(options.scope), packageFiles, builderConfig, readme, releaseManifest, sbom, webFiles, candidates,
     sourceCommit, sourceInputs, currentHelp, captureFreshness: loadCaptureFreshness(), w21RatioException, readErrors: Object.freeze(readErrors) };
 }
 /** Manual mode: one generated manual, dist/<name>/, read like scripts/manual/verify.mjs, against the current help. */

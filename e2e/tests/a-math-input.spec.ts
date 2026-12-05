@@ -6,6 +6,7 @@ import { mathUnresolvedProblemFlow } from './mathUnresolvedProblemFlow.js';
 import { mathComplexErrorFunctionsFlow } from './mathComplexErrorFunctionsFlow.js';
 import { mathAiryFlow } from './mathAiryFlow.js';
 import { mathInputFlow } from './mathInputFlow.js';
+import { installTransportObserver } from './mathPaceSlowFlow.js';
 import { mathTensorFlow } from './mathTensorFlow.js';
 import { EXACT_COORDINATE_SCENARIO_TIMEOUT_MS } from './mathEditorReady.js';
 import { mathLimitsFlow } from './mathLimitsFlow.js';
@@ -114,8 +115,9 @@ test('ADD-17 数学入力の実画面・係数追従・改名・Undo・保存再
   await page.addInitScript(() => {
     for (const name of ['showOpenFilePicker', 'showSaveFilePicker']) Object.defineProperty(globalThis, name, { configurable: true, value: undefined });
   });
+  await page.addInitScript(installTransportObserver);
   await page.goto('/');
-  await mathInputFlow(page, info);
+  await mathInputFlow(page, info, undefined, { activeCancellations: [] });
   expect(errors).toEqual([]);
 });
 

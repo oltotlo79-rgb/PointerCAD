@@ -28,7 +28,9 @@
 
 ### 3D dimensions in an assembly
 
-Open **3D dimensions** in the assembly toolbar and choose a dimension type. For distance, select two distinct points or two parallel planar faces, on the same component or on different components. For an angle, select two planar faces or two straight edges. For radius, select one circular edge or arc. Choose **Keep as dimension**. The 3D view and model tree show the result. Angles are given in degrees from 0 to 90, and radii are marked with R. The tree retains the dimension and shows a reason if a reference can no longer be resolved. Assemblies saved with angle or radius dimensions require a version that supports them.
+Open **3D dimensions** (3D の寸法) in the assembly toolbar and choose a dimension type. For distance, select two distinct vertices or two parallel planar faces, on the same component or on different components. If you want to use a component origin or reference plane, select the component in the tree and choose that reference in the panel. For an angle, select two planar faces or two straight edges. For radius, select one circular edge or arc. Choose **Keep as dimension** (寸法として残す). The 3D view and model tree show the result. Angles are shown in degrees from 0 to 90, and radii are marked with R.
+
+Select the dimension in the tree to change its name or move its label. The value updates when you reopen the assembly or change its geometry or placement. If a reference can no longer be found or the two faces of a distance dimension are no longer parallel, the tree keeps the dimension and shows the reason. Assemblies saved with angle or radius dimensions require a version that supports them.
 
 ## 対象の面や辺が見つからない・曖昧になったとき
 

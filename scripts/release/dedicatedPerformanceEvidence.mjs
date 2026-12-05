@@ -19,6 +19,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Faithful run-local port of owned_job_cpu.py r3 (c627c799...). No cross-run population predicate.
 const finite = value => typeof value === 'number' && Number.isFinite(value);
+const positive = value => finite(value) && value > 0;
 const integer = value => Number.isInteger(value);
 const unicodeOrder = (a, b) => {
   const left = Array.from(a, character => character.codePointAt(0)), right = Array.from(b, character => character.codePointAt(0));
@@ -296,6 +297,8 @@ export function checkDesktopBuildObservation(value, binding, rows) {
   'W21 actual main, preload, renderer or Electron executable fingerprint missing');
 }
 
+export const W21_FINAL_VERSION = '1.0.4';
+
 const measuredPath = checkout => win32.isAbsolute(checkout) && !posix.isAbsolute(checkout) ? win32 : posix;
 const measuredRecordPath = (checkout, record) => record.checkoutRelativePath === undefined
   ? record.path : measuredPath(checkout).resolve(checkout, record.checkoutRelativePath);
@@ -353,10 +356,115 @@ export async function loadDedicatedPerformanceEvidence(root, path, expectedSha25
     // The unchanged checkout can supply bytes only through the same signed manifest.
     currentBuildSources[source] = { snap, local, sha256: digest(local) };
   }
-  return { ...index, records, currentInputs, currentBuildSources };
+  return { ...index, records, currentInputs, currentBuildSources, indexSha256: expectedSha256 };
 }
 
-export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) {
+const W21_RUN_FILES = Object.freeze({ command: 'bound-command.json', result: 'result.json',
+  report: 'playwright.json', inputsAfter: 'inputs-after.json' });
+
+function checkW21RunFiles({ cell, records, receipt, checkout }) {
+  const path = measuredPath(checkout);
+  const local = ref => path.resolve(checkout, ref.checkoutRelativePath ?? ref.path);
+  const bindingPath = local(records[cell.runBinding]);
+  const directory = path.dirname(bindingPath);
+  requireValue(bindingPath === path.join(directory, 'plan-cell.json')
+    && receipt.kind === 'w21' && receipt.project === cell.project, 'W21 runner plan cell identifies a different project');
+  for (const [role, name] of Object.entries(W21_RUN_FILES)) {
+    const ref = records[cell[role]];
+    requireValue(ref && typeof receipt[role] === 'string' && path.resolve(checkout, receipt[role]) === local(ref)
+      && local(ref) === path.join(directory, name) && receipt.sha256?.[role] === ref.sha256,
+    'W21 runner plan cell path or raw digest differs: ' + role);
+  }
+  return { directory, reportPath: path.join(directory, W21_RUN_FILES.report) };
+}
+
+function w21RunWindow(command, result, report, rows) {
+  // diag's local stamps have second precision. Interpret them in the offset emitted by the same runner,
+  // and allow the last fractional second for the end of the Playwright report.
+  const offset = /[+-]\d{2}:\d{2}$/u.exec(command.w21StartedAt)?.[0];
+  const localSecond = stamp => typeof stamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/u.test(stamp)
+    && offset ? Date.parse(stamp + offset) : NaN;
+  const declared = Date.parse(command.w21StartedAt), commandStart = localSecond(command.startedAt);
+  const start = localSecond(result.startedAt), end = localSecond(result.finishedAt);
+  const stats = report.stats, reportStart = Date.parse(stats?.startTime), reportEnd = reportStart + stats?.duration;
+  requireValue(declared <= commandStart && commandStart <= start && start < end
+    && positive(result.durationSec) && Math.abs(end - start - result.durationSec * 1000) < 1000,
+  'W21 command and terminal run timestamps or duration differ');
+  requireValue(stats?.expected === 10 && stats.unexpected === 0 && stats.flaky === 0 && stats.skipped === 0
+    && reportStart >= start && positive(stats.duration) && reportEnd < end + 1000
+    && result.steps?.[0]?.name === 'playwright' && result.steps[0].exitCode === 0
+    && positive(result.steps[0].durationSec) && stats.duration <= result.steps[0].durationSec * 1000,
+  'W21 Playwright report time is outside its successful exclusive command');
+  requireValue(rows.length === 10 && rows.every(({ result: row }) => {
+    const testStart = Date.parse(row.startTime);
+    return testStart >= reportStart && positive(row.duration) && testStart + row.duration <= reportEnd + 1;
+  }), 'W21 report does not record ten first-attempt successes within its run');
+  return { start, end };
+}
+
+/** Recheck the normal runner's completed cell at index assembly and at final release. */
+export function checkW21RunBinding({ cell, records, checkout, manifestSha256, receipt, command, result, report, rows, runs }) {
+  const { directory, reportPath } = checkW21RunFiles({ cell, records, receipt, checkout });
+  const path = measuredPath(checkout), output = path.join(directory, 't');
+  const { project } = cell, { runId } = receipt;
+  const spec = project === 'electron' ? W21_ELECTRON_SPEC : W21_BROWSER_SPEC;
+  const argv = checkW21Command(command, spec, project, checkout, reportPath);
+  requireValue(typeof runId === 'string' && /^\d{8}-\d{6}-[a-zA-Z0-9_-]+-e2e(?:-\d+)?$/u.test(runId)
+    && command.runId === runId && command.exclusive === true && command.exclusiveReason === '--exclusive'
+    && command.manifestSha256 === manifestSha256 && result.exitCode === 0
+    && typeof command.evidence === 'string' && path.resolve(checkout, command.evidence) === directory
+    && command.output === output && same(argv.filter(arg => arg.startsWith('--output=')), ['--output=' + output])
+    && same(argv.filter(arg => arg.startsWith('--project=')), ['--project=' + project])
+    && path.normalize(report.config?.configFile ?? '') === path.join(checkout, CONFIG)
+    && report.config?.projects?.some(row => row.name === project && path.normalize(row.outputDir) === output)
+    && rows.every(row => row.project === project), 'W21 RUN ID, project, exclusive command or Playwright output differs');
+  const { start, end } = w21RunWindow(command, result, report, rows);
+  const { runnerSha256 } = command;
+  requireValue(typeof runnerSha256 === 'string' && /^[a-f0-9]{64}$/u.test(runnerSha256)
+    && runs.every(run => run.runnerSha256 === runnerSha256 && runId !== run.runId && (end <= run.start || start >= run.end)),
+  'W21 dedicated runner differs, RUN ID is repeated or exclusive runs overlap');
+  runs.push({ runId, start, end, runnerSha256 });
+}
+
+function completedOfflineRequests(route, observation, sample, chromiumCold) {
+  const failed = route.failedRequests;
+  if (!Array.isArray(failed)) return false;
+  if (failed.length === 0) return true;
+  if (!chromiumCold || failed.length !== 1) return false;
+  // Chromium can report an aborted request alongside delivery and compilation of that decoded stream.
+  // Keep the recorded event and require the successful service-worker response and source for that exact URL.
+  const [{ url, error }] = failed;
+  return typeof url === 'string' && error === 'net::ERR_ABORTED'
+    && route.decodedCompiles?.some(compile => compile.url === url && compile.source === 'offline-forwarded')
+    && route.requests?.some(request => request.url === url && request.mainFrame === true && request.redirected === false
+      && request.headers?.['x-pointercad-occt-decoded'] === '1'
+      && request.headers['x-pointercad-occt-identity']?.startsWith(`${sample.sha256}:${sample.byteLength}:`)
+      && observation.network[request.responseIndex]?.serviceWorker === true
+      && observation.network[request.responseIndex]?.status === 200
+      && observation.network[request.responseIndex]?.url === url);
+}
+
+function checkFinalW21Observation(profile, measured, webOffline, chromiumCold) {
+  const { observation, measured: sample, startedAtEpochMs, measuredThroughAtEpochMs } = measured;
+  requireValue(profile.length > 0
+    && /^[a-f0-9]{64}$/u.test(sample.sha256) && Number.isSafeInteger(sample.byteLength) && sample.byteLength > 0
+    && sample.stages.workers.every(worker => positive(worker.startupMs))
+    && positive(startedAtEpochMs) && positive(measuredThroughAtEpochMs)
+    && sample.startupMs <= measuredThroughAtEpochMs - startedAtEpochMs,
+  'W21 final measurement lacks a bounded successful observation or closed profile');
+  if (!webOffline) return;
+  const route = measured.offlineRoute;
+  const jobs = route?.page?.jobs;
+  requireValue(observation.initialWebNavigation?.status === 200
+    && observation.initialWebNavigation.fromServiceWorker === true
+    && route?.format === 'pointercad-w21-offline-route/2' && completedOfflineRequests(route, observation, sample, chromiumCold)
+    && route.page?.controllerStable === true && route.page.incomplete === false
+    && Array.isArray(jobs) && jobs.some(job => job.operation === 'box-recompute' && job.reply?.succeeded === true && job.reply.triangleCount > 0)
+    && jobs.some(job => job.operation === 'material-diff' && job.reply?.succeeded === true),
+  'W21 final offline navigation, box or material comparison did not succeed');
+}
+
+export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs, finalW21) {
   if (!evidence) return { status: 'pending', summary: 'Dedicated raw evidence is missing; publication blocked' };
   try {
     requireValue(kind === 'w21-dedicated' || kind === 'w22-dedicated', 'Unknown dedicated condition');
@@ -411,10 +519,13 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) 
       // The original twenty-percent condition is judged after every other W21 qualification, so that a ratio-only
       // shortfall can be reported with all six measured medians (an explicit release exception may only cover that).
       const seen = new Set(), ratios = [];
+      const runs = [];
+      if (finalW21) requireValue(evidence.trialOnly !== true, 'W21 trial evidence cannot certify a final release');
       let webBuildSha256, webDistribution;
       for (const cell of cells) {
         const command = terminal(cell);
-        const rows = readDedicatedPlaywrightTests(get(cell.report));
+        const report = get(cell.report);
+        const rows = readDedicatedPlaywrightTests(report);
         requireValue(rows.length === 10 && HOSTS.includes(cell.project) && !seen.has(cell.project), 'W21 incomplete/duplicate host');
         seen.add(cell.project);
         const sharedFlow = sourceRecord(cell.flow, 'e2e/tests/occtCompileReuseFlow.ts');
@@ -423,6 +534,17 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) 
         const configId = cell.config ?? evidence.currentBuildSources?.[CONFIG]?.snap
           ?? cells.find(item => item.project === 'electron')?.config;
         const config = buildConfig(configId);
+        if (finalW21) {
+          requireValue(config.mode === 'delegated', 'W21 final release requires the current dedicated builder');
+          checkW21RunBinding({ cell, records: evidence.records, checkout: manifest.checkout, manifestSha256: manifestRef.sha256,
+            receipt: get(cell.runBinding), command, result: get(cell.result), report, rows, runs });
+          const after = get(cell.inputsAfter);
+          requireValue(after.manifestSha256 === manifestRef.sha256 && after.allManifestInputsUnchanged === true && same(after.changed, [])
+            && after.commandExitCode === 0 && after.playwrightExitCode === 0
+            && after.playwrightJson === command.environment.PLAYWRIGHT_JSON_OUTPUT_FILE
+            && after.playwrightJsonSha256 === evidence.records[cell.report].sha256,
+          'W21 final input/report receipt differs from the exclusive run');
+        }
         const reportPath = measuredRecordPath(manifest.checkout, evidence.records[cell.report]);
         let needsDesktopBuild = false;
         if (config.mode === 'delegated') {
@@ -445,6 +567,7 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) 
         let build;
         if (cell.project === 'electron') {
           const launch = get(cell.launch), after = get(cell.inputsAfter);
+          if (finalW21) requireValue(needsDesktopBuild, 'W21 final desktop build receipt is incomplete');
           if (config.mode === 'delegated') {
             requireValue(same(launch.argv, command.argv[0]) && equalRaw(launch.environment, command.environment)
               && /^[a-f0-9]{64}$/u.test(launch.runnerSha256) && launch.runnerSha256 === command.runnerSha256,
@@ -478,6 +601,9 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) 
           build = get(cell.build);
           const buildRef = evidence.records[cell.build];
           requireValue(build.format === 'pointercad-web-build/1' && same(build.inputs, sourceInputs.web), 'W21 executed Web build inputs differ');
+          if (finalW21) requireValue(build.sourceCommit === finalW21.commit && build.dirtySources === false
+            && (!finalW21.measuredWeb || buildRef.sha256 === finalW21.measuredWeb.webBuildSha256),
+          'W21 Web build differs from the final commit or pinned measurement build');
           requireValue(webBuildSha256 === undefined || webBuildSha256 === buildRef.sha256, 'W21 browsers did not observe the same Web distribution');
           webBuildSha256 = buildRef.sha256;
           if (config.mode === 'delegated') {
@@ -493,13 +619,25 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) 
           const fifth = group.find(row => row.title.startsWith('cold/warm pair 5/5:'));
           requireValue(fifth, 'W21 fifth pair missing');
           const pairs = body(fifth, 'five-pair-raw-measurements'), medians = body(fifth, 'five-pair-medians');
-          requireValue(pairs.length === 5 && new Set(pairs.map(pair => pair.profile)).size === 5
+          requireValue(Array.isArray(pairs) && pairs.length === 5 && new Set(pairs.map(pair => pair.profile)).size === 5
             && same(pairs.map(pair => pair.index).sort(), [1, 2, 3, 4, 5]), 'W21 restart/profile pair population differs');
+          requireValue(pairs.every(pair => positive(pair.cold?.startupMs) && positive(pair.warm?.startupMs)),
+            'W21 sample durations must be finite positive numbers');
           const median = mode => pairs.map(pair => pair[mode].startupMs).sort((a, b) => a - b)[2];
-          requireValue(medians.requiredRatio === 0.8 && medians.cold === median('cold') && medians.warm === median('warm')
-            && medians.cold > 0, 'W21 original median record differs from its raw pairs');
-          ratios.push({ project: cell.project, network, coldMedianMs: medians.cold, warmMedianMs: medians.warm,
-            ratio: medians.warm / medians.cold, meetsOriginalCondition: medians.warm <= medians.cold * 0.8 });
+          requireValue(medians.requiredRatio === 0.8 && medians.cold === median('cold') && medians.warm === median('warm'),
+            'W21 original median record differs from its raw pairs');
+          if (finalW21) {
+            const pairIndices = group.map(row => Number(/^cold\/warm pair ([1-5])\/5:/u.exec(row.title)?.[1]));
+            requireValue(same(pairIndices.sort(), [1, 2, 3, 4, 5])
+              && pairs.every(pair => typeof pair.profile === 'string' && pair.profile.length > 0),
+            'W21 final titles or profiles differ');
+          }
+          const ratio = medians.warm / medians.cold, meetsOriginalCondition = medians.warm <= medians.cold * 0.8;
+          requireValue(positive(ratio), 'W21 ratio must be a finite positive number');
+          if (finalW21) requireValue(medians.referenceRatio === 0.8 && medians.ratio === ratio
+            && medians.meetsTarget === (ratio <= medians.referenceRatio) && medians.decisionUse === 'observation',
+          'W21 final attached ratio or target result differs from its raw pairs');
+          ratios.push({ project: cell.project, network, coldMedianMs: medians.cold, warmMedianMs: medians.warm, ratio, meetsOriginalCondition });
           for (const row of group) for (const mode of ['cold', 'warm']) {
             if (cell.project !== 'electron') {
               const distribution = body(row, 'actual-distribution-identity');
@@ -513,6 +651,8 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) 
                   && (!webDistribution || equalRaw(webDistribution, identity)), 'W21 browsers did not measure the same offline distribution bytes');
                 webDistribution = identity;
               }
+              if (finalW21?.measuredWeb) requireValue(distribution.manifestSha256 === finalW21.measuredWeb.offlineAssetsSha256
+                && distribution.buildId === finalW21.measuredWeb.buildId, 'W21 offline distribution differs from the pinned measurement manifest');
             }
             const measured = body(row, `${mode}-occt-observation`), window = body(row, `${mode}-two-worker-window`);
             const index = Number(/^cold\/warm pair ([1-5])\/5:/u.exec(row.title)?.[1]);
@@ -520,13 +660,16 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs) 
             requireValue(recorded?.offline === (network === 'offline') && recorded[mode].startupMs === measured.measured.startupMs
               && recorded[mode].sha256 === measured.measured.sha256 && recorded.cold.sha256 === recorded.warm.sha256,
             'W21 median population differs from individual actual measurements');
-            requireValue(Array.isArray(body(row, `${mode}-closed-profile`)), 'W21 closed process profile evidence missing');
+            const profile = body(row, `${mode}-closed-profile`);
+            requireValue(Array.isArray(profile), 'W21 closed process profile evidence missing');
             requireValue(measured.offline === (network === 'offline') && measured.observation.errors.length === 0
               && measured.measured.stages.workers.length === 2 && measured.measured.sha256?.length === 64
               && window.overlap.end > window.overlap.start && window.twoWorkerResources.unavailable.length === 0
               && window.twoWorkerResources.frames > 1 && window.twoWorkerResources.cpuMilliseconds > 0
               && window.twoWorkerResources.peakWorkingSetBytes > 0 && window.twoWorkerResources.peakPrivateBytes > 0,
             'W21 original measured workers/geometry evidence incomplete');
+            if (finalW21) checkFinalW21Observation(profile, measured, cell.project !== 'electron' && network === 'offline',
+              cell.project === 'functional' && mode === 'cold');
           }
         }
       }

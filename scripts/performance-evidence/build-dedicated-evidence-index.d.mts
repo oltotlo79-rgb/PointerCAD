@@ -21,7 +21,7 @@ export interface DedicatedEvidenceIndex {
   w22: Record<string, string | Record<string, string>>[];
 }
 export function assembleDedicatedEvidenceIndex(plan: unknown, readBytes: (path: string) => Uint8Array,
-  sourceCopies: Record<string, { path: string; bytes: Uint8Array }>):
+  sourceCopies: Record<string, { path: string; bytes: Uint8Array }>, options?: { finalW21?: boolean }):
   { index: DedicatedEvidenceIndex; records: Record<string, { path: string; sha256: string; bytes: Uint8Array }> };
 export function collectPlanPaths(plan: unknown): string[];
 export function runBuildDedicatedEvidenceIndex(args: readonly string[],

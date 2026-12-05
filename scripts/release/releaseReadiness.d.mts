@@ -1,4 +1,4 @@
-import type { DedicatedPerformanceEvidence, DedicatedW21Ratio } from './dedicatedPerformanceEvidence.mjs';
+import type { DedicatedPerformanceEvidence, DedicatedW21Ratio, FinalW21WebIdentity } from './dedicatedPerformanceEvidence.mjs';
 import type { CaptureRegistry } from '../manual/captureRegistry.mjs';
 import type { OfflineAssetInput } from '../vite/offlineAssets.mjs';
 import type { ReleaseCandidateInput, ReleaseManifestInput } from './releaseManifest.mjs';
@@ -9,9 +9,9 @@ export type ReleaseReadinessMode = 'pre-release' | 'post-release' | 'manual';
 export type ReleaseReadinessScope = 'all' | 'desktop';
 /**
  * deferred: a Web-only condition in the desktop scope, judged for reference and left for the Web publication.
- * tolerated: the W21 ratio condition left unmet under the explicit v1.0.3 exception (user decision 2026-11-13 21:23); never pass.
+ * tolerated: the v1.0.3 exception. reference: the original measurement outcome under the standing policy.
  */
-export type ReleaseReadinessStatus = 'pass' | 'fail' | 'pending' | 'not-implemented' | 'deferred' | 'tolerated';
+export type ReleaseReadinessStatus = 'pass' | 'fail' | 'pending' | 'not-implemented' | 'deferred' | 'tolerated' | 'reference';
 
 export interface ReleaseReadinessCheck {
   readonly id: string;
@@ -37,6 +37,7 @@ export interface ReleaseReadinessReport {
 export interface ReleaseReadinessSummary {
   readonly pass: number; readonly fail: number; readonly pending: number; readonly notImplemented: number; readonly deferred: number;
   readonly tolerated?: number;
+  readonly reference?: number;
 }
 /** One row of the exception's measured medians (equal to the dedicated index); ratio may be rounded to three decimals. */
 export interface W21RatioExceptionMeasurement {
@@ -51,10 +52,25 @@ export interface W21RatioException {
   readonly authority: { readonly document: string; readonly heading: string };
   readonly measurements: readonly W21RatioExceptionMeasurement[];
 }
+export interface W21DecisionReference { readonly path: string; readonly sha256: string }
+export interface W21FinalRatioDecision extends Omit<W21RatioException, 'format' | 'version'> {
+  readonly format: 'pointercad-w21-ratio-exception/2';
+  readonly version: '1.0.4';
+  readonly commit: string;
+  readonly releaseManifestSha256: string;
+  readonly performanceEvidenceSha256: string;
+  readonly qaManifestSha256: string;
+  readonly measuredWeb: FinalW21WebIdentity;
+  readonly userDirection: W21DecisionReference;
+  readonly functionalCi: W21DecisionReference;
+}
 export interface W21RatioExceptionFile {
-  readonly path: string; readonly sha256: string; readonly text: string; readonly value: W21RatioException;
-  /** CLAUDE.md, which must contain the decision's heading and original words. */
+  readonly path: string; readonly sha256: string; readonly text: string; readonly value: W21RatioException | W21FinalRatioDecision;
+  /** The checked-in authority document for the selected record format. */
   readonly authorityText?: string;
+  /** Original records read and digest-checked by the CLI loader for the final decision. */
+  readonly userDirection?: unknown;
+  readonly functionalCi?: unknown;
 }
 export interface W21Outcome {
   readonly status: ReleaseReadinessStatus; readonly summary: string; readonly problems?: readonly string[]; readonly notes?: readonly string[];
@@ -149,6 +165,7 @@ export interface PreReleaseInput {
   readonly captureFreshness: CaptureFreshnessHook | null;
   /** The loaded W21 ratio exception (--w21-ratio-exception); null or absent: none. */
   readonly w21RatioException?: W21RatioExceptionFile | null;
+  readonly functionalRelease?: { readonly runId: string; readonly attempt: number; readonly checkedSteps: readonly string[] } | null;
   readonly readErrors?: Readonly<Record<string, string>>;
 }
 /** One download from the published release; sha256 is null unless status is 200. */
@@ -205,6 +222,7 @@ export interface ReleaseReadinessOptions {
   readonly downloadUrl?: string;
   readonly manual?: string;
   readonly report?: string;
+  readonly releaseRun?: string;
   readonly performanceEvidence?: string;
   readonly performanceEvidenceSha256?: string;
   readonly w21RatioException?: string;
@@ -270,10 +288,10 @@ export function readPostReleaseInput(root: string, options: ReleaseReadinessOpti
 export function createReleaseDownloader(options?: { readonly fetch?: typeof globalThis.fetch; readonly timeoutMs?: number;
   readonly maxBytes?: number }): ReleaseDownloadHook;
 export const W21_RATIO_EXCEPTION_FORMAT: 'pointercad-w21-ratio-exception/1';
-/** The only version the W21 ratio exception is valid for; every other version refuses it. */
+/** The only version accepted by the historical /1 record. */
 export const W21_RATIO_EXCEPTION_VERSION: '1.0.3';
 export const W21_RATIO_EXCEPTION_DECISION: { readonly date: string; readonly time: string; readonly text: string };
-export function parseW21RatioException(text: string): W21RatioException;
+export function parseW21RatioException(text: string): W21RatioException | W21FinalRatioDecision;
 export function applyW21RatioException(outcome: W21Outcome, exception: W21RatioExceptionFile | null | undefined,
   context?: { readonly packageVersion?: string | null; readonly authorityText?: string }): W21Outcome;
 export function summarizeReleaseReadinessChecks(checks: readonly { readonly status: string }[]): {

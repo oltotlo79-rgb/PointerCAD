@@ -30,6 +30,7 @@ import {
   inertiaWithDensity,
   massFromVolume,
   parseElementId,
+  toDisplayLength,
   type AppearancePresetId,
   type LengthUnit,
   type MeasureOutcome,
@@ -171,23 +172,28 @@ export function describeMeasureKinds(kinds: readonly MeasureKind[]): string {
 const ANGLE_FRACTION_DIGITS = 2;
 
 /**
- * プロパティ欄に出す値(FR-1101、FR-1102)。
- *
- * **画面の札(`formatMeasure`、小数 3 桁)とは書式が違う。** 札は「ひと目で読む」ための
- * 幅の揃った数で、こちらは「読み取って書き写す」ための数だから(距離は
- * `formatDisplayLength`、角度は度で小数 2 桁)。mm の長さは 1000mm 以上で m へ、
- * mm の面積・体積は有効数字 12 桁、inch の長さ・面積・体積は小数 3 桁で出す。
+ * プロパティ欄の測定結果(FR-811、FR-1122)。本文は既存の短い書式を使い、
+ * title の 'full' は表示単位へ換算した値を式エンジンの有効数字 12 桁で表示する。
+ * mm の長さは本文と詳細の両方で formatDisplayLength の単位と書式を使う。
  */
 export function formatMeasureValue(result: LocalMeasureResult, unit: LengthUnit = 'mm', digits: 'display' | 'full' = 'display'): string {
+  const areaVolumeFormat = digits === 'full' ? 'full' : shortNumber;
   switch (result.unit) {
     case 'mm':
+      if (digits === 'full' && unit === 'inch') {
+        return `${measureNumber(toDisplayLength(result.value, unit), digits)} ${t('measure.unit.inch')}`;
+      }
       return formatDisplayLength(result.value, unit);
-    case 'degree':
-      return `${result.value.toFixed(ANGLE_FRACTION_DIGITS)} ${t('measure.unit.degree')}`;
+    case 'degree': {
+      const value = digits === 'full'
+        ? measureNumber(result.value, digits)
+        : result.value.toFixed(ANGLE_FRACTION_DIGITS);
+      return `${value} ${t('measure.unit.degree')}`;
+    }
     case 'mm2':
-      return `${formatArea(result.value, unit, digits === 'full' ? undefined : shortNumber)} ${t(AREA_UNIT_KEYS[unit])}`;
+      return `${formatArea(result.value, unit, areaVolumeFormat)} ${t(AREA_UNIT_KEYS[unit])}`;
     case 'mm3':
-      return `${formatVolume(result.value, unit, digits === 'full' ? undefined : shortNumber)} ${t(VOLUME_UNIT_KEYS[unit])}`;
+      return `${formatVolume(result.value, unit, areaVolumeFormat)} ${t(VOLUME_UNIT_KEYS[unit])}`;
   }
 }
 

@@ -1,10 +1,10 @@
 {
   "format": "pointercad-capture-provenance/1",
   "releaseCertified": false,
-  "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
-  "adoptedAt": "2026-11-13T14:24:02.455Z",
+  "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
+  "adoptedAt": "2026-12-05T04:25:10.907Z",
   "scripts": {
-    "e2e/tests/p8-drawing.spec.ts": "f72013bcbe63667bb369c3368453bee3f5e8c2284c5581755d84f5b3345cf81c"
+    "e2e/tests/p8-drawing.spec.ts": "db26ba98f1609deaaebd7821a63a491a5072f946708f354dc2a7a476fb1c72a4"
   },
   "captures": [
     {
@@ -14,23 +14,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:18:45.965Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:10:17.674Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "viewport-performance",
         "sourceTest": "4分割の実描画性能・区画ごとの立体選択と1画面復帰(FR-113)",
         "script": "e2e/tests/p8-drawing.spec.ts",
-        "scriptSha256": "f72013bcbe63667bb369c3368453bee3f5e8c2284c5581755d84f5b3345cf81c",
+        "scriptSha256": "db26ba98f1609deaaebd7821a63a491a5072f946708f354dc2a7a476fb1c72a4",
         "fixture": {
           "filename": "quad-four-views-fixture.json",
           "sha256": "7b10d585ed29d023fdb9968107aba179e629e428af4aaf987f641c9c4ccb291b"
         },
         "screen": {
           "filename": "quad-four-views-screen.png",
-          "sha256": "34e2a16770ebbc0065fdb42b6af9984ad819d2f7dc82e99b5d41a4dc9a1d26ca"
+          "sha256": "716d09b3dab0d66477494092bfb5cfd4e7976e34017c23a156c7be70a28525ab"
         },
         "detail": {
           "filename": "quad-four-views-detail.png",
-          "sha256": "82d90b6efed7a6949d7d853be8d6319822d0ac79c9cb0f56c96fde2c70b9abeb"
+          "sha256": "537ffee2f4aab9e23d6b7208133bf8916f49db62baa77fef2fc2d3277e751dc4"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -43,7 +43,7 @@
         },
         "viewportRender": {
           "completedRenders": 15,
-          "lastCompletedAtMs": 3193.110000014305
+          "lastCompletedAtMs": 4033.6349999904633
         },
         "dialogBounds": {
           "x": 240,

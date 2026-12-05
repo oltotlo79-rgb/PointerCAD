@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, readlink, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import nodeProcess from 'node:process';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -11,12 +12,13 @@ import { promisify } from 'node:util';
 import { expect, test, type Browser, type BrowserContext, type ElectronApplication, type Page,
   type PlaywrightWorkerArgs } from '@playwright/test';
 import { DRAWING_FONT_ASSET } from '../../packages/drawing/src/text/fontAsset.js';
+import { desktopOcctTransportUrl } from '@pointercad/kernel/desktop-occt-transport';
 import { chooseToolMenuItem } from '../tests/assemblyTestSupport.js';
 import { readPart } from '../tests/canvasAssetLifetimeFlow.js';
 import { diskFile } from '../tests/electronAppFlow.js';
-import { fileAction } from '../tests/fileCaptureSupport.js';
+import { AUTO_SAVE_DB_NAME, AUTO_SAVE_STORE_NAME, fileAction, restoreCard } from '../tests/fileCaptureSupport.js';
 import { waitForMathEditorText } from '../tests/mathEditorReady.js';
-import { beginRecompute, KERNEL_TIMEOUT_MS, readRecomputeStats, waitForRecompute } from '../tests/recompute.js';
+import { beginRecompute, KERNEL_TIMEOUT_MS, readRecomputeStats, waitForRecompute, waitForSettledRecompute } from '../tests/recompute.js';
 import { uiMessage } from '../tests/uiMessages.js';
 import { verifyPackagedStartup } from './packagedStartup.js';
 import { openCdpConnection, optionalField, probeFrameUrls, withDeadline, type CdpConnection } from './portableDesktopSupport.js';
@@ -253,9 +255,9 @@ async function sweepStaleIsolation(): Promise<void> {
   }));
 }
 
-async function prepareIsolation(): Promise<Isolation> {
+async function prepareIsolation(h05Root?: string): Promise<Isolation> {
   await sweepStaleIsolation();
-  const base = join(ISOLATION_PARENT, randomUUID().replace(/-/gu, '').slice(0, 6));
+  const base = h05Root ?? join(ISOLATION_PARENT, randomUUID().replace(/-/gu, '').slice(0, 6));
   const userData = join(base, 'u');
   if (process.platform === 'win32' && userData.length > USER_DATA_PATH_BUDGET) {
     throw new Error(`一時の userData のパスが長すぎます(${userData.length}文字。上限${USER_DATA_PATH_BUDGET}文字): ${userData}`);
@@ -431,8 +433,8 @@ const SAVED_DOCUMENT_NAME = 'packaged-saved.pcad';
  * (ipcMain の内部の表 _invokeHandlers の関数を包むだけ。読めない版ではその旨を書いて続ける)。行は出力の輪に入り、
  * 失敗した回だけ書き出す(成功の回の所要は、この 1 回の評価の分しか増えない)。
  */
-async function installSaveOpenTargets(app: PackagedApplication, path: string): Promise<void> {
-  await app.evaluate(({ dialog, ipcMain }, [filePath, marker]) => {
+async function installSaveOpenTargets(app: PackagedApplication, path: string, openPath = path, instrumentChannels = true): Promise<void> {
+  await app.evaluate(({ dialog, ipcMain }, [filePath, openFilePath, marker, instrument]) => {
     const log = (text: string): void => { console.log(`${marker} ${new Date().toISOString()} ${text}`); };
     const calls = { save: 0, open: 0 };
     Reflect.set(globalThis, 'pcadPackagedDialogCalls', () => ({ ...calls }));
@@ -444,8 +446,9 @@ async function installSaveOpenTargets(app: PackagedApplication, path: string): P
     dialog.showOpenDialog = () => {
       calls.open += 1;
       log(`showOpenDialog ${String(calls.open)} 回目`);
-      return Promise.resolve({ canceled: false, filePaths: [filePath] });
+      return Promise.resolve({ canceled: false, filePaths: [openFilePath] });
     };
+    if (!instrument) return;
     const describe = (value: unknown): string => {
       if (value instanceof Uint8Array) return `bytes(${String(value.byteLength)})`;
       try { return (JSON.stringify(value) ?? String(value)).slice(0, 300); } catch { return Object.prototype.toString.call(value); }
@@ -468,7 +471,7 @@ async function installSaveOpenTargets(app: PackagedApplication, path: string): P
         }
       });
     }
-  }, [path, SAVE_OPEN_LOG] as const);
+  }, [path, openPath, SAVE_OPEN_LOG, instrumentChannels] as const);
 }
 
 /** (d-1b) の保存と開き直しの進み。失敗した回だけ evidence.saveOpen へ残す。 */
@@ -804,24 +807,137 @@ function createItemRecorder(): { records: ItemRecord[]; run: <T>(id: string, lab
   return { records, run };
 }
 
+async function releaseInstallSession(): Promise<{ readonly root: string; readonly phase: 'old' | 'updated' | 'fresh' } | undefined> {
+  const phase = nodeProcess.env.PCAD_H05_PHASE;
+  const path = nodeProcess.env.PCAD_H05_ROOT;
+  if (phase === undefined && path === undefined) return undefined;
+  const runnerTemp = nodeProcess.env.RUNNER_TEMP;
+  if ((phase !== 'old' && phase !== 'updated' && phase !== 'fresh') || path === undefined ||
+      nodeProcess.platform !== 'win32' || nodeProcess.env.GITHUB_ACTIONS !== 'true' ||
+      nodeProcess.env.RUNNER_ENVIRONMENT !== 'github-hosted' || runnerTemp === undefined) {
+    throw new Error('H-05 requires the GitHub-hosted Windows installation session.');
+  }
+  const base = await realpath(path);
+  if (!samePath(dirname(base), await realpath(runnerTemp)) || !/^h05-[a-f0-9]{8}$/u.test(basename(base))) {
+    throw new Error('H-05 userData must be in the owned runner directory.');
+  }
+  return { root: base, phase };
+}
+
+async function readInstallBackups(page: Page): Promise<Uint8Array[]> {
+  const rows = await page.evaluate(({ dbName, storeName }) => new Promise<number[][]>((done, fail) => {
+    const request = indexedDB.open(dbName);
+    request.onerror = () => fail(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(storeName)) { database.close(); done([]); return; }
+      const transaction = database.transaction(storeName, 'readonly');
+      const reading = transaction.objectStore(storeName).getAll();
+      transaction.oncomplete = () => {
+        database.close();
+        const records: unknown = reading.result;
+        done(Array.isArray(records) ? records.flatMap((row: unknown) =>
+          typeof row === 'object' && row !== null && 'bytes' in row && row.bytes instanceof Uint8Array
+            ? [Array.from(row.bytes)] : []) : []);
+      };
+      transaction.onerror = transaction.onabort = () => { database.close(); fail(transaction.error); };
+    };
+  }), { dbName: AUTO_SAVE_DB_NAME, storeName: AUTO_SAVE_STORE_NAME });
+  return rows.map(row => Uint8Array.from(row));
+}
+
+// 手で保存した箱1と区別し、試験用profileのこの回の旧版だけが作れる名前を使う。
+function oldInstallBackupName(base: string): string {
+  return `旧版の復元箱-${basename(base)}`;
+}
+
+function installBackupBox(bytes: Uint8Array, marker: string) {
+  return readPart(bytes).document.solids.find(solid => solid.kind === 'primitive' &&
+    solid.shape.kind === 'box' && solid.name === marker);
+}
+
+async function captureOldInstallBackup(page: Page, base: string) {
+  const marker = oldInstallBackupName(base);
+  const box = page.locator('.pcad-panel--left').getByRole('button', { name: '箱1', exact: true });
+  await box.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: uiMessage('view', 'featureTree.rename'), exact: true }).click();
+  const name = page.getByRole('textbox', { name: uiMessage('view', 'featureTree.renameLabel'), exact: true });
+  await name.fill(marker);
+  await name.press('Enter');
+  await expect(page.locator('.pcad-panel--left').getByRole('button', { name: marker, exact: true })).toBeVisible();
+  await waitForSettledRecompute(page);
+  const findBackup = async () => (await readInstallBackups(page)).find(bytes => {
+    try { return installBackupBox(bytes, marker) !== undefined; } catch { return false; }
+  });
+  await expect.poll(async () => (await findBackup()) !== undefined, { timeout: 120_000 }).toBe(true);
+  const bytes = await findBackup();
+  if (bytes === undefined) throw new Error('旧版の控えの実物がありません');
+  expect(installBackupBox(bytes, marker)).toMatchObject({
+    name: marker, shape: { kind: 'box', sizeX: { value: 20 }, sizeY: { value: 30 }, sizeZ: { value: 40 } },
+  });
+  await writeFile(join(base, 'old', 'auto-save-backup.pcad'), bytes, { flag: 'wx' });
+  return { marker, sha256: sha256(bytes) };
+}
+
+async function restoreOldInstallBackup(app: PackagedApplication, page: Page, base: string, output: string) {
+  const marker = oldInstallBackupName(base);
+  const backup = await readFile(join(base, 'old', 'auto-save-backup.pcad'));
+  const expected = installBackupBox(backup, marker);
+  if (expected === undefined) throw new Error('旧版の控えに識別用の箱がありません');
+  // 起動時の製品自身の復元カードを使う。上のファイルは照合にだけ使い、開く窓には渡さない。
+  const card = restoreCard(page);
+  const title = uiMessage('file', 'restore.title');
+  await expect(card.getByText(title, { exact: true })).toBeVisible({ timeout: 60_000 });
+  const restore = card.getByRole('button', { name: uiMessage('file', 'restore.restore'), exact: true });
+  const action = await restore.innerText();
+  const restoring = await beginRecompute(page);
+  await restore.click();
+  await waitForRecompute(page, restoring);
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.pcad-statusbar__file')).toHaveText(/\*$/u);
+  const box = page.locator('.pcad-panel--left').getByRole('button', { name: marker, exact: true });
+  await box.click();
+  const volume = page.locator('.pcad-panel--right dt.pcad-properties__key', { hasText: uiMessage('propertyPanel', 'propertyPanel.volume') })
+    .locator('xpath=following-sibling::dd[1]');
+  await expect(volume).toHaveText('24000 mm³', { timeout: KERNEL_TIMEOUT_MS });
+
+  // 製品の保存口で復元結果を書き出し、部品形式で旧控えの識別子と寸法に照合する。
+  await installSaveOpenTargets(app, output, output, false);
+  await fileAction(page, uiMessage('toolbar', 'toolbar.file.save')).click({ modifiers: ['Shift'] });
+  const bytes = await diskFile(output);
+  await expect(page.locator('[data-save-stage="complete"]')).toBeVisible();
+  await expect(page.locator('.pcad-statusbar__file')).toHaveText(basename(output));
+  expect(await readSaveOpenDialogCalls(app)).toEqual({ save: 1, open: 0 });
+  const recovered = installBackupBox(bytes, marker);
+  expect(recovered).toMatchObject({
+    id: expected.id, name: marker, shape: { kind: 'box', sizeX: { value: 20 }, sizeY: { value: 30 }, sizeZ: { value: 40 } },
+  });
+  await fileAction(page, uiMessage('toolbar', 'toolbar.file.new')).click();
+  await expect(box).toHaveCount(0);
+  return { marker, title, action, boxId: expected.id, dimensionsMm: [20, 30, 40], volumeMm3: 24_000,
+    oldBackupSha256: sha256(backup), restoredSha256: sha256(bytes) };
+}
+
 test('配布物を一時の userData で起動し、名前・版・画面・同梱の資源・終了を確かめる', async ({ playwright }, info) => {
   test.setTimeout(900_000);
   const { records, run } = createItemRecorder();
   const evidence: Record<string, unknown> = {};
   const session: {
-    isolation?: Isolation; profiles?: readonly string[]; before?: readonly TreeSnapshot[];
+    temporaryIsolationBase?: string; profiles?: readonly string[]; before?: readonly TreeSnapshot[];
     app?: PackagedApplication; page?: Page; closed: boolean; target?: LaunchTarget; output?: OutputRing;
   } = { closed: false };
   const pageErrors: string[] = [], crashes: string[] = [], consoleErrors: string[] = [];
   let completed = false;
   const saveOpen: SaveOpenRecord = { stage: '未着手', savedBytes: null };
   try {
+    const h05 = await releaseInstallSession();
+    if (h05 !== undefined) evidence.h05Phase = h05.phase;
     const target = await run('(0-1)', '配布物と配布物の記録を読む', () => readLaunchTarget());
     session.target = target;
     evidence.target = { executable: target.executable, candidate: target.candidatePath, version: target.candidate.version,
       sourceCommit: target.candidate.sourceCommit, packagedFiles: target.packagedFiles };
-    const isolation = await prepareIsolation();
-    session.isolation = isolation;
+    const isolation = await prepareIsolation(h05?.root);
+    if (h05 === undefined) session.temporaryIsolationBase = isolation.base;
     evidence.isolation = { base: isolation.base, userData: isolation.userData, xdgConfigHome: isolation.xdgConfigHome };
     const profiles = realProfileRoots(target.packaged.productName);
     session.profiles = profiles;
@@ -848,6 +964,7 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
       const actual = await realpath(reported.userData);
       expect(isWithin(actual, await realpath(isolation.base)),
         `userData(${reported.userData})が一時フォルダー(${isolation.base})の下にあること`).toBe(true);
+      if (h05 !== undefined) expect(samePath(actual, await realpath(isolation.userData))).toBe(true);
       // userData を確かめた後にだけ、作られ得る他の置き場を読む(外れていたら実際のプロファイルへ作らせない)。
       const others = await app.evaluate(({ app: electronApp }) => {
         const read = (name: 'sessionData' | 'crashDumps'): string | null => {
@@ -915,6 +1032,52 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
       // (d-3) で図面が字体を読んだ記録を確かめるため、資源の読込みの記録を取りこぼさない大きさにする。
       await page.evaluate(() => { performance.setResourceTimingBufferSize(100_000); });
     });
+    if (h05?.phase === 'updated') {
+      await run('(H-05 restore)', '新版の復元画面から旧版の控えを戻し、保存した結果を読む', async () => {
+        await mkdir(info.outputDir, { recursive: true });
+        evidence.h05Restoration = await restoreOldInstallBackup(app, page, h05.root, info.outputPath('h05-restored.pcad'));
+      });
+    }
+    if (target.candidate.platform === 'win32' && h05?.phase !== 'old') {
+      await run('(c-offline)', '外部通信を遮断して同じ配布物の新しい画面を開く', async () => {
+        // 配布起動は契約の固定ポートを使う。同梱名簿から URL を決め、製品の準備は再表示後の通常経路に任せる。
+        const manifestPath = 'dist/renderer/occt/manifest.json';
+        const manifest = await readJson(join(target.resourcesApp, manifestPath));
+        const occtUrl = desktopOcctTransportUrl(textField(manifest, 'sha256', manifestPath));
+        await app.evaluate(({ app: electronApp, BrowserWindow }, allowedOcctUrl) => {
+          const window = BrowserWindow.getAllWindows()[0];
+          if (!window) throw new Error('配布物の窓がありません');
+          const { webRequest } = window.webContents.session;
+          // 同じ session を使う main のキャッシュ確認・充填と renderer の取得で、同一 URL の本文なし GET が通る。
+          webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+            const isOcctGet = details.method === 'GET' && details.url === allowedOcctUrl &&
+              (details.uploadData?.length ?? 0) === 0;
+            callback({ cancel: !isOcctGet });
+          });
+          electronApp.once('will-quit', () => webRequest.onBeforeRequest(null));
+        }, occtUrl);
+        await page.reload();
+        await expect(page.getByRole('button', { name: uiMessage('toolbar', 'toolbar.file.open'), exact: true })).toBeVisible();
+        await page.evaluate(() => { performance.setResourceTimingBufferSize(100_000); });
+      });
+    }
+    if (h05 !== undefined) {
+      await run('(H-05)', '導入した版の専用プロファイルで実設定を確認する', async () => {
+        const settings = page.getByRole('button', { name: '設定', exact: true });
+        await settings.click();
+        const form = page.getByRole('form', { name: '自動保存の間隔', exact: true });
+        const input = form.getByLabel('保存する間隔（分）', { exact: true });
+        if (h05.phase === 'old') {
+          await input.fill('1');
+          await form.getByRole('button', { name: '保存間隔を適用', exact: true }).click();
+        }
+        await expect(input).toHaveValue('1');
+        await expect(form).toContainText('現在は1分ごと');
+        await settings.click();
+        await expect(form).toHaveCount(0);
+        evidence.h05AutoSaveMinutes = 1;
+      });
+    }
     await run('(d-1)', '同梱の形状の計算部(OCCT WASM)で箱を作る', async () => {
       await chooseToolMenuItem(page, uiMessage('toolbar', 'toolbar.create.groupLabel'), uiMessage('toolbar', 'toolbar.solid.box'));
       const fields = page.locator('.pcad-popover input.pcad-field__input');
@@ -937,10 +1100,13 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
       // 押して名前を付けて保存、開くを押して開き直す。窓は差し替え)。箱だけの小さな文書なので、分けた送りは 1 回だけ通る。
       // 2 回以上に分かれる大きな文書は、所要が延びるので作らない(複数回は apps/desktop の単体の検査が受け持つ)。
       // 待ちの上限は既存の物(diskFile・waitForRecompute の KERNEL_TIMEOUT_MS、expect の既定)だけを使う。
-      const savePath = join(isolation.base, SAVED_DOCUMENT_NAME);
+      const folder = h05 === undefined ? isolation.base : join(isolation.base, h05.phase);
+      if (h05 !== undefined) await mkdir(folder, { recursive: true });
+      const savePath = join(folder, SAVED_DOCUMENT_NAME);
+      const openPath = h05?.phase === 'updated' ? join(isolation.base, 'old', SAVED_DOCUMENT_NAME) : savePath;
       try {
         saveOpen.stage = '窓の差し替え';
-        await installSaveOpenTargets(app, savePath);
+        await installSaveOpenTargets(app, savePath, openPath);
         saveOpen.recomputeBeforeSave = await readRecomputeStats(page);
         await expect(page.locator('dialog[open]'), '保存の前に開いた dialog が無いこと').toHaveCount(0);
         await expect(page, '保存の前は未保存の印があること').toHaveTitle(/\*/u);
@@ -962,6 +1128,13 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
         await expect(page.locator('.pcad-panel--left').getByRole('button', { name: '箱1', exact: true }), '開き直した文書のツリーに箱1 があること')
           .toBeVisible();
         expect(await readSaveOpenDialogCalls(app), '差し替えた保存先と開く元の窓が 1 回ずつ使われたこと').toEqual({ save: 1, open: 1 });
+        if (h05?.phase === 'updated') {
+          evidence.h05OpenedOldDocumentSha256 = sha256(await readFile(openPath));
+          const caption = uiMessage('propertyPanel', 'propertyPanel.volume');
+          await page.locator('.pcad-panel--left').getByRole('button', { name: '箱1', exact: true }).click();
+          await expect(page.locator('.pcad-panel--right dt.pcad-properties__key', { hasText: caption })
+            .locator('xpath=following-sibling::dd[1]')).toHaveText('24000 mm³', { timeout: KERNEL_TIMEOUT_MS });
+        }
         saveOpen.stage = '完了';
       } catch (error) {
         // 失敗した回だけ: 差し替えた窓が呼ばれた回数と、保存・開くの口の呼出し・戻り(本体の標準出力の行)を残す。画面の失敗の
@@ -973,7 +1146,7 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
         throw error;
       }
     });
-    await run('(d-2)', '同梱の数式の計算部で積分を求める', async () => {
+    if (h05?.phase !== 'old') await run('(d-2)', '同梱の数式の計算部で積分を求める', async () => {
       // e2e/release/offlineDomainCoverage.ts の verifyOfflineExactMath と同じ入口と式(通信の見張りは無い)。
       await page.getByRole('tab', { name: uiMessage('propertyPanel', 'propertyPanel.tabParameters'), exact: true }).click();
       // 媒介変数の追加と名前の確定は文書の媒介変数を変え、再計算を起こす(model の affectsShape)。(d-1) と同じく
@@ -1002,7 +1175,7 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
       await expect(dialog).toHaveCount(0);
       await waitForRecompute(page, applied);
     });
-    await run('(d-3)', '同梱の字体で図面を描く', async () => {
+    if (h05?.phase !== 'old') await run('(d-3)', '同梱の字体で図面を描く', async () => {
       // 押す直前の再計算の状態(計算中か・世代・結末)を記録に残す。断られた時に、押した時点の状態を記録から読める。
       evidence.recomputeBeforeDrawing = await readRecomputeStats(page);
       await chooseToolMenuItem(page, uiMessage('toolbar', 'toolbar.fileMenu.groupLabel'), uiMessage('drawing', 'drawing.file.fromPart'));
@@ -1057,6 +1230,11 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
           .toEqual({ bytes: DRAWING_FONT_ASSET.bytes, sha256: DRAWING_FONT_ASSET.sha256 });
       }
     });
+    if (h05?.phase === 'old') {
+      await run('(H-05 backup)', '旧版で通常保存した箱を改名し、未保存の変更が控えに入るまで待つ', async () => {
+        evidence.h05OldBackup = await captureOldInstallBackup(page, h05.root);
+      });
+    }
     await run('(e)', 'pageerror が0件', async () => {
       expect(pageErrors, '配布物の画面で捕まらなかった例外(pageerror)が無いこと').toEqual([]);
       expect(crashes, '画面の処理が落ちていないこと').toEqual([]);
@@ -1146,7 +1324,7 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
         .then(() => writeFile(info.outputPath('packaged-desktop-output.log'), formatOutputRing(output)))
         .catch((error: unknown) => { evidence.outputLogFailure = error instanceof Error ? error.message : String(error); });
     }
-    const { profiles, before, isolation } = session;
+    const { profiles, before, temporaryIsolationBase } = session;
     if (!completed && profiles !== undefined && before !== undefined) {
       // 失敗の回も、実際のプロファイルが変わったかどうかを記録に残す(判定は失敗のまま)。
       evidence.realProfilesAfterFailure = await Promise.all(profiles.map(snapshotTree))
@@ -1162,6 +1340,6 @@ test('配布物を一時の userData で起動し、名前・版・画面・同�
     await writeFile(info.outputPath('packaged-desktop-results.json'), summary + '\n');
     await info.attach('packaged-desktop-results', { body: summary, contentType: 'application/json' });
     // 成功した回だけ一時フォルダーを消す。失敗の回は証拠として残し、次の実行が古いものを片付ける。
-    if (completed && isolation !== undefined) await rm(isolation.base, { recursive: true, force: true });
+    if (completed && temporaryIsolationBase !== undefined) await rm(temporaryIsolationBase, { recursive: true, force: true });
   }
 });

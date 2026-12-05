@@ -2,9 +2,9 @@
 
 編集を続けるための保存は.pcadd、配布や印刷にはPDF・SVG・画像などを使います。PDFや画像へ書き出しても、編集できる図面の保存は行われません。
 
-![「ファイルのほかの操作」→「図面を書き出す」でPDFを選んだ画面。形式ごとの説明を読み、「書き出す」で保存先を指定します。](images/drawing-export-panel-screen.png)
+![「図面を書き出す」でPDFを選んだ直後。画面下の帯には直前のDXF保存の結果が残っている。](images/drawing-export-panel-screen.png)
 
-「{{ui:toolbar.fileMenu.groupLabel}}」→「図面を書き出す」でPDFを選んだ画面。形式ごとの説明を読み、「書き出す」で保存先を指定します。
+「{{ui:toolbar.fileMenu.groupLabel}}」→「図面を書き出す」でPDFを選んだ直後の画面。下の帯の「DXFを保存しました。」は、直前のDXF保存の結果です。PDFの保存先を指定するには、PDFを選んだ状態で「書き出す」を押します。
 
 ## 編集できる図面を保存する
 

@@ -114,9 +114,9 @@ python -B -X utf8 scratchpad/claude/tools/diag.py e2e --owner <担当名> -- --c
 
 ```powershell
 # 公開前モード(既定)。5つの名前はdist/直下のフォルダー名(上の配布CIのcombineと同じ並び)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Windows desktop-stage-windows -Linux desktop-stage-linux -Web web-candidate -Release release-output -Sbom sbom-output
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-release-ready.ps1 -Windows desktop-stage-windows -Linux desktop-stage-linux -Web web-candidate -Release release-output -Sbom sbom-output -ReleaseRun $releaseRun
 # 同じ判定をnodeで直接(引数はpsと同じ意味)
-node scripts/release/releaseReadiness.mjs --mode pre-release --windows desktop-stage-windows --linux desktop-stage-linux --web web-candidate --release release-output --sbom sbom-output
+node scripts/release/releaseReadiness.mjs --mode pre-release --windows desktop-stage-windows --linux desktop-stage-linux --web web-candidate --release release-output --sbom sbom-output --release-run $releaseRun
 ```
 
 - 前提: 5つの候補(Windows・LinuxのDesktop候補、Web候補、`release-manifest.json`、`sbom.json`)が同じcommitから作られ、作業ツリーがそのcommitと同じ内容であること。入力の指紋、今のヘルプ(目録・本文・画面の文言)、3つの`package.json`、`README.md`は作業ツリーから読む。`scripts/release/`・`scripts/vite/`の変更も入力の指紋に入るため、この検査を足したcommitより前に作った候補は「release-manifestの照合」で不合格になる。
@@ -149,7 +149,7 @@ READMEの導線の約束(正本は`releaseReadiness.mjs`の`README_LINK_ROWS`と
 
 | コード | 意味 |
 |---|---|
-| 0 | 全項目合格(`-Scope Desktop`では[後回し]の項目を除く全項目) |
+| 0 | 必須条件が合格（[参考]とデスクトップ先行の[後回し]を含めて表示） |
 | 1 | 1件以上の不合格(読めない候補を含む) |
 | 2 | 不合格は無いが、未接続の条件(保留)がある。公開できるとは判定しない |
 | 3 | 公開後モードの全体(Webを含む)は未実装。デスクトップ部分は`-Scope Desktop`で判定する |
@@ -195,7 +195,20 @@ node scripts/release/releaseReadiness.mjs --mode post-release --scope desktop --
 
 - 入口: `-PerformanceEvidence <索引> -PerformanceEvidenceSha256 <SHA>`に加えて`-W21RatioException <JSON> -W21RatioExceptionSha256 <SHA>`(node は`--w21-ratio-exception`・`--w21-ratio-exception-sha256`)。JSONの形は`releaseReadiness.mjs`の`parseW21RatioException`(`format`・`version`・`condition`・`requiredRatio`・`decision`・`authority`・`measurements`の6行)。
 - W21は[許容（利用者の決定）]と表示し、合格とは書かない。実測の比と0.8との差を(参考)に、例外の全文を報告のJSONに残し、合計の行にも数える。ほかが合格・後回し・この許容だけなら終了コード0。
-- 通さないもの: 測定の欠け・RUNの失敗や重なり(exclusiveでない)・manifestの不一致・W22・版が1.0.3でない例外・決定の原文や根拠の見出しが違う例外・索引の中央値と違う実測値。次の版からは例外を受け付けず、0.8に戻る。
+- 通さないもの: 測定の欠け・RUNの失敗や重なり(exclusiveでない)・manifestの不一致・W22・版が1.0.3でない例外・決定の原文や根拠の見出しが違う例外・索引の中央値と違う実測値。この例外の適用は1.0.3に限る。
+
+#### v1.0.4 以降の実操作と公開前判定
+
+`$releaseRun` は最終候補の commit で起動した公式配布 CI（`release.yml`）の run ID。配布 CI の combine は同じ commit の通常 CI の両 OS が成功したことを確認する。公開前入口は GitHub CLI で配布回の対象 job・個別手順の終了結果を取得し、同じ combine の公開一覧と SBOM が入力した実物とバイト単位で一致することを確かめる。公開一覧は別の検査項目で配布ファイルから再計算する。
+
+- 通常 CI は既存の数式入力・取消・保存再編集、ADD-23、ADD-17、半球などの通常の画面検査を含む。
+- Web候補は `e2e/offline-candidate.config.ts` の同じ対象ケースで、接続時と切断後の作図・体積表示・保存再開・厳密計算を Chromium/Firefox の両方で確認する。切断後に説明書・PDFも開く。
+- Windowsの配布本体は配布CIの `win-unpacked` の操作で、外部HTTP(S)への通信を遮断して形状、積分、保存、開き直しを確認する。Windows単一exeの起動・終了後の片付け、Linux AppImage、Windows実導入・更新・削除はそれぞれ既存の対象と原票を使う。
+- 必須の機能が未確認・不成立の時は、対象の通常 CI または配布 CI の実操作と原票を確認する。デスクトップ先行では Web の公開先のみ別工程とし、Web候補の実操作も照合する。
+
+#### W21・W22 の計測の読取り
+
+同じ候補の索引があるときは `-PerformanceEvidence <索引> -PerformanceEvidenceSha256 <SHA>` を渡す。正規 runner と `build-dedicated-evidence-index.mjs index --plan <計画> --out <索引> --verify` の元の判定を使う。索引の終了0は元の専用条件が成立、3は W21 の比だけが未達、1は原票や条件の不成立。保存済みの `/2` も従来の引数対で照合できる。公開前報告は実測・元の達否または未測定を[参考]に表示する。独立評価と公開前判定では同じ候補の機能・表示と通常の安全・整合条件を確認する。
 
 公開後モードのデスクトップ部分(P13-20のDesktop側)は3項目:
 

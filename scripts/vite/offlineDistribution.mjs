@@ -7,6 +7,7 @@ import { OFFLINE_ASSET_FORMAT_V2, OFFLINE_CONTROL_FILES, OFFLINE_DEPLOYMENT_FILE
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const record = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 const sha = value => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
+const isManualHelpImage = path => /^manual\/images\/[a-zA-Z0-9_-]+\.png$/u.test(path);
 function parse(bytes, name) {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength > 8_388_608) throw new Error('Missing or excessive ' + name);
   return JSON.parse(new globalThis.TextDecoder('utf-8', { fatal: true }).decode(bytes));
@@ -46,11 +47,19 @@ export function assembleOfflineDistribution(webFiles, manualFiles, pdfFiles) {
     || Object.keys(webManifest.inputs).length === 0) throw new Error('Invalid Web build inputs');
   const verifiedWeb = verifiedFiles(web, webManifest.outputs, 'Web');
   if (web.size !== verifiedWeb.size + 1 || verifiedWeb.has('web-build.json')) throw new Error('Unexpected Web output');
-  for (const name of web.keys()) if (name.startsWith('manual/')) throw new Error('Web output already contains a manual');
+  for (const name of web.keys()) {
+    if (name.toLowerCase().startsWith('manual/') && !isManualHelpImage(name)) {
+      throw new Error('Web output already contains a manual');
+    }
+  }
   const manuals = assembleManualDistribution(manualFiles, pdfFiles);
   const assembled = new Map(web);
   const add = (name, bytes) => { if (assembled.has(name)) throw new Error('Distribution path collision'); assembled.set(name, bytes); };
-  for (const [name, bytes] of manuals.files) add(name, bytes);
+  for (const [name, bytes] of manuals.files) {
+    const shared = isManualHelpImage(name) ? verifiedWeb.get(name) : undefined;
+    if (shared === undefined) add(name, bytes);
+    else if (sha256(shared) !== sha256(bytes)) throw new Error('Web help and manual images differ: ' + name);
+  }
   const assets = [...assembled].filter(([path]) => !OFFLINE_CONTROL_FILES.includes(path) && !OFFLINE_DEPLOYMENT_FILES.includes(path))
     .map(([path, bytes]) => ({ path, bytes }));
   const manifest = createOfflineAssetManifest(assets, assets.map(file => file.path));

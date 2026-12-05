@@ -14,7 +14,8 @@
  *   index         After measuring: read a plan naming, per W21 host and W22 project × scenario, the raw files of each run
  *                 and write the index. The executed test sources the release check binds by path are copied (as Git holds
  *                 them) next to the index. Missing roles, duplicate cells, a run that is not exclusive or not bound to the
- *                 manifest, a failed terminal run and a source changed after the manifest are refused here. --verify then
+ *                 manifest, a failed terminal run and a source changed after the manifest are refused here. For v1.0.4,
+ *                 bind each W21 host to the normal runner's completed plan-cell.json and inputs-after.json. --verify then
  *                 runs the release check's own loader and judgement on the written index.
  *
  * Usage (paths are inside this checkout; outputs are never overwritten):
@@ -35,7 +36,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { localGitEnvironment } from '../lib/gitEnvironment.mjs';
-import { checkDedicatedPerformanceEvidence, loadDedicatedPerformanceEvidence } from '../release/dedicatedPerformanceEvidence.mjs';
+import { checkDedicatedPerformanceEvidence, checkW21RunBinding, loadDedicatedPerformanceEvidence,
+  readDedicatedPlaywrightTests, W21_FINAL_VERSION } from '../release/dedicatedPerformanceEvidence.mjs';
 import { sourceFileHash } from '../release/desktopFileInventory.mjs';
 import { FRESH_BUILD_SOURCE_ROLES } from '../release/freshBuildEvidence.mjs';
 import { captureDesktopBuildSources, captureWebBuildSources } from '../vite/webBuildSources.mjs';
@@ -114,7 +116,7 @@ function cellRoles(cell, roles, label, others = []) {
  * Pure assembly of the index from a plan, a reader of the raw files (path → bytes) and the copied test sources
  * (role path → { path, bytes } as written next to the index). Throws with the first refused condition.
  */
-export function assembleDedicatedEvidenceIndex(plan, readBytes, sourceCopies) {
+export function assembleDedicatedEvidenceIndex(plan, readBytes, sourceCopies, { finalW21 = false } = {}) {
   if (!isRecord(plan) || plan.format !== DEDICATED_EVIDENCE_PLAN_FORMAT || typeof plan.manifest !== 'string'
     || !Array.isArray(plan.w21) || !Array.isArray(plan.w22)) {
     throw new Error(`Plan must be ${DEDICATED_EVIDENCE_PLAN_FORMAT} with manifest, w21 and w22`);
@@ -148,15 +150,25 @@ export function assembleDedicatedEvidenceIndex(plan, readBytes, sourceCopies) {
     if (command.manifestSha256 !== manifestSha256) throw new Error(`${label}: the run is not bound to this manifest: ${cell.command}`);
     if (result.exitCode !== 0) throw new Error(`${label}: the run did not end with exit code 0: ${cell.result}`);
   };
-  const hosts = new Set();
+  const hosts = new Set(), runs = [];
   const w21 = plan.w21.map(cell => {
     const project = cell?.project;
     if (!DEDICATED_W21_HOSTS.includes(project) || hosts.has(project)) throw new Error(`W21 needs each of ${DEDICATED_W21_HOSTS.join(', ')} exactly once: ${String(project)}`);
     hosts.add(project);
-    const roles = W21_RUN_ROLES[project === 'electron' ? 'electron' : 'browser'];
+    const roles = [...W21_RUN_ROLES[project === 'electron' ? 'electron' : 'browser']];
+    if (finalW21) {
+      roles.push('runBinding');
+      if (project !== 'electron') roles.push('inputsAfter');
+    }
     cellRoles(cell, roles, `W21 ${project}`, ['project']);
     terminal(`W21 ${project}`, cell);
     const entry = { project, ...Object.fromEntries(roles.map(role => [role, add(cell[role])])), flow: recorded('flow') };
+    if (finalW21) {
+      const report = json(entry.report);
+      checkW21RunBinding({ cell: entry, records, checkout: manifest.checkout, manifestSha256,
+        receipt: json(entry.runBinding), command: json(entry.command), result: json(entry.result),
+        report, rows: readDedicatedPlaywrightTests(report), runs });
+    }
     if (project === 'electron') Object.assign(entry, { config: recorded('config'), electronHelper: recorded('electronHelper'), spec: recorded('electronSpec') });
     else entry.spec = recorded('browserSpec');
     return entry;
@@ -277,6 +289,11 @@ export async function runBuildDedicatedEvidenceIndex(args, { root = repositoryRo
     return changed.length === 0 ? DEDICATED_EVIDENCE_EXIT.done : DEDICATED_EVIDENCE_EXIT.refused;
   }
   if (step === 'index') {
+    const packageBytes = await readFile(resolve(root, 'package.json')).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    const finalW21 = packageBytes !== null && JSON.parse(packageBytes.toString('utf8')).version === W21_FINAL_VERSION;
     const plan = JSON.parse(await readFile(readInside(root, option(rest, '--plan')).target, 'utf8'));
     const out = insideRoot(root, option(rest, '--out'));
     const cache = new Map();
@@ -297,21 +314,27 @@ export async function runBuildDedicatedEvidenceIndex(args, { root = repositoryRo
       const copyPath = `${dirname(out.local)}/sources/${path}`.replace(/^\.\//u, '');
       sourceCopies[path] = { path: copyPath, bytes: sourceCopyBytes(await readFile(readInside(root, path).target)) };
     }
-    const { index } = assembleDedicatedEvidenceIndex(plan, readBytes, sourceCopies);
+    const { index } = assembleDedicatedEvidenceIndex(plan, readBytes, sourceCopies, { finalW21 });
     for (const copy of Object.values(sourceCopies)) await writeNew(root, copy.path, copy.bytes);
     const written = await writeNew(root, out.local, jsonBytes(index));
     write(`専用の測定の証拠の索引: ${written.local}\n-PerformanceEvidence ${written.local} -PerformanceEvidenceSha256 ${written.sha256}`);
     if (!rest.includes('--verify')) return DEDICATED_EVIDENCE_EXIT.done;
     const sourceInputs = await captureInputs(root);
     const evidence = await loadDedicatedPerformanceEvidence(root, written.local, written.sha256, sourceInputs);
-    const outcomes = Object.fromEntries(['w21-dedicated', 'w22-dedicated'].map(kind => [kind, checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs)]));
+    const binding = finalW21 ? { commit: execFileSync('git', ['--no-optional-locks', '-c',
+      'safe.directory=' + root.replaceAll('\\', '/'), 'rev-parse', 'HEAD'],
+    { cwd: root, env: localGitEnvironment(), encoding: 'utf8', windowsHide: true }).trim() } : undefined;
+    const outcomes = {
+      'w21-dedicated': checkDedicatedPerformanceEvidence('w21-dedicated', evidence, sourceInputs, binding),
+      'w22-dedicated': checkDedicatedPerformanceEvidence('w22-dedicated', evidence, sourceInputs),
+    };
     for (const [kind, outcome] of Object.entries(outcomes)) {
       write(`${kind}: ${outcome.status} — ${outcome.summary}${outcome.problems ? `（${outcome.problems.join(' / ')}）` : ''}`);
       for (const row of outcome.w21Ratios ?? []) {
         write(`  ${row.project} ${row.network}: cold ${row.coldMedianMs} ms・warm ${row.warmMedianMs} ms・比 ${row.ratio.toFixed(3)}`);
       }
-      // The exact rows for the measurements of a v1.0.3 W21 ratio exception (scripts/release/README.md), unrounded.
-      if (outcome.ratioOnly === true) {
+      // The final decision needs all six unrounded rows even if every ratio met the original target.
+      if (outcome.ratioOnly === true || (finalW21 && outcome.status === 'pass' && outcome.w21Ratios)) {
         write(`measurements ${JSON.stringify(outcome.w21Ratios.map(({ project, network, coldMedianMs, warmMedianMs, ratio }) => ({ project, network, coldMedianMs, warmMedianMs, ratio })))}`);
       }
     }

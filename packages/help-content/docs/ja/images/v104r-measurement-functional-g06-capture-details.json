@@ -1,38 +1,38 @@
 {
   "format": "pointercad-capture-provenance/1",
   "releaseCertified": false,
-  "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
-  "adoptedAt": "2026-11-13T14:23:57.931Z",
+  "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
+  "adoptedAt": "2026-12-05T04:25:10.907Z",
   "scripts": {
     "e2e/tests/mathDeclaredSymbolsFlow.ts": "c7dc1b1fe24a324e697c542360bb3ab389141d15b2c92da5067d2b511c5abdfe",
     "e2e/tests/mathDiscreteRangesFlow.ts": "94513588a041cfbc7cd7306a663570156d8fd420e057063cd4d67d6b0eccdeac",
-    "e2e/tests/mathDistributionsFlow.ts": "16ad4307efab80387e9a77e80d59a00a1ad5bb4a32a8d3029e5be9313ecb895b",
-    "e2e/tests/mathEllipticFlow.ts": "7c80c75b9e93036bf539a2d532672d96fb722e2d271781eb19c5b2fea76c2f03",
+    "e2e/tests/mathDistributionsFlow.ts": "90d21f90f4c0038c06ee222f32da791e8eefff387c3b1c93a5a6aee6f1fe4a28",
+    "e2e/tests/mathEllipticFlow.ts": "e1cb7e05d8f8eba51212689a332d6ee994f8da052950ee90d1d5f8ea5492e28b",
     "e2e/tests/mathEquationFlow.ts": "1f4123c113fb7637acaf6da1e411812a1dfcd93701f1fefcd36166bddcd28698",
-    "e2e/tests/mathEquationSystemFlow.ts": "618054ca3947c698ace39a8865188f38c2fdf38582d12d2300e8fa7f903f69d1",
-    "e2e/tests/mathExactRuntimeFlow.ts": "62edab32f1cb594a49a0e0926f1173034b86a31213d926ca1093613d04ff966a",
-    "e2e/tests/mathGammaFunctionFlow.ts": "791ef5a27c53c9061b2076e5f8683e04ee67481c55942d9fe338da381a827113",
-    "e2e/tests/mathInfiniteRangesFlow.ts": "fed763d81973c8c2b8eec2be8f375b7d9a382ffb985096631fc84238090e7eb3",
-    "e2e/tests/mathLambertWFlow.ts": "5f8b788b4cfc5789ea765a6f753785de0ea5d6a7c74f5d1eee8fdb84ffa61b55",
-    "e2e/tests/mathLegendreFlow.ts": "2c5c0e827d211c9996c8655dff16f7c7ffa52c33c9b27d36fcd4340339ac0090",
-    "e2e/tests/mathLineIntegralsFlow.ts": "4b2fdca9113d81dd616f9e52ebecb06b9ebae54158dbb0ecee35b20f4606793f",
+    "e2e/tests/mathEquationSystemFlow.ts": "e1c6b10b6a10ae0888ffd420c1947fa905855786c9ca02040630f76ff05aea8b",
+    "e2e/tests/mathExactRuntimeFlow.ts": "b8bd3f682ca5a438f79e9ae1b4ad26b39876eb8973f0e9658cc5f6daf6a06181",
+    "e2e/tests/mathGammaFunctionFlow.ts": "03673880534ea50cbf92bf59b1c2ac5015bd036e19bfc05c6105bcfbf1ac4679",
+    "e2e/tests/mathInfiniteRangesFlow.ts": "0f9d48841eb859e866b38af018bae7c6b432e02c8dcb8b6f43ef59cd2e7fe8dd",
+    "e2e/tests/mathLambertWFlow.ts": "2daa08db98600b8ac81e051ab5358d902499a48ba923c1fac8decfba4c52a9fd",
+    "e2e/tests/mathLegendreFlow.ts": "7943cf2a72981b292a1065b70c7ad6deac82d1036dff2c6369adb63aab98ad3a",
+    "e2e/tests/mathLineIntegralsFlow.ts": "501b7f06a0da6ae49f110fb82b2a1050a22b58ba89ac01152754ec666962cc8e",
     "e2e/tests/mathMappingsFlow.ts": "fdd021c18bfcdc8a59944117008febd6f5bd836bd027232309025a080b8eb02b",
     "e2e/tests/mathNumericalRootFlow.ts": "989d03b55d0f00a1ded0d60d51cb1606c8cddcc0dcb58fe3ea8b524ffd00cf0b",
-    "e2e/tests/mathRegionIntegralsFlow.ts": "976cd08cb5c0b5eaeac10f4620b375c0d21db558cb035a19d31dd03a07f26075",
+    "e2e/tests/mathRegionIntegralsFlow.ts": "5d3695c567d377497b58a12ae92e8ecdd6eace69162410cb3b53b32910c7cb13",
     "e2e/tests/mathSequenceFlow.ts": "86967d385c63a8576e54650d131457b1889dd21b3b15e0fd3f0742ff0bb64219",
     "e2e/tests/mathSvdFlow.ts": "73aa33839f18e5fdea80984b30cea28e1d52384017db6ea561f0f6d1a8ad1210",
     "e2e/tests/mathTaylorFlow.ts": "55983b94b16f3e778a9eb3eef71313e7fe3de17b29a7b912340b0b9b12bb08a4",
     "e2e/tests/standardPartsCaptureFlow.ts": "299baa4479483218cb911f443ae3c50caa9c757ef68914e444126ae28889893e",
-    "e2e/tests/strengthFlow.ts": "595a35f5f09ca5676f295eebf5480af8d27ab64686bf6a4a0eeba590c9377a39",
-    "e2e/tests/surfacesFlow.ts": "ca3337bba307b18c784fdbe43671209132748022e43b5f44fe6e604512a5d350",
+    "e2e/tests/strengthFlow.ts": "4c2f18dff678fea3a2a1284eccd980bdd4c101311afa0a306ea5757e87316450",
+    "e2e/tests/surfacesFlow.ts": "b9bac3e4d86d0600fdc2a666881aebe66dd8fca466b2abd8cec9dc80c4ce7d10",
     "e2e/tests/templateCaptureFlow.ts": "1582c405eabc46828061276066b8b060d34d9b403471a393fe66e6676c0e914f",
     "e2e/tests/threadCaptureFlow.ts": "d7ed4db126f585a79d95c8650c4bf8cddc3c0340dca5b92369510d404f714c98",
     "e2e/tests/threadShaftCaptureFlow.ts": "223b2c1649bca8357bd78b52e93946072e926b7e4523c3512a40beeb7ebbafff",
     "e2e/tests/timelineCaptureFlow.ts": "1c129a258e4a29bd76ae4ac91de585a1fdbaf1a13eff367b9b1408f9746a0475",
     "e2e/tests/toolDefaultsSettingsFlow.ts": "22e37a2ff190ac537d2857b17bcee065d296ebe6353c15e9bfdf8e415595a707",
     "e2e/tests/trackingCaptureFlow.ts": "8930d3d759f550b5c708cb3422a55a7f2ac36e8796cfb50235db7bd3266c4054",
-    "e2e/tests/tutorialFlow.ts": "c4470c84d800cfaecf3a7e53d33f9d594933cc856a98f4f8244493a2607d8718",
-    "e2e/tests/unitsCaptureFlow.ts": "4d9485f5f744173e811d0e82167ea89e2ca1861e0506c9839a1e8fda04168e1e",
+    "e2e/tests/tutorialFlow.ts": "ed864b5a1aecb17000bfd92d753ed9f0b27a722238257fa665a048a8c5eb2407",
+    "e2e/tests/unitsCaptureFlow.ts": "639b2326811508f681954960d7e6f2bb129f54cd39432de515665a74271a8605",
     "e2e/tests/viewportCaptureFlow.ts": "112bf306bf89fc4053f8595035a11f384db4d6c3099a5bc39f68adaf1098a4fe",
     "e2e/tests/welding.spec.ts": "cd3ec43921f6ae9fb590800fbba7dee9d1ba48021ab768193d71d8935c470e80",
     "e2e/tests/workPlaneCaptureFlow.ts": "e270cf479d42a9887a45a3fd0a78c9dcfc01e6946253f00f64b0bb406bf4a4e0",
@@ -46,23 +46,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:21.735Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:35:48.985Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 曲面の自由曲線ロフト・平滑化・案内線・保存再編集・F1",
         "script": "e2e/tests/surfacesFlow.ts",
-        "scriptSha256": "ca3337bba307b18c784fdbe43671209132748022e43b5f44fe6e604512a5d350",
+        "scriptSha256": "b9bac3e4d86d0600fdc2a666881aebe66dd8fca466b2abd8cec9dc80c4ce7d10",
         "fixture": {
           "filename": "loft-spline-input-fixture.json",
           "sha256": "c7280c471f9e1c829510a703df386f37f44850e718cc5f5fe4ce69fea72f91db"
         },
         "screen": {
           "filename": "loft-spline-input-screen.png",
-          "sha256": "a47cafe538266696e1b77ff212c7b3dec9426b0766be93c2e8fdda1ce9fc0834"
+          "sha256": "84e9b3b7deac8667e7d4670c03baedd6725c6d8e4f255e145e947efdc9e5a4e9"
         },
         "detail": {
           "filename": "loft-spline-input-detail.png",
-          "sha256": "8a43c4ff9ec7f161f2f398aa940dd4aa3db2800172f74ca427680dac43f225dd"
+          "sha256": "bbfc90381e63d849d398d73e8e9cda7c63acddf191b127d3b38f3219a0660233"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -75,13 +75,13 @@
         },
         "viewportRender": {
           "completedRenders": 13,
-          "lastCompletedAtMs": 2681.2100000083447
+          "lastCompletedAtMs": 2924.9300000071526
         },
         "dialogBounds": {
           "x": 714,
           "y": 484.5,
           "width": 260,
-          "height": 197.390625
+          "height": 330.890625
         },
         "screenState": {
           "width": 1440,
@@ -105,23 +105,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:25.698Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:35:54.298Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 曲面の自由曲線ロフト・平滑化・案内線・保存再編集・F1",
         "script": "e2e/tests/surfacesFlow.ts",
-        "scriptSha256": "ca3337bba307b18c784fdbe43671209132748022e43b5f44fe6e604512a5d350",
+        "scriptSha256": "b9bac3e4d86d0600fdc2a666881aebe66dd8fca466b2abd8cec9dc80c4ce7d10",
         "fixture": {
           "filename": "loft-spline-smooth-fixture.json",
           "sha256": "2763ed28d69f90720ee77c56e0f8bac3f806f5800e650c9544f5bee8e4495f6a"
         },
         "screen": {
           "filename": "loft-spline-smooth-screen.png",
-          "sha256": "729f9bfc5e0546c450412c91618e4570e39ac1844ecfdce32bf2f2025f294bda"
+          "sha256": "56c121208ad96be90ae65d1f4d672755611ac6ba43f4934e7ec52512c4411919"
         },
         "detail": {
           "filename": "loft-spline-smooth-detail.png",
-          "sha256": "2315a9c966916bb65335135fa7295e05fe6d36e6e02309651e880c0a563c20e8"
+          "sha256": "f0e156a54abb9279df296dc129f3e4dcada2a249cc71d7ff5f11c6eaf478c68c"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -134,7 +134,7 @@
         },
         "viewportRender": {
           "completedRenders": 22,
-          "lastCompletedAtMs": 6690.630000025034
+          "lastCompletedAtMs": 8229.854999959469
         },
         "dialogBounds": {
           "x": 1160,
@@ -165,8 +165,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:17:05.843Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:43:32.727Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-25 記号の名前・意味・種類を保存再編集し、未指定値と型違反の拒否・Undo・F1を通す",
         "script": "e2e/tests/mathDeclaredSymbolsFlow.ts",
@@ -177,11 +177,11 @@
         },
         "screen": {
           "filename": "math-declared-symbols-screen.png",
-          "sha256": "823e001f3bd2a487cade0afb1989a5aca9dc42886c7ac5c788364c2cf70ffc10"
+          "sha256": "9c973fba388fac1e9d0d3f128decd378c3192eb68f6c0c6f0b6785e99608ce53"
         },
         "detail": {
           "filename": "math-declared-symbols-detail.png",
-          "sha256": "dde65a889693d679aacbdb8fccb4049cede90d0cd93b95ebb4dfab6a0197f0db"
+          "sha256": "7d3b9326932f93f1b34de612070d3141958c684b0cc8c8e23f0a26442c55610f"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -193,14 +193,14 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 5,
-          "lastCompletedAtMs": 1616.9650000035763
+          "completedRenders": 6,
+          "lastCompletedAtMs": 1834.554999947548
         },
         "dialogBounds": {
           "x": 360,
-          "y": 70.21875,
+          "y": 60.46875,
           "width": 720,
-          "height": 959.5625
+          "height": 979.0625
         },
         "screenState": {
           "width": 1440,
@@ -228,8 +228,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:13:04.644Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:41:13.060Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-21 刻み幅のある和と積を座標へ使い、表示切替・保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathDiscreteRangesFlow.ts",
@@ -240,11 +240,11 @@
         },
         "screen": {
           "filename": "math-discrete-range-step-screen.png",
-          "sha256": "9e6ee700cdea184f60f03e8f7e280f31123f3ffff9b37107c180fcfefeb2b5da"
+          "sha256": "25ad5b83daf6b333572bd2bad28d170196d08ade9edc753219f27da05a332e83"
         },
         "detail": {
           "filename": "math-discrete-range-step-detail.png",
-          "sha256": "ebb5083f523a357a8275fbfcde578c97afe896af0975b62e0aac221efbad749b"
+          "sha256": "f6109ed49169499a3b528c8ae99efb4f5d9e1597b4d2180ef8c95e1489415168"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -257,13 +257,13 @@
         },
         "viewportRender": {
           "completedRenders": 6,
-          "lastCompletedAtMs": 1580.2249999940395
+          "lastCompletedAtMs": 1908.7649999856949
         },
         "dialogBounds": {
           "x": 360,
-          "y": 134.46875,
+          "y": 114.96875,
           "width": 720,
-          "height": 631.046875
+          "height": 670.046875
         },
         "screenState": {
           "width": 1440,
@@ -295,23 +295,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:34.962Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:37:32.189Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-24 一様・指数・ポアソン分布の条件と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathDistributionsFlow.ts",
-        "scriptSha256": "16ad4307efab80387e9a77e80d59a00a1ad5bb4a32a8d3029e5be9313ecb895b",
+        "scriptSha256": "90d21f90f4c0038c06ee222f32da791e8eefff387c3b1c93a5a6aee6f1fe4a28",
         "fixture": {
           "filename": "math-distributions-fixture.json",
           "sha256": "8b3318c1b7def8f381f62a8404ee041f8aa54bf179b18c556d3dd5e16dec819b"
         },
         "screen": {
           "filename": "math-distributions-screen.png",
-          "sha256": "085133cbe64e571e1cad3020aa8f00311225691a20e0e396c157811588beb069"
+          "sha256": "b52dbe55ee9f777f48f104a76b384a80dd3e5dcc17667e01bfa8b94451b77001"
         },
         "detail": {
           "filename": "math-distributions-detail.png",
-          "sha256": "2ee44a521b2effc4528081584cef65374cc946067f96d79ae4dd28a3dcc81e65"
+          "sha256": "e42fe25c08945e275d24eb5dda9181194cee24ae4e987d048b68a3e221ea458d"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -324,13 +324,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 6602.960000008345
+          "lastCompletedAtMs": 6787.194999992847
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 205.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -359,23 +359,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:58.010Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:37:59.238Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-18 楕円積分の六種類と周期と入力条件と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathEllipticFlow.ts",
-        "scriptSha256": "7c80c75b9e93036bf539a2d532672d96fb722e2d271781eb19c5b2fea76c2f03",
+        "scriptSha256": "e1cb7e05d8f8eba51212689a332d6ee994f8da052950ee90d1d5f8ea5492e28b",
         "fixture": {
           "filename": "math-elliptic-fixture.json",
           "sha256": "a9906ee3085266462e014cb14b7638f2fe98c493caf35c49d6e25054b5649d7e"
         },
         "screen": {
           "filename": "math-elliptic-screen.png",
-          "sha256": "06f14fb8931cab6aff561185b5712f738d81c50f088c514405918efd7aee7b3d"
+          "sha256": "c92ee25a58fba0878add90a4167426abbc3c10f0d28783c004f10e647366e55e"
         },
         "detail": {
           "filename": "math-elliptic-detail.png",
-          "sha256": "2eefbae669f2cbeaa3f8ae3fb7b59e2a1ad278f6d25ee49f82ca255a38b10807"
+          "sha256": "7b648d324134f5fa2ab41085ada3c56b4853e4a5ea9a936c2c858ed4fddef845"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -388,13 +388,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 16632.97499999404
+          "lastCompletedAtMs": 26109.365000009537
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 195.96875,
           "width": 720,
-          "height": 649.546875
+          "height": 708.046875
         },
         "screenState": {
           "width": 1440,
@@ -422,8 +422,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:15:34.852Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:43:01.741Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-26 方程式の解集合と選択・重根・保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathEquationFlow.ts",
@@ -434,11 +434,11 @@
         },
         "screen": {
           "filename": "math-equation-screen.png",
-          "sha256": "72b1fb52121bc3f590e13e1d66839b68e93a94a190badae1c7facc1d0184ea2f"
+          "sha256": "75f6bd4e95c5ad2c915000641f1260641d39c3492bd4b0ca62be61f853654458"
         },
         "detail": {
           "filename": "math-equation-detail.png",
-          "sha256": "fd4b165f41e4cdffb71c7964a30c8b600f0e4f130f38ff5d1d231fb5b0452b14"
+          "sha256": "00608e7df344c11c54cc4a5aa96a2b8dddfd9460a94065d36db80d992702669d"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -451,13 +451,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 12443.5
+          "lastCompletedAtMs": 19071.53499996662
         },
         "dialogBounds": {
           "x": 360,
-          "y": 213.46875,
+          "y": 181.21875,
           "width": 720,
-          "height": 673.046875
+          "height": 737.546875
         },
         "screenState": {
           "width": 1440,
@@ -483,23 +483,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:16:17.735Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:43:23.630Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-26 複数式の解と自由変数・条件・保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathEquationSystemFlow.ts",
-        "scriptSha256": "618054ca3947c698ace39a8865188f38c2fdf38582d12d2300e8fa7f903f69d1",
+        "scriptSha256": "e1c6b10b6a10ae0888ffd420c1947fa905855786c9ca02040630f76ff05aea8b",
         "fixture": {
           "filename": "math-equation-system-fixture.json",
           "sha256": "993103b0a8d9d0cd286aac8befa10180830c25aa684b9c1cd711bc813e12946f"
         },
         "screen": {
           "filename": "math-equation-system-screen.png",
-          "sha256": "8f946767e9d3580ed817dd7bf2a16bdfa86fcdd2202e54fe18c1bea20e0d38b6"
+          "sha256": "f1e71c50675ecc98217b2ac0b597b8a541fe591fae04618c6de9d9fa11fdcdd3"
         },
         "detail": {
           "filename": "math-equation-system-detail.png",
-          "sha256": "d96bae5f331a154a0db7d405a69e6d57a328d6960da22d67e69649a36250fe2c"
+          "sha256": "5b7e97f1db47a5654b2bf91c83dd05b8abeff1de590c7c65019675452d736eb5"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -512,13 +512,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 12861.065000027418
+          "lastCompletedAtMs": 20809.49500000477
         },
         "dialogBounds": {
           "x": 360,
-          "y": 193.96875,
+          "y": 151.96875,
           "width": 720,
-          "height": 712.046875
+          "height": 796.046875
         },
         "screenState": {
           "width": 1440,
@@ -544,23 +544,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:15:00.408Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:42:36.960Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "採用済みの追加計算部で厳密な階数・度とラジアン・交換・保存再編集を通す",
         "script": "e2e/tests/mathExactRuntimeFlow.ts",
-        "scriptSha256": "62edab32f1cb594a49a0e0926f1173034b86a31213d926ca1093613d04ff966a",
+        "scriptSha256": "b8bd3f682ca5a438f79e9ae1b4ad26b39876eb8973f0e9658cc5f6daf6a06181",
         "fixture": {
           "filename": "math-exact-rank-degree-fixture.json",
-          "sha256": "ebdcf704ae2dc1f0e16f606660856054b20f166e705a442770ada72522037230"
+          "sha256": "549549ffcba101c2309f8006b68a99d991098909588ee697097bd1dfd0cf393c"
         },
         "screen": {
           "filename": "math-exact-rank-degree-screen.png",
-          "sha256": "97b8eb7cbaa9fb69b4045407d307f787b755db67c95ff1571d2072f27dcb7752"
+          "sha256": "b9a03e742576f4f4f7a7682d43788f2a272f328d777f1e09e3ca93bf45885422"
         },
         "detail": {
           "filename": "math-exact-rank-degree-detail.png",
-          "sha256": "5d99b3012103c8ff6ba8a98ba4cc1b0cc49dc28dc3213f496eaff9b5ef42c324"
+          "sha256": "03b4b9e942fa220737fe572a0a8347f8530be3f84676d3a699f0d7a7855526d7"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -572,14 +572,14 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 4,
-          "lastCompletedAtMs": 8834.909999996424
+          "completedRenders": 5,
+          "lastCompletedAtMs": 21670.709999978542
         },
         "dialogBounds": {
           "x": 360,
-          "y": 125.21875,
+          "y": 105.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -594,7 +594,7 @@
       },
       "fixture": {
         "mathParameterSerial": 1,
-        "id": "part-uuid:402b3502-a325-4bd9-93b9-be6c64db6f41",
+        "id": "part-uuid:ca3a571a-5517-4c4b-89d3-5c2183dccfc6",
         "name": "部品1",
         "schemaVersion": 22,
         "sketches": [
@@ -881,23 +881,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:08:43.893Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:38:50.772Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-18 Gammaの値と極の拒否と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathGammaFunctionFlow.ts",
-        "scriptSha256": "791ef5a27c53c9061b2076e5f8683e04ee67481c55942d9fe338da381a827113",
+        "scriptSha256": "03673880534ea50cbf92bf59b1c2ac5015bd036e19bfc05c6105bcfbf1ac4679",
         "fixture": {
           "filename": "math-gamma-function-fixture.json",
           "sha256": "1ee1323bd3d998e21ceaa5751c3bed0ed5dbbc01f58d0c52fb7308484db2b1ec"
         },
         "screen": {
           "filename": "math-gamma-function-screen.png",
-          "sha256": "af79bfd0271b16702b02c3c12d4277e2ada8ed7f6566c071fcc15db6511fdde1"
+          "sha256": "71f4b8b9b7fbc11957c3cf4afa49e8877875da4aeade2396c19158109842a933"
         },
         "detail": {
           "filename": "math-gamma-function-detail.png",
-          "sha256": "8faff9746fb6a3100295a291af75e250d361f3f8a8ce5471a19ec28ea1d5e253"
+          "sha256": "edb4d2e09fa62deda50bfd3af5e8b0a725d875e6b487a23818c079825f960757"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -910,13 +910,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 15997.229999989271
+          "lastCompletedAtMs": 25610.189999997616
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 205.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -942,23 +942,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:12:28.914Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:41:06.800Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-21 無限の和と積の成立条件・発散を区別し、座標と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathInfiniteRangesFlow.ts",
-        "scriptSha256": "fed763d81973c8c2b8eec2be8f375b7d9a382ffb985096631fc84238090e7eb3",
+        "scriptSha256": "0f9d48841eb859e866b38af018bae7c6b432e02c8dcb8b6f43ef59cd2e7fe8dd",
         "fixture": {
           "filename": "math-infinite-range-fixture.json",
           "sha256": "f6666afa4bbe39a9f4703adbe3863323667262bf2f832135436288ff5bd330bb"
         },
         "screen": {
           "filename": "math-infinite-range-screen.png",
-          "sha256": "17f4cebea94f38b86d8fdb465aee1be00589eebedd3624e0d7d4ad0f8cb7b1ee"
+          "sha256": "31ffa8919faecba431aec2e76c6099c784af37232a46970767627f25fa44f026"
         },
         "detail": {
           "filename": "math-infinite-range-detail.png",
-          "sha256": "2d595db7dc91c721e14b4c109e9484da60acdde9346c2686667425ec9cad79ff"
+          "sha256": "a41928c6fdbd3a01e33c4a60da4d798851e598c5a5c295ded3dc0a2ad118949f"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -971,13 +971,13 @@
         },
         "viewportRender": {
           "completedRenders": 6,
-          "lastCompletedAtMs": 1538.5499999821186
+          "lastCompletedAtMs": 1846.9249999523163
         },
         "dialogBounds": {
           "x": 360,
-          "y": 126.265625,
+          "y": 106.765625,
           "width": 720,
-          "height": 647.46875
+          "height": 686.46875
         },
         "screenState": {
           "width": 1440,
@@ -1003,23 +1003,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:08:20.921Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:38:24.328Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-18 Lambert Wの二枝と原点と入力条件と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathLambertWFlow.ts",
-        "scriptSha256": "5f8b788b4cfc5789ea765a6f753785de0ea5d6a7c74f5d1eee8fdb84ffa61b55",
+        "scriptSha256": "2daa08db98600b8ac81e051ab5358d902499a48ba923c1fac8decfba4c52a9fd",
         "fixture": {
           "filename": "math-lambert-w-fixture.json",
           "sha256": "ab12166f40d0531e7bc9f57e9202e4869555f54a31e1f88b7d14ec20d45b87c2"
         },
         "screen": {
           "filename": "math-lambert-w-screen.png",
-          "sha256": "c9cf6627878aec7d494c844468d56c1957094574979fd1f10a96151183e48c99"
+          "sha256": "3499073772dad42f4443a6cd5c0771019954fef4a80fdd44c94e7b6c4c848a4a"
         },
         "detail": {
           "filename": "math-lambert-w-detail.png",
-          "sha256": "3ad2dafde60132edaa95b4c0859f2f2033a725bcd6f38dbb6b20a8859442990f"
+          "sha256": "5289fc96a0e241e9afcf2e6ef842acaa295547dd78a8777c9c3d748f92b14827"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1032,13 +1032,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 15635.884999990463
+          "lastCompletedAtMs": 24364.739999949932
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 195.96875,
           "width": 720,
-          "height": 649.546875
+          "height": 708.046875
         },
         "screenState": {
           "width": 1440,
@@ -1067,23 +1067,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:08:56.509Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:38:58.132Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-18 Legendre多項式の次数と値と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathLegendreFlow.ts",
-        "scriptSha256": "2c5c0e827d211c9996c8655dff16f7c7ffa52c33c9b27d36fcd4340339ac0090",
+        "scriptSha256": "7943cf2a72981b292a1065b70c7ad6deac82d1036dff2c6369adb63aab98ad3a",
         "fixture": {
           "filename": "math-legendre-fixture.json",
           "sha256": "bcccd6445adb9b4ba7cd738f595eaaa15f4192407ec168fdbec6a9e42a4670c6"
         },
         "screen": {
           "filename": "math-legendre-screen.png",
-          "sha256": "ce27e82f895d3e387740e058b2ba48ccf0671db739914aad49b2cace723c1252"
+          "sha256": "931d1b7ba16a4830ae8d7bf7a2f7c4402f68d65bc83f4525b8a78a664da3f38b"
         },
         "detail": {
           "filename": "math-legendre-detail.png",
-          "sha256": "2982b10f605d3db420e6e970175ea03d7c7ecee1c35a7a2268d9c624545b3a25"
+          "sha256": "ab707b3809dcda83d88f8b60966e1eed578644793fa42d8f953bf5a499a510a7"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1096,13 +1096,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 6087.574999988079
+          "lastCompletedAtMs": 6617.219999969006
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 205.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -1129,23 +1129,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:10:59.809Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:40:42.000Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-23 線積分の弧長・向き・成立条件と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathLineIntegralsFlow.ts",
-        "scriptSha256": "4b2fdca9113d81dd616f9e52ebecb06b9ebae54158dbb0ecee35b20f4606793f",
+        "scriptSha256": "501b7f06a0da6ae49f110fb82b2a1050a22b58ba89ac01152754ec666962cc8e",
         "fixture": {
           "filename": "math-line-integrals-fixture.json",
           "sha256": "12607382d5ae45ba5869e2127fd2870b625c4f68f6f9707811b8cf2d64992209"
         },
         "screen": {
           "filename": "math-line-integrals-screen.png",
-          "sha256": "b0300df924b09ea0cfd66ee4e36387b63e4fb73f6ad835d6b53a1d6814b2ae39"
+          "sha256": "7d22d1ec3ae5b58b67596cb4cad178af83575070e5e817bef1b1934298fd85f6"
         },
         "detail": {
           "filename": "math-line-integrals-detail.png",
-          "sha256": "6e0530552025ea8e3131ff76e87b151ac5ecba37045e12bdca8dbd195f078af0"
+          "sha256": "6bcaed45821d4fa562193744bdff5aebd015c395f5a70e8a34dbc4fea6e52f34"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1158,13 +1158,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 15789.965000003576
+          "lastCompletedAtMs": 24945.024999976158
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 205.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -1201,8 +1201,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:17:26.859Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:43:56.285Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-25 写像の定義域と逆数との区別を保ち、合成・実保存再開・座標追従・Undo・F1を通す",
         "script": "e2e/tests/mathMappingsFlow.ts",
@@ -1213,11 +1213,11 @@
         },
         "screen": {
           "filename": "math-mappings-screen.png",
-          "sha256": "ca2e659bf9054bd1a3a542df652d07806b809729b8e56c3d4892ff7e17a485b1"
+          "sha256": "7b8d9c78d530b05ffbf89b0a104bfbcee2c5d05951256d8c9ee43b4c52593874"
         },
         "detail": {
           "filename": "math-mappings-detail.png",
-          "sha256": "f6742e030eff0b51704d6fb0c21aa40a990446a1311a2a94a2aa98eaa5f3a446"
+          "sha256": "31301617f56a1ef4641098cf6de7ce1c4cbf6d273b39d04eb28e0eca8ab8fd70"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1230,13 +1230,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 14184.955000013113
+          "lastCompletedAtMs": 22491.860000014305
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 205.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -1264,8 +1264,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:16:52.404Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:43:27.942Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-26 数値解の区間と未解決・選択・保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathNumericalRootFlow.ts",
@@ -1276,11 +1276,11 @@
         },
         "screen": {
           "filename": "math-numerical-roots-screen.png",
-          "sha256": "d05139fcb7a8208af0cd854aabc1ed761d2c46dfcefcc82a73769db94aaa3e43"
+          "sha256": "1a63b6336383e52e1f93dd718069879e86fe2c847391c30a1e47e167302a2b94"
         },
         "detail": {
           "filename": "math-numerical-roots-detail.png",
-          "sha256": "a68af5f420360156d2a8514cd11ca5ffe205db320d488005325500a7aa4a15ae"
+          "sha256": "f73f1f9189e18bd5745fece3c9da79528253a8ca9bd0083a4dbead7220c10683"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1293,13 +1293,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 2635.219999998808
+          "lastCompletedAtMs": 3155.2049999833107
         },
         "dialogBounds": {
           "x": 360,
-          "y": 184.21875,
+          "y": 132.46875,
           "width": 720,
-          "height": 731.546875
+          "height": 835.046875
         },
         "screenState": {
           "width": 1440,
@@ -1328,23 +1328,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:10:16.746Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:40:16.099Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-23 面積分・流束・体積積分の向きと成立条件と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathRegionIntegralsFlow.ts",
-        "scriptSha256": "976cd08cb5c0b5eaeac10f4620b375c0d21db558cb035a19d31dd03a07f26075",
+        "scriptSha256": "5d3695c567d377497b58a12ae92e8ecdd6eace69162410cb3b53b32910c7cb13",
         "fixture": {
           "filename": "math-region-integrals-fixture.json",
           "sha256": "f758e6b9c17605bef236f240312bf7cb291c72ef154573261f404c2a03860481"
         },
         "screen": {
           "filename": "math-region-integrals-screen.png",
-          "sha256": "879792882cffd8632af07091a2af1bf21be14e9be8ee8f68765e8611d1d774f8"
+          "sha256": "2f86dca9e587bade689fc0d1732a7a51276d5190e55805f4944dac3862fde5bd"
         },
         "detail": {
           "filename": "math-region-integrals-detail.png",
-          "sha256": "dbce97877e58e0bf9881d0cdc6f9076b1daf8d983b2afc6d3541ea85d62f07f6"
+          "sha256": "0b9db68f009de95d36344397fae8b22a53e6b457fc9dd96cd45224c4aacbccc4"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1357,13 +1357,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 15035.030000001192
+          "lastCompletedAtMs": 24865.974999964237
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 205.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -1406,8 +1406,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:09:37.408Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:39:50.153Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-21 数列と差分と漸化式の条件と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathSequenceFlow.ts",
@@ -1418,11 +1418,11 @@
         },
         "screen": {
           "filename": "math-sequence-sum-screen.png",
-          "sha256": "0fd6c2519f26c1e395462201840ca12fb6f1e0af6f13f8a2f456e5a3d03e1c6f"
+          "sha256": "5816d21208c75eaff911cec48cddbb08db027ecf281c25d957591df1cf4c581f"
         },
         "detail": {
           "filename": "math-sequence-sum-detail.png",
-          "sha256": "8f99a27961d89986d70ed18c90fb6f760f99c88c2364729861a9089750c2a471"
+          "sha256": "dbc4da5639ccd322e37fca9e38173c867e00a15c5892420b1f214b9c056135c5"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1435,13 +1435,13 @@
         },
         "viewportRender": {
           "completedRenders": 7,
-          "lastCompletedAtMs": 16835.594999998808
+          "lastCompletedAtMs": 24245.084999978542
         },
         "dialogBounds": {
           "x": 360,
-          "y": 225.21875,
+          "y": 205.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -1471,8 +1471,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:09:35.867Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:39:48.538Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-21 数列と差分と漸化式の条件と保存再編集・Undo・F1を通す",
         "script": "e2e/tests/mathSequenceFlow.ts",
@@ -1483,11 +1483,11 @@
         },
         "screen": {
           "filename": "math-sequence-value-screen.png",
-          "sha256": "d6acbae30531f0b7d900c71ac2314f69eff9c1e18c318a586d475c2cb9cebbbe"
+          "sha256": "2f7eec84e01a24570d9fceedd34cb7b94a5da18b85b2a78ceaaad734560b62c6"
         },
         "detail": {
           "filename": "math-sequence-value-detail.png",
-          "sha256": "0e35d50e766fe9050e801f1c9198a61efbcb1ad49d01eb06e26481eaa43a617c"
+          "sha256": "7004d63a55fd6ef3c8c20a40fa83a128ab17083f240521a216a6b322ac711bf5"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1500,13 +1500,13 @@
         },
         "viewportRender": {
           "completedRenders": 6,
-          "lastCompletedAtMs": 1599.8550000190735
+          "lastCompletedAtMs": 1800.1949999928474
         },
         "dialogBounds": {
           "x": 360,
-          "y": 125.21875,
+          "y": 105.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -1536,8 +1536,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:15:18.465Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:42:41.653Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-20 特異値分解の成分選択・保存再編集・Undo・F1を独立した文書で通す",
         "script": "e2e/tests/mathSvdFlow.ts",
@@ -1548,11 +1548,11 @@
         },
         "screen": {
           "filename": "math-svd-selected-component-screen.png",
-          "sha256": "fba04a4c83569427b6cd5c754f1caabf2a76035769942903be661db0ec4ec904"
+          "sha256": "76c90db2e5224c2c23302c4c98fa3ee59c03600675ebecf0af8fb52742495815"
         },
         "detail": {
           "filename": "math-svd-selected-component-detail.png",
-          "sha256": "4571ead3b9f93cc64bf66d389e9cafd6545cf9c08e54ca0e6dd93107b954bf13"
+          "sha256": "033b17a07db71c9d2bbab128cd48231ca55040afe17e407f1ba6425b136b2896"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1565,13 +1565,13 @@
         },
         "viewportRender": {
           "completedRenders": 8,
-          "lastCompletedAtMs": 3617.2450000047684
+          "lastCompletedAtMs": 3775.139999985695
         },
         "dialogBounds": {
           "x": 360,
-          "y": 125.21875,
+          "y": 105.71875,
           "width": 720,
-          "height": 649.546875
+          "height": 688.546875
         },
         "screenState": {
           "width": 1440,
@@ -1598,8 +1598,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:09:18.743Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:39:25.122Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "ADD-21 級数の展開・打切り・収束と取消・F1を通す",
         "script": "e2e/tests/mathTaylorFlow.ts",
@@ -1610,11 +1610,11 @@
         },
         "screen": {
           "filename": "math-taylor-screen.png",
-          "sha256": "ae717d8bbdb38df4f9147c440e76ec68d2422155a37490fce26fa64c4606d7d9"
+          "sha256": "d4c6e682263414e3d9e9e36dd940d7dccd5452fbc0360e180de11d665143eeed"
         },
         "detail": {
           "filename": "math-taylor-detail.png",
-          "sha256": "037e436930251eaedc8fa32facc1a2d63b0c69dfdca373ed65a616ef97b9b2de"
+          "sha256": "c1efec992ac03f56c82ba5876f2d336df3c1d21870911fdeda4abb4899667bd6"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1626,14 +1626,14 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 10,
-          "lastCompletedAtMs": 2862.219999998808
+          "completedRenders": 12,
+          "lastCompletedAtMs": 3203.979999959469
         },
         "dialogBounds": {
           "x": 360,
-          "y": 203.71875,
+          "y": 171.46875,
           "width": 720,
-          "height": 692.546875
+          "height": 757.046875
         },
         "screenState": {
           "width": 1440,
@@ -1667,8 +1667,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:05.439Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:35:38.614Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 規格部品を置く章の画面を撮る",
         "script": "e2e/tests/standardPartsCaptureFlow.ts",
@@ -1679,11 +1679,11 @@
         },
         "screen": {
           "filename": "standard-parts-picker-screen.png",
-          "sha256": "b276ac8380cabb22044cfe8e2b62f7fc14a2c792f6d65f836c107147ba4c1a28"
+          "sha256": "cdd81f7c23d76834104f04273cee41199e6ac8ee7d9a869e0328fa3187565220"
         },
         "detail": {
           "filename": "standard-parts-picker-detail.png",
-          "sha256": "ef405252808f7f439967d445390b8281981474b7a845b27b6e03fc12e20dac30"
+          "sha256": "bd901c8ce04844ee63bb77ef5967a8d230a9681fda99ba0eb8e5e8ab30bc487c"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1695,14 +1695,14 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 5,
-          "lastCompletedAtMs": 2136.2950000166893
+          "completedRenders": 7,
+          "lastCompletedAtMs": 2334.2099999785423
         },
         "dialogBounds": {
           "x": 256,
           "y": 84.5,
           "width": 340,
-          "height": 263
+          "height": 436.171875
         },
         "screenState": {
           "width": 1440,
@@ -1728,23 +1728,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:12.207Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:35:41.320Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 強度の三方式・材料条件・式と結果・F1を形状再計算なしで操作する",
         "script": "e2e/tests/strengthFlow.ts",
-        "scriptSha256": "595a35f5f09ca5676f295eebf5480af8d27ab64686bf6a4a0eeba590c9377a39",
+        "scriptSha256": "4c2f18dff678fea3a2a1284eccd980bdd4c101311afa0a306ea5757e87316450",
         "fixture": {
           "filename": "strength-beam-input-fixture.json",
           "sha256": "b7c124a055c8fb2be01d50a98f89daf58ca383e01b7edd574c677feba2622e27"
         },
         "screen": {
           "filename": "strength-beam-input-screen.png",
-          "sha256": "33323a833a277d12db08c027e19de96ddccfb6062cd54eb862c16e744f1a5b67"
+          "sha256": "ef894ab8592adefb46c5d57352ac12ae71f2595231ccf36d328bb9100fce69e7"
         },
         "detail": {
           "filename": "strength-beam-input-detail.png",
-          "sha256": "a7638ec7c43ca31fab274f3061e6bd03a32942bf4abe9c9789ced7b1f52a18f0"
+          "sha256": "537805ab92f75c7a51a039e8475d5028169cbd6dceda27fe00ce1b728e7a52ad"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1757,7 +1757,7 @@
         },
         "viewportRender": {
           "completedRenders": 4,
-          "lastCompletedAtMs": 1807
+          "lastCompletedAtMs": 1988.9200000166893
         },
         "dialogBounds": {
           "x": 1161,
@@ -1795,23 +1795,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:12.978Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:35:42.009Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 強度の三方式・材料条件・式と結果・F1を形状再計算なしで操作する",
         "script": "e2e/tests/strengthFlow.ts",
-        "scriptSha256": "595a35f5f09ca5676f295eebf5480af8d27ab64686bf6a4a0eeba590c9377a39",
+        "scriptSha256": "4c2f18dff678fea3a2a1284eccd980bdd4c101311afa0a306ea5757e87316450",
         "fixture": {
           "filename": "strength-beam-results-fixture.json",
           "sha256": "b7c124a055c8fb2be01d50a98f89daf58ca383e01b7edd574c677feba2622e27"
         },
         "screen": {
           "filename": "strength-beam-results-screen.png",
-          "sha256": "2501c3d0c2edd4c4c37a0f34354985f8cc4160c58b860410dce128b83a4cbf76"
+          "sha256": "3f885e7b1eda7030f223b2253a3c0cee65926099db060590a3ca5710ccbf6966"
         },
         "detail": {
           "filename": "strength-beam-results-detail.png",
-          "sha256": "29e96b5221e8b2c2bdac4b6507067511a466324a7097b45cf6b896930e7f139d"
+          "sha256": "f251d4da0c5a34981ef6b48387e23330da0dca16a7fe68241f94e8a223e028f2"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1824,7 +1824,7 @@
         },
         "viewportRender": {
           "completedRenders": 5,
-          "lastCompletedAtMs": 2462.0349999964237
+          "lastCompletedAtMs": 2602.7400000095367
         },
         "dialogBounds": {
           "x": 1161,
@@ -1862,23 +1862,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:15.759Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:35:44.823Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 強度の三方式・材料条件・式と結果・F1を形状再計算なしで操作する",
         "script": "e2e/tests/strengthFlow.ts",
-        "scriptSha256": "595a35f5f09ca5676f295eebf5480af8d27ab64686bf6a4a0eeba590c9377a39",
+        "scriptSha256": "4c2f18dff678fea3a2a1284eccd980bdd4c101311afa0a306ea5757e87316450",
         "fixture": {
           "filename": "strength-bolt-input-fixture.json",
           "sha256": "b7c124a055c8fb2be01d50a98f89daf58ca383e01b7edd574c677feba2622e27"
         },
         "screen": {
           "filename": "strength-bolt-input-screen.png",
-          "sha256": "5678feb1ee0c31d3c832027664399bb62081c1acd482d0d0c0495389a8d3d8ae"
+          "sha256": "8349fd840c8114da97f6ef9e262f3daa894df14b42ac3c2ad68b71f6b2a1d0cb"
         },
         "detail": {
           "filename": "strength-bolt-input-detail.png",
-          "sha256": "1a316c181f54634319d9a0ba50a6d33922111d9c01300ea77d35dab9c6517fe1"
+          "sha256": "c8585cc46c620cc6e1fb4c54caac405d39a0cea3d2de0cc24a2889d44d022563"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1890,8 +1890,8 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 28,
-          "lastCompletedAtMs": 5361.905000001192
+          "completedRenders": 29,
+          "lastCompletedAtMs": 5463.375
         },
         "dialogBounds": {
           "x": 1161,
@@ -1929,23 +1929,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:14.764Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:35:43.870Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 強度の三方式・材料条件・式と結果・F1を形状再計算なしで操作する",
         "script": "e2e/tests/strengthFlow.ts",
-        "scriptSha256": "595a35f5f09ca5676f295eebf5480af8d27ab64686bf6a4a0eeba590c9377a39",
+        "scriptSha256": "4c2f18dff678fea3a2a1284eccd980bdd4c101311afa0a306ea5757e87316450",
         "fixture": {
           "filename": "strength-shaft-results-fixture.json",
           "sha256": "b7c124a055c8fb2be01d50a98f89daf58ca383e01b7edd574c677feba2622e27"
         },
         "screen": {
           "filename": "strength-shaft-results-screen.png",
-          "sha256": "676bc4fa5fb2db27e893acf805031183c47b865f171e0f7bd5a5b8b67f79a875"
+          "sha256": "100b16bef56f72a762a4c8ee0a0fe41c8b14c10d7515d4acc2aa309af3425bad"
         },
         "detail": {
           "filename": "strength-shaft-results-detail.png",
-          "sha256": "e711014e57eae7614f9abda1603651ff557792968e6ac36b5d613321e4212dee"
+          "sha256": "7b25d37f8cb8ab66d169228f8ca3fa0e96b665640086f5155716ef36ca7eccad"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -1957,8 +1957,8 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 20,
-          "lastCompletedAtMs": 4316.330000013113
+          "completedRenders": 21,
+          "lastCompletedAtMs": 4502.620000004768
         },
         "dialogBounds": {
           "x": 1161,
@@ -1996,23 +1996,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:30.932Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:02.081Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 曲面の自由曲線ロフト・平滑化・案内線・保存再編集・F1",
         "script": "e2e/tests/surfacesFlow.ts",
-        "scriptSha256": "ca3337bba307b18c784fdbe43671209132748022e43b5f44fe6e604512a5d350",
+        "scriptSha256": "b9bac3e4d86d0600fdc2a666881aebe66dd8fca466b2abd8cec9dc80c4ce7d10",
         "fixture": {
           "filename": "sweep-guide-input-fixture.json",
           "sha256": "c8fdad22b2fc9fc72a55abad6ae45d85d0a8db1468f49bf77454183d7218f1b2"
         },
         "screen": {
           "filename": "sweep-guide-input-screen.png",
-          "sha256": "c97d2d34dfbfbfde21c6f6a7607b8027401af65073eb17c902a81a32f9765075"
+          "sha256": "250eda8caaf362c852ce0729fb14d95bb111771c280d72de490b602bd2a46333"
         },
         "detail": {
           "filename": "sweep-guide-input-detail.png",
-          "sha256": "0d83bcd286dec43bc14b763c495c358c1198ae3f100aac6d4a6e576b7455de52"
+          "sha256": "05fe8c8368df0a15ba2cb8bec487645e75aa9eef8df5db1726d0441aa1a3881d"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2025,13 +2025,13 @@
         },
         "viewportRender": {
           "completedRenders": 57,
-          "lastCompletedAtMs": 11903.700000017881
+          "lastCompletedAtMs": 15914.32999998331
         },
         "dialogBounds": {
           "x": 714,
-          "y": 484.5,
+          "y": 439.109375,
           "width": 260,
-          "height": 256.5
+          "height": 424.390625
         },
         "screenState": {
           "width": 1440,
@@ -2055,23 +2055,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:33.760Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:05.398Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P11b 曲面の自由曲線ロフト・平滑化・案内線・保存再編集・F1",
         "script": "e2e/tests/surfacesFlow.ts",
-        "scriptSha256": "ca3337bba307b18c784fdbe43671209132748022e43b5f44fe6e604512a5d350",
+        "scriptSha256": "b9bac3e4d86d0600fdc2a666881aebe66dd8fca466b2abd8cec9dc80c4ce7d10",
         "fixture": {
           "filename": "sweep-guide-result-fixture.json",
           "sha256": "7489d8e914c8bec98e56af93b23b7fb94e90cf47527bde9c6eda435a20f101a5"
         },
         "screen": {
           "filename": "sweep-guide-result-screen.png",
-          "sha256": "c8a99ba237b21c91fd9b298ed727855cb3c99fffb02b376e206ac808307f8374"
+          "sha256": "4cb32a624ed4f0b141b90f7b8c7bedbe8312649fed0e4230831d980a753abd4c"
         },
         "detail": {
           "filename": "sweep-guide-result-detail.png",
-          "sha256": "55b0b8b46a12cfd222d0c0a962bb01b55c9ecdad008e68d77f2520521725ca12"
+          "sha256": "da8dac7ba81fd6708334815c7d6fd5d2aba6845549c848b0f42417fdd270c85d"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2084,7 +2084,7 @@
         },
         "viewportRender": {
           "completedRenders": 63,
-          "lastCompletedAtMs": 14721.564999997616
+          "lastCompletedAtMs": 19227.769999980927
         },
         "dialogBounds": {
           "x": 1160,
@@ -2115,8 +2115,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:42.132Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:10.627Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12-17 ひな形を使うの章の画面を撮る",
         "script": "e2e/tests/templateCaptureFlow.ts",
@@ -2127,11 +2127,11 @@
         },
         "screen": {
           "filename": "template-has-history-screen.png",
-          "sha256": "13ad1b83b7488d82d78d5be899e08e5da32eb8ab791c43e57f96473fe9264902"
+          "sha256": "9dd8a89928f57c5dcfd72a9d9a57fc92420c61fc36462bce410edfec1ef6dfdf"
         },
         "detail": {
           "filename": "template-has-history-detail.png",
-          "sha256": "a0cfc8ce0a798f7d0dc8dcee998a5c3e4d58e9b31a5f5e389219761dceb0793d"
+          "sha256": "b4c8123d9d27a3b5ca354a0f98b3b54937f54976e1ebef387b472c20d4a5c754"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2143,8 +2143,8 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 12,
-          "lastCompletedAtMs": 4006.310000002384
+          "completedRenders": 13,
+          "lastCompletedAtMs": 4469.40499997139
         },
         "dialogBounds": {
           "x": 0,
@@ -2174,8 +2174,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:41.285Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:09.634Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12-17 ひな形を使うの章の画面を撮る",
         "script": "e2e/tests/templateCaptureFlow.ts",
@@ -2186,11 +2186,11 @@
         },
         "screen": {
           "filename": "template-menu-screen.png",
-          "sha256": "ad356c71d919fbcb0936a671d6f945dc28bafdf15a99e5cfb393acc5a62e33a0"
+          "sha256": "8c84479a8ee7a8e3216c2f5c7c1197f9dad9e8e282463e9bf01b1bd4aab5c3a2"
         },
         "detail": {
           "filename": "template-menu-detail.png",
-          "sha256": "42084886eda3b508001a568773a85b8992b1d8073fa12589eefb28de56de26e5"
+          "sha256": "5a196b8032c10c0d8fdc152b396e428fbf271a60d8c7163dae9b30c6eda867ee"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2202,14 +2202,14 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 8,
-          "lastCompletedAtMs": 3021.9000000059605
+          "completedRenders": 9,
+          "lastCompletedAtMs": 3282.274999976158
         },
         "dialogBounds": {
           "x": -29.734375,
           "y": 62.5,
           "width": 173.734375,
-          "height": 344
+          "height": 394.5
         },
         "screenState": {
           "width": 1440,
@@ -2233,8 +2233,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:49.053Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:19.958Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12-17 ねじ穴をあけるの章の画面を撮る",
         "script": "e2e/tests/threadCaptureFlow.ts",
@@ -2245,11 +2245,11 @@
         },
         "screen": {
           "filename": "thread-basic-screen.png",
-          "sha256": "082ef8919db5495dbaa40224f8924b6cb287be2276e152b2873781a853252ea6"
+          "sha256": "2b31c80168edf199d82d745ab2f6ebeb09962617b81817e7b417dd2141f33fdf"
         },
         "detail": {
           "filename": "thread-basic-detail.png",
-          "sha256": "314d3d300c406214c95d5012d9bdfcdfc6f1aac2b86f1f58452c69ed67c0dfbe"
+          "sha256": "803346f4104c148460eb9c5e8e6d76c0ee87fb79042cada20a56a6f69a46aab2"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2261,14 +2261,14 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 48,
-          "lastCompletedAtMs": 6061.835000008345
+          "completedRenders": 47,
+          "lastCompletedAtMs": 8539.495000004768
         },
         "dialogBounds": {
-          "x": 827,
-          "y": 384.21875,
+          "x": 426,
+          "y": 389.71875,
           "width": 260,
-          "height": 479.28125
+          "height": 473.78125
         },
         "screenState": {
           "width": 1440,
@@ -2294,8 +2294,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:50.631Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:22.142Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12-17 ねじ穴をあけるの章の画面を撮る",
         "script": "e2e/tests/threadCaptureFlow.ts",
@@ -2306,11 +2306,11 @@
         },
         "screen": {
           "filename": "thread-pitch-screen.png",
-          "sha256": "707f1de2e69541abf069b16c7544041977893018b65e24e8c64dd8637e0e033d"
+          "sha256": "d7a33c193130cd6a899fba358512db815ab1a69ad288ea3b125d4aaaff94ddf9"
         },
         "detail": {
           "filename": "thread-pitch-detail.png",
-          "sha256": "9bf31ce96eadfa682b69d8df8388ce0ad678da11ec045f78e45895bb9b6bbb15"
+          "sha256": "cff251012ce0fd19943648467c033e97de133f893399cdb7f0dc74804c02fd6c"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2322,8 +2322,8 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 51,
-          "lastCompletedAtMs": 7655.805000007153
+          "completedRenders": 50,
+          "lastCompletedAtMs": 10756.70499998331
         },
         "dialogBounds": {
           "x": 1160,
@@ -2354,8 +2354,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:05:55.321Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:27.659Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "FIX-06 円柱の側面を選んで外ねじの入力欄を開く画面を撮る",
         "script": "e2e/tests/threadShaftCaptureFlow.ts",
@@ -2366,11 +2366,11 @@
         },
         "screen": {
           "filename": "thread-shaft-screen.png",
-          "sha256": "6f3c77f64e7719aaae1834187f122bd2cb1fc2b99ff38a6ad53d5b8a31d15f89"
+          "sha256": "d6c760e2d18f1f436c7b479dfe9efc5aea00b2ddbeff1d917922b6933b376c58"
         },
         "detail": {
           "filename": "thread-shaft-detail.png",
-          "sha256": "feed5986214c22c3fe6303bb5f9170a46ec35850551fca7e3e3294ec06031cbc"
+          "sha256": "4ab7313883b5616672fc369ca389104b41cd8ed33c9ac6639f15308fb97cea94"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2383,10 +2383,10 @@
         },
         "viewportRender": {
           "completedRenders": 14,
-          "lastCompletedAtMs": 3932.969999998808
+          "lastCompletedAtMs": 4627.545000016689
         },
         "dialogBounds": {
-          "x": 714,
+          "x": 727.6875,
           "y": 441.71875,
           "width": 260,
           "height": 421.78125
@@ -2422,8 +2422,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:06:05.726Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:33.466Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 途中まで戻して確かめる(タイムライン)章の画面を撮る",
         "script": "e2e/tests/timelineCaptureFlow.ts",
@@ -2434,11 +2434,11 @@
         },
         "screen": {
           "filename": "timeline-rollback-banner-screen.png",
-          "sha256": "de955b0f638593185a5eb299b6db4778c8947e13077c4f34b46bdeb24043294f"
+          "sha256": "75b85c7c48a2ab1c31e4f30a0db372388738a60e8500f8a6a40a335d2c91a9bf"
         },
         "detail": {
           "filename": "timeline-rollback-banner-detail.png",
-          "sha256": "b268b82a0bc19e6421757212ee54eead936f2356afde05519a46ae3d027a4722"
+          "sha256": "6efe8fe0c4f349a5204182c2ac32e77dcf7d13403c843e36fa4debaf3dc56639"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2451,10 +2451,10 @@
         },
         "viewportRender": {
           "completedRenders": 15,
-          "lastCompletedAtMs": 3930.564999997616
+          "lastCompletedAtMs": 4336.979999959469
         },
         "dialogBounds": {
-          "x": 718.71875,
+          "x": 701.328125,
           "y": 876.75,
           "width": 178.09375,
           "height": 18.5
@@ -2482,8 +2482,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:06:05.278Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:32.865Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 途中まで戻して確かめる(タイムライン)章の画面を撮る",
         "script": "e2e/tests/timelineCaptureFlow.ts",
@@ -2494,11 +2494,11 @@
         },
         "screen": {
           "filename": "timeline-rollback-tree-screen.png",
-          "sha256": "350a9a64e362c69ef02a0ecd02a773b2ba087363c72a8c169c156d8777a0eac4"
+          "sha256": "8736473a2eedbc7752f21e568d013f6bea5264222f3e864519f8f9a08292e32d"
         },
         "detail": {
           "filename": "timeline-rollback-tree-detail.png",
-          "sha256": "7e01ff8a71b8cd94da96c22b036a24c5a7a703613fd4471a3c2dc93ee7c04125"
+          "sha256": "3c9cd60205ee3572e9cd94b9ca0f38bb864a02ba4a14677509b6b1c25cebbe74"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2511,7 +2511,7 @@
         },
         "viewportRender": {
           "completedRenders": 15,
-          "lastCompletedAtMs": 3930.564999997616
+          "lastCompletedAtMs": 4336.979999959469
         },
         "dialogBounds": {
           "x": 0,
@@ -2542,23 +2542,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:06:09.632Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:37.818Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12-8 道具の数値初期値を取消・適用し、開始時の写し・保存・再読込・Undo・F1を通す",
         "script": "e2e/tests/toolDefaultsSettingsFlow.ts",
         "scriptSha256": "22e37a2ff190ac537d2857b17bcee065d296ebe6353c15e9bfdf8e415595a707",
         "fixture": {
           "filename": "tool-defaults-radius-fixture.json",
-          "sha256": "ddcaac0b34fa791819032f3981a81fa8fa968384cbd1c782bdc9dc1d0a8acb42"
+          "sha256": "5160e2f44a41276afe04995bf12345b5ced60c14a5dc93cd496348ff76acee49"
         },
         "screen": {
           "filename": "tool-defaults-radius-screen.png",
-          "sha256": "8a6d796b7d0cde0d4ea96a6fa502ff990b4df288e3fdad347874114e0583584a"
+          "sha256": "ed683bc119788515650f09162faa8c9c66dbe0666b61144bee14590226650118"
         },
         "detail": {
           "filename": "tool-defaults-radius-detail.png",
-          "sha256": "1a6d0072e629a7e7d53ecd1840731e2aa4d84886eafc42cacb852da5b384aa36"
+          "sha256": "9ab6a0cec990aa3819e389aabaece39edac48c422f910b098c0d94562ddbe50d"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2571,13 +2571,13 @@
         },
         "viewportRender": {
           "completedRenders": 16,
-          "lastCompletedAtMs": 3045.705000013113
+          "lastCompletedAtMs": 3541.364999949932
         },
         "dialogBounds": {
           "x": 1171,
-          "y": 74.953125,
+          "y": 74.703125,
           "width": 248,
-          "height": 390.203125
+          "height": 398.203125
         },
         "screenState": {
           "width": 1440,
@@ -2592,7 +2592,7 @@
       },
       "fixture": {
         "document": {
-          "id": "part-uuid:acdcfb1c-2f93-46b3-a3fd-330c1e0514a8",
+          "id": "part-uuid:00b098f0-2583-465b-8dbc-be01dfcc58c5",
           "name": "部品1",
           "schemaVersion": 22,
           "sketches": [
@@ -2758,8 +2758,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:06:41.156Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:40.412Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 向きをそろえる(直交・角度・延長線)章の画面を撮る",
         "script": "e2e/tests/trackingCaptureFlow.ts",
@@ -2770,11 +2770,11 @@
         },
         "screen": {
           "filename": "tracking-angle-step-screen.png",
-          "sha256": "5659e9ffc78e4b2ab8a7a0a50b9d2ce60e2bdb4c4c53abb9e2c3c9a603cec8cc"
+          "sha256": "2125f9b4b2326e16f4d05dec2c846e8efc6b12b4a26edfd43952f5eafe9de820"
         },
         "detail": {
           "filename": "tracking-angle-step-detail.png",
-          "sha256": "62bfe2e37c792442d0f98b005b465267116047d9e7bd5b490266379eb7bc807b"
+          "sha256": "f127d8d96898d94c9fbb432fa0ea5df9123b044dfac06313d31839045eeacfb6"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2787,7 +2787,7 @@
         },
         "viewportRender": {
           "completedRenders": 3,
-          "lastCompletedAtMs": 1758.8799999952316
+          "lastCompletedAtMs": 1862.585000038147
         },
         "dialogBounds": {
           "x": 1144.46875,
@@ -2817,23 +2817,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:06:47.816Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:49.695Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12-10 初回案内でEnterで点から穴のある板を作り、実保存・再開と再実行まで通す",
         "script": "e2e/tests/tutorialFlow.ts",
-        "scriptSha256": "c4470c84d800cfaecf3a7e53d33f9d594933cc856a98f4f8244493a2607d8718",
+        "scriptSha256": "ed864b5a1aecb17000bfd92d753ed9f0b27a722238257fa665a048a8c5eb2407",
         "fixture": {
           "filename": "tutorial-fixture.json",
-          "sha256": "d6b7493d65e78e469ffee5f747a83d7e59e9df01cf81a9a0669cc050a7ce3acd"
+          "sha256": "7dfacb353c34e412a5f78a63c2982a8a842d878a19002831c1ac548115060ce5"
         },
         "screen": {
           "filename": "tutorial-screen.png",
-          "sha256": "704658d412a6815e4d18f9c7379ba74f2b2dba9150769dcd848836eb510c0956"
+          "sha256": "894d9909f7d950a830774fd95d31132a1bd39541b57ebd0d81b0e73df2532a42"
         },
         "detail": {
           "filename": "tutorial-detail.png",
-          "sha256": "57aa5519de6fea9ea7e79b881e487ab1bf3b33dcf95da4eb82e0c2b782253475"
+          "sha256": "4adb0be55300f3e84b952020f7ae680f9ab2700d250df532002cf5c20e09efe2"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -2846,7 +2846,7 @@
         },
         "viewportRender": {
           "completedRenders": 23,
-          "lastCompletedAtMs": 5846.960000008345
+          "lastCompletedAtMs": 8407.985000014305
         },
         "dialogBounds": {
           "x": 252,
@@ -2866,7 +2866,7 @@
         "viewportClass": "standard"
       },
       "fixture": {
-        "id": "part-uuid:5b7add49-ff88-4626-b86e-60ef03a06acd",
+        "id": "part-uuid:94be493c-878a-4638-bb38-250530a4cc63",
         "name": "部品1",
         "schemaVersion": 22,
         "sketches": [
@@ -3141,23 +3141,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:06:59.623Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:54.669Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 単位を変える章の画面を撮る",
         "script": "e2e/tests/unitsCaptureFlow.ts",
-        "scriptSha256": "4d9485f5f744173e811d0e82167ea89e2ca1861e0506c9839a1e8fda04168e1e",
+        "scriptSha256": "639b2326811508f681954960d7e6f2bb129f54cd39432de515665a74271a8605",
         "fixture": {
           "filename": "units-inch-volume-fixture.json",
           "sha256": "9ced100505ce8c6e15d5763c6ce565ef044f2c5cb9116f010bb34a3edba7ef14"
         },
         "screen": {
           "filename": "units-inch-volume-screen.png",
-          "sha256": "344039d21a62f96e04e475676b7f6723b2c63d66afb72b49664dd6d0f8e4b6df"
+          "sha256": "4a228b76fd4a160dbf9de85df82928864089bef4883b7a96e638a73e91242d03"
         },
         "detail": {
           "filename": "units-inch-volume-detail.png",
-          "sha256": "ffbdc0d16032048f9410947c6e7af7158a8d2d52a8e63c5a15b8c2da080a66d3"
+          "sha256": "bef19bfea790f0bd8e43effb273ecf595a09f5c04ecf74603d900f29573cd356"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3170,7 +3170,7 @@
         },
         "viewportRender": {
           "completedRenders": 8,
-          "lastCompletedAtMs": 3329.3700000047684
+          "lastCompletedAtMs": 3569.225000023842
         },
         "dialogBounds": {
           "x": 1160,
@@ -3201,23 +3201,23 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:06:59.129Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:54.093Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 単位を変える章の画面を撮る",
         "script": "e2e/tests/unitsCaptureFlow.ts",
-        "scriptSha256": "4d9485f5f744173e811d0e82167ea89e2ca1861e0506c9839a1e8fda04168e1e",
+        "scriptSha256": "639b2326811508f681954960d7e6f2bb129f54cd39432de515665a74271a8605",
         "fixture": {
           "filename": "units-status-bar-fixture.json",
           "sha256": "4a714fdd15c51c5c8b23ed60b64b7969cae387cfa4abeac5686fcfa4e742ce87"
         },
         "screen": {
           "filename": "units-status-bar-screen.png",
-          "sha256": "344039d21a62f96e04e475676b7f6723b2c63d66afb72b49664dd6d0f8e4b6df"
+          "sha256": "4a228b76fd4a160dbf9de85df82928864089bef4883b7a96e638a73e91242d03"
         },
         "detail": {
           "filename": "units-status-bar-detail.png",
-          "sha256": "71e8f530adf96e726d2db63d57f49edbca78bfe0555f987aa327c0a465d3b74a"
+          "sha256": "d5394144e7c891b5a799dd66dee18f80b5c8195ecd7dfb292f5e3b285ab17b5c"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3230,13 +3230,13 @@
         },
         "viewportRender": {
           "completedRenders": 8,
-          "lastCompletedAtMs": 3329.3700000047684
+          "lastCompletedAtMs": 3569.225000023842
         },
         "dialogBounds": {
           "x": 1362.40625,
-          "y": 876,
+          "y": 874,
           "width": 65.59375,
-          "height": 20
+          "height": 24
         },
         "screenState": {
           "width": 1440,
@@ -3261,8 +3261,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:02.064Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:57.350Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 画面を回す・動かす・拡大する章の画面を撮る",
         "script": "e2e/tests/viewportCaptureFlow.ts",
@@ -3273,11 +3273,11 @@
         },
         "screen": {
           "filename": "viewport-cube-screen.png",
-          "sha256": "79be25aca445c2f3a31a9fe41313344950cc50639f14dbe950d0aa9da83a9b3d"
+          "sha256": "a5eb6cbd2f564827d822fef9a6daa4cebf7b45852a529c40643a38d5431eb285"
         },
         "detail": {
           "filename": "viewport-cube-detail.png",
-          "sha256": "98d08b651eed6ee8e6d67bdf509c8a7d5886ae674a5ea1bf74b0a70f34bbc651"
+          "sha256": "b8abb7e48477e57c989ff45befae78c0c935d45cef42635d6b3f8958e4df8a65"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3290,7 +3290,7 @@
         },
         "viewportRender": {
           "completedRenders": 2,
-          "lastCompletedAtMs": 1207.2249999940395
+          "lastCompletedAtMs": 1462.9049999713898
         },
         "dialogBounds": {
           "x": 1004,
@@ -3320,8 +3320,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:02.646Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:36:57.865Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 画面を回す・動かす・拡大する章の画面を撮る",
         "script": "e2e/tests/viewportCaptureFlow.ts",
@@ -3332,11 +3332,11 @@
         },
         "screen": {
           "filename": "viewport-named-views-screen.png",
-          "sha256": "758dfca02d41117907d6977a51ff76fbbd5ca1f89f1235e1f7ab87161d196e6b"
+          "sha256": "0829f9fbfb471777d20dc3b108ff14601422eebc9ea6af827770b79b3752585a"
         },
         "detail": {
           "filename": "viewport-named-views-detail.png",
-          "sha256": "b9cd4b837c0e24a90cf826f724ca46f39ad88abc1db392822ae9e54c25ad5fae"
+          "sha256": "814a43059c09631c3cbcd55cfd05fc224e44fc0182126f6719fe71f26d052e23"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3349,7 +3349,7 @@
         },
         "viewportRender": {
           "completedRenders": 2,
-          "lastCompletedAtMs": 1207.2249999940395
+          "lastCompletedAtMs": 1462.9049999713898
         },
         "dialogBounds": {
           "x": 954.890625,
@@ -3379,8 +3379,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:15.316Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:37:10.167Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "8種類・両側・式・断続・現場・全周・折れ矢を作り、編集Undo・保存と5形式出力でも指示が残る",
         "script": "e2e/tests/welding.spec.ts",
@@ -3391,11 +3391,11 @@
         },
         "screen": {
           "filename": "welding-eight-kinds-screen.png",
-          "sha256": "1853b8058f8c94dad297e818458a1c9d971253fd9cce0ad1424bb457e7547f71"
+          "sha256": "ce75de7e50f17899f7da7be90aa3bfcb4ff536c6a7211a9d80e6c1828c68e873"
         },
         "detail": {
           "filename": "welding-eight-kinds-detail.png",
-          "sha256": "1b37d4d5a8b0c8a0e8d1d71ae0e2e0338556ace8b0a99a51e16e35575bc99e5e"
+          "sha256": "df9e5c72e1b55bb452f04611ef9a044061d708387e8fb76e1ceb7b68c722933d"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3409,9 +3409,9 @@
         "viewportRender": null,
         "dialogBounds": {
           "x": 1161,
-          "y": 95.5,
+          "y": 95,
           "width": 279,
-          "height": 1159.84375
+          "height": 1273.34375
         },
         "screenState": {
           "width": 1440,
@@ -3444,8 +3444,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:20.213Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:37:17.585Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "8種類・両側・式・断続・現場・全周・折れ矢を作り、編集Undo・保存と5形式出力でも指示が残る",
         "script": "e2e/tests/welding.spec.ts",
@@ -3456,11 +3456,11 @@
         },
         "screen": {
           "filename": "welding-restored-screen.png",
-          "sha256": "24c00e61cbab933f1d5a828cd69bb43918145ced0b0c2aab84457f49be91cd1c"
+          "sha256": "615445f7cd4fa697367e4de3976abf2932026d3b3a038db46e5306dc4cd087e0"
         },
         "detail": {
           "filename": "welding-restored-detail.png",
-          "sha256": "1b37d4d5a8b0c8a0e8d1d71ae0e2e0338556ace8b0a99a51e16e35575bc99e5e"
+          "sha256": "df9e5c72e1b55bb452f04611ef9a044061d708387e8fb76e1ceb7b68c722933d"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3474,9 +3474,9 @@
         "viewportRender": null,
         "dialogBounds": {
           "x": 1161,
-          "y": 95.5,
+          "y": 95,
           "width": 279,
-          "height": 1159.84375
+          "height": 1273.34375
         },
         "screenState": {
           "width": 1440,
@@ -3500,8 +3500,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:24.972Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:37:21.802Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 好きな向きの作業平面を作る章の画面を撮る",
         "script": "e2e/tests/workPlaneCustomCaptureFlow.ts",
@@ -3512,11 +3512,11 @@
         },
         "screen": {
           "filename": "work-plane-custom-offset-screen.png",
-          "sha256": "82424f2d66e678d4ced2f48907dd41e02db5b7fe44aacce5d0b0d0c66a9e518e"
+          "sha256": "6e0ba3e993c907381a780465ea10ab53db24c4d16f48f6fc9ab7d19337a0ca99"
         },
         "detail": {
           "filename": "work-plane-custom-offset-detail.png",
-          "sha256": "ce707e495ac579bedc84adf00843e15b0a0a615d1217a61429f92d606c847006"
+          "sha256": "6d5f8155b6cdd716d1102a8aee467480e24fdfbe126d0a8a1770f0f80a42bb1a"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3528,8 +3528,8 @@
           "lastOutcome": "success"
         },
         "viewportRender": {
-          "completedRenders": 20,
-          "lastCompletedAtMs": 3217.5850000083447
+          "completedRenders": 19,
+          "lastCompletedAtMs": 3448.625
         },
         "dialogBounds": {
           "x": 714,
@@ -3560,8 +3560,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:24.118Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:37:20.872Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 好きな向きの作業平面を作る章の画面を撮る",
         "script": "e2e/tests/workPlaneCustomCaptureFlow.ts",
@@ -3572,11 +3572,11 @@
         },
         "screen": {
           "filename": "work-plane-custom-three-point-screen.png",
-          "sha256": "9fa430d3ef08eef07c932732fcaaf5ac53c22cfa099bc5d018aced40e0ce5737"
+          "sha256": "77ec90b90303f0254359c119e72c082b748ffaa9a2606609bb8a628d8945b288"
         },
         "detail": {
           "filename": "work-plane-custom-three-point-detail.png",
-          "sha256": "25a3507153fa35b39fb2d3e82469a3d9892b197445a952b9bcf3fd654df162ac"
+          "sha256": "6a271cea79785490ec012accca0ae55fa46ba71c4372e5d03f621471dc5083f7"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3589,7 +3589,7 @@
         },
         "viewportRender": {
           "completedRenders": 16,
-          "lastCompletedAtMs": 2419.310000002384
+          "lastCompletedAtMs": 2530.4199999570847
         },
         "dialogBounds": {
           "x": 714,
@@ -3633,8 +3633,8 @@
       "capture": {
         "format": "pointercad-manual-detail/1",
         "releaseCertified": false,
-        "capturedAt": "2026-11-13T14:07:27.512Z",
-        "applicationBuildId": "7f84277be13809c2b90f6880cf94157a960257c49a70fc4ecbe8f35e0a3b572d",
+        "capturedAt": "2026-12-04T15:37:24.565Z",
+        "applicationBuildId": "a86cd6eeb44e92611e203253da365c512d2bfa33bf7cc65e989f9e610fcdb62f",
         "project": "functional",
         "sourceTest": "P12 作図面を選ぶ章の画面を撮る",
         "script": "e2e/tests/workPlaneCaptureFlow.ts",
@@ -3645,11 +3645,11 @@
         },
         "screen": {
           "filename": "work-plane-menu-screen.png",
-          "sha256": "bf08d6e362fd330f34b9e67bd0f50630b7623aff9d37b3f55e2d0b621c76a5f3"
+          "sha256": "95247db37f4faa688f5b2e7ab70bfbd66fb93c4aed4a7f42ff4081706f078e46"
         },
         "detail": {
           "filename": "work-plane-menu-detail.png",
-          "sha256": "88c8372afd704921fbcacf23e5bfd592f0de9fa17fb90741832afe615ba11ab6"
+          "sha256": "4ad85dbffa172e0f61c0f46005aeb8ab0a9a2437fd616702cfc566437cc41185"
         },
         "recompute": {
           "pendingWaiters": 0,
@@ -3662,7 +3662,7 @@
         },
         "viewportRender": {
           "completedRenders": 2,
-          "lastCompletedAtMs": 1165.8499999940395
+          "lastCompletedAtMs": 1441.1650000214577
         },
         "dialogBounds": {
           "x": 654.0625,

@@ -32,6 +32,7 @@ import { mathTestDistributionsFlow } from './mathTestDistributionsFlow.js';
 import { expect, test } from '@playwright/test';
 import { launchDesktop } from './electronAppFlow.js';
 import { mathInputFlow } from './mathInputFlow.js';
+import { installTransportObserver } from './mathPaceSlowFlow.js';
 import { mathTensorFlow } from './mathTensorFlow.js';
 import { mathIntegerFlow } from './mathIntegerFlow.js';
 import { mathLinearFlow } from './mathLinearFlow.js';
@@ -408,7 +409,8 @@ test('ADD-17 数学入力の実Electron・係数追従・改名・Undo・保存�
   try {
     const page = await app.firstWindow(), errors: string[] = [];
     page.on('pageerror', error => { errors.push(error.message); console.error('[数学入力の画面例外]', error.message); });
-    await mathInputFlow(page, info, app);
+    await page.evaluate(installTransportObserver);
+    await mathInputFlow(page, info, app, { activeCancellations: [] });
     expect(errors).toEqual([]);
   } finally { await app.close(); }
 });

@@ -6,10 +6,11 @@ export const json = (value: unknown) => bytes(JSON.stringify(value));
 export const hash = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 export const inputs = { 'packages/ui/src/example.ts': hash('source') };
 export const files = (map: ReadonlyMap<string, Uint8Array>) => [...map].map(([path, bytes]) => ({ path, bytes }));
-export function fixture() {
+export function fixture(helpImage?: Uint8Array) {
   const web = new Map([['index.html', bytes('app')], ['service-worker.js', bytes('worker')], ['_headers', bytes('headers')]]);
   web.set('web-build.json', json({ format: 'pointercad-web-build/1', inputs, outputs: Object.fromEntries([...web].map(([name, value]) => [name, hash(value)])) }));
-  const manual = new Map([['index.html', bytes('index')], ['fonts/LICENSES.txt', bytes('notice')]]);
+  const manual = new Map<string, Uint8Array>([['index.html', bytes('index')], ['fonts/LICENSES.txt', bytes('notice')]]);
+  if (helpImage !== undefined) manual.set('images/example.png', helpImage);
   const chapters = ['first', 'second'].map(id => ({ id, title: id }));
   const volumes = chapters.map(chapter => ({ id: chapter.id, title: chapter.title, topics: [chapter.id] }));
   for (const chapter of chapters) {

@@ -297,6 +297,51 @@ describe('プロパティ欄の値の書式(統括の指示: 距離・角度・�
     expect(formatVolume(25.4 ** 3, 'inch')).toBe('1.000');
   });
 
+  it.each([
+    {
+      kind: 'bodyVolume', value: 8, unit: 'mm3', // 独立評価 B の 2 mm 角の立方体
+      mm: ['8 mm³', '8 mm³'],
+      inch: ['0.000 in³', '0.000488189952758 in³'],
+    },
+    {
+      kind: 'bodyVolume', value: 4e-7, unit: 'mm3',
+      mm: ['0 mm³', '0.0000004 mm³'],
+      inch: ['0.000 in³', '0.0000000000244094976379 in³'],
+    },
+    {
+      kind: 'faceArea', value: 0.24, unit: 'mm2',
+      mm: ['0.24 mm²', '0.24 mm²'],
+      inch: ['0.000 in²', '0.000372000744001 in²'],
+    },
+    {
+      kind: 'faceArea', value: 1234.5678912345, unit: 'mm2',
+      mm: ['1234.57 mm²', '1234.56789123 mm²'],
+      inch: ['1.914 in²', '1.91358405858 in²'],
+    },
+    {
+      kind: 'pointDistance', value: -0.0012345678901234, unit: 'mm',
+      mm: ['-0.00123456789012 mm', '-0.00123456789012 mm'],
+      inch: ['-0.000 in', '-0.0000486050350442 in'],
+    },
+    {
+      kind: 'edgeLength', value: 1500.123456789, unit: 'mm',
+      mm: ['1.50012345679 m', '1.50012345679 m'],
+      inch: ['59.060 in', '59.0599786137 in'],
+    },
+    {
+      kind: 'faceAngle', value: 0.0012345678901234, unit: 'degree',
+      mm: ['0.00 度', '0.00123456789012 度'],
+      inch: ['0.00 度', '0.00123456789012 度'],
+    },
+  ] as const)('$kind $value の本文と詳細を mm・inch で表示する(FR-811、FR-1122)', ({ kind, value, unit, mm, inch }) => {
+    const result: LocalMeasureResult = { kind, value, unit, segment: null };
+    expect(formatMeasureValue(result, 'mm')).toBe(mm[0]);
+    expect(formatMeasureValue(result, 'mm', 'full')).toBe(mm[1]);
+    expect(formatMeasureValue(result, 'inch')).toBe(inch[0]);
+    expect(formatMeasureValue(result, 'inch', 'full')).toBe(inch[1]);
+    expect(result.value).toBe(value);
+  });
+
   it('重心と慣性モーメントは 3 つ並べて単位を添える', () => {
     expect(formatMeasurePoint([10, 10, 10])).toBe('10, 10, 10 mm');
     expect(formatMoments([1, 2, 3])).toBe('1, 2, 3 g·mm²');

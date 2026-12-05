@@ -4,7 +4,7 @@
 
 PointerCADは、**「前の点から右へ40mm」「板厚の2倍の位置」など、作りたい形の決め方をそのまま入力できる3D CAD**です。座標・相対距離・角度・数式を使って描き、マウスで形を確かめながら立体や加工を加えられます。機械部品の設計、DIY、3Dプリントに向けて、部品作成から組み立て、データの受け渡しまで扱います。
 
-デスクトップ版(Windows・Linux)を無料で公開しています(ライセンス: Apache-2.0)。公開済みの版と入手方法は、下の「入手方法・取扱説明書」にまとめています。**Web版は後日あらためて公開します。**
+デスクトップ版（Windows・Linuxのx64向け）を無料で公開しています(ライセンス: Apache-2.0)。公開済みの版と入手方法は、下の「入手方法・取扱説明書」にまとめています。**Web版は後日あらためて公開します。**
 
 不具合の報告、修正の確認と提出は[開発への参加](CONTRIBUTING.md)にまとめています。
 
@@ -61,7 +61,7 @@ STEP・IGES・STL・DXFの読み書きに対応しています。他のCADで作
 
 ### 端末の中で計算し、Web版とデスクトップ版で同じファイルを扱う
 
-形や数式の計算は、使っている端末の中で行います。作図した内容を計算用のサーバーへ送りません。部品・組立・図面は`.pcad`・`.pcada`・`.pcadd`のファイルとして自分で選んだ場所へ保存します。Web版（パソコンのChrome・Edge・Firefox）とデスクトップ版（Windows 10・11とLinuxの64ビット）は同じ機能を持つように作り、同じ形式のファイルを開けます。Web版を通信なしで使うための準備は、配布前の確認を進めています。[作図したデータの保存場所と通信](packages/help-content/docs/ja/local-data.md) · [Web版をブラウザーで使う](packages/help-content/docs/ja/web-version.md) · [デスクトップ版の導入・更新・削除](packages/help-content/docs/ja/desktop-install.md)
+形や数式の計算は、使っている端末の中で行います。作図した内容を計算用のサーバーへ送りません。部品・組立・図面は`.pcad`・`.pcada`・`.pcadd`のファイルとして自分で選んだ場所へ保存します。Web版（パソコンのChrome・Edge・Firefox）とデスクトップ版（Windows 10・11 x64とLinux x64）は同じ機能を持つように作り、同じ形式のファイルを開けます。Web版を通信なしで使うための準備は、配布前の確認を進めています。[作図したデータの保存場所と通信](packages/help-content/docs/ja/local-data.md) · [Web版をブラウザーで使う](packages/help-content/docs/ja/web-version.md) · [デスクトップ版の導入・更新・削除](packages/help-content/docs/ja/desktop-install.md)
 
 ## 他のCADと比べたときの位置づけ
 
@@ -73,7 +73,7 @@ PointerCADが重視するのは、**座標で点・線を置く操作と、数�
 | **名前付きの寸法や式で形を管理する**。パラメータと数式で寸法を管理する 3D CAD があります。 | パラメータを加工寸法に加え、点を置くコマンド入力にも使います。`板厚`などの日本語名で、座標から加工までの寸法の関係を読める形で残せます。 |
 | **数式やパラメータで形を定義する**。モデルを記述したスクリプトから形を生成する CAD があります。 | 画面での点・辺・面の選択や式入力と、JavaScriptによる自動作図を組み合わせられます。自動で作った形も通常の履歴に残り、画面で後から寸法を編集できます。 |
 
-比較は、一般に使われている設計方法と、PointerCAD(デスクトップ版v1.0.2)の機能に基づく、操作方法の整理です。
+比較は、一般に使われている設計方法と、PointerCADのデスクトップ版の機能に基づく、操作方法の整理です。
 
 ## 実際の画面・操作デモ
 
@@ -95,16 +95,16 @@ PointerCADが重視するのは、**座標で点・線を置く操作と、数�
 
 ## できること
 
-| 用途 | v1.0.2で使える機能 |
+| 用途 | デスクトップ版で使える主な機能 |
 |---|---|
 | 下書きを描く | 点・線分・円・円弧・矩形・多角形・楕円・スプライン、交点の自動接続・折曲げ・区間削除、寸法や位置の拘束、3Dスケッチ |
 | 立体を作る | 押し出し・回転・スイープ・ロフト、スプライン断面・案内線を使った曲面、箱・球・円柱などの基本形状、立体の結合・切り抜き |
 | 部品を加工する | 穴・ねじ穴・面取り・角丸め、ミラー・配列、平面による切断、コイルばね |
-| 組み立てる | 部品の配置と合致、回転・スライド、干渉確認、分解表示、規格部品、部品表 |
+| 組み立てる | 部品の配置と合致、回転・スライド、干渉確認、分解表示、フレーム・鋼材などの規格部品と接合チェック、部品表 |
 | 図面を作る | 三面図・断面図・詳細図、寸法・公差・幾何公差、表面性状・溶接記号、部品表・穴表、用紙の縮尺・文字高さへの式の入力、PDF・SVG・DXF出力 |
-| 板金を設計する | 基板、複数縁・任意輪郭のフランジ、指定線の曲げ、曲げリリーフ、K係数による展開、曲げ指示付き図面、折曲げ・展開STEP |
+| 板金を設計する | 基板、複数縁・任意輪郭のフランジ、指定線の曲げ、対応する立体の板金への変換、K係数による展開、曲げ指示付き図面、折曲げ・展開STEP |
 | 数式から形を作る | 座標式・媒介式・等式からの関数曲線・曲面（XYZの範囲で切り取り）、閉じた曲面の立体化、関数上の点・接線・法線・断面線、係数のスライダー、自動作図からの関数の作成 |
-| 形を調べる | 距離・角度・体積・質量、断面表示、3Dプリント向け点検 |
+| 形を調べる | 距離・角度・体積・質量、組立の外形・重心・転倒角と3D寸法、断面表示、3Dプリント向け点検 |
 | 強度を検討する | 梁の曲げ・軸のねじり・ボルトの引張の簡易計算、公式と数値の代入、材料値の出典・適用条件の確認 |
 | 作図を自動化する | JavaScriptの作図API、例からの実行、処理全体のUndo、中止、処理ファイルとモジュールの保存、よく使う処理の道具登録 |
 | 画面を動かす | 中ボタンでの回転、右ドラッグでの平行移動、ホイールでの拡大縮小、面・辺・角を押して向きを切り替える立方体と最初の向きへ戻す家のボタン、入力の窓を見出しのドラッグで移動 |
@@ -113,7 +113,13 @@ PointerCADが重視するのは、**座標で点・線を置く操作と、数�
 | 操作を覚える | アプリ内のヘルプと説明の検索、入力中のF1、ボタンや入力欄の短い説明、初めての作図の案内、計算中も下の帯に残る次の操作の案内、使えない操作の理由と次にすることの表示、右クリックの8方向メニュー、ショートカットの変更 |
 | 保存・受け渡し | 編集可能な文書の保存・再読込、自動保存からの復元、STEP・IGES・STL・DXFの読み書き |
 
-上記はデスクトップ版v1.0.2で使える機能です。下の「数学の追加分野」は受入の確認中のため今回のv1.0.2には含まれず、この表にも含めていません。実装状況は[開発計画](docs/plans/)と[進捗台帳](docs/progress.json)で確認できます。
+### v1.0.4で変わったこと
+
+- アルミフレーム・鋼材・機械要素の選択肢を増やしました。線に沿った部材の配置、接合チェック、組立の外形や転倒角の確認、3D寸法の記入ができます。
+- 面や輪郭の押し引き、対応する立体の板金への変換、図面の原本確認を追加・改善しました。操作の割り当てはファイルに書き出して別の端末へ移せます。
+- Windowsのポータブル版は、導入せずに使える非圧縮の単一exeです。
+
+操作の入口、配布形式、既知の制限は各版のノートにまとめています。[v1.0.4のリリースノート](docs/releases/v1.0.4.md) · [v1.0.3のリリースノート](docs/releases/v1.0.3.md)
 
 ### v1.0.2で変わったこと
 
@@ -175,23 +181,23 @@ PointerCADが重視するのは、**座標で点・線を置く操作と、数�
 
 ## 入手方法・取扱説明書
 
-デスクトップ版の公開状況は[GitHubのリリース一覧](https://github.com/oltotlo79-rgb/PointerCAD/releases)で確認できます。リリース一覧に未掲載の版のファイルは、まだ取得できません。v1.0.2は公開済みで、[GitHubのv1.0.2リリース](https://github.com/oltotlo79-rgb/PointerCAD/releases/tag/v1.0.2)から入手できます。Web版は後日公開し、公開時にここへリンクを掲載します。配布物は未署名で、確かめ方は取扱説明書「導入・画面操作・ファイル」の「正式な入手元と、未署名の配布物への警告・確認方法」の章にあります。
+デスクトップ版は、Windows 10・11 x64向けのインストーラーと単一exeのポータブル版、Linux x64向けのAppImageを配布します。Windowsのインストーラー画面は日本語・英語（米国）、アプリと取扱説明書は日本語です。配布物は未署名です。[公開状況と過去の版](https://github.com/oltotlo79-rgb/PointerCAD/releases) · [導入・更新・警告が出たときの確認](packages/help-content/docs/ja/desktop-install.md)
 
-**v1.0.3の配布先**（リリース一覧に掲載された後に取得できます）
+**v1.0.4の配布先**（リリース一覧に掲載された後に取得できます）
 
 <!-- pointercad:release-links:start -->
 | 利用方法 | 公開先 |
 |---|---|
-| Windows版のインストーラーをダウンロード | [PointerCAD-1.0.3-windows-x64-setup.exe](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-windows-x64-setup.exe) |
-| Windowsポータブル版をダウンロード（1つの.exe） | [PointerCAD-1.0.3-windows-x64-portable.exe](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-windows-x64-portable.exe) |
-| Linux版のAppImageをダウンロード | [PointerCAD-1.0.3-linux-x64.AppImage](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-linux-x64.AppImage) |
-| 取扱説明書（PDF 全7巻。アプリ内のヘルプ〔F1〕でも同じ内容を読めます） | [導入・画面操作・ファイル](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-manual-getting-started.pdf) ・ [スケッチ・座標・関数](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-manual-sketch-and-functions.pdf) ・ [立体・外観・測定](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-manual-solid-and-measurement.pdf) ・ [アセンブリ・部品表](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-manual-assembly.pdf) ・ [図面・寸法・製図記号](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-manual-drawing.pdf) ・ [板金・自動作図・加工連携](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-manual-sheet-and-scripting.pdf) ・ [設定・履歴・表示](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.3/PointerCAD-1.0.3-manual-settings-and-history.pdf) |
-| Webアプリ版をブラウザで使う | 後日公開（公開したらここにリンクを掲載します） |
+| Windows x64版のインストーラー | [PointerCAD-1.0.4-windows-x64-setup.exe](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-windows-x64-setup.exe) |
+| Windows x64ポータブル版（単一exe） | [PointerCAD-1.0.4-windows-x64-portable.exe](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-windows-x64-portable.exe) |
+| Linux x64版のAppImage | [PointerCAD-1.0.4-linux-x64.AppImage](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-linux-x64.AppImage) |
+| 取扱説明書（PDF 全7巻。アプリ内のヘルプ〔F1〕でも同じ内容を読めます） | [導入・画面操作・ファイル](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-manual-getting-started.pdf) ・ [スケッチ・座標・関数](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-manual-sketch-and-functions.pdf) ・ [立体・外観・測定](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-manual-solid-and-measurement.pdf) ・ [アセンブリ・部品表](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-manual-assembly.pdf) ・ [図面・寸法・製図記号](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-manual-drawing.pdf) ・ [板金・自動作図・加工連携](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-manual-sheet-and-scripting.pdf) ・ [設定・履歴・表示](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/PointerCAD-1.0.4-manual-settings-and-history.pdf) |
+| Webアプリ版をブラウザで使う | 後日公開 |
 <!-- pointercad:release-links:end -->
 
-[リリースの公開状況](https://github.com/oltotlo79-rgb/PointerCAD/releases) · [v1.0.2のSHA256SUMS](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.2/SHA256SUMS) · [機能別ヘルプ](packages/help-content/docs/ja/)
+[v1.0.4のリリースと添付ファイル](https://github.com/oltotlo79-rgb/PointerCAD/releases/tag/v1.0.4) · [v1.0.4のSHA256SUMS（公開後）](https://github.com/oltotlo79-rgb/PointerCAD/releases/download/v1.0.4/SHA256SUMS) · [前の版 v1.0.3](https://github.com/oltotlo79-rgb/PointerCAD/releases/tag/v1.0.3) · [機能別ヘルプ](packages/help-content/docs/ja/)
 
-説明書は、必要な操作を探しやすいように**7分冊**にまとめ、アプリ内のF1ヘルプと同じ本文・画面の呼び方で、章ごとにも通しても読める構成にしています。ヘルプの検索は端末の中で行い、検索語を外部へ送りません。実画面の説明とPDFを含む配布一式は、内容の整合を確認したうえで配布物に同梱しています。[分冊と章の目録](packages/help-content/src/manualManifest.ts) · [ヘルプの使い方](packages/help-content/docs/ja/help-reader.md)
+説明書は、必要な操作を探しやすいように**7分冊**にまとめ、アプリ内のF1ヘルプと同じ本文・画面の呼び方で、章ごとにも通しても読める構成にしています。ヘルプの検索は端末の中で行い、検索語を外部へ送りません。デスクトップ版にはHTMLとPDF全巻が同梱されます。配布ファイルを取得した後は、通信なしで起動・作図し、説明書を読めます。[分冊と章の目録](packages/help-content/src/manualManifest.ts) · [ヘルプの使い方](packages/help-content/docs/ja/help-reader.md)
 
 アプリには、右クリックから8方向の道具を選ぶ操作と、点から穴のある板を作って保存する初めての作図の案内があります。入力中にF1で説明を開いて戻る操作、説明の検索、キー移動で入力欄の説明を読む操作も使えます。[右クリックで道具を選ぶ](packages/help-content/docs/ja/radial-menu.md) · [初めての作図](packages/help-content/docs/ja/tutorial.md) · [ヘルプを探す・説明の続きを読んで戻る](packages/help-content/docs/ja/help-reader.md)
 

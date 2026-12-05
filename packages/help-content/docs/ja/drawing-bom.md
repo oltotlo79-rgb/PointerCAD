@@ -2,9 +2,9 @@
 
 組み立ての図面に、配置した部品から集計した一覧と部品番号を記入します。部品の図面では部品表を使えません。
 
-![同じ箱を2個置いた組図。部品表は数量2を集計し、表の行を選ぶと対応する箱と番号1の風船が青くなります。](images/drawing-bom-balloon-screen.png)
+![同じ箱を2個置いた組図。用紙左上の表は数量2、箱1個分の質量62.8 gを示します。表の行を選ぶと、対応する箱と番号1の風船が青くなります。](images/drawing-bom-balloon-screen.png)
 
-同じ箱を2個置いた組図。部品表は数量2を集計し、表の行を選ぶと対応する箱と番号1の風船が青くなります。
+同じ箱を2個置いた組図。用紙左上の表は数量2、箱1個分の質量62.8 gを示します。表の行を選ぶと、対応する箱と番号1の風船が青くなります。
 
 ## 部品表を配置する
 
@@ -13,7 +13,7 @@
 3. 「部品表の列」で必要な列を選びます。番号・名前・個数・材質・質量に加え、構成名も表示できます。
 4. 「表を配置」を押します。
 
-部品表の数値は元の組み立てから集計します。同じ形でも、構成が違う部品は区別します。材質や形が不足して質量を求められない場合は、0と表示しません。元の部品や組み立ての情報を修正してください。
+部品表の数値は元の組み立てから集計します。同じ形でも、構成が違う部品は区別します。図面の「質量」列には部品1個分が出ます。数量分を合計した値は[組み立ての部品表](bom.md)の「質量」列で確認できます。材質や形が不足して質量を求められない場合、図面の質量欄は空欄になります。元の部品や組み立ての情報を修正してください。
 
 ## 列と行を整える
 
@@ -30,6 +30,10 @@
 鋼材だけを長さと数量で一覧するときは、右側の **{{ui:assembly.steel.stockList}}** にチェックを入れてから「{{ui:drawing.table.add}}」を押します。配置済みの部品表を選んでチェックを入れ、「{{ui:drawing.table.update}}」を押して切り替えることもできます。チェックにカーソルを重ねると、集計の範囲と、素材購入長・完成長の扱いを説明する文が出ます。表は **{{ui:assembly.steel.shape}}**(呼び寸法つき)・**{{ui:assembly.steel.material}}**・**{{ui:assembly.steel.csv.productStandard}}**・**{{ui:assembly.steel.stockLength}} (mm)**・**{{ui:assembly.steel.quantity}}**・**{{ui:assembly.steel.finishedLength}} (mm)** の6列になり、「{{ui:drawing.table.columns}}」「{{ui:drawing.table.direction}}」「{{ui:drawing.table.sortBy}}」は使いません。列の幅は決まっていて、表の幅は170 mmです。規格の欄には、「寸法・製品規格 / 材料規格」の番号に続けて、カタログの版と形状生成の版が出ます。
 
 素材購入長と完成長は別の列です。加工のあとの完成長を確かめられない鋼材には「{{ui:assembly.steel.finishedUnknown}}」と出ます。集計できない配置は、先頭の欄が「{{ui:assembly.steel.csv.omitted}}」で、最後の欄に理由が入った行として並びます(配置の名前は出ません)。総延長の列と合計の行、供給の条件、規格の発行年は図面の表に出ないので、[規格部品を置く](standard-parts.md)の小窓の切断リストやCSVで確かめます。この表の行は図面に保存せず、元の組み立てから集計します。PDFなどへ書き出すときも、画面と同じ表が出ます([図面の保存と出力](drawing-export.md))。風船の番号は通常の部品表の番号で、鋼材切断リストには番号の列がありません。
+
+### Steel in the drawing parts list
+
+Choose the **Material** (材質) column for the drawing parts list. General steel is shown as **鋼** (steel). Read the grade and size in the part name. To list stock length, quantity and finished length, enable **Steel cut list** (鋼材切断リスト) before placing the table, or enable it and update a table that is already on the drawing.
 
 ## 部品番号の風船を置く
 

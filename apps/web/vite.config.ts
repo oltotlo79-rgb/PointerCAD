@@ -182,7 +182,15 @@ export default defineConfig({
     // 50MB の WASM が誤って埋め込まれないよう、資産の埋め込みを無効にする。
     assetsInlineLimit: 0,
     // 主チャンクを 500kB 未満に保つ(P5 §5.1)。分け方の理由は上の manualChunks にある。
-    rollupOptions: { output: { manualChunks } },
+    rollupOptions: { output: {
+      manualChunks,
+      assetFileNames: ({ originalFileNames }) => {
+        // Help and the assembled manual use the same PNG at the manual's existing URL.
+        const capture = originalFileNames.find(path =>
+          /(?:^|\/)packages\/help-content\/docs\/ja\/images\/[a-zA-Z0-9_-]+\.png$/u.test(path));
+        return capture === undefined ? 'assets/[name]-[hash].[ext]' : 'manual/images/' + capture.slice(capture.lastIndexOf('/') + 1);
+      },
+    } },
   },
   server: { headers: crossOriginIsolationHeaders },
   preview: { headers: crossOriginIsolationHeaders },

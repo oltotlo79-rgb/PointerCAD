@@ -147,6 +147,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.commit }}
+          persist-credentials: ${{ matrix.os != 'windows-latest' || inputs.tag != 'v1.0.4' }}
 
       - name: Node.jsの準備
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -342,6 +343,99 @@ jobs:
       # release-manifest.mjsは組み立て後の検証にapp/側のファイルも読むため、
       # artifacts/だけを取り出して縮小することはできない(既存スクリプトの設計)。
       # builder/(electron-builderの展開済みの本体・設定の控え・変換したアイコン)はcombineが読まないため除く。
+      - name: H-05 の公開済み旧版セットアップを取得
+        if: matrix.os == 'windows-latest' && inputs.tag == 'v1.0.4'
+        id: h05-download
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          TARGET_COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'pcad-h05-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $PSNativeCommandUseErrorActionPreference = $false
+          $receipt = [ordered]@{
+            startedAt = [DateTimeOffset]::UtcNow.ToString('o'); phase = 'runner'
+            sourceCommit = $env:TARGET_COMMIT; headSha = $env:GITHUB_SHA
+            run = $env:GITHUB_RUN_ID; attempt = $env:GITHUB_RUN_ATTEMPT
+            runnerEnvironment = $env:RUNNER_ENVIRONMENT; runnerOS = $env:RUNNER_OS
+            os = [Environment]::OSVersion.VersionString; osBuild = $null
+            exitCode = 1; reason = $null
+          }
+          try {
+            $os = Get-CimInstance Win32_OperatingSystem
+            $receipt.os = $os.Caption
+            $receipt.osBuild = $os.BuildNumber
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $receipt.runnerEnvironment -ne 'github-hosted' -or
+                $receipt.runnerOS -ne 'Windows' -or $os.Caption -notmatch '\bWindows Server\b' -or
+                $receipt.headSha -cne $receipt.sourceCommit) { throw 'H-05 runner, Windows Server OS, or checkout SHA differs.' }
+            $receipt.phase = 'download-previous-setup'
+            $directory = Join-Path $env:RUNNER_TEMP 'pcad-h05-old-release'
+            New-Item -ItemType Directory -Path $directory | Out-Null
+            $name = 'PointerCAD-1.0.3-windows-x64-setup.exe'
+            $downloadLog = Join-Path $evidence 'download-previous-setup.log'
+            gh release download v1.0.3 --repo $env:GITHUB_REPOSITORY --pattern $name --dir $directory 2>&1 |
+              Tee-Object -LiteralPath $downloadLog | Write-Host
+            if ($LASTEXITCODE -ne 0) {
+              $receipt.exitCode = $LASTEXITCODE
+              $detail = (Get-Content -LiteralPath $downloadLog -Tail 12) -join [Environment]::NewLine
+              throw "旧版の取得に失敗しました。$detail"
+            }
+            $receipt.exitCode = 0
+          } catch {
+            $receipt.reason = $_.Exception.Message
+            Write-Host $receipt.reason
+          } finally {
+            $receipt['endedAt'] = [DateTimeOffset]::UtcNow.ToString('o')
+            $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $evidence 'download-result.json') -Encoding utf8NoBOM
+          }
+          exit $receipt.exitCode
+
+      - name: Windows Server で実導入・更新・削除を確認
+        if: matrix.os == 'windows-latest' && inputs.tag == 'v1.0.4'
+        id: h05
+        shell: pwsh
+        timeout-minutes: 180
+        env:
+          TARGET_COMMIT: ${{ inputs.commit }}
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'pcad-h05-evidence'
+          $receipt = Get-Content -Raw -LiteralPath (Join-Path $evidence 'download-result.json') | ConvertFrom-Json -AsHashtable
+          $receipt.startedAt = [DateTimeOffset]::UtcNow.ToString('o')
+          $receipt.phase = 'verify-windows-install'
+          $receipt.exitCode = 1
+          $PSNativeCommandUseErrorActionPreference = $false
+          try {
+            $previousSetup = Join-Path $env:RUNNER_TEMP 'pcad-h05-old-release/PointerCAD-1.0.3-windows-x64-setup.exe'
+            $verifierLog = Join-Path $evidence 'verify-windows-install.log'
+            pwsh -NoProfile -NonInteractive -File ./e2e/release/verify-windows-install.ps1 -Commit $env:TARGET_COMMIT `
+              -DesktopStage dist/desktop-stage -PreviousSetup $previousSetup -EvidenceDirectory $evidence 2>&1 |
+              Tee-Object -LiteralPath $verifierLog | Write-Host
+            if ($LASTEXITCODE -ne 0) {
+              $receipt.exitCode = $LASTEXITCODE
+              $detail = (Get-Content -LiteralPath $verifierLog -Tail 12) -join [Environment]::NewLine
+              throw "Windows 導入検査に失敗しました。$detail"
+            }
+            $receipt.exitCode = 0
+          } catch {
+            $receipt.reason = $_.Exception.Message
+            Write-Host $receipt.reason
+          } finally {
+            $receipt['endedAt'] = [DateTimeOffset]::UtcNow.ToString('o')
+            $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $evidence 'entry-result.json') -Encoding utf8NoBOM
+          }
+          exit $receipt.exitCode
+
+      - name: H-05 の実原票を保存
+        if: matrix.os == 'windows-latest' && inputs.tag == 'v1.0.4' && !cancelled() && (steps.h05.outcome == 'success' || steps.h05.outcome == 'failure' || steps.h05-download.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pointercad-windows-install-${{ inputs.commit }}
+          path: ${{ runner.temp }}/pcad-h05-evidence
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Desktop候補をartifactへ保存
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -388,7 +482,7 @@ jobs:
 
       - name: Playwrightのchromiumを確認
         shell: pwsh
-        run: pnpm exec playwright install chromium --with-deps
+        run: pnpm exec playwright install chromium firefox --with-deps
 
       - name: Web版(通信なし利用)をビルド
         shell: pwsh
@@ -411,6 +505,71 @@ jobs:
       - name: Web候補を組み立てる
         shell: pwsh
         run: node scripts/release/assemble-web-offline.mjs web-build-output web-manual-output web-manual-pdf-output web-candidate
+
+      - name: Web配布候補の接続・切断と実操作を確認
+        id: web-functional
+        shell: pwsh
+        env:
+          PCAD_OFFLINE_CANDIDATE: web-candidate
+          PCAD_OFFLINE_REPORT: scratchpad/release-web-functional
+          PLAYWRIGHT_JSON_OUTPUT_FILE: scratchpad/release-web-functional/playwright.json
+        run: |
+          $connected = 'P12 配布候補で接続時にも作図・数式・保存再開を使う'
+          $disconnected = 'P12 配布候補を設定から保存し、切断後に実CADの作図・保存再開・全説明書と全PDFを使う'
+          New-Item -ItemType Directory -Force -Path $env:PCAD_OFFLINE_REPORT | Out-Null
+          $PSNativeCommandUseErrorActionPreference = $false
+          pnpm exec playwright test --config e2e/offline-candidate.config.ts --reporter=list,json --grep "$connected|$disconnected"
+          $playwrightExit = $LASTEXITCODE
+          Set-Content -LiteralPath (Join-Path $env:PCAD_OFFLINE_REPORT 'playwright-exit.txt') -Value $playwrightExit
+          if ($playwrightExit -ne 0) { exit $playwrightExit }
+          $report = Get-Content -LiteralPath $env:PLAYWRIGHT_JSON_OUTPUT_FILE -Raw | ConvertFrom-Json
+          # JSON reporter の file は testDir (e2e/release) 基準の相対パス。
+          # spec が project ごとに分かれる場合も、各題名と project の組を一度ずつ照合する。
+          $expectedFile = 'offlineCandidate.spec.ts'
+          $remaining = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+          foreach ($title in @($connected, $disconnected)) {
+            foreach ($project in @('offline-chromium', 'offline-firefox')) {
+              [void]$remaining.Add("$project / $title")
+            }
+          }
+          if ($report.suites -isnot [array]) { throw 'Web配布候補の報告に suites 配列がありません。' }
+          foreach ($suite in $report.suites) {
+            # 対象の2検査は spec ファイルの直下にあり、describe 配下の検査は対象外。
+            if ($suite.specs -isnot [array] -or $suite.specs.Count -eq 0 -or
+                ($null -ne $suite.suites -and ($suite.suites -isnot [array] -or $suite.suites.Count -ne 0))) {
+              throw 'Web配布候補の報告に想定外の suite があります。'
+            }
+            foreach ($spec in $suite.specs) {
+              if ($spec.file -isnot [string] -or
+                  -not [string]::Equals($spec.file, $expectedFile, [System.StringComparison]::Ordinal) -or
+                  $spec.title -isnot [string] -or $spec.tests -isnot [array] -or $spec.tests.Count -eq 0) {
+                throw "Web配布候補の報告に想定外の spec があります: $($spec.file) / $($spec.title)"
+              }
+              foreach ($test in $spec.tests) {
+                $key = "$($test.projectName) / $($spec.title)"
+                if ($test.projectName -isnot [string] -or -not $remaining.Remove($key)) {
+                  throw "Web配布候補の対象ケースが想定外または重複しています: $key"
+                }
+                if ($test.results -isnot [array] -or $test.results.Count -ne 1 -or
+                    $test.results[0].status -isnot [string] -or
+                    -not [string]::Equals($test.results[0].status, 'passed', [System.StringComparison]::Ordinal)) {
+                  throw "Web配布候補の対象ケースに passed が1回必要です: $key"
+                }
+              }
+            }
+          }
+          if ($remaining.Count -ne 0) {
+            throw "Web配布候補の対象ケースが不足しています: $($remaining -join ', ')"
+          }
+
+      - name: Web 4 条件の実原票を保存
+        if: ${{ !cancelled() && (steps.web-functional.outcome == 'success' || steps.web-functional.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pointercad-web-functional-${{ inputs.commit }}
+          path: scratchpad/release-web-functional
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Web候補をartifactへ保存
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

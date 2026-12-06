@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { chooseToolMenuItem } from '../tests/assemblyTestSupport.js';
+import { answerDiscardConfirm } from '../tests/discardDialogSupport.js';
+import { chooseDrawingMenu } from '../tests/drawingManufacturingFixture.js';
 import { waitForMathEditorText } from '../tests/mathEditorReady.js';
 import { beginRecompute, KERNEL_TIMEOUT_MS, waitForRecompute } from '../tests/recompute.js';
 import { panel as scriptPanel, successfulRun, writeDraft } from '../tests/scriptsFlow.js';
@@ -83,6 +85,9 @@ export async function verifyOfflineScript(page: Page, server: OfflineCandidateSe
  * (c) 組立。新しいアセンブリ文書を作り、この検査ですでに保存した実ファイル(部品)を
  * 実際のファイル選択(filechooser)で1つ置く。診断用のfileGatewayは使わない
  * (この配布候補には無い、spec冒頭で確認済み)。
+ * (a)(b)で部品へ数値と箱を足して保存していないので、製品は文書を切り替える前に
+ * 「保存していない変更があります」の確認を出す(packages/ui/src/file/assemblyFile.ts の newAssembly)。
+ * 確認には「保存せずに続ける」で明示的に答える(discardDialogSupport.ts)。
  */
 export async function verifyOfflineAssemblyPlacement(
   page: Page,
@@ -91,6 +96,7 @@ export async function verifyOfflineAssemblyPlacement(
 ): Promise<void> {
   await verifyOffline(server, '組立(部品を置く)', async () => {
     await chooseToolMenuItem(page, 'ファイルのほかの操作', '新しいアセンブリ');
+    await answerDiscardConfirm(page);
     await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
     const choosing = page.waitForEvent('filechooser');
     await chooseToolMenuItem(page, '組む', '部品を置く');
@@ -126,10 +132,19 @@ export async function verifyOfflineDrawingSheet(page: Page, server: OfflineCandi
  * (e) 板金。新規の部品文書で矩形の面を作り、板金基板(ベースフランジに当たる、この
  * 製品での唯一の起点フィーチャー)を1つ作成して、体積(50×30×2=3000mm³)が画面の
  * プロパティに出ることを確かめる(sheet-metal.spec.ts の基板作成と同じ入口)。
+ * 図面の画面のツールバーに「新規」は無い(packages/ui/src/drawing/DrawingToolbar.tsx)ので、
+ * 先に図面の「ファイル」から「部品へ戻る」(p8-drawing.spec.ts と同じ手順)。保存していない
+ * 図面なので確認が出る。戻った先は(a)(b)で変えて保存していない部品なので、「新規」でも
+ * もう一度確認が出る(packages/ui/src/file/partFile.ts の newPartFrom)。どちらも明示的に答える。
  */
 export async function verifyOfflineSheetMetalBaseFlange(page: Page, server: OfflineCandidateServer): Promise<void> {
   await verifyOffline(server, '板金(ベースフランジ)', async () => {
+    await chooseDrawingMenu(page, 'ファイル', '部品へ戻る');
+    await answerDiscardConfirm(page);
+    await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'part');
     await page.getByRole('button', { name: '新規', exact: true }).click();
+    await answerDiscardConfirm(page);
+    await expect(page.locator('.pcad-panel--left').getByRole('button', { name: /^箱\d+$/u })).toHaveCount(0);
     await rectangleFace(page);
     await tree(page, '面1').click();
     await chooseSheet(page, '板金基板');

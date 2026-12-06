@@ -49,6 +49,16 @@ $registryRoots = @(
   'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
   'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
 )
+# apps/desktop/electron-builder.yml sets no nsis.guid and no nsis.uninstallDisplayName, so app-builder-lib 26.15.3 names the
+# uninstall key UUID v5 of the appId org.pointercad.desktop (out/targets/nsis/NsisTarget.js guid, namespace
+# 50e065bc-3134-11e6-9bab-38c9862bdaf3) and writes DisplayName "${productName} ${version}" (NsisTarget.js
+# UNINSTALL_DISPLAY_NAME, templates/nsis/include/installer.nsh registryAddInstallInfo). The per-user install writes it below HKCU.
+$registrationKeyName = '88c87dcd-fcfc-5ec3-8e2d-c7eff31b57f2'
+$expectedRegistrationKey = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\' + $registrationKeyName
+# The install key is Software\<the same GUID> (templates/nsis/multiUser.nsh INSTALL_REGISTRY_KEY); the uninstaller deletes both keys.
+$userRegistrationPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\' + $registrationKeyName
+$userInstallKey = 'HKCU:\Software\' + $registrationKeyName
+$machineInstallKey = 'HKLM:\Software\' + $registrationKeyName
 
 function Write-Receipt([string]$Path, $Value) {
   $Value | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $Path -Encoding utf8NoBOM
@@ -61,11 +71,17 @@ function Get-Pin([string]$Path) {
 }
 
 function Get-Registration {
+  # Every entry that may belong to PointerCAD: the product's key name in any root, or any display name that begins with the
+  # product name. Collecting widely lets the exact count checks catch a second or stray entry; Get-Installed then compares
+  # the single entry's key, display name, version and removal command exactly.
   foreach ($parent in $registryRoots) {
     if (!(Test-Path -LiteralPath $parent)) { continue }
     foreach ($key in Get-ChildItem -LiteralPath $parent) {
-      if ($key.GetValue('DisplayName') -eq 'PointerCAD') {
-        @{ key = $key.Name; version = $key.GetValue('DisplayVersion'); uninstall = $key.GetValue('QuietUninstallString') }
+      $name = $key.GetValue('DisplayName')
+      if ($key.PSChildName -ieq $registrationKeyName -or
+          ($name -is [string] -and $name.StartsWith('PointerCAD', [StringComparison]::OrdinalIgnoreCase))) {
+        @{ key = $key.Name; name = $name; version = $key.GetValue('DisplayVersion')
+          uninstall = $key.GetValue('QuietUninstallString'); interactiveUninstall = $key.GetValue('UninstallString') }
       }
     }
   }
@@ -401,9 +417,15 @@ function Get-Installed([string]$Version, [string]$SourceCommit, [string]$Directo
   Assert-AppClosed
   $registrations = @(Get-Registration)
   $expectedUninstall = '"' + $uninstaller + '" /currentuser /S'
-  if ($registrations.Count -ne 1 -or $registrations[0].key -notlike 'HKEY_CURRENT_USER\*' -or
-      $registrations[0].version -cne $Version -or $registrations[0].uninstall -ine $expectedUninstall) {
-    throw "Unexpected per-user registration: $($registrations | ConvertTo-Json -Compress)"
+  $expectedInteractiveUninstall = '"' + $uninstaller + '" /currentuser'
+  $installLocation = $null
+  if (Test-Path -LiteralPath $userInstallKey) { $installLocation = (Get-Item -LiteralPath $userInstallKey).GetValue('InstallLocation') }
+  # Registry key paths and file paths are case-insensitive; the display name and version are compared exactly.
+  if ($registrations.Count -ne 1 -or $registrations[0].key -ine $expectedRegistrationKey -or
+      $registrations[0].name -cne "PointerCAD $Version" -or
+      $registrations[0].version -cne $Version -or $registrations[0].uninstall -ine $expectedUninstall -or
+      $registrations[0].interactiveUninstall -ine $expectedInteractiveUninstall -or $installLocation -ine $install) {
+    throw "Unexpected per-user registration: $($registrations | ConvertTo-Json -Compress) InstallLocation=$installLocation"
   }
   $manifest = Get-Pin $installedManifest
   $expectedManifestSha = if ($Version -ceq $oldVersion) { $oldManifestSha } else { $stagedManifest.sha256 }
@@ -415,6 +437,8 @@ function Get-Installed([string]$Version, [string]$SourceCommit, [string]$Directo
   }
   $expected = if ($Version -ceq $oldVersion) { $script:expectedOld } else { $script:expectedNew }
   $inventory = if ($Directory) { Confirm-InstalledFiles $expected $manifest $Directory } else { $null }
+  # Every install here runs the setup with /S only (no --updated), so the setup recreates the shortcut (installSection.nsh keepShortcuts).
+  if ($Directory -and !(Test-Path -LiteralPath $startMenuLink -PathType Leaf)) { throw "The start menu shortcut is missing after install: $startMenuLink" }
   $setupOfStage = if ($Version -ceq $oldVersion) { $prior } else { $new }
   $updaterCopy = if ($Directory) { Confirm-UpdaterCopy $setupOfStage $Directory } else { $null }
   @{ version = $Version; sourceCommit = $SourceCommit; registration = $registrations[0]; manifest = $manifest
@@ -536,7 +560,8 @@ function Remove-Candidate($Installed, [string]$Directory) {
   $paths = @(Get-ChildItem -LiteralPath $install -Recurse -File |
     Where-Object FullName -NE $unknownDocument | Select-Object -ExpandProperty FullName)
   if ($paths -notcontains $installedExe -or $paths -notcontains $uninstaller) { throw 'Application or uninstaller missing.' }
-  $before = @{ uninstaller = $Installed.uninstaller; ownedPaths = $paths; profile = Join-Path $work 'u' }
+  if ($Installed.registration.key -ine $expectedRegistrationKey) { throw "The removal must start from the observed per-user registration: $($Installed.registration.key)" }
+  $before = @{ uninstaller = $Installed.uninstaller; ownedPaths = $paths; profile = Join-Path $work 'u'; registration = $Installed.registration }
   Write-Receipt (Join-Path $Directory 'before-removal.json') $before
   Invoke-Nsis $before.uninstaller @('/currentuser', '/S', '/KEEP_APP_DATA') $Directory
   $before
@@ -545,7 +570,11 @@ function Remove-Candidate($Installed, [string]$Directory) {
 function Assert-Removed($Before) {
   Assert-AppClosed
   Assert-Preserved
-  if (@(Get-Registration).Count -ne 0) { throw 'PointerCAD registration remains after uninstall.' }
+  if ($Before.registration.key -ine $expectedRegistrationKey) { throw 'The removal record has no observed per-user registration.' }
+  if (Test-Path -LiteralPath $userRegistrationPath) { throw "The observed registration remains after uninstall: $($Before.registration.key)" }
+  if (Test-Path -LiteralPath $userInstallKey) { throw "The install key remains after uninstall: $userInstallKey" }
+  $remainingRegistration = @(Get-Registration)
+  if ($remainingRegistration.Count -ne 0) { throw "PointerCAD registration remains after uninstall: $($remainingRegistration | ConvertTo-Json -Compress)" }
   $remaining = @($Before.ownedPaths | Where-Object { Test-Path -LiteralPath $_ })
   if ($remaining.Count -ne 0) { throw "Previously installed files remain: $($remaining -join ', ')" }
   # After removal only the preserved user document may remain below the install folder (no owned file, folder or removal backup).
@@ -570,9 +599,11 @@ Write-Receipt (Join-Path $evidence 'runner.json') @{
   account = $owner.Name; sid = $owner.User.Value; install = $install; settings = $settings; work = $work
 }
 Assert-AppClosed
+$existingRegistration = @(Get-Registration)
 if ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $settings) -or (Test-Path -LiteralPath $updaterCache) -or
-    @(Get-Registration).Count -ne 0) {
-  throw 'This VM already contains PointerCAD files or registration.'
+    (Test-Path -LiteralPath $userInstallKey) -or (Test-Path -LiteralPath $machineInstallKey) -or (Test-Path -LiteralPath $startMenuLink) -or
+    $existingRegistration.Count -ne 0) {
+  throw "This VM already contains PointerCAD files, shortcut or registration: $($existingRegistration | ConvertTo-Json -Compress)"
 }
 $prior = Get-Pin $PreviousSetup
 if ($prior.name -cne "PointerCAD-$oldVersion-windows-x64-setup.exe" -or $prior.bytes -ne 489373059 -or

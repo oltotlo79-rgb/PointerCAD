@@ -506,6 +506,9 @@ jobs:
         shell: pwsh
         run: node scripts/release/assemble-web-offline.mjs web-build-output web-manual-output web-manual-pdf-output web-candidate
 
+      # Linuxの実行機には画面が無い(上の「配布物を起動して確かめる(LinuxはAppImageを展開してxvfbで)」の注記)。
+      # 画面の無いままではFirefoxがWebGLを作れず3D表示が始まらないため、通常CI(scripts/check.ps1の画面検査)と
+      # Linuxの配布物の段と同じく、xvfb-runの画面の下でPlaywrightを流す(Chromiumもその下で同じ設定のまま動く)。
       - name: Web配布候補の接続・切断と実操作を確認
         id: web-functional
         shell: pwsh
@@ -518,7 +521,7 @@ jobs:
           $disconnected = 'P12 配布候補を設定から保存し、切断後に実CADの作図・保存再開・全説明書と全PDFを使う'
           New-Item -ItemType Directory -Force -Path $env:PCAD_OFFLINE_REPORT | Out-Null
           $PSNativeCommandUseErrorActionPreference = $false
-          pnpm exec playwright test --config e2e/offline-candidate.config.ts --reporter=list,json --grep "$connected|$disconnected"
+          & xvfb-run -a pnpm exec playwright test --config e2e/offline-candidate.config.ts --reporter=list,json --grep "$connected|$disconnected"
           $playwrightExit = $LASTEXITCODE
           Set-Content -LiteralPath (Join-Path $env:PCAD_OFFLINE_REPORT 'playwright-exit.txt') -Value $playwrightExit
           if ($playwrightExit -ne 0) { exit $playwrightExit }

@@ -17,7 +17,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const requireValue = (condition, message) => { if (!condition) throw new Error(message); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// Faithful run-local port of owned_job_cpu.py r3 (c627c799...). No cross-run population predicate.
+// Faithful run-local port of owned_job_cpu.py r4 (14e737b5...). No cross-run population predicate.
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const positive = value => finite(value) && value > 0;
 const integer = value => Number.isInteger(value);
@@ -112,8 +112,10 @@ function pairRawOccurrences(transport, phases, clients, editors) {
     if (!groups.has(row.worker)) groups.set(row.worker, []);
     const worker = groups.get(row.worker), previous = worker.at(-1)?.at(-1);
     requireValue(!previous || (row.timeOrigin === previous.timeOrigin && row.atMs >= previous.atMs), 'Phase clock order');
-    if (row.phase === 'request-received') worker.push([]);
-    requireValue(worker.length > 0, 'Orphan request phase'); worker.at(-1).push(row);
+    // A terminated Worker may lose its opening row; only the narrow lost-opening form below may own such a group.
+    const opening = worker.at(-1)?.[0];
+    if (!opening || row.phase === 'request-received' || !equalRaw(rawIdentity(row), rawIdentity(opening))) worker.push([row]);
+    else worker.at(-1).push(row);
   }
   const used = new Set();
   for (const host of hosts.values()) {
@@ -123,6 +125,9 @@ function pairRawOccurrences(transport, phases, clients, editors) {
       const matches = rows.every((group, index) => {
         const pair = host.all[index], request = pair.request, received = group[0];
         return pair.events.length > 0 && group.every(row => sameIdentity(row, request))
+          // Lost opening: one request-start (emitted right after request-received without an await), seen only after the proven terminate.
+          && (received.phase === 'request-received' || (Boolean(pair.cancellation) && group.length === 1 && received.phase === 'request-start'
+            && received.timeOrigin + received.atMs >= request.timeOrigin + pair.cancellation.terminationAt))
           && request.timeOrigin + request.at <= received.timeOrigin + received.atMs
           && (pair.cancellation || received.timeOrigin + received.atMs <= request.timeOrigin + pair.events.at(-1).at);
       });
@@ -166,7 +171,8 @@ function requireRawCompleteStages(sample) {
     requireValue(matching.length === 1, 'Stage/request correspondence is not one-to-one'); const stage = matching[0];
     if (pair.cancellation) {
       requireValue(stage.classification === 'cancelled-before-adoption' && stage.complete === false && equalRaw(stage.cancellation, pair.cancellation)
-        && equalRaw(stage.observedPhases, pair.phases) && stage.terminalObserved === Boolean(terminal.length), 'Missing raw cancellation classification'); continue;
+        && equalRaw(stage.observedPhases, pair.phases) && stage.terminalObserved === Boolean(terminal.length)
+        && stage.lostOpening === (pair.phases.length > 0 && pair.phases[0].phase !== 'request-received'), 'Missing raw cancellation classification'); continue;
     }
     requireValue(terminal.length === 1 && sameIdentity(terminal[0], request) && stage.classification === 'completed' && stage.complete === true, 'Incomplete completed request or unproven termination');
     const worker = stage.worker;
@@ -681,11 +687,11 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs, 
       }
       return { status: 'pass', summary: 'All thirty original W21 pairs match current inputs, the measured distributions, and the original median criterion', w21Ratios };
     }
-    const pairs = evidence.w22 ?? [], seen = new Set();
+    const pairs = evidence.w22 ?? [], seen = new Set(), lostOpenings = [];
     if (pairs.length !== 12) return { status: 'pending', summary: 'W22 requires all twelve normal/slow pairs' };
     for (const cell of pairs) {
       const command = terminal(cell);
-      requireValue(command.cpuHelperSha256 === 'c627c7999e12a503594128e7a4ab1266e9e7e6282e98385c09cb15e6b389faa4', 'W22 original physical-work qualifier differs');
+      requireValue(command.cpuHelperSha256 === '14e737b5807bc61788855d489b3bd38622872aebdc5f84d86e1f7e9109165a72', 'W22 original physical-work qualifier differs');
       const pair = get(cell.pair), key = `${pair.project}/${pair.scenario}`;
       requireValue(HOSTS.includes(pair.project) && SCENARIOS.includes(pair.scenario) && !seen.has(key)
         && pair.manifestSha256 === manifestRef.sha256, 'W22 duplicate/foreign/incomplete cell');
@@ -737,12 +743,17 @@ export function checkDedicatedPerformanceEvidence(kind, evidence, sourceInputs, 
           || stage.classification === 'cancelled-before-adoption'), 'W22 physical stage evidence incomplete');
         validateRawWork(sample);
         samples.push(sample);
+        for (const stage of sample.stageIntervals.filter(row => row.lostOpening === true)) {
+          lostOpenings.push(`${pair.project}/${pair.scenario}/${condition} serial ${stage.serial} ${JSON.stringify(stage.identity)}`);
+        }
       }
       requireValue(samples[0].inputSha256 && samples[0].inputSha256 === samples[1].inputSha256
         && samples[0].nonce !== samples[1].nonce, 'W22 original input/independent-run correspondence differs');
       requireValue(pair.originalR26CellConfirmed === true && pair.slowConditionConfirmed === true, 'W22 original owned pair qualification failed');
     }
-    return { status: 'pass', summary: 'All twelve original W22 owned normal/slow cells match current product inputs and canonical fresh build' };
+    const accepted = lostOpenings.length === 0 ? ''
+      : `; accepted ${lostOpenings.length} cancelled request(s) whose terminated Worker lost request-received: ${lostOpenings.join(', ')}`;
+    return { status: 'pass', summary: `All twelve original W22 owned normal/slow cells match current product inputs and canonical fresh build${accepted}` };
   } catch (error) {
     return { status: 'fail', summary: 'Dedicated raw evidence refused', problems: [String(error?.message ?? error)] };
   }

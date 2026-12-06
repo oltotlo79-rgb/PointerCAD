@@ -979,7 +979,7 @@ function syntheticRawWork(lateReply: boolean) {
       totalMs: 20, preparationMs: 2, calculationMs: 14, waitingAndTransportMs: 4 },
     { classification: 'cancelled-before-adoption', complete: false, hostTimeOrigin: 100, hostWorker: 2, occurrence: 1, serial: 2, identity: second,
       cancellation: { client: 2, status: 'cancelled', completedAt: 19, finishedAt: 21, terminationAt: 20,
-        nonAdoption: 'editor-discard', editorSession: 1, abortAt: 18, discardAt: 22 }, observedPhases: [], terminalObserved: lateReply },
+        nonAdoption: 'editor-discard', editorSession: 1, abortAt: 18, discardAt: 22 }, observedPhases: [], terminalObserved: lateReply, lostOpening: false },
   ];
   return { transport, phases, clients, editors, stageIntervals };
 }
@@ -1026,7 +1026,7 @@ function syntheticDedicatedPopulation(options: { readonly warmMs?: number; reado
     results: [{ status: 'passed', retry: 0, errors: [], attachments }] }] });
   const body = (name: string, value: unknown) => ({ name, contentType: 'application/json', body: Buffer.from(JSON.stringify(value)).toString('base64') });
   put('result', { exitCode: 0 });
-  put('command', { exclusive: true, manifestSha256, cpuHelperSha256: 'c627c7999e12a503594128e7a4ab1266e9e7e6282e98385c09cb15e6b389faa4' });
+  put('command', { exclusive: true, manifestSha256, cpuHelperSha256: '14e737b5807bc61788855d489b3bd38622872aebdc5f84d86e1f7e9109165a72' });
   put('build', { format: 'pointercad-web-build/1', inputs: sourceInputs.web, outputs: {} });
   const w21 = ['functional', 'firefox', 'electron'].map(project => {
     const suites = ['online', 'offline'].map(network => {
@@ -1179,7 +1179,7 @@ function mutateRehashedSample(change: (sample: Record<string, unknown>) => void)
   attachment.bytes = Buffer.from(JSON.stringify(mapping)); attachment.sha256 = performanceFixtureHash('sha256').update(attachment.bytes).digest('hex');
   return population;
 }
-describe('original r3 run-local qualification with coherent raw SHA mappings', () => {
+describe('original r4 run-local qualification with coherent raw SHA mappings', () => {
   const mutations: [string, (sample: Record<string, unknown>) => void][] = [
     ['missing typed request payload', sample => {
       sample.transport = fixtureRows(sample.transport).map(row => { if (row.event === 'request') delete row.payload; return row; });
@@ -1203,6 +1203,93 @@ describe('original r3 run-local qualification with coherent raw SHA mappings', (
   it('accepts original cancellation with a late reply in only slow, without equal intermediate populations', () => {
     const { evidence, sourceInputs } = syntheticDedicatedPopulation();
     expect(checkDedicatedPerformanceEvidence('w22-dedicated', evidence, sourceInputs).status).toBe('pass');
+  });
+});
+
+// firefox W22 ADD-17 slow (2026-12-06): a Worker terminated during its first message delivered request-start without request-received.
+// In the fixture the cancelled request is posted at 110 and its Worker is terminated at 120 (timeOrigin 100).
+describe('lost request-received of a terminated Worker is accepted only in its narrow, recorded form', () => {
+  const cancelledKey = { documentId: 'synthetic', documentVersion: 0, editorId: 'cancelled-editor', inputRevision: 0 };
+  const phaseRow = (worker: string, phase: string, atMs: number, serial = 2, identity: Record<string, unknown> = cancelledKey) =>
+    ({ phase, worker, timeOrigin: 100, atMs, serial, identity, elapsedMs: atMs, pace: 1 });
+  // Appends diagnostic rows and stores the cancelled stage as the e2e writer records it.
+  const addRows = (sample: Record<string, unknown>, rows: Record<string, unknown>[], lostOpening = true) => {
+    const ready = (phase: string, at: number) => ({ phase, worker: 'worker-cancelled', timeOrigin: 100, atMs: at, elapsedMs: at });
+    sample.phases = [...fixtureRows(sample.phases), ready('module-ready', 11), ready('backend-ready', 12), ...rows];
+    sample.stageIntervals = fixtureRows(sample.stageIntervals).map(stage => stage.complete === false ? { ...stage, observedPhases: rows, lostOpening } : stage);
+  };
+  // Moves the cancelled request onto host 1 after its completed request (post 140, terminate 150) and adds one row on the
+  // completed request's diagnostic Worker, before the first row of the given phase (or at the end).
+  const sameHostRow = (sample: Record<string, unknown>, atMs: number, beforePhase: string | null) => {
+    sample.transport = fixtureRows(sample.transport).map(row => row.event === 'terminate' ? { ...row, worker: 1, at: 50, pendingOccurrences: [2] }
+      : row.serial === 2 ? { ...row, worker: 1, occurrence: 2, at: Number(row.at) + 30 } : row);
+    sample.clients = fixtureRows(sample.clients).map(row => row.serial === 2 ? { ...row, at: Number(row.at) + 30 } : row);
+    sample.editors = fixtureRows(sample.editors).map(row => ({ ...row, at: Number(row.at) + 30 }));
+    const row = phaseRow('worker-complete', 'request-start', atMs), phases = fixtureRows(sample.phases);
+    const at = beforePhase === null ? phases.length : phases.findIndex(item => item.phase === beforePhase);
+    sample.phases = [...phases.slice(0, at), row, ...phases.slice(at)];
+    sample.stageIntervals = fixtureRows(sample.stageIntervals).map(stage => stage.complete === false ? { ...stage, hostWorker: 1, occurrence: 2,
+      cancellation: { ...fixtureRecord(stage.cancellation), completedAt: 49, finishedAt: 51, terminationAt: 50, abortAt: 48, discardAt: 52 },
+      observedPhases: [row], lostOpening: true } : stage);
+  };
+  const refused: [string, (sample: Record<string, unknown>) => void, string][] = [
+    ['completed request without its request-received row', sample => {
+      sample.phases = fixtureRows(sample.phases).filter(row => row.phase !== 'request-received');
+    }, 'Missing or ambiguous Worker occurrence sequence'],
+    ['opening-less row with the completed request identity', sample => {
+      addRows(sample, [phaseRow('worker-cancelled', 'request-start', 21, 1, { ...cancelledKey, editorId: 'editor' })]);
+    }, 'Unmatched diagnostic Worker'],
+    ['opening-less cancelled row before its request was posted', sample => {
+      addRows(sample, [phaseRow('worker-cancelled', 'request-start', 5)]);
+    }, 'Unmatched diagnostic Worker'],
+    ['(a) lost-opening group with a second row kind', sample => {
+      addRows(sample, [phaseRow('worker-cancelled', 'request-start', 21), phaseRow('worker-cancelled', 'request-end', 22)]);
+    }, 'Unmatched diagnostic Worker'],
+    ['(a) lost-opening group of a row kind other than request-start', sample => {
+      addRows(sample, [phaseRow('worker-cancelled', 'reply-ready', 21)]);
+    }, 'Unmatched diagnostic Worker'],
+    ['(b) two lost-opening groups for one cancelled request', sample => {
+      addRows(sample, [phaseRow('worker-cancelled', 'request-start', 21), phaseRow('worker-cancelled-again', 'request-start', 21)]);
+    }, 'Missing or ambiguous Worker occurrence sequence'],
+    ['(c) lost-opening row before the proven Worker termination', sample => {
+      addRows(sample, [phaseRow('worker-cancelled', 'request-start', 13)]);
+    }, 'Unmatched diagnostic Worker'],
+    ['an accepted lost opening that the stage does not record', sample => {
+      addRows(sample, [phaseRow('worker-cancelled', 'request-start', 21)], false);
+    }, 'Missing raw cancellation classification'],
+    ['a cancelled-key row between the completed rows of the same host Worker', sample => { sameHostRow(sample, 20, 'reply-ready'); },
+      'Missing or ambiguous Worker occurrence sequence'],
+  ];
+  for (const [name, change, problem] of refused) it(`rejects ${name} with its own problem`, () => {
+    const { evidence, sourceInputs } = mutateRehashedSample(change);
+    expect(checkDedicatedPerformanceEvidence('w22-dedicated', evidence, sourceInputs)).toMatchObject({ status: 'fail', problems: [problem] });
+  });
+  it('accepts one request-start seen after the proven termination and names the request in the summary', () => {
+    const { evidence, sourceInputs } = mutateRehashedSample(sample => { addRows(sample, [phaseRow('worker-cancelled', 'request-start', 21)]); });
+    const result = checkDedicatedPerformanceEvidence('w22-dedicated', evidence, sourceInputs);
+    expect(result.status).toBe('pass');
+    expect(result.summary).toContain('; accepted 1 cancelled request(s) whose terminated Worker lost request-received: functional/input/slow serial 2 ');
+  });
+  it('accepts the lost opening after a completed request on the same host Worker, split by its request key', () => {
+    const { evidence, sourceInputs } = mutateRehashedSample(sample => { sameHostRow(sample, 51, null); });
+    expect(checkDedicatedPerformanceEvidence('w22-dedicated', evidence, sourceInputs)).toMatchObject({ status: 'pass' });
+  });
+  it('names no accepted lost opening when every observed group opens with request-received', () => {
+    const { evidence, sourceInputs } = syntheticDedicatedPopulation();
+    expect(checkDedicatedPerformanceEvidence('w22-dedicated', evidence, sourceInputs).summary).not.toContain('lost request-received');
+  });
+  it('(d) the W22 flow counts an active cancellation only for a group that opens with request-received', () => {
+    // Source check in the form of appProtocol.test.ts (the e2e flow has no unit test). Line ends and spacing are collapsed, so only a
+    // change of the proof fails: dropping or weakening a condition (||, !==, another index) or no longer using the proof.
+    const flow = readFileSync(resolve(root, 'e2e/tests/mathPaceSlowFlow.ts'), 'utf8').replace(/\s+/gu, ' ');
+    const proof = /const calculatingAtAbort = \(row: RecordValue\): boolean => \{(.*?)\};/u.exec(flow)?.[1] ?? '';
+    expect(proof).toContain('const observed = (Array.isArray(row.observedPhases) ? row.observedPhases as unknown[] : []).map(object);');
+    expect(proof).toContain("const starts = observed.filter(phase => phase?.phase === 'request-start');");
+    expect(/ return (.*?);/u.exec(proof)?.[1]?.split(' && ')).toEqual(['cancellation !== null', 'row.terminalObserved === false',
+      "observed[0]?.phase === 'request-received'", 'starts.length === 1',
+      'Number(starts[0]?.timeOrigin) + Number(starts[0]?.atMs) <= Number(row.hostTimeOrigin) + Number(cancellation.abortAt)']);
+    expect(flow).toContain("stages.filter(row => row.classification === 'cancelled-before-adoption' && calculatingAtAbort(row)");
+    expect(flow.split('calculatingAtAbort')).toHaveLength(3);
   });
 });
 

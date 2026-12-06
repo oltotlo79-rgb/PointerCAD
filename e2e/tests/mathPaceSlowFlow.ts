@@ -274,10 +274,10 @@ function pairOccurrences(transport: readonly RecordValue[], phases: readonly Rec
     const precedingGroup = worker[worker.length - 1];
     const preceding = precedingGroup?.[precedingGroup.length - 1];
     if (preceding !== undefined && (row.timeOrigin !== preceding.timeOrigin || row.atMs < Number(preceding.atMs))) throw new Error('Phase clock order');
-    if (row.phase === 'request-received') worker.push([]);
-    const group = worker[worker.length - 1];
-    if (group === undefined) throw new Error('Orphan request phase');
-    group.push(row);
+    // A terminated Worker may lose its opening console row (firefox W22 ADD-17 slow, 2026-12-06); only the narrow lost-opening form below may own such a group.
+    const opening = precedingGroup?.[0];
+    if (precedingGroup === undefined || opening === undefined || row.phase === 'request-received' || requestKey(row) !== requestKey(opening)) worker.push([row]);
+    else precedingGroup.push(row);
   }
   const used = new Set<string>();
   for (const host of hosts.values()) {
@@ -285,6 +285,9 @@ function pairOccurrences(transport: readonly RecordValue[], phases: readonly Rec
       const pair = host.all[index], received = group[0], end = pair?.events[pair.events.length - 1];
       return pair !== undefined && received !== undefined && end !== undefined
         && group.every(row => requestKey(row) === requestKey(pair.request))
+        // Lost opening: math.worker.ts emits request-start right after request-received with no await (52-58); seen only after the proven terminate.
+        && (received.phase === 'request-received' || (pair.cancellation !== undefined && group.length === 1 && received.phase === 'request-start'
+          && Number(received.timeOrigin) + Number(received.atMs) >= Number(pair.request.timeOrigin) + Number(pair.cancellation.terminationAt)))
         && Number(received.timeOrigin) + Number(received.atMs) >= Number(pair.request.timeOrigin) + Number(pair.request.at)
         && (pair.cancellation !== undefined || Number(received.timeOrigin) + Number(received.atMs) <= Number(pair.request.timeOrigin) + Number(end.at));
     }) && host.all.slice(rows.length).every(pair => pair.events.some(row => row.event === 'terminate')));
@@ -343,7 +346,8 @@ function stageIntervals(transport: readonly RecordValue[], phases: readonly Reco
       serial: request.serial, occurrence: request.occurrence, identity: request.identity, complete: false };
     if (pair?.cancellation !== undefined) {
       result.push({ ...diagnostic, classification: 'cancelled-before-adoption', cancellation: pair.cancellation,
-        terminalObserved: terminals.length === 1, observedPhases: pair.phases }); continue;
+        terminalObserved: terminals.length === 1, observedPhases: pair.phases,
+        lostOpening: pair.phases[0] !== undefined && pair.phases[0].phase !== 'request-received' }); continue;
     }
     if (requests.length !== 1 || key === null || typeof request.worker !== 'number' || !Number.isSafeInteger(request.worker) || request.worker < 1) {
       result.push({ ...diagnostic, reason: 'invalid-or-duplicate-request' }); continue;
@@ -511,9 +515,10 @@ export async function mathPaceSlowFlow(page: Page, info: TestInfo, scenario: Sce
       // had started calculating it before the abort (same shared-clock comparison as pairOccurrences) and never replied.
       const calculatingAtAbort = (row: RecordValue): boolean => {
         const cancellation = object(row.cancellation);
-        const starts = (Array.isArray(row.observedPhases) ? row.observedPhases as unknown[] : [])
-          .map(object).filter(phase => phase?.phase === 'request-start');
-        return cancellation !== null && row.terminalObserved === false && starts.length === 1
+        const observed = (Array.isArray(row.observedPhases) ? row.observedPhases as unknown[] : []).map(object);
+        const starts = observed.filter(phase => phase?.phase === 'request-start');
+        // A group accepted for a lost opening (lostOpening) never proves an active cancellation; it must open with request-received.
+        return cancellation !== null && row.terminalObserved === false && observed[0]?.phase === 'request-received' && starts.length === 1
           && Number(starts[0]?.timeOrigin) + Number(starts[0]?.atMs) <= Number(row.hostTimeOrigin) + Number(cancellation.abortAt);
       };
       const caused = stages.filter(row => row.classification === 'cancelled-before-adoption' && calculatingAtAbort(row)

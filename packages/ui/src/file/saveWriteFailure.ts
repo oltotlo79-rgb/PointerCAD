@@ -32,6 +32,7 @@ const FEATURE_KEYS = {
   manualOrthogonalJoints: 'file.saveFeature.manualOrthogonalJoints',
   assemblyDimensions: 'file.saveFeature.assemblyDimensions',
   assemblyAngleRadius: 'file.saveFeature.assemblyAngleRadius',
+  drives: 'file.saveFeature.drives',
 } as const satisfies Record<PcadVersionField, MessageKey>;
 
 const DRAWING_INPUT_KEYS = {

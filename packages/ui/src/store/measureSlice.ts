@@ -13,6 +13,7 @@ import {
 } from '../solid/measureCommands.js';
 import { formatMeasure, MEASURE_TIMEOUT_MS } from '../solid/measure.js';
 import type { AppState } from './appState.js';
+import { endCopyPick } from './componentPickActions.js';
 import {
   calculateStrengthSession, createStrengthSession, editStrengthSession,
   type StrengthEdit, type StrengthSession,
@@ -129,7 +130,10 @@ export const createMeasureSlice: StateCreator<
   measurementRequest: null,
   toggleStrength: () => {
     const state = get();
-    set({ strengthSession: state.strengthSession === null ? createStrengthSession(state.displaySettings.lengthUnit) : null });
+    // 開く時は複写して置く頼み(R-05)を消す。区画の間は部品の節(釦)が隠れ、閉じると前の頼みが生き返るため。
+    set(state.strengthSession === null
+      ? { strengthSession: createStrengthSession(state.displaySettings.lengthUnit), ...endCopyPick(state) }
+      : { strengthSession: null });
   },
   closeStrength: () => { set({ strengthSession: null }); },
   editStrength: edit => {

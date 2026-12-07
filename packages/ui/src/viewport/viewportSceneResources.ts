@@ -21,6 +21,7 @@ import { createJointCheckLayer } from './createJointCheckLayer.js';
 import { createStretchPreviewLayer } from './createStretchPreviewLayer.js';
 import { createHoleHintLayer } from './createHoleHintLayer.js';
 import { createMeasureLayer } from './createMeasureLayer.js';
+import { createPlacementGhostLayer } from './createPlacementGhostLayer.js';
 import { createAssemblyDimensionLayer } from './createAssemblyDimensionLayer.js';
 import { createReferenceLayer } from './createReferenceLayer.js';
 import { createSketchLayer } from './createSketchLayer.js';
@@ -148,6 +149,9 @@ export function createSceneLayers(scene: THREE.Scene, acquired: SceneAcquire, cr
   // 3D の画面で打った点と一時の線(E-08 第 2 段)も、形を変えず独立した層へ重ねる。断面では切らない(案内であって形ではない)。
   const frameStrokeLayer = acquired('frameStrokeLayer', createFrameStrokeLayer());
   scene.add(frameStrokeLayer.group);
+  // 置く途中の仮の姿(R-01。置く点と置く前の回しの向きの印)も、形を変えず独立した層へ重ねる。断面では切らない。
+  const placementGhostLayer = acquired('placementGhostLayer', createPlacementGhostLayer());
+  scene.add(placementGhostLayer.group);
   const analysisFieldLayer = acquired('analysisFieldLayer', createSolidFieldLayer());
   scene.add(analysisFieldLayer.group);
   const analysisModeLayer = acquired('analysisModeLayer', createSolidModeLayer());
@@ -206,7 +210,7 @@ export function createSceneLayers(scene: THREE.Scene, acquired: SceneAcquire, cr
 
   return { skyLight, keyLight, lineMaterial, gridGroup, grid, axisLines, solidLayer, assemblyLayer, interferenceLayer, jointCheckLayer, stretchPreviewLayer, holeHintLayer,
     analysisFieldLayer, analysisModeLayer, canvasLayer, sketchLayer, referenceLayer, trackingLayer, constraintLayer,
-    inferenceLayer, measureLayer, assemblyDimensionLayer, cylinderBasisLayer, planarBasisLayers, frameStrokeLayer };
+    inferenceLayer, measureLayer, assemblyDimensionLayer, cylinderBasisLayer, planarBasisLayers, frameStrokeLayer, placementGhostLayer };
 }
 
 /** 完成した Scene の層と描画資源の破棄を登録する(登録順がそのまま破棄の順)。 */
@@ -232,6 +236,7 @@ export function registerSceneLayerCleanup(
   ownedCleanup.register('stretch preview layer', () => { layers.stretchPreviewLayer.dispose(); });
   ownedCleanup.register('hole hint layer', () => { layers.holeHintLayer.dispose(); });
   ownedCleanup.register('frame stroke layer', () => { layers.frameStrokeLayer.dispose(); });
+  ownedCleanup.register('placement ghost layer', () => { layers.placementGhostLayer.dispose(); });
   ownedCleanup.register('analysis field layer', () => { layers.analysisFieldLayer.dispose(); });
   ownedCleanup.register('analysis mode layer', () => { layers.analysisModeLayer.dispose(); });
   ownedCleanup.register('canvas images and textures', () => { layers.canvasLayer.dispose(); });
@@ -265,6 +270,7 @@ export function applySceneThemeColors(layers: ViewportSceneLayers, colors: Theme
   layers.stretchPreviewLayer.setThemeColors(colors);
   layers.holeHintLayer.setThemeColors(colors);
   layers.frameStrokeLayer.setThemeColors(colors);
+  layers.placementGhostLayer.setThemeColors(colors);
   layers.sketchLayer.setThemeColors(colors);
   layers.referenceLayer.setThemeColors(colors);
   layers.trackingLayer.setThemeColors(colors);
@@ -307,6 +313,8 @@ export function updateLabelScreenScale(layers: ViewportSceneLayers, orbit: Orbit
   // 測定の値の札も同じ大きさ(約 13px)にそろえる。
   layers.measureLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
   layers.assemblyDimensionLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
+  // 置く途中の仮の姿の向きの印も、画面の上で同じ長さにそろえる。
+  layers.placementGhostLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
   layers.cylinderBasisLayer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);
   for (const layer of layers.planarBasisLayers) {
     layer.updateScreenScale(orbit.distance / (orbit.zoom ?? 1), rectangleHeight, uiScale);

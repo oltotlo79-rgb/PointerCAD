@@ -1,10 +1,14 @@
 import { executeToolbarCommand, type ToolbarCommandExecutionResult } from './toolbarCommandExecution.js';
 import type { MessageKey } from '../i18n/t.js';
+import { componentRotationTarget, openComponentRotation } from '../assembly/componentRotationOpen.js';
+import { openPlacementAngleEntry } from '../assembly/placementAngle.js';
+import type { PlacementTurn } from '../assembly/placementRotation.js';
 import { commitDrawingDimension, deleteSelectedDrawingElements } from '../drawing/dimensionCommands.js';
 import { commitDrawingDimensionSeries } from '../drawing/dimensionSeriesCommands.js';
 import { contextualHelpTopic } from '../help/helpContext.js';
 import { createDefaultPartFileDeps, newPart, openPart, savePart } from '../file/partFile.js';
 import type { SelectionKind } from '../solid/subShapeSelection.js';
+import { canTurnPlacement } from '../store/componentPickActions.js';
 import { editingDocumentKind } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { currentShortcutAssignments } from '../settings/shortcutSettings.js';
@@ -17,6 +21,7 @@ import {
   type CommandKeyContext,
   type CommandKeyInput,
   type CommandPhase,
+  placementTurnOf,
   type ShortcutBinding,
 } from './commandDefinitions.js';
 import { EMPTY_SHORTCUT_ASSIGNMENTS, resolveAssignedShortcut, type ShortcutAssignments } from './shortcutAssignments.js';
@@ -39,6 +44,10 @@ export interface CommandRuntimeState {
   readonly connectPointsReason?: MessageKey | null;
   readonly faceFromPointsReason?: MessageKey | null;
   readonly pointAtReferenceReason?: MessageKey | null;
+  /** 組立で点を選んで置いている間(置く前の回しを持てる頼みがある時)。省いた時は置いていない時として扱う。 */
+  readonly placing?: boolean;
+  /** 組立で、回す欄を開ける部品を 1 つ選んでいる時(R-04)。省いた時は選んでいない時として扱う。 */
+  readonly componentSelected?: boolean;
 }
 
 interface CommandActions {
@@ -46,6 +55,14 @@ interface CommandActions {
   readonly connectPoints?: () => ToolbarCommandExecutionResult;
   readonly faceFromPoints?: () => ToolbarCommandExecutionResult;
   readonly pointAtReference?: () => ToolbarCommandExecutionResult;
+  /** 置く前の回しを 1 つ足す。店が断った時(回せる頼みが無い)は false。 */
+  readonly turnPlacement?: (turn: PlacementTurn) => boolean;
+  /** 置く前に回す角度を数で入れる欄を開く(R-03)。回せる頼みが無い時は false。 */
+  readonly openPlacementAngle?: () => boolean;
+  /** 置く前の回しを全部外す(R-03)。回していない時は false。 */
+  readonly resetPlacementTurns?: () => boolean;
+  /** 選んだ部品の「部品を回す」の欄を開く(R-04)。開ける部品が無い時は false。 */
+  readonly openComponentRotation?: () => boolean;
   /** Null starts a new command; a reason replaces its notice without touching input or computation. */
   readonly commandFeedback?: (reasonKey: MessageKey | null) => void;
   readonly newFile: () => void;
@@ -83,6 +100,8 @@ function browserRuntimeState(): CommandRuntimeState {
     connectPointsReason: selectedPointsConnection(state).reasonKey,
     faceFromPointsReason: selectedPointsFace(state).reasonKey,
     pointAtReferenceReason: pointAtReferenceDecision(state).reasonKey,
+    placing: canTurnPlacement(state),
+    componentSelected: componentRotationTarget(state) !== null,
   };
 }
 
@@ -90,6 +109,10 @@ const browserActions: CommandActions = {
   connectPoints: connectSelectedPoints,
   faceFromPoints: faceFromSelectedPoints,
   pointAtReference: placePointAtReferencePoint,
+  turnPlacement: (turn) => useAppStore.getState().turnPlacement(turn),
+  openPlacementAngle: openPlacementAngleEntry,
+  resetPlacementTurns: () => useAppStore.getState().resetPlacementTurns(),
+  openComponentRotation,
   toolbarCommand: executeToolbarCommand,
   commandFeedback: (reasonKey) => {
     const state = useAppStore.getState();
@@ -137,12 +160,25 @@ function disabledReason(id: string, runtime: CommandRuntimeState): MessageKey | 
       : runtime.faceFromPointsReason ?? 'sketch.facePoints.selectThree';
     case 'pointAtReference': return runtime.pointAtReferenceReason === null ? null
       : runtime.pointAtReferenceReason ?? 'sketch.referencePoint.selectOne';
+    case 'placementTurn': return runtime.placing === true ? null : 'command.unavailable.placementTurn';
+    case 'componentRotation': return runtime.componentSelected === true ? null : 'command.unavailable.componentRotation';
   }
 }
 
 function run(id: CommandId, environment: CommandEnvironment, runtime: CommandRuntimeState): ToolbarCommandExecutionResult {
   const action = environment.actions;
+  const turn = placementTurnOf(id);
+  if (turn !== null) {
+    return action.turnPlacement?.(turn) === true ? { ready: true, reasonKey: null }
+      : { ready: false, reasonKey: 'command.unavailable.placementTurn' };
+  }
   switch (id) {
+    case 'placement.angleInput': return action.openPlacementAngle?.() === true ? { ready: true, reasonKey: null }
+      : { ready: false, reasonKey: 'command.unavailable.placementTurn' };
+    case 'placement.resetTurns': return action.resetPlacementTurns?.() === true ? { ready: true, reasonKey: null }
+      : { ready: false, reasonKey: 'command.unavailable.placementReset' };
+    case 'assembly.rotateComponent': return action.openComponentRotation?.() === true ? { ready: true, reasonKey: null }
+      : { ready: false, reasonKey: 'command.unavailable.componentRotation' };
     case 'sketch.connectPoints': return action.connectPoints?.() ?? { ready: false, reasonKey: 'command.unavailable.action' };
     case 'sketch.faceFromPoints': return action.faceFromPoints?.() ?? { ready: false, reasonKey: 'command.unavailable.action' };
     case 'sketch.pointAtReference': return action.pointAtReference?.() ?? { ready: false, reasonKey: 'command.unavailable.action' };
@@ -229,6 +265,7 @@ function keyContext(event: KeyboardEvent, phase: CommandPhase, runtime: CommandR
     activatedBySpace: isActivatedBySpace(event.target),
     insideMenu: isInsideMenu(event.target),
     insideDialog: isInsideDialog(event.target),
+    placing: runtime.placing === true,
   };
 }
 
@@ -252,8 +289,9 @@ export function dispatchCommandKey(
   );
   if (resolved === null) return { status: 'unmatched' };
   const assigned = runtime.shortcutAssignments?.[resolved.commandId];
-  if (assigned !== undefined && assigned !== null && event.target instanceof Element
-    && event.target.closest('[role="dialog"], [aria-modal="true"]') !== null) return { status: 'unmatched' };
+  // 置く間だけ効く命令(回し・数の欄・向きを戻す)は、置く間に焦点がある部品の窓(role="dialog")の中でも、割り当て直したキーを効かせる。
+  if (assigned !== undefined && assigned !== null && resolved.binding.onlyWhilePlacing !== true
+    && event.target instanceof Element && event.target.closest('[role="dialog"], [aria-modal="true"]') !== null) return { status: 'unmatched' };
   // Existing file shortcuts remain available during numeric editing. Custom keys respect handled input.
   if (event.defaultPrevented && resolved.binding.allowInTextEntry !== true && phase === 'bubble') return { status: 'unmatched' };
   applyEventResult(event, resolved.binding);

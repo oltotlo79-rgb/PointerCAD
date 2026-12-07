@@ -9,6 +9,7 @@ import {
   EMPTY_PART_LIBRARY,
   embedPart,
   emptyEmbeddedPartAttachments,
+  resolveAssembly,
   setFixed,
 } from '@pointercad/model';
 import { concatZipParts, encodeSaveDocument, readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
@@ -23,6 +24,7 @@ import {
   commitPlaceComponent,
   deleteSelectedComponents,
   duplicateSelectedComponent,
+  placementRotationAtCommit,
   startPlaceComponent,
   toggleSelectedFixed,
   toggleSelectedVisible,
@@ -139,6 +141,89 @@ describe('部品配置の非同期入口', () => {
     useAppStore.getState().redo();
     expect(useAppStore.getState().assembly?.components).toHaveLength(1);
     expect(useAppStore.getState().assemblyLibrary.partFiles).toHaveLength(1);
+  });
+
+  it('「3D で押して入れる」で回して押した向き(R-05)で置く。位置は欄の式のまま、元に戻す 1 回で戻る', async () => {
+    openEmptyAssembly();
+    const deps = await ready();
+    const state = () => useAppStore.getState();
+    state().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+    expect(state().turnPlacement({ axis: 2, angleDeg: 90 })).toBe(true);
+    expect(state().answerComponentPickPoint([20, -40, 0])).toBe(true);
+    enterSources(['20+5', '-40', '0']);
+    // 欄を打ち直しても、移した向きは窓に残る。
+    expect(state().assemblyPlacement).toMatchObject({
+      kind: 'ready', sources: ['20+5', '-40', '0'], placementRotation: { turns: [{ axis: 2, angleDeg: 90 }], pending: null },
+    });
+    await commitPlaceComponent(deps);
+    const placed = state().assembly?.components[0];
+    expect(placed?.placement.position.map((value) => value.source)).toEqual(['20+5', '-40', '0']);
+    // Z 軸の 90°: (0, 0, sin45°, cos45°)。
+    const expected = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+    expected.forEach((value, index) => { expect(placed?.placement.rotation[index]).toBeCloseTo(value, 12); });
+    expect(state().assemblyPlacement).toBeNull();
+    expect(state().assemblyUndoStack?.past).toHaveLength(1);
+    state().undo();
+    expect(state().assembly?.components).toHaveLength(0);
+  });
+
+  it('点を押さずに確定しても、開いている頼みの今の回し(仮の姿の向き。途中の回しは決めて足す)で置き、頼みを閉じる(R-05)', async () => {
+    openEmptyAssembly();
+    const deps = await ready();
+    const state = () => useAppStore.getState();
+    state().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+    expect(state().turnPlacement({ axis: 1, angleDeg: 90 })).toBe(true);
+    expect(state().previewPlacementTurn({ axis: 2, angleDeg: 90 })).toBe(true);
+    // 点を押していないので窓には移っていないが、「置く」と窓の文が使う向きは今の回し。
+    expect(state().assemblyPlacement).toMatchObject({ kind: 'ready', sources: ['0', '0', '0'] });
+    expect(state().assemblyPlacement).not.toHaveProperty('placementRotation');
+    expect(placementRotationAtCommit(state())).toEqual({ turns: [{ axis: 1, angleDeg: 90 }, { axis: 2, angleDeg: 90 }], pending: null });
+    await commitPlaceComponent(deps);
+    const placed = state().assembly?.components[0];
+    expect(placed?.placement.position.map((value) => value.source)).toEqual(['0', '0', '0']);
+    // Y 軸の 90° の後に Z 軸の 90°(後の回しを左から掛ける): (0, 0, s, s)·(0, s, 0, s) = (−½, ½, ½, ½)、s = √½。
+    const expected = [-0.5, 0.5, 0.5, 0.5];
+    expected.forEach((value, index) => { expect(placed?.placement.rotation[index]).toBeCloseTo(value, 12); });
+    expect(state().assemblyComponentPick).toBeNull();
+    expect(state().assemblyPlacement).toBeNull();
+  });
+
+  it('押し直した頼みで回しを戻してから確定すると、窓に移した向きでなく今の回し(回さない)で置く(R-05)', async () => {
+    openEmptyAssembly();
+    const deps = await ready();
+    const state = () => useAppStore.getState();
+    state().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+    expect(state().turnPlacement({ axis: 0, angleDeg: 90 })).toBe(true);
+    expect(state().answerComponentPickPoint([5, 6, 7])).toBe(true);
+    state().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+    expect(state().undoPlacementTurn()).toBe(true);
+    expect(placementRotationAtCommit(state())).toEqual({ turns: [], pending: null });
+    await commitPlaceComponent(deps);
+    const placed = state().assembly?.components[0];
+    expect(placed?.placement.position.map((value) => value.source)).toEqual(['5', '6', '7']);
+    expect(placed?.placement.rotation).toEqual([0, 0, 0, 1]);
+  });
+
+  it('部品のファイルの頼み(R-05)は窓を閉じると消え、開き直した窓では前の回しを使わず回さない向きで置く', async () => {
+    openEmptyAssembly();
+    const deps = await ready();
+    const state = () => useAppStore.getState();
+    // 取り消しを通らずに窓が閉じた時(履歴が空の時の元に戻す)の残りは、次に窓を開く時に消える。
+    state().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+    expect(state().turnPlacement({ axis: 2, angleDeg: 90 })).toBe(true);
+    state().undo();
+    expect(state().assemblyPlacement).toBeNull();
+    await ready(deps);
+    expect(state().assemblyComponentPick).toBeNull();
+    // 取り消しでは、その場で消える。
+    state().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+    expect(state().turnPlacement({ axis: 0, angleDeg: 90 })).toBe(true);
+    cancelPlaceComponent();
+    expect(state().assemblyComponentPick).toBeNull();
+    await ready(deps);
+    expect(placementRotationAtCommit(state())).toBeUndefined();
+    await commitPlaceComponent(deps);
+    expect(state().assembly?.components[0]?.placement.rotation).toEqual([0, 0, 0, 1]);
   });
 
   it('式配置の文字列と20mmをUndo/Redo・保存往復後も保つ', async () => {
@@ -425,6 +510,22 @@ describe('組立の中で空の部品を作る', () => {
     expect(after.assemblyUndoStack).toBe(next.assemblyUndoStack);
   });
 
+  it('作る部品も「3D で押して入れる」で回して押した向き(R-05)で置く', async () => {
+    openEmptyAssembly();
+    start();
+    const state = () => useAppStore.getState();
+    state().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+    expect(state().turnPlacement({ axis: 0, angleDeg: -90 })).toBe(true);
+    expect(state().answerComponentPickPoint([12.5, 0, 3])).toBe(true);
+    await commitPlaceComponent();
+    const placed = state().assembly?.components[0];
+    expect(placed?.placement.position.map((value) => value.source)).toEqual(['12.5', '0', '3']);
+    // X 軸の −90°: (sin(−45°), 0, 0, cos45°)。
+    const expected = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+    expected.forEach((value, index) => { expect(placed?.placement.rotation[index]).toBeCloseTo(value, 12); });
+    expect(state().selection).toEqual([placed?.id]);
+  });
+
   it('規格部品の窓を開いている間は位置欄を開かない', () => {
     openEmptyAssembly();
     useAppStore.getState().openStandardPartPicker();
@@ -543,6 +644,41 @@ describe('選択部品の操作', () => {
     expect(useAppStore.getState().assembly?.components[0].visible).toBe(true);
     useAppStore.getState().redo();
     expect(useAppStore.getState().assembly?.components[0].visible).toBe(false);
+  });
+
+  it('複写して置く頼み(R-05)は、部品を置く窓を開くと消え、窓を閉じても生き返らない', async () => {
+    const id = openWithComponent();
+    const document = useAppStore.getState().assembly;
+    if (document === null) throw new Error('アセンブリがありません。');
+    useAppStore.setState({ assemblyView: { sourceDocument: document, resolved: resolveAssembly(document), bodies: new Map(),
+      appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
+    useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'copy', componentId: id });
+    expect(useAppStore.getState().assemblyComponentPick?.placement).toEqual({ kind: 'copy', componentId: id });
+    await ready();
+    expect(useAppStore.getState().assemblyComponentPick).toBeNull();
+    cancelPlaceComponent();
+    expect(useAppStore.getState().assemblyComponentPick).toBeNull();
+    expect(useAppStore.getState().selection).toEqual([id]);
+  });
+
+  it('複写して置く頼み(R-05)は、部品を編むと消え、編み終えて部品の選択が戻っても生き返らない', async () => {
+    const embedded = await embedPart(EMPTY_PART_LIBRARY, createEmptyPartDocument(), '箱.pcad', '', { attachments });
+    let document = createAssemblyDocument('組立');
+    const component = createComponentFor(document, { kind: 'part', partRef: embedded.partRef });
+    document = addComponent(document, component);
+    const state = () => useAppStore.getState();
+    state().openAssembly(document, embedded.library);
+    state().setSelection([component.id]);
+    useAppStore.setState({ assemblyView: { sourceDocument: document, resolved: resolveAssembly(document), bodies: new Map(),
+      appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
+    state().toggleComponentPick('placementPoint', [], { kind: 'copy', componentId: component.id });
+    expect(state().assemblyComponentPick?.placement).toEqual({ kind: 'copy', componentId: component.id });
+    expect(state().beginAssemblyPartEdit(component.id)).toBe(true);
+    expect(state().assemblyComponentPick).toBeNull();
+    // 編み終えると選択は部品に戻る(右の欄に釦が出る)が、頼みは消えたまま。
+    state().endAssemblyPartEdit();
+    expect(state().selection).toEqual([component.id]);
+    expect(state().assemblyComponentPick).toBeNull();
   });
 
   it('別編集後に届いた古い抱き込み結果を適用しない', async () => {

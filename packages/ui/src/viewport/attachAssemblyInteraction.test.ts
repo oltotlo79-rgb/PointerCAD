@@ -1,5 +1,5 @@
 import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createStandardPartSource, embedPart, EMPTY_PART_LIBRARY,
-  PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, steelProductOptions, steelProducts, type PartDocument, type SolidBody, type SolidEdgeEntry } from '@pointercad/model';
+  emptyEmbeddedPartAttachments, PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, steelProductOptions, steelProducts, type PartBox, type PartDocument, type SolidBody, type SolidEdgeEntry } from '@pointercad/model';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachAssemblyInteraction, mateTargetFromFaceHit, pickAssemblyMateTarget } from './attachAssemblyInteraction.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
@@ -15,7 +15,9 @@ import { parseAssemblyTargetId } from '../assembly/mateCommands.js';
 import { frameEdgeChoices } from '../assembly/frameEdgeChoices.js';
 import { planeBody } from '../assembly/filletWeldBodies.testSupport.js';
 import { standardPlacedTarget } from '../assembly/catalogSearch.js';
-import { DEFAULT_STANDARD_PART_PICKER } from '../assembly/standardPartPicker.js';
+import { estimatedPartBox } from '../assembly/placementEstimate.js';
+import { commitStandardPartChoice, DEFAULT_STANDARD_PART_PICKER } from '../assembly/standardPartPicker.js';
+import type { PlacementGhost } from './createPlacementGhostLayer.js';
 
 function body(): SolidBody {
   return {
@@ -1746,6 +1748,294 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
       expect(useAppStore.getState().assemblyMateDraft).toBeNull();
       expect(f.scene.pickComponent).not.toHaveBeenCalled();
     } finally { f.interaction.detach(); }
+  });
+
+  it('置く途中の仮の姿(R-01): 押せば置かれる点に出し、回しだけ変えると吸着の印を残して向きを直す。Esc で隠し、押すとその向きで置く', () => {
+    const f = interactionFixture();
+    f.interaction.detach();
+    const ghosts: (PlacementGhost | null)[] = [];
+    const requestDraw = vi.fn();
+    Object.assign(f.scene, { screenToPlanePoint: vi.fn(() => [22, -39, 0] as const),
+      setPlacementGhost: (ghost: PlacementGhost | null): void => { ghosts.push(ghost); } });
+    const interaction = attachAssemblyInteraction(f.canvas, f.scene, { viewDirection: () => [0, 0, 1], requestDraw });
+    const half = Math.SQRT1_2;
+    const expectRotation = (actual: readonly number[] | undefined, expected: readonly number[]): void => {
+      expect(actual).toHaveLength(expected.length);
+      expected.forEach((value, index) => { expect(actual?.[index]).toBeCloseTo(value, 12); });
+    };
+    try {
+      const { displaySettings } = useAppStore.getState();
+      useAppStore.setState({ standardPartPickerOpen: true, displaySettings: { ...displaySettings, grid: { mode: 'fixed', stepMm: 20, count: 10 } } });
+      const { choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
+      const bolt = { kind: 'standardPart' as const, category: 'hexBolt' as const, choiceKey, lengthSource, dimensionSeries, threadSeries,
+        accessory: undefined, recent: standardPlacedTarget('hexBolt', choiceKey, dimensionSeries, { material: 'SS400', shape: null }, lengthSource) };
+      useAppStore.getState().toggleComponentPick('placementPoint', [], bolt);
+      const pointer = { clientX: 22, clientY: -39 };
+      const grid = { screen: [20, -40], kind: 'grid', elementId: null };
+      f.send('pointermove', pointer);
+      expect(useAppStore.getState().snapIndicator).toEqual(grid);
+      // 同じ形の部品が表示に無いので、部品の元から見積もった箱を見積もりの印つきで出す(R-06)。
+      const estimate = boltEstimate();
+      expect(ghosts).toEqual([{ origin: [20, -40, 0], rotation: [0, 0, 0, 1], box: estimate, estimated: true }]);
+      expect(requestDraw).toHaveBeenCalledTimes(1);
+      // 同じ所へ動かしても、仮の姿が同じなら層へ渡さず描き直しも頼まない。
+      f.send('pointermove', pointer);
+      expect(ghosts).toHaveLength(1);
+      expect(requestDraw).toHaveBeenCalledTimes(1);
+      expect(useAppStore.getState().turnPlacement({ axis: 0, angleDeg: 90 })).toBe(true);
+      expect(useAppStore.getState().snapIndicator).toEqual(grid);
+      expect(ghosts).toHaveLength(2);
+      expect(ghosts[1]).toMatchObject({ origin: [20, -40, 0], box: estimate, estimated: true });
+      expectRotation(ghosts[1]?.rotation, [half, 0, 0, half]);
+      expect(requestDraw).toHaveBeenCalledTimes(2);
+      f.send('keydown', { key: 'Escape' });
+      expect(useAppStore.getState().assemblyComponentPick).toBeNull();
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      expect(ghosts.at(-1)).toBeNull();
+      expect(useAppStore.getState().assembly).toBe(f.document);
+      // 開き直すと回しは無い。回してから動かし、押すとその向きで置き、仮の姿を隠す。
+      useAppStore.getState().toggleComponentPick('placementPoint', [], bolt);
+      expect(useAppStore.getState().assemblyComponentPick?.placementRotation).toBeUndefined();
+      expect(useAppStore.getState().turnPlacement({ axis: 2, angleDeg: 90 })).toBe(true);
+      f.send('pointermove', pointer);
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: estimate, estimated: true });
+      expectRotation(ghosts.at(-1)?.rotation, [0, 0, half, half]);
+      f.send('pointerdown', pointer);
+      const placed = useAppStore.getState().assembly?.components[2];
+      expect(placed?.placement.position.map((value) => value.value)).toEqual([20, -40, 0]);
+      expectRotation(placed?.placement.rotation, [0, 0, half, half]);
+      expect(useAppStore.getState().assemblyComponentPick).toBeNull();
+      expect(ghosts.at(-1)).toBeNull();
+    } finally { interaction.detach(); }
+  });
+
+  /** 既定の選びの六角ボルトの、部品の元から見積もった箱(R-06。同じ形の部品が表示に無い時の仮の姿の箱)。 */
+  function boltEstimate(): PartBox {
+    const { category, choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
+    const selected = commitStandardPartChoice(category, choiceKey, lengthSource, dimensionSeries, threadSeries);
+    const box = selected.ok ? estimatedPartBox(selected.value.source) : null;
+    if (box === null) throw new Error('ボルトの箱を見積もれない');
+    return box;
+  }
+
+  /** 置く途中の仮の姿を受ける場面(固定方眼 20 mm。押せば (20, -40, 0) に置かれる所へ動かす)と、六角ボルトを点で置く頼み。 */
+  function ghostFixture(snapPauseModifier: 'none' | 'shift' | 'ctrl') {
+    const keyTarget = new EventTarget();
+    const f = interactionFixture(keyTarget);
+    f.interaction.detach();
+    const ghosts: (PlacementGhost | null)[] = [];
+    Object.assign(f.scene, { screenToPlanePoint: vi.fn(() => [22, -39, 0] as const),
+      setPlacementGhost: (ghost: PlacementGhost | null): void => { ghosts.push(ghost); } });
+    const interaction = attachAssemblyInteraction(f.canvas, f.scene, { viewDirection: () => [0, 0, 1] });
+    const { displaySettings } = useAppStore.getState();
+    useAppStore.setState({ standardPartPickerOpen: true,
+      displaySettings: { ...displaySettings, snapPauseModifier, grid: { mode: 'fixed', stepMm: 20, count: 10 } } });
+    const { choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
+    useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'standardPart', category: 'hexBolt', choiceKey, lengthSource,
+      dimensionSeries, threadSeries, accessory: undefined,
+      recent: standardPlacedTarget('hexBolt', choiceKey, dimensionSeries, { material: 'SS400', shape: null }, lengthSource) });
+    const move = (): void => { f.send('pointermove', { clientX: 22, clientY: -39 }); };
+    const press = (key: string, flags: object = {}): void => {
+      keyTarget.dispatchEvent(Object.assign(new Event('keydown'), { key, ...flags }));
+    };
+    return { f, keyTarget, ghosts, interaction, move, press };
+  }
+
+  const expectGhostRotation = (actual: readonly number[] | undefined, expected: readonly number[]): void => {
+    expect(actual).toHaveLength(expected.length);
+    expected.forEach((value, index) => { expect(actual?.[index]).toBeCloseTo(value, 12); });
+  };
+
+  /** 仮の姿を受ける場面(固定方眼 20 mm。押せば (20, -40, 0) に置かれる所)。頼みは各検査が開く。 */
+  function ghostOnlyFixture() {
+    const f = interactionFixture();
+    f.interaction.detach();
+    const ghosts: (PlacementGhost | null)[] = [];
+    Object.assign(f.scene, { screenToPlanePoint: vi.fn(() => [22, -39, 0] as const),
+      setPlacementGhost: (ghost: PlacementGhost | null): void => { ghosts.push(ghost); } });
+    const interaction = attachAssemblyInteraction(f.canvas, f.scene, { viewDirection: () => [0, 0, 1] });
+    const { displaySettings } = useAppStore.getState();
+    useAppStore.setState({ displaySettings: { ...displaySettings, grid: { mode: 'fixed', stepMm: 20, count: 10 } } });
+    return { f, ghosts, interaction, pointer: { clientX: 22, clientY: -39 } };
+  }
+
+  it('複写の仮の姿(R-05): 元の部品の表示の形の箱を、元の向きに回しを重ねた向きで出す。押すとその向きで同じ部品を足し、選択を移す', () => {
+    const { f, ghosts, interaction, pointer } = ghostOnlyFixture();
+    const half = Math.SQRT1_2;
+    try {
+      const key = f.view.resolved.partKeys.get('component-2');
+      expect(key).toBeDefined();
+      const shaped: SolidBody = { ...body(), mesh: { ...body().mesh, positions: Float32Array.of(-1, -2, 0, 3, 4, 5) } };
+      useAppStore.setState({ assemblyView: { ...f.view, bodies: new Map([[key ?? '', [shaped]]]) }, selection: ['component-2'] });
+      useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'copy', componentId: 'component-2' });
+      f.send('pointermove', pointer);
+      const box = { min: [-1, -2, 0], max: [3, 4, 5] };
+      expect(ghosts).toHaveLength(1);
+      expect(ghosts[0]).toMatchObject({ origin: [20, -40, 0], box });
+      // 表示の網からの箱なので見積もりの印は付けない(R-06)。
+      expect(ghosts[0]?.estimated).toBeUndefined();
+      expectGhostRotation(ghosts[0]?.rotation, [0, 0, 0, 1]);
+      expect(useAppStore.getState().turnPlacement({ axis: 0, angleDeg: 90 })).toBe(true);
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box });
+      expectGhostRotation(ghosts.at(-1)?.rotation, [half, 0, 0, half]);
+      // 置く途中の右クリック(輪を出す押下)は選択を変えないので、複写の頼みも仮の姿も消えない。
+      const shownBefore = ghosts.length;
+      f.send('pointerdown', { ...pointer, button: 2 });
+      expect(useAppStore.getState().selection).toEqual(['component-2']);
+      expect(useAppStore.getState().assemblyComponentPick?.placement).toEqual({ kind: 'copy', componentId: 'component-2' });
+      expect(ghosts).toHaveLength(shownBefore);
+      f.send('pointerdown', pointer);
+      const components = useAppStore.getState().assembly?.components ?? [];
+      expect(components).toHaveLength(3);
+      expect(components[2]?.source).toEqual(components[1]?.source);
+      expect(components[2]?.placement.position.map((value) => value.value)).toEqual([20, -40, 0]);
+      expectGhostRotation(components[2]?.placement.rotation, [half, 0, 0, half]);
+      expect(useAppStore.getState().selection).toEqual([components[2]?.id]);
+      expect(useAppStore.getState().assemblyComponentPick).toBeNull();
+      expect(ghosts.at(-1)).toBeNull();
+      expect(f.scene.pickComponent).not.toHaveBeenCalled();
+    } finally { interaction.detach(); }
+  });
+
+  it('部品のファイルの仮の姿(R-05): 取り込む前の形は表示に無いので向きの印だけ。押すと欄と回しを置く窓へ移し、部品はまだ足さない', () => {
+    const { f, ghosts, interaction, pointer } = ghostOnlyFixture();
+    const half = Math.SQRT1_2;
+    try {
+      useAppStore.setState({ assemblyPlacement: { kind: 'ready', requestId: 'request-1', documentId: useAppStore.getState().activeDocumentId,
+        fileName: '箱.pcad', document: createEmptyPartDocument(), attachments: emptyEmbeddedPartAttachments(), sources: ['0', '0', '0'] } });
+      useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
+      expect(useAppStore.getState().turnPlacement({ axis: 2, angleDeg: 90 })).toBe(true);
+      f.send('pointermove', pointer);
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: null });
+      // 見積もりも作らない(R-06。部品のファイルは向きの印だけ)。
+      expect(ghosts.at(-1)?.estimated).toBeUndefined();
+      expectGhostRotation(ghosts.at(-1)?.rotation, [0, 0, half, half]);
+      f.send('pointerdown', pointer);
+      expect(useAppStore.getState().assemblyPlacement).toMatchObject({ kind: 'ready', sources: ['20', '-40', '0'],
+        placementRotation: { turns: [{ axis: 2, angleDeg: 90 }], pending: null } });
+      expect(useAppStore.getState().assembly).toBe(f.document);
+      expect(useAppStore.getState().assemblyComponentPick).toBeNull();
+      expect(ghosts.at(-1)).toBeNull();
+    } finally { interaction.detach(); }
+  });
+
+  it('置く途中の仮の姿(R-02): 画面を出た・ホイール・焦点が外れた・Alt・(止めない)Shift では吸着の印だけを消し、仮の姿は最後の点に残り、回すと向きを直す', () => {
+    const { f, keyTarget, ghosts, interaction, move, press } = ghostFixture('none');
+    const half = Math.SQRT1_2;
+    try {
+      const grid = { screen: [20, -40], kind: 'grid', elementId: null };
+      const shown = { origin: [20, -40, 0], rotation: [0, 0, 0, 1], box: boltEstimate(), estimated: true };
+      const leaves: readonly (() => void)[] = [
+        () => { f.send('pointerleave'); },
+        () => { f.send('wheel'); },
+        () => { f.send('blur'); },
+        () => { keyTarget.dispatchEvent(new Event('blur')); },
+        () => { press('Alt', { altKey: true }); },
+        () => { press('Shift', { shiftKey: true }); },
+      ];
+      for (const leave of leaves) {
+        move();
+        expect(useAppStore.getState().snapIndicator).toEqual(grid);
+        leave();
+        expect(useAppStore.getState().snapIndicator).toBeNull();
+        expect(ghosts.at(-1)).toEqual(shown);
+      }
+      // 同じ点へ戻っても仮の姿は同じなので、層へは最初の 1 回しか渡していない。
+      expect(ghosts).toEqual([shown]);
+      expect(useAppStore.getState().turnPlacement({ axis: 2, angleDeg: -90 })).toBe(true);
+      expect(ghosts).toHaveLength(2);
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: shown.box, estimated: true });
+      expectGhostRotation(ghosts.at(-1)?.rotation, [0, 0, -half, half]);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+    } finally { interaction.detach(); }
+  });
+
+  it('置く途中の仮の姿(R-03): 右・中ボタンの押下、右ボタンを押したままの移動、capture を返した時は吸着の印だけを消して仮の姿を残し、数で打つ途中の回しで同じ点のまま向きが動く。pointercancel と左を押したままの移動は全部片付ける', () => {
+    const { f, ghosts, interaction, move } = ghostFixture('none');
+    const sin15 = Math.sin(Math.PI / 12);
+    const cos15 = Math.cos(Math.PI / 12);
+    try {
+      const grid = { screen: [20, -40], kind: 'grid', elementId: null };
+      const shown = { origin: [20, -40, 0], rotation: [0, 0, 0, 1], box: boltEstimate(), estimated: true };
+      const keeps: readonly (() => void)[] = [
+        () => { f.send('pointerdown', { button: 2, buttons: 2 }); },
+        () => { f.send('pointerdown', { button: 1, buttons: 4 }); },
+        () => { f.send('pointermove', { clientX: 30, clientY: -30, buttons: 2 }); },
+        () => { f.send('lostpointercapture', { button: 2 }); },
+      ];
+      for (const keep of keeps) {
+        move();
+        expect(useAppStore.getState().snapIndicator).toEqual(grid);
+        keep();
+        expect(useAppStore.getState().snapIndicator).toBeNull();
+        expect(ghosts.at(-1)).toEqual(shown);
+      }
+      expect(ghosts).toEqual([shown]);
+      // 右クリックの輪の「角度を数で」で開いた欄に 30 を打った時と同じ(X のまわりに 30° の途中の回し)。
+      expect(useAppStore.getState().previewPlacementTurn({ axis: 0, angleDeg: 30 })).toBe(true);
+      expect(ghosts).toHaveLength(2);
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: shown.box, estimated: true });
+      expectGhostRotation(ghosts.at(-1)?.rotation, [sin15, 0, 0, cos15]);
+      expect(useAppStore.getState().assembly).toBe(f.document);
+      f.send('pointercancel');
+      expect(ghosts.at(-1)).toBeNull();
+      expect(useAppStore.getState().assemblyComponentPick?.placementRotation?.pending).toEqual({ axis: 0, angleDeg: 30 });
+      // 3D の画面の外で左を押したまま入った移動は、押す点が無いので全部片付ける(R-02 のまま)。
+      move();
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: shown.box, estimated: true });
+      f.send('pointermove', { clientX: 30, clientY: -30, buttons: 1 });
+      expect(ghosts.at(-1)).toBeNull();
+    } finally { interaction.detach(); }
+  });
+
+  it('吸着を止める修飾が Shift の時も、文字の欄(置く前に回す角度の欄)で打つ Shift は印だけを消し、仮の姿と最後の点を残して、打つ途中の回しで向きが動く(R-03)', () => {
+    const { keyTarget, ghosts, interaction, move } = ghostFixture('shift');
+    const sin15 = Math.sin(Math.PI / 12);
+    const cos15 = Math.cos(Math.PI / 12);
+    // 欄の input で押したキー: window の捕捉の段に届く出来事の対象は input。
+    const typed = (type: 'keydown' | 'keyup', key: string): void => {
+      const event = Object.assign(new Event(type), { key, shiftKey: type === 'keydown' });
+      Object.defineProperty(event, 'target', { value: { tagName: 'INPUT', isContentEditable: false } });
+      keyTarget.dispatchEvent(event);
+    };
+    try {
+      const shown = { origin: [20, -40, 0], rotation: [0, 0, 0, 1], box: boltEstimate(), estimated: true };
+      move();
+      expect(useAppStore.getState().snapIndicator).toEqual({ screen: [20, -40], kind: 'grid', elementId: null });
+      expect(ghosts).toEqual([shown]);
+      // `15*2` の `*` を打つ時の Shift の押下と離し。
+      typed('keydown', 'Shift');
+      typed('keyup', 'Shift');
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      expect(ghosts).toEqual([shown]);
+      // 最後の点が残っているので、打つ途中の回し(X のまわりに 30°)で同じ点のまま向きが動く。
+      expect(useAppStore.getState().previewPlacementTurn({ axis: 0, angleDeg: 30 })).toBe(true);
+      expect(ghosts).toHaveLength(2);
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: shown.box, estimated: true });
+      expectGhostRotation(ghosts.at(-1)?.rotation, [sin15, 0, 0, cos15]);
+    } finally { interaction.detach(); }
+  });
+
+  it.each([
+    { modifier: 'shift', key: 'Shift', flags: { shiftKey: true } },
+    { modifier: 'ctrl', key: 'Control', flags: { ctrlKey: true } },
+    { modifier: 'ctrl', key: 'Meta', flags: { metaKey: true } },
+  ] as const)('吸着を止める修飾($modifier / $key)は押す点が変わるので仮の姿も片付け、回してから動かすと回した向きで出す', ({ modifier, key, flags }) => {
+    const { ghosts, interaction, move, press } = ghostFixture(modifier);
+    const half = Math.SQRT1_2;
+    try {
+      const estimate = boltEstimate();
+      move();
+      expect(ghosts).toEqual([{ origin: [20, -40, 0], rotation: [0, 0, 0, 1], box: estimate, estimated: true }]);
+      press(key, flags);
+      expect(useAppStore.getState().snapIndicator).toBeNull();
+      expect(ghosts.at(-1)).toBeNull();
+      expect(useAppStore.getState().turnPlacement({ axis: 0, angleDeg: 90 })).toBe(true);
+      expect(ghosts.at(-1)).toBeNull();
+      move();
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: estimate, estimated: true });
+      expectGhostRotation(ghosts.at(-1)?.rotation, [half, 0, 0, half]);
+    } finally { interaction.detach(); }
   });
 });
 

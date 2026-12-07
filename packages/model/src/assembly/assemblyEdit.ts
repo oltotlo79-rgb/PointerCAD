@@ -26,6 +26,7 @@ import { DEFAULT_COMPONENT_PLACEMENT, nextComponentId } from './createAssemblyDo
 import { composePlacement, normalizeQuaternion, type RigidPlacement } from './placementMath.js';
 import { relativePlacement, rigidGroupMemberIds } from './rigidGroups.js';
 import { accessoryDeletionClosure, prunedAccessorySets } from './accessories/accessoryPrune.js';
+import { driveDeletionClosure, prunedDrives } from './drive/drivePrune.js';
 import type {
   AssemblyComponent,
   AssemblyDocument,
@@ -223,6 +224,8 @@ export function removeComponent(
   }
   // 本体を消すと、付けた付属の部品も消す(A3。統括の決定 2026-11-19 02:08 の Q5)。
   for (const id of accessoryDeletionClosure(document.accessorySets, removedComponentIds)) removedComponentIds.add(id);
+  // 作ったベルト・コマを 1 つでも消すと、その記録の部品を全部消す(Q-05。輪を消した時は記録と部品を残し、追従が理由を出す)。
+  for (const id of driveDeletionClosure(document.drives, removedComponentIds)) removedComponentIds.add(id);
   // 消えるジョイントの id を控えながら絞る。分解のステップがそれを駆動していたら
   // そのステップも消すので、2 回数え直さずにここで集めておく。
   const removedJointIds = new Set<string>();
@@ -245,6 +248,7 @@ export function removeComponent(
     ...(document.manualOrthogonalJoints === undefined ? {} : { manualOrthogonalJoints: document.manualOrthogonalJoints.filter(({ through, inserted }) =>
       !removedComponentIds.has(through.componentId) && !removedComponentIds.has(inserted.componentId)) }),
     ...(document.accessorySets === undefined ? {} : { accessorySets: prunedAccessorySets(document.accessorySets, removedComponentIds) }),
+    ...(document.drives === undefined ? {} : { drives: prunedDrives(document.drives, removedComponentIds) }),
     components: document.components.filter((component) => !removedComponentIds.has(component.id)),
     mates: document.mates.filter(
       (mate) => !targetsComponent(mate.a, removedComponentIds) && !targetsComponent(mate.b, removedComponentIds),

@@ -22,6 +22,8 @@ import { K4B_CATALOG_FAMILIES } from './registry/k4b.js';
 import { K5_CATALOG_FAMILIES } from './registry/k5.js';
 import { K6_CATALOG_FAMILIES } from './registry/k6.js';
 import { K28_CATALOG_FAMILIES } from './registry/k28.js';
+import { P07_CATALOG_FAMILIES } from './registry/p07.js';
+import { P14_CATALOG_FAMILIES } from './registry/p14.js';
 import { CATALOG_ITEM_REJECTION_CODES, type CatalogItemRejectionCode } from './rejection.js';
 import {
   buildCatalogItemPart, catalogItemNominalVolume, catalogItemRejection, catalogItemSourceFromOptions,
@@ -173,10 +175,11 @@ describe('K0 (b) 登録口は族の定義の誤りを断る', () => {
 describe('K0 (b) 製品の道: 既存の 3 系統の道を変えず、族の部品だけを登録口へ回す', () => {
   const unknown: StandardPartSource = { ...SAVED, options: { ...SAVED.options, family: 'future-family' } };
 
-  it('製品の登録口の族は、包みの一覧に足した物だけ(K0 は 0 族、K4a でカムフォロア・巻きブシュ、K4b で平行ピン・ナット 3 種・ばね、K-05 でローラフォロア)', () => {
+  it('製品の登録口の族は、包みの一覧に足した物だけ(K0 は 0 族、K4a でカムフォロア・巻きブシュ、K4b で平行ピン・ナット 3 種・ばね、K-05 でローラフォロア、P-07 で歯付きプーリー、P-14 で軸用カラー・リニアシャフト)', () => {
     // 族の id を手で写さない: 登録口は包みの一覧(registry/<包み>.ts)をこの順に合わせた物だけで、ほかの族を持たない。
     expect(PRODUCT_CATALOG_REGISTRY.entries.map((entry) => entry.id)).toEqual([...K4A_CATALOG_FAMILIES, ...K4B_CATALOG_FAMILIES,
-      ...K5_CATALOG_FAMILIES, ...K6_CATALOG_FAMILIES, ...K28_CATALOG_FAMILIES].map((entry) => entry.id));
+      ...K5_CATALOG_FAMILIES, ...K6_CATALOG_FAMILIES, ...K28_CATALOG_FAMILIES, ...P07_CATALOG_FAMILIES, ...P14_CATALOG_FAMILIES]
+      .map((entry) => entry.id));
   });
 
   it('知らない族は standardPartRejection・組み立て・理由つきの組み立てで同じ型付きの拒否になる', () => {

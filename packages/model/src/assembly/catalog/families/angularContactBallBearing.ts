@@ -9,6 +9,7 @@
  * よらず同じ。資料に記号つきの行が無い 7300・7301・7302 は記号なしの行だけ(183 行)。
  * 形は深溝玉軸受と同じ簡略形状(内輪・玉の帯・外輪の 3 つの輪、`profiles/radialBearing.ts`)。
  * 接触角・面取り・保持器は形に入れない。荷重・回転の性能・質量の参考値は扱わない。
+ * 選ぶ画面の寸法の欄(P-01): 内径・外径・幅をどれも範囲で絞る(主要寸法は細かく続いて並ぶので、値を選ぶより範囲で探す)。
  */
 import { buildRadialBearingPart, radialBearingVolume, type RadialBearingDimensions } from '../profiles/radialBearing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -90,6 +91,11 @@ export const ANGULAR_CONTACT_BALL_BEARING_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bearing',
   rows: ANGULAR_CONTACT_BALL_BEARING_ROWS,
+  filterFields: [
+    { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outsideDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'width', labelKey: 'catalog.dimension.width', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildRadialBearingPart(dimensionsOf(row), bearingName(row)),
   nominalVolume: (row) => radialBearingVolume(dimensionsOf(row)),
   partName: (row) => bearingName(row),

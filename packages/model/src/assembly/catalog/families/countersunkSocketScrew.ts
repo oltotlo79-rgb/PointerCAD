@@ -8,6 +8,7 @@
  * **長さは資料に呼び長さの一覧が無い(在庫の表だけ)ので、規格の呼び長さとして名乗らず、利用者が式で入れる**。
  * 範囲の根拠: 上限は置かない。下限は形が成り立つ長さ(呼び長さは頭を含むので k を超える)。
  * 形は `profiles/screw.ts` の簡略形状(頭は理論寸法の円すい台で皿の角度は 90°、六角穴は頭の上面から)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(六角穴付きボルトと同じ欄)。
  */
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildCountersunkSocketScrewPart, countersunkSocketScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
@@ -63,6 +64,10 @@ export const COUNTERSUNK_SOCKET_SCREW_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bolt',
   rows: COUNTERSUNK_SOCKET_SCREW_ROWS,
+  filterFields: [
+    { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+    { key: 'pitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
+  ],
   build: (row, values) => {
     const length = lengthOf(values);
     return length === null ? null : buildCountersunkSocketScrewPart(dimensionsOf(row), length, screwName(row, values));

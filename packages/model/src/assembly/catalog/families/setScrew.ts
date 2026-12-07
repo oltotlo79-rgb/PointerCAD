@@ -10,6 +10,7 @@
  * 網かけの決まりを当てないため)。長さが網かけの最も長い長さ以下なら、六角穴の深さは 1 欄・棒先は短い z・とがり先は 120°、
  * それより長ければ 2 欄・長い z・90°(資料の注の決まり。網かけの長さの間の長さも短い形にする)。
  * 形は `profiles/setScrew.ts` の簡略形状(先のくぼみ・面取り・丸みは入れない)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(4 族とも同じ欄。長さは指定の欄のまま)。
  */
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildSetScrewPart, setScrewVolume, type SetScrewDimensions, type SetScrewPoint } from '../profiles/setScrew.js';
@@ -127,6 +128,10 @@ function familyOf(kind: SetScrewPointKind): CatalogFamily {
     stock: 'count',
     diagram: 'bolt',
     rows: rowsOf(kind),
+    filterFields: [
+      { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+      { key: 'pitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
+    ],
     build: (row, values) => {
       const length = lengthOf(values);
       const dims = length === null ? null : dimensionsOf(kind, row, length.value);

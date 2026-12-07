@@ -10,6 +10,7 @@
  * - 穴の径・おねじの外径: 管用テーパねじ(JIS B 0203)の基準径の位置の谷の径 d1・外径 d(`thread/pipeThread.ts`)。
  * 照らす側の値は pipeFittingPartOracle.fixture.json。形は `profiles/pipeFittingParts.ts` の簡略形状。
  * 可鍛鋳鉄の密度は密度の表に無いので、密度の材質を持たない(質量は出さない。束 1 と同じ扱い)。
+ * 選ぶ画面の寸法の欄(P-03): 種類ごとに行の表示に出す寸法(下の FILTER_FIELDS)。二面幅は表の値で、ほかは範囲で絞る。
  */
 import { findPipeThread } from '../../../thread/pipeThread.js';
 import { buildPipeFittingPartBody, pipeFittingPartVolume, type PipeFittingPartDimensions } from '../profiles/pipeFittingParts.js';
@@ -138,6 +139,30 @@ function dimensionsOf(kind: PartKind, dims: Readonly<Record<string, number>>): P
   }
 }
 
+type FilterFields = NonNullable<CatalogFamily['filterFields']>;
+
+/** 選ぶ画面の寸法の欄(種類ごと。行の表示に出す寸法)。 */
+const FILTER_FIELDS: Readonly<Record<PartKind, FilterFields>> = {
+  cap: [
+    { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'height', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
+  ],
+  plug: [
+    { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
+    { key: 'headHeight', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
+  ],
+  nipple: [
+    { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
+    { key: 'overallLength', labelKey: 'catalog.dimension.length', unit: 'mm', kind: 'range' },
+  ],
+  bushing: [
+    { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
+    { key: 'overallLength', labelKey: 'catalog.dimension.length', unit: 'mm', kind: 'range' },
+  ],
+};
+
 const ROWS: Readonly<Record<PartKind, () => readonly CatalogItemRow[]>> = { cap: capRows, plug: plugRows, nipple: nippleRows, bushing: bushingRows };
 const DIAGRAMS = { cap: 'pipeCap', plug: 'pipePlug', nipple: 'pipeNipple', bushing: 'pipeBushing' } as const;
 
@@ -153,6 +178,7 @@ function partFamily(kind: PartKind): CatalogFamily {
     stock: 'count',
     diagram: DIAGRAMS[kind],
     rows: ROWS[kind](),
+    filterFields: FILTER_FIELDS[kind],
     build: (item) => buildPipeFittingPartBody(dimensionsOf(kind, item.dims), name(item)),
     nominalVolume: (item) => pipeFittingPartVolume(dimensionsOf(kind, item.dims)),
     partName: name,

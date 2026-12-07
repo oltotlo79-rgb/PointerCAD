@@ -4,8 +4,9 @@ import { useEffect, useRef } from 'react';
 import { t } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { placementRotationText } from './PlacementAngleEntry.js';
 import { partFilePlacement, PlacePointButton } from './PlacePointButton.js';
-import { cancelPlaceComponent, commitPlaceComponent, updatePlaceComponentSource } from './placeComponentActions.js';
+import { cancelPlaceComponent, commitPlaceComponent, placementRotationAtCommit, updatePlaceComponentSource } from './placeComponentActions.js';
 import { placementFromSources } from './placeComponent.js';
 
 const FIELDS = [
@@ -18,6 +19,11 @@ const FIELDS = [
 export function PlaceComponentPopover(): React.JSX.Element | null {
   const placement = useAppStore((state) => state.assemblyPlacement);
   const assembly = useAppStore((state) => state.assembly);
+  // 「置く」が使う置く向きの文(R-05。「3D で押して入れる」の頼みの間は今の回し、ほかは押した時に移した回し)。回していなければ出さない。
+  const rotation = useAppStore((state) => {
+    const current = placementRotationAtCommit(state);
+    return current === undefined ? null : placementRotationText(current);
+  });
   const firstField = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   // 部品を選んだ後に開く窓。閉じた時に、開いた元(「組む」のメニューの釦)へ焦点を戻す(C-03)。
@@ -93,6 +99,7 @@ export function PlaceComponentPopover(): React.JSX.Element | null {
         })}
       </div>
       <p className="pcad-popover__hint">{t('assembly.place.hint')}</p>
+      {rotation === null ? null : <p className="pcad-popover__hint" aria-live="polite">{rotation}</p>}
       <PlacePointButton file placement={committing ? null : partFilePlacement} />
       <div className="pcad-popover__actions">
         <button

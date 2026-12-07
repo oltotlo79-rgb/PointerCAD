@@ -2,6 +2,9 @@
  * 規格部品の選ぶ窓の検索(K-07a)。今の 8 分類の行(鋼材を含む)と登録口の族の行を 1 つの並びにし、空白で区切った言葉を
  * 全部含む行を返す。選んだ行は「選び直す先」(分類・種類・材質・呼び)として窓へ渡し、窓の状態の持ち方は変えない。
  * 族の行は読み込んだ族の分だけ並ぶ(窓は検索の文字が入った時に全部の族を読む。`PickerSearch.tsx`)。選ぶ窓に出さない行(`listedRows`)は並べない。
+ * 寸法の語(「内径 20」「内径 19〜21」。P-02)は、族が宣言した寸法の欄(`filterFields`)と今の分類の行の欄(`standardPartDimensions.ts`。P-03)の
+ * 値で照らし、種類をまたいで探す(読み方と比べ方は `dimensionSearchTerms.ts`)。寸法の語で探した族の行を選ぶと、窓の寸法の欄にもその値が入る
+ * (今の分類の窓は寸法の欄を持たない)。
  */
 import {
   ALL_STEEL_PRODUCTS, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry, type FastenerDimensionSeries, type SteelSectionCatalog, type ThreadSeries,
@@ -11,6 +14,11 @@ import { t, type MessageKey } from '../i18n/t.js';
 import {
   catalogRowLabel, familyKindKey, familyMaterials, familyPickerCategory, listedRows, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
+import type { DimensionDraft } from './catalogRowFilter.js';
+import {
+  dimensionDraftsOf, dimensionLabelNames, matchesDimensionTerms, readDimensionTerms, type DimensionTerm, type EntryDimensions,
+} from './dimensionSearchTerms.js';
+import { standardPartDimensions } from './standardPartDimensions.js';
 import {
   STANDARD_PART_CATEGORIES, standardPartChoices, standardPartUsesDimensionSeries, standardPartUsesThreadSeries,
   STEEL_CONDITION_LABELS, steelShapeLabelKey, STRUCTURAL_MATERIAL_CHOICES,
@@ -38,6 +46,8 @@ export interface CatalogFamilyStart {
   readonly material: string;
   readonly itemKey: string;
   readonly values: Readonly<Record<string, string>>;
+  /** 寸法の欄の初めの値(欄の鍵ごと)。寸法の語で探した検索の行だけが持つ(P-02)。最近使った物と、寸法の語の無い検索の行は持たない。 */
+  readonly dimensionDrafts?: Readonly<Partial<Record<string, DimensionDraft>>>;
 }
 
 /**
@@ -72,6 +82,8 @@ interface PickerSearchEntry {
   /** 揃えた後の呼び(言葉と同じ呼びの行を先に出す)。 */
   readonly size: string;
   readonly target: PickerJumpTarget;
+  /** 寸法の欄と行の寸法(宣言のある族の行と、今の分類の行。寸法の語で照らす。P-02・P-03)。 */
+  readonly dimensions?: EntryDimensions;
 }
 
 /** 全角と半角・大文字と小文字・「×」と「x」・続く空白を揃える(行の文字と入れた言葉の両方に使う)。 */
@@ -87,11 +99,15 @@ PickerSearchEntry {
 function standardEntries(): PickerSearchEntry[] {
   return STANDARD_PART_CATEGORIES.filter((category) => category !== 'structuralSection').flatMap((category) => {
     const series: readonly (FastenerDimensionSeries | null)[] = standardPartUsesDimensionSeries(category) ? ['annexJA', 'main'] : [null];
-    return series.flatMap((dimensionSeries) => standardPartChoices(category, dimensionSeries ?? undefined).map((choice) => entry(
-      `${choice.key}|${dimensionSeries ?? ''}`, `${t(STANDARD_PART_CATEGORY_LABELS[category])} ${choice.size}`,
-      [dimensionSeries === null ? '' : t(SERIES_LABELS[dimensionSeries]), choice.verified ? '' : t('assembly.standardPart.unverifiedShort')]
-        .filter((part) => part !== '').join(' · '),
-      choice.size, [], { kind: 'standard', category, choiceKey: choice.key, dimensionSeries, lengthSource: null })));
+    return series.flatMap((dimensionSeries) => standardPartChoices(category, dimensionSeries ?? undefined).map((choice) => {
+      const found = entry(
+        `${choice.key}|${dimensionSeries ?? ''}`, `${t(STANDARD_PART_CATEGORY_LABELS[category])} ${choice.size}`,
+        [dimensionSeries === null ? '' : t(SERIES_LABELS[dimensionSeries]), choice.verified ? '' : t('assembly.standardPart.unverifiedShort')]
+          .filter((part) => part !== '').join(' · '),
+        choice.size, [], { kind: 'standard', category, choiceKey: choice.key, dimensionSeries, lengthSource: null });
+      const dimensions = standardPartDimensions(choice.key);
+      return dimensions === undefined ? found : { ...found, dimensions };
+    }));
   });
 }
 
@@ -117,11 +133,13 @@ function familyEntries(registry: CatalogRegistry): PickerSearchEntry[] {
     if (group === null || family === undefined) return [];
     const kind = t(familyKindKey(family.kindKey));
     const withMaterial = familyMaterials(family).length >= 2;
+    const fields = family.filterFields;
     return listedRows(family).map((row) => {
       const material = withMaterial ? row.materialLabel ?? '' : '';
-      return entry(`${family.id}|${row.key}`, `${kind} ${catalogRowLabel(family, row, registry)}`,
+      const found = entry(`${family.id}|${row.key}`, `${kind} ${catalogRowLabel(family, row, registry)}`,
         [row.standardLabel, material].filter((part) => part !== '').join(' · '), row.size, [row.size, row.materialLabel ?? ''],
         { kind: 'family', group, start: { familyId: family.id, material, itemKey: row.key, values: {} } });
+      return fields === undefined ? found : { ...found, dimensions: { fields, values: row.dims } };
     });
   });
 }
@@ -144,14 +162,44 @@ interface PickerSearchResult {
   readonly more: number;
 }
 
-/** 空白で区切った言葉を全部含む行。言葉のどれかと呼びが同じ行を先に、あとは並びの順。言葉が無い時は空。 */
+const labelCache = new WeakMap<readonly PickerSearchEntry[], ReadonlyMap<string, readonly string[]>>();
+
+/** 並びの行が持つ寸法の欄の名前(揃えた後。言い換えを含む)から欄の名前の鍵への表。並びごとに 1 回作る。 */
+function dimensionLabels(entries: readonly PickerSearchEntry[]): ReadonlyMap<string, readonly string[]> {
+  const cached = labelCache.get(entries);
+  if (cached !== undefined) return cached;
+  const fieldLists = new Set(entries.flatMap((candidate) => candidate.dimensions === undefined ? [] : [candidate.dimensions.fields]));
+  const labels = new Map<string, readonly string[]>();
+  for (const [name, labelKey] of dimensionLabelNames([...fieldLists].flat())) {
+    const word = normalizeSearchText(name);
+    labels.set(word, [...new Set([...(labels.get(word) ?? []), labelKey])]);
+  }
+  labelCache.set(entries, labels);
+  return labels;
+}
+
+/** 寸法の語で探した族の行は、選び直す先に寸法の欄の初めの値を持たせた写し(並びの行は変えない)。 */
+function withDimensionDrafts(candidate: PickerSearchEntry, terms: readonly DimensionTerm[]): PickerSearchEntry {
+  const target = candidate.target;
+  if (target.kind !== 'family' || candidate.dimensions === undefined) return candidate;
+  const drafts = dimensionDraftsOf(candidate.dimensions, terms);
+  if (Object.keys(drafts).length === 0) return candidate;
+  return { ...candidate, target: { ...target, start: { ...target.start, dimensionDrafts: drafts } } };
+}
+
+/**
+ * 空白で区切った言葉を全部含み、寸法の語(P-02)を全部満たす行。言葉のどれかと呼びが同じ行を先に、あとは並びの順。
+ * 言葉も寸法の語も無い時は空。寸法の語がある時は、その名前の欄を持つ行(族の宣言の欄・今の分類の欄)だけが当たる。
+ */
 export function searchPickerEntries(entries: readonly PickerSearchEntry[], query: string, limit = 30): PickerSearchResult {
-  const words = normalizeSearchText(query).split(' ').filter((word) => word !== '');
-  if (words.length === 0) return { entries: [], more: 0 };
-  const matched = entries.filter((candidate) => words.every((word) => candidate.text.includes(word)));
+  const { words, terms } = readDimensionTerms(normalizeSearchText(query).split(' ').filter((word) => word !== ''), dimensionLabels(entries));
+  if (words.length === 0 && terms.length === 0) return { entries: [], more: 0 };
+  const matched = entries.filter((candidate) => words.every((word) => candidate.text.includes(word))
+    && (terms.length === 0 || (candidate.dimensions !== undefined && matchesDimensionTerms(candidate.dimensions, terms))));
   const exact = matched.filter((candidate) => words.includes(candidate.size));
   const ordered = [...exact, ...matched.filter((candidate) => !words.includes(candidate.size))];
-  return { entries: ordered.slice(0, limit), more: Math.max(0, ordered.length - limit) };
+  const shown = ordered.slice(0, limit);
+  return { entries: terms.length === 0 ? shown : shown.map((candidate) => withDimensionDrafts(candidate, terms)), more: Math.max(0, ordered.length - limit) };
 }
 
 /** 分類を替えた時の長さの欄の初めの値(鋼材は 1000、ほかは 30。今の窓と同じ)。 */

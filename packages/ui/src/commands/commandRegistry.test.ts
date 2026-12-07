@@ -192,14 +192,13 @@ class HomeKeyEvent extends Event implements KeyboardEvent {
   readonly ctrlKey = false;
   readonly metaKey = false;
   readonly altKey = false;
-  readonly shiftKey = false;
   readonly repeat = false;
   readonly isComposing = false;
   readonly DOM_KEY_LOCATION_STANDARD = 0;
   readonly DOM_KEY_LOCATION_LEFT = 1;
   readonly DOM_KEY_LOCATION_RIGHT = 2;
   readonly DOM_KEY_LOCATION_NUMPAD = 3;
-  constructor(readonly key: string, focused: FocusedElement, handledAlready = false, readonly code = '') {
+  constructor(readonly key: string, focused: FocusedElement, handledAlready = false, readonly code = '', readonly shiftKey = false) {
     super('keydown', { cancelable: true });
     Object.defineProperty(this, 'target', { value: focused });
     if (handledAlready) this.preventDefault();
@@ -290,5 +289,205 @@ describe('ホーム視点の Home キー(全体のキーの入口)', () => {
     }
     expect(dispatchCommandKey(new HomeKeyEvent('8', new FocusedElement('DIV'), false, 'Digit8'), 'bubble', top.value)).toEqual({ status: 'unmatched' });
     expect(top.toolbarCommand.mock.calls).toEqual([['toolbar.view.top'], ['toolbar.view.top']]);
+  });
+});
+
+describe('置く前に回すキー(R-02。全体のキーの入口)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('Element', FocusedElement);
+    vi.stubGlobal('HTMLElement', FocusedElement);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** 組立で点を選んで置いている間(既定)の環境。回しは店が受けた(true)として返す。 */
+  function placingEnvironment(overrides: Partial<CommandRuntimeState> = {}) {
+    const target = environment({ documentKind: 'assembly', placing: true, ...overrides });
+    const turnPlacement = vi.fn<NonNullable<CommandActions['turnPlacement']>>(() => true);
+    const toolbarCommand = vi.fn(() => ({ ready: true as const, reasonKey: null }));
+    return { value: { ...target.value, actions: { ...target.actions, turnPlacement, toolbarCommand } }, actions: target.actions,
+      turnPlacement, toolbarCommand };
+  }
+  /** 部品の窓(<form role="dialog">。ネイティブの dialog ではない)の中の釦。置く間の焦点はここにある。 */
+  const pickerButton = (): FocusedElement => new FocusedElement('BUTTON', ['button', '[role="dialog"]']);
+
+  it('置いている間は、部品の窓の釦・ツールバーの釦・画面のどこに焦点があっても X と Shift+Z で回し、既定の動きを止める', () => {
+    for (const focused of [pickerButton(), new FocusedElement('BUTTON', ['button']), new FocusedElement('CANVAS')]) {
+      const placing = placingEnvironment();
+      const forward = new HomeKeyEvent('x', focused);
+      expect(dispatchCommandKey(forward, 'bubble', placing.value)).toEqual({ status: 'executed',
+        commandId: 'placement.turnXPlus', ready: true, reasonKey: null });
+      expect(forward.defaultPrevented).toBe(true);
+      const reverse = new HomeKeyEvent('Z', focused, false, 'KeyZ', true);
+      expect(dispatchCommandKey(reverse, 'bubble', placing.value)).toMatchObject({ status: 'executed', commandId: 'placement.turnZMinus' });
+      expect(reverse.defaultPrevented).toBe(true);
+      expect(dispatchCommandKey(new HomeKeyEvent('x', focused), 'capture', placing.value)).toEqual({ status: 'unmatched' });
+      expect(placing.turnPlacement.mock.calls).toEqual([[{ axis: 0, angleDeg: 90 }], [{ axis: 2, angleDeg: -90 }]]);
+      expect(placing.toolbarCommand).not.toHaveBeenCalled();
+    }
+  });
+
+  it('置いていない時・部品の画面・ヘルプ・文字の欄・メニュー・ネイティブの窓では X を取らず、既定の動きも止めない', () => {
+    const cases: readonly { readonly overrides: Partial<CommandRuntimeState>; readonly focused: FocusedElement }[] = [
+      { overrides: { placing: false }, focused: pickerButton() },
+      { overrides: { placing: false }, focused: new FocusedElement('CANVAS') },
+      { overrides: { documentKind: 'part' }, focused: new FocusedElement('CANVAS') },
+      { overrides: { helpOpen: true }, focused: new FocusedElement('CANVAS') },
+      { overrides: {}, focused: new FocusedElement('INPUT') },
+      { overrides: {}, focused: new FocusedElement('BUTTON', ['button', '.pcad-menu']) },
+      { overrides: {}, focused: new FocusedElement('BUTTON', ['button', 'dialog[open]']) },
+    ];
+    for (const { overrides, focused } of cases) {
+      const placing = placingEnvironment(overrides);
+      const event = new HomeKeyEvent('x', focused);
+      expect(dispatchCommandKey(event, 'bubble', placing.value)).toEqual({ status: 'unmatched' });
+      expect(event.defaultPrevented).toBe(false);
+      expect(placing.turnPlacement).not.toHaveBeenCalled();
+    }
+  });
+
+  it('割り当て直したキーは部品の窓の中でも回し、ほかの命令の割当は今どおり窓の中では取らない', () => {
+    const turn = validateShortcutAssignments({ 'placement.turnXPlus': { key: 'q', primary: false, shift: false, alt: false } });
+    if (!turn.ok) throw new Error('assigning a placement turn key must be accepted');
+    const placing = placingEnvironment({ shortcutAssignments: turn.assignments });
+    expect(dispatchCommandKey(new HomeKeyEvent('q', pickerButton()), 'bubble', placing.value)).toMatchObject({
+      status: 'executed', commandId: 'placement.turnXPlus' });
+    expect(dispatchCommandKey(new HomeKeyEvent('x', pickerButton()), 'bubble', placing.value)).toEqual({ status: 'unmatched' });
+    expect(placing.turnPlacement.mock.calls).toEqual([[{ axis: 0, angleDeg: 90 }]]);
+    const grid = validateShortcutAssignments({ 'toolbar.view.grid': { key: 'q', primary: false, shift: false, alt: false } });
+    if (!grid.ok) throw new Error('assigning a view key must be accepted');
+    const other = placingEnvironment({ shortcutAssignments: grid.assignments });
+    expect(dispatchCommandKey(new HomeKeyEvent('q', pickerButton()), 'bubble', other.value)).toEqual({ status: 'unmatched' });
+    expect(other.toolbarCommand).not.toHaveBeenCalled();
+    expect(dispatchCommandKey(new HomeKeyEvent('q', new FocusedElement('CANVAS')), 'bubble', other.value)).toMatchObject({
+      status: 'executed', commandId: 'toolbar.view.grid' });
+  });
+
+  it('保存済みの素の X が組立の命令にあれば、置いている間も X はその命令を動かし、Shift+X は回す', () => {
+    const stored = validateShortcutAssignments({ 'toolbar.view.grid': { key: 'x', primary: false, shift: false, alt: false } }, {
+      'toolbar.view.grid': [{ key: 'x', primary: false, shift: false, alt: false }] });
+    if (!stored.ok) throw new Error('a stored assignment must stay accepted');
+    const placing = placingEnvironment({ shortcutAssignments: stored.assignments });
+    expect(dispatchCommandKey(new HomeKeyEvent('x', new FocusedElement('CANVAS')), 'bubble', placing.value)).toMatchObject({
+      status: 'executed', commandId: 'toolbar.view.grid' });
+    expect(placing.toolbarCommand).toHaveBeenCalledExactlyOnceWith('toolbar.view.grid');
+    expect(dispatchCommandKey(new HomeKeyEvent('X', new FocusedElement('CANVAS'), false, 'KeyX', true), 'bubble', placing.value))
+      .toMatchObject({ status: 'executed', commandId: 'placement.turnXMinus' });
+    expect(placing.turnPlacement).toHaveBeenCalledExactlyOnceWith({ axis: 0, angleDeg: -90 });
+  });
+
+  it('マウスの釦や輪から直に呼んでも、置いていない時と店が断った時は理由を出して回さない', () => {
+    const idle = placingEnvironment({ placing: false });
+    expect(executeCommand('placement.turnYPlus', idle.value)).toEqual({ status: 'disabled', commandId: 'placement.turnYPlus',
+      ready: false, reasonKey: 'command.unavailable.placementTurn' });
+    expect(idle.turnPlacement).not.toHaveBeenCalled();
+    expect(idle.actions.commandFeedback).toHaveBeenLastCalledWith('command.unavailable.placementTurn');
+    const refused = placingEnvironment();
+    refused.turnPlacement.mockReturnValue(false);
+    expect(executeCommand('placement.turnYPlus', refused.value)).toEqual({ status: 'disabled', commandId: 'placement.turnYPlus',
+      ready: false, reasonKey: 'command.unavailable.placementTurn' });
+    expect(refused.turnPlacement).toHaveBeenCalledExactlyOnceWith({ axis: 1, angleDeg: 90 });
+    expect(refused.actions.commandFeedback).toHaveBeenLastCalledWith('command.unavailable.placementTurn');
+    const ready = placingEnvironment();
+    expect(executeCommand('placement.turnYMinus', ready.value)).toEqual({ status: 'executed', commandId: 'placement.turnYMinus',
+      ready: true, reasonKey: null });
+    expect(ready.turnPlacement).toHaveBeenCalledExactlyOnceWith({ axis: 1, angleDeg: -90 });
+  });
+
+  it('輪や部品の窓の釦から呼ぶ「角度を数で」と「向きを戻す」は置いている間だけ動き、断られた時はそれぞれの理由を出す(R-03)', () => {
+    const openPlacementAngle = vi.fn(() => true);
+    const resetPlacementTurns = vi.fn(() => false);
+    const placing = placingEnvironment();
+    const target = { ...placing.value, actions: { ...placing.value.actions, openPlacementAngle, resetPlacementTurns } };
+    expect(executeCommand('placement.angleInput', target)).toEqual({ status: 'executed', commandId: 'placement.angleInput',
+      ready: true, reasonKey: null });
+    expect(executeCommand('placement.resetTurns', target)).toEqual({ status: 'disabled', commandId: 'placement.resetTurns',
+      ready: false, reasonKey: 'command.unavailable.placementReset' });
+    expect(placing.actions.commandFeedback).toHaveBeenLastCalledWith('command.unavailable.placementReset');
+    resetPlacementTurns.mockReturnValue(true);
+    openPlacementAngle.mockReturnValue(false);
+    expect(executeCommand('placement.resetTurns', target)).toMatchObject({ status: 'executed', commandId: 'placement.resetTurns' });
+    expect(executeCommand('placement.angleInput', target)).toMatchObject({ status: 'disabled',
+      reasonKey: 'command.unavailable.placementTurn' });
+    const idle = placingEnvironment({ placing: false });
+    const idleTarget = { ...idle.value, actions: { ...idle.value.actions, openPlacementAngle, resetPlacementTurns } };
+    for (const id of ['placement.angleInput', 'placement.resetTurns'] as const) {
+      expect(executeCommand(id, idleTarget)).toMatchObject({ status: 'disabled', reasonKey: 'command.unavailable.placementTurn' });
+    }
+    expect(openPlacementAngle).toHaveBeenCalledTimes(2);
+    expect(resetPlacementTurns).toHaveBeenCalledTimes(2);
+    expect(placing.turnPlacement).not.toHaveBeenCalled();
+  });
+
+  it('「角度を数で」に割り当てたキーは部品の窓の中でも欄を開き、置いていない時は取らない(R-03)', () => {
+    const angle = validateShortcutAssignments({ 'placement.angleInput': { key: 'a', primary: false, shift: false, alt: false } });
+    if (!angle.ok) throw new Error('assigning the angle entry key must be accepted');
+    const assignments = angle.assignments;
+    const openPlacementAngle = vi.fn(() => true);
+    const withAngle = (overrides: Partial<CommandRuntimeState>): CommandEnvironment => {
+      const placing = placingEnvironment({ shortcutAssignments: assignments, ...overrides });
+      return { ...placing.value, actions: { ...placing.value.actions, openPlacementAngle } };
+    };
+    const inPicker = new HomeKeyEvent('a', pickerButton());
+    expect(dispatchCommandKey(inPicker, 'bubble', withAngle({}))).toMatchObject({ status: 'executed', commandId: 'placement.angleInput' });
+    expect(inPicker.defaultPrevented).toBe(true);
+    const idle = new HomeKeyEvent('a', pickerButton());
+    expect(dispatchCommandKey(idle, 'bubble', withAngle({ placing: false }))).toEqual({ status: 'unmatched' });
+    expect(idle.defaultPrevented).toBe(false);
+    expect(openPlacementAngle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('置いた後の回しを開く命令(R-04)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('Element', FocusedElement);
+    vi.stubGlobal('HTMLElement', FocusedElement);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** 組立で回す欄を開ける部品を 1 つ選んでいる(既定)環境。欄を開く動きは開けた(true)として返す。 */
+  function rotationEnvironment(overrides: Partial<CommandRuntimeState> = {}) {
+    const target = environment({ documentKind: 'assembly', componentSelected: true, ...overrides });
+    const openComponentRotation = vi.fn<NonNullable<CommandActions['openComponentRotation']>>(() => true);
+    return { value: { ...target.value, actions: { ...target.actions, openComponentRotation } }, actions: target.actions,
+      openComponentRotation };
+  }
+
+  it('輪から呼ぶと、組立で部品を 1 つ選んでいる時だけ欄を開き、選んでいない時・開けなかった時・部品の画面では理由を出す', () => {
+    const ready = rotationEnvironment();
+    expect(executeCommand('assembly.rotateComponent', ready.value)).toEqual({ status: 'executed',
+      commandId: 'assembly.rotateComponent', ready: true, reasonKey: null });
+    expect(ready.openComponentRotation).toHaveBeenCalledOnce();
+    const idle = rotationEnvironment({ componentSelected: false });
+    expect(executeCommand('assembly.rotateComponent', idle.value)).toEqual({ status: 'disabled',
+      commandId: 'assembly.rotateComponent', ready: false, reasonKey: 'command.unavailable.componentRotation' });
+    expect(idle.actions.commandFeedback).toHaveBeenLastCalledWith('command.unavailable.componentRotation');
+    expect(idle.openComponentRotation).not.toHaveBeenCalled();
+    const refused = rotationEnvironment();
+    refused.openComponentRotation.mockReturnValue(false);
+    expect(executeCommand('assembly.rotateComponent', refused.value)).toMatchObject({ status: 'disabled',
+      reasonKey: 'command.unavailable.componentRotation' });
+    expect(refused.actions.commandFeedback).toHaveBeenLastCalledWith('command.unavailable.componentRotation');
+    const part = rotationEnvironment({ documentKind: 'part' });
+    expect(executeCommand('assembly.rotateComponent', part.value)).toMatchObject({ status: 'disabled',
+      reasonKey: 'command.unavailable.document' });
+    expect(part.openComponentRotation).not.toHaveBeenCalled();
+  });
+
+  it('既定のキーは無く、割り当てた R で欄を開いて既定の動きを止める。文字の欄と部品の窓の中では取らない', () => {
+    const none = rotationEnvironment();
+    expect(dispatchCommandKey(new HomeKeyEvent('r', new FocusedElement('CANVAS')), 'bubble', none.value)).toEqual({ status: 'unmatched' });
+    expect(none.openComponentRotation).not.toHaveBeenCalled();
+    const assigned = validateShortcutAssignments({ 'assembly.rotateComponent': { key: 'r', primary: false, shift: false, alt: false } });
+    if (!assigned.ok) throw new Error('assigning the rotate key must be accepted');
+    const withKey = rotationEnvironment({ shortcutAssignments: assigned.assignments });
+    const onCanvas = new HomeKeyEvent('r', new FocusedElement('CANVAS'));
+    expect(dispatchCommandKey(onCanvas, 'bubble', withKey.value)).toMatchObject({ status: 'executed', commandId: 'assembly.rotateComponent' });
+    expect(onCanvas.defaultPrevented).toBe(true);
+    for (const focused of [new FocusedElement('INPUT'), new FocusedElement('BUTTON', ['button', '[role="dialog"]'])]) {
+      const event = new HomeKeyEvent('r', focused);
+      expect(dispatchCommandKey(event, 'bubble', withKey.value)).toEqual({ status: 'unmatched' });
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(withKey.openComponentRotation).toHaveBeenCalledOnce();
   });
 });

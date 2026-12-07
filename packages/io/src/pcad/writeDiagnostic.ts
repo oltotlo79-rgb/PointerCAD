@@ -1,4 +1,4 @@
-import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA } from '@pointercad/model';
+import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA, DRIVE_RECORDS_SCHEMA } from '@pointercad/model';
 
 /** Reasons for refusing to write data under an older .pcad schema. */
 const REQUIRED_VERSION = {
@@ -28,6 +28,7 @@ const REQUIRED_VERSION = {
   manualOrthogonalJoints: 27,
   assemblyDimensions: ASSEMBLY_DIMENSIONS_SCHEMA,
   assemblyAngleRadius: ASSEMBLY_ANGLE_RADIUS_SCHEMA,
+  drives: DRIVE_RECORDS_SCHEMA,
 } as const;
 
 export type PcadVersionField = keyof typeof REQUIRED_VERSION;

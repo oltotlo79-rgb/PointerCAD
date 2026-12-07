@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { t, type MessageKey } from '../i18n/t.js';
+import { componentRotationTarget } from '../assembly/componentRotationOpen.js';
+import { canTurnPlacement } from '../store/componentPickActions.js';
 import { editingDocumentKind } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { selectedPointsConnection } from '../sketch/connectSelectedPoints.js';
@@ -13,7 +15,7 @@ import { commandDefinition } from './commandDefinitions.js';
 import { currentCommandLabel } from './commandLabels.js';
 import { executeCommand } from './commandRegistry.js';
 import { attachRadialMenuGesture } from './attachRadialMenuGesture.js';
-import { radialCommandIds, radialCommandDescription } from './radialCommandItems.js';
+import { placementRadialCommandIds, radialCommandIds, radialCommandDescription, radialCommandLabel } from './radialCommandItems.js';
 import type { RadialMenuGesture } from './radialMenuGesture.js';
 import type { RadialMenuSlot } from './radialMenuGeometry.js';
 import './radialMenu.css';
@@ -68,9 +70,12 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
         },
         show: (gesture, latched = false, preserveFocus = false) => {
           if (gesture !== null) {
-            // 利用者が選んだ並び(B-08f。設定の radialCommands)があればそれ、無ければ既定。
-            shownIds.current = radialCommandIds(kind, selectedPointsConnection().showInMenu, selectedPointsFace().showInMenu,
-              pointAtReferenceShownInMenu(), useAppStore.getState().displaySettings.radialCommands);
+            // 置く前の回しを持てる頼みがある間は置く途中の 8 つ(R-03)。ほかは利用者が選んだ並び(B-08f。設定の radialCommands)があればそれ、
+            // 無ければ既定。組立で部品を 1 つ選んでいる時は右上に「選んだ部品を回す」(R-04)。
+            const state = useAppStore.getState();
+            shownIds.current = canTurnPlacement(state) ? placementRadialCommandIds()
+              : radialCommandIds(kind, selectedPointsConnection().showInMenu, selectedPointsFace().showInMenu,
+                pointAtReferenceShownInMenu(), state.displaySettings.radialCommands, componentRotationTarget(state) !== null);
           }
           if (!preserveFocus) setFocusedSlot(null);
           setShown(gesture === null ? null : { gesture, latched });
@@ -86,14 +91,18 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
     const observer = new MutationObserver(connect);
     observer.observe(parent, { subtree: true, childList: true });
     let owner = documentOwner(), uiScale = useAppStore.getState().displaySettings.uiScale;
-    let selection = useAppStore.getState().selection;
+    let selection = useAppStore.getState().selection, placing = canTurnPlacement(useAppStore.getState());
     const unsubscribe = useAppStore.subscribe(() => {
       const nextOwner = documentOwner();
       const nextScale = useAppStore.getState().displaySettings.uiScale;
       const nextSelection = useAppStore.getState().selection;
-      if (nextOwner !== owner || blocked() || nextScale !== uiScale || nextSelection !== selection) control.current?.cancel();
+      // 置く頼みが閉じた・開いた時も閉じる(置く途中の 8 つと、ほかの 8 つが入れ替わるため。R-03)。
+      const nextPlacing = canTurnPlacement(useAppStore.getState());
+      if (nextOwner !== owner || blocked() || nextScale !== uiScale || nextSelection !== selection || nextPlacing !== placing) {
+        control.current?.cancel();
+      }
       owner = nextOwner; uiScale = nextScale;
-      selection = nextSelection;
+      selection = nextSelection; placing = nextPlacing;
     });
     return () => { observer.disconnect(); unsubscribe(); control.current?.detach(); control.current = null; };
   }, [kind, viewport]);
@@ -150,7 +159,7 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
           top: geometry.outerRadius - Math.cos(angle) * radius,
           width: 74 * scale, minHeight: 42 * scale, padding: 4 * scale }}
         onClick={() => choose(slot)}>
-        {t(definition.labelKey)}
+        {radialCommandLabel(id, definition.labelKey)}
       </button>;
     })}
     <button type="button" className="pcad-radial-menu__cancel" title={t('radial.cancelHint')}

@@ -4,6 +4,7 @@
  * 形は台本 profiles/blockBracket.ts(面と面の上の位置で穴を持つ一般の形)。質量は資料の 1 個の値。製造元の名前・型番は書かない。
  * 締結の自動判別(E-07)では、上面と前面の座ぐり穴を、底面と奥面が当たる 2 本の部材へ M8 で留める候補として出す
  * (frameJointBrackets.ts の blockOnCorner)。
+ * 選ぶ画面の寸法の欄(P-03): 高さを範囲で絞る(呼びの「高さ N」と同じ値。検索の寸法の語「高さ 50」でも探せる)。
  */
 import { withName } from '../../standard/partPrimitives.js';
 import { blockBracketVolume, buildBlockBracketPart, type BlockDimensions, type BlockHole } from '../profiles/blockBracket.js';
@@ -81,6 +82,9 @@ export const BLOCK_BRACKET_FAMILY: CatalogFamily = {
   options: [],
   stock: 'count',
   rows: BLOCK_BRACKET_RECORDS.map(rowOf),
+  filterFields: [
+    { key: 'height', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => {
     const dims = blockBracketDimensions(row);
     const part = dims === null ? null : buildBlockBracketPart(dims);

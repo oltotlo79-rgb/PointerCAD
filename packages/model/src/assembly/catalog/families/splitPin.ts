@@ -8,6 +8,7 @@
  * **長さは資料に呼び長さの一覧が無いので、規格の呼び長さとして名乗らず、利用者が式で入れる**。
  * 範囲の根拠: 上限は置かない。下限は先の長さの差 a(最大、資料の呼び径ごとの値)を超える長さ。
  * 形は `profiles/splitPin.ts` の簡略形状(頭は外径 c・長さ b の円柱、脚は径 d の円柱)。
+ * 選ぶ画面の寸法の欄(P-03): 脚の径 d を「直径」の範囲で絞る(呼びは行の寸法に無いので欄にしない)。
  */
 import type { ExpressionValue } from '@pointercad/expression';
 
@@ -69,6 +70,9 @@ export const SPLIT_PIN_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'pin',
   rows: SPLIT_PIN_ROWS,
+  filterFields: [
+    { key: 'diameter', labelKey: 'catalog.dimension.straightDiameter', unit: 'mm', kind: 'range' },
+  ],
   build: (row, values) => {
     const length = pinLength(row, values);
     return length === null ? null : buildSplitPinPart(dimensionsOf(row), length, pinName(row, values));

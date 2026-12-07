@@ -31,6 +31,7 @@ import type { BoltedJointRecord as TypeBoltedJointRecord } from './fastening/bol
 import type { ManualOrthogonalJoint } from './frame/manualOrthogonalJoint.js';
 import type { FrameJointRecord } from './frame/frameJointRecord.js';
 import type { AccessorySetRecord } from './accessories/accessoryRecord.js';
+import type { DriveRecord } from './drive/driveRecord.js';
 import type { BeamAnalysisInputs as TypeBeamAnalysisInputs } from '../analysis/beamInputs.js';
 import type { CrossLevelGearCouplingDefinition as TypeCrossLevelGearCouplingDefinition } from './joints/crossLevelGearDocument.js';
 import type { CrossLevelCamCouplingDefinition as TypeCrossLevelCamCouplingDefinition } from './joints/crossLevelCamLifecycle.js';
@@ -269,6 +270,12 @@ export const ASSEMBLY_DIMENSIONS_SCHEMA = 28;
 /** 距離と同じ系列で、角度・半径に必要な次の版。 */
 export const ASSEMBLY_ANGLE_RADIUS_SCHEMA = ASSEMBLY_DIMENSIONS_SCHEMA + 1;
 
+/**
+ * ベルト・チェーンの記録(drive/driveRecord.ts)を使った組立の文書だけが名乗る保存形式の版。この版で保存の形に足すほかの欄も
+ * 同じ値を使う(利用者の回答「使ったファイルだけ、この版で 1 つの新しい版にまとめる」)。
+ */
+export const DRIVE_RECORDS_SCHEMA = ASSEMBLY_ANGLE_RADIUS_SCHEMA + 1;
+
 export const ASSEMBLY_DIMENSION_KINDS = ['pointDistance', 'planeDistance', 'planeAngle', 'lineAngle', 'radius'] as const;
 type AssemblyDimensionKind = typeof ASSEMBLY_DIMENSION_KINDS[number];
 
@@ -439,6 +446,8 @@ export interface AssemblyDocument {
   readonly frameJoints?: readonly FrameJointRecord[];
   /** 付属の組の記録(フレームの端のキャップなど。accessories/accessorySets.ts)。欄が無い文書は記録が空。保存形式の版 23 以上の文書だけが持つ。 */
   readonly accessorySets?: readonly AccessorySetRecord[];
+  /** ベルト・チェーンの記録(drive/driveRecord.ts)。欄が無い文書は記録が空。保存形式の版 `DRIVE_RECORDS_SCHEMA` 以上の文書だけが持つ。 */
+  readonly drives?: readonly DriveRecord[];
   /** 3D の寸法記入。欄が無い文書は記入が空。必要な保存形式の版は記入の種類で決まる。 */
   readonly assemblyDimensions?: readonly AssemblyDimension[];
   /** Optional versioned user inputs; no solver results or derived CAD node positions. */

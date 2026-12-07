@@ -12,6 +12,7 @@ import type * as ImportedReactTypes from 'react';
 import { t } from '../i18n/t.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { CatalogDimensionFields } from './CatalogDimensionFields.js';
 import { CatalogFamilyPicker, type CatalogFamilyPickerProps } from './CatalogFamilyPicker.js';
 import { MECHANICAL_PICKER_CATEGORY } from './catalogFamilyChoices.js';
 import { pickerSearchEntries, searchPickerEntries, type PickerJumpTarget } from './catalogSearch.js';
@@ -242,6 +243,22 @@ describe('選び直した窓の欄', () => {
     const after = renderPicker()[0];
     expect((after?.props as unknown as CatalogFamilyPickerProps).start).toBeNull();
     expect(after?.key).toBe('aluminumFrame:1');
+  });
+
+  it('寸法の語で探した族の行へ選び直すと、寸法の欄に語の値が入り、呼びの欄はその値で絞った行になる(P-02)', () => {
+    const [target] = expected(`アンギュラ ${t('catalog.dimension.innerDiameter')} 20 ${t('catalog.dimension.outerDiameter')} 47`);
+    if (target?.kind !== 'family') throw new Error('アンギュラ玉軸受 7204 の行がありません。');
+    expect(target.start.dimensionDrafts).toEqual({ boreDiameter: { min: '20', max: '20' }, outsideDiameter: { min: '47', max: '47' } });
+    const nodes = jump(renderPicker(), target);
+    expect(select(nodes, 'catalog.mechanical.kindGuide').props.value).toBe('angular-contact-ball-bearing');
+    const size = select(nodes, 'catalog.mechanical.sizeGuide');
+    expect(size.props.value).toBe('7204');
+    // angularContactBallBearing.ts:36 の 7204(内径 20・外径 47)× :52 の接触角の記号 3 つ。
+    expect(elements(size.props.children as ReactNode).filter((element) => element.type === 'option').map((element) => element.props.value))
+      .toEqual(['7204', '7204B', '7204C']);
+    const fields = one(nodes, (element) => element.type === CatalogDimensionFields).props as unknown as Parameters<typeof CatalogDimensionFields>[0];
+    expect(fields.drafts).toEqual(target.start.dimensionDrafts);
+    expect(fields.result.rows).toHaveLength(3);
   });
 
   it('最近使った物へ選び直すと、長さの欄(鋼材)と族の指定の値が置いた時の値に戻る(K-07b)', () => {

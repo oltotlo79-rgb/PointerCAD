@@ -9,6 +9,7 @@ import { sharedPartOccurrenceCount } from '../assembly/partOccurrenceCount.js';
 import { retainPartOrigin } from '../file/selectedOrigin.js';
 import type { AppState } from './appState.js';
 import type { AssemblySnapshot } from './assemblySlice.js';
+import { endCopyPick } from './componentPickActions.js';
 import { activeSketchOf, documentEditPatch, documentPatch, documentWithIssuanceLedger, prepareDocumentEdit, rememberTimelineHintShown,
   type DocumentEditPlacement } from './documentDerived.js';
 import { freshPartInteraction, type ApplyDocumentOptions } from './documentSlice.js';
@@ -235,7 +236,8 @@ export function createAssemblyPartEditActions(set: StoreApi<AppState>['setState'
       if (state.partEdit !== null || state.assemblyPlacement !== null || state.assemblyMateDraft !== null
         || state.assemblyDrag !== null || state.assemblyMotionPlaying || state.assemblyReplacementBusy
         || !target.ok || !canPersistPartAttachments(target.target.part, target.target.attachments, target.target.file.ref)) return false;
-      set({ ...attachWorkingPart(state, target.target, true), canUndo: state.canUndo, canRedo: state.canRedo,
+      // 複写して置く頼み(R-05)は、ここで消す。選択を直に空にするので、終わりで部品の選択を戻すと生き返るため。
+      set({ ...attachWorkingPart(state, target.target, true), ...endCopyPick(state), canUndo: state.canUndo, canRedo: state.canRedo,
         partEdit: { id: Symbol(), componentId, partRef: target.target.file.ref, contextPick: null,
           retained: retainedPartOf(state), parentCalculation: calculationOf(state), backgroundLibrary: state.assemblyLibrary } });
       return true;

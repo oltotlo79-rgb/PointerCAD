@@ -6,6 +6,7 @@
  * 2 回目の独立の読み(文字の流れから)は catalogOracles.fixture.ts の largePlainWasher で、検査が照らす。
  * 行は呼び径 3〜36(18 行)。資料の第 2 選択の呼び径は行の note に書く。部品等級 C(内径が大きい)は入れない。
  * 形は並形・小形と同じ輪の簡略形状(`profiles/bush.ts` の管)。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径を範囲で絞る(並形・小形と同じ欄)。
  */
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -60,6 +61,10 @@ export const PLAIN_WASHER_LARGE_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'washer',
   rows: LARGE_PLAIN_WASHER_ROWS,
+  filterFields: [
+    { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildBushPart(dimensionsOf(row), washerName(row)),
   nominalVolume: (row) => bushVolume(dimensionsOf(row)),
   partName: (row) => washerName(row),

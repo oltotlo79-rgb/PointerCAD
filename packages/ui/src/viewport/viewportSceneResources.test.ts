@@ -58,7 +58,7 @@ describe('光源・方眼・各層の作成と破棄の登録', () => {
     const scene = new THREE.Scene();
     const { layers, labels, assemblyAfter } = layersWithLabels(scene);
     expect(labels).toEqual(['sky light', 'key light', 'grid material', 'grid geometry', 'axis geometry', 'solidLayer',
-      'interferenceLayer', 'jointCheckLayer', 'stretchPreviewLayer', 'holeHintLayer', 'frameStrokeLayer', 'analysisFieldLayer',
+      'interferenceLayer', 'jointCheckLayer', 'stretchPreviewLayer', 'holeHintLayer', 'frameStrokeLayer', 'placementGhostLayer', 'analysisFieldLayer',
       'analysisModeLayer', 'canvasLayer', 'sketchLayer', 'referenceLayer',
       'trackingLayer', 'constraintLayer', 'inferenceLayer', 'measureLayer', 'assemblyDimensionLayer', 'cylinderBasisLayer',
       'planar basis origin', 'planar basis x', 'planar basis y']);
@@ -66,7 +66,7 @@ describe('光源・方眼・各層の作成と破棄の登録', () => {
     expect(assemblyAfter).toEqual(['solidLayer']);
     const expected: THREE.Object3D[] = [layers.skyLight, layers.keyLight, layers.gridGroup, layers.solidLayer.group,
       layers.assemblyLayer.group, layers.interferenceLayer.group, layers.jointCheckLayer.group, layers.stretchPreviewLayer.group,
-      layers.holeHintLayer.group, layers.frameStrokeLayer.group, layers.analysisFieldLayer.group,
+      layers.holeHintLayer.group, layers.frameStrokeLayer.group, layers.placementGhostLayer.group, layers.analysisFieldLayer.group,
       layers.analysisModeLayer.group, layers.canvasLayer.group, layers.sketchLayer.group, layers.referenceLayer.group,
       layers.trackingLayer.group, layers.constraintLayer.group, layers.inferenceLayer.group, layers.measureLayer.group,
       layers.assemblyDimensionLayer.group, layers.cylinderBasisLayer.group, ...layers.planarBasisLayers.map(layer => layer.group)];
@@ -101,7 +101,7 @@ describe('光源・方眼・各層の作成と破棄の登録', () => {
     registerSceneLayerCleanup(recorder, layers, { dispose: () => { environmentDisposals += 1; } },
       { returnResources: () => { repairReturns += 1; return true; } }, { dispose: () => { rendererDisposals += 1; } });
     expect(registered).toEqual(['environment', 'reference repair preview', 'solid layer', 'assembly layer',
-      'interference layer', 'joint check layer', 'stretch preview layer', 'hole hint layer', 'frame stroke layer',
+      'interference layer', 'joint check layer', 'stretch preview layer', 'hole hint layer', 'frame stroke layer', 'placement ghost layer',
       'analysis field layer', 'analysis mode layer', 'canvas images and textures', 'sketch layer',
       'reference layer', 'tracking layer', 'constraint layer', 'inference layer', 'measure layer', 'assembly dimension layer',
       'cylinder basis layer',

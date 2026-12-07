@@ -7,6 +7,7 @@
  * 総ころ形と保持器付き(と六角穴付き)は寸法が同じなので、形の行は外径ごとに 1 つにする。
  * **画面・部品の名前・保存の行の鍵には製造元の名前と型番を出さない**(行の鍵と呼びは外径で表す)。
  * 形は簡略形状(`profiles/camFollower.ts`)。荷重・質量・回転の性能は扱わない。
+ * 選ぶ画面の寸法の欄(P-03): 外径・外輪の幅・全長は範囲で、スタッドのねじの呼び径とピッチは表の値で絞る。
  */
 import { buildCamFollowerPart, camFollowerVolume, type CamFollowerDimensions } from '../profiles/camFollower.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -79,6 +80,13 @@ export const CAM_FOLLOWER_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'camFollower',
   rows: CAM_FOLLOWER_ROWS,
+  filterFields: [
+    { key: 'outsideDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'studDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+    { key: 'ringWidth', labelKey: 'catalog.dimension.width', unit: 'mm', kind: 'range' },
+    { key: 'overallLength', labelKey: 'catalog.dimension.length', unit: 'mm', kind: 'range' },
+    { key: 'threadPitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
+  ],
   build: (row) => buildCamFollowerPart(dimensionsOf(row), camFollowerName(row)),
   nominalVolume: (row) => camFollowerVolume(dimensionsOf(row)),
   partName: (row) => camFollowerName(row),

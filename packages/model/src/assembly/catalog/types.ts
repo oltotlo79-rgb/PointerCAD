@@ -32,7 +32,10 @@ type DimensionDiagramId = 'rectTube' | 'angle' | 'iBeam' | 'channel' | 'lipChann
   | 'sliderBox' | 'capAccessoryBox' | 'footPartBox' | 'slotLongPart'
   | 'doorPartBox'
   | 'drawerPartBox'
-  | 'bracketPartBox';
+  | 'bracketPartBox'
+  | 'toothedPulley'
+  | 'shaftCollar'
+  | 'linearShaft';
 
 /**
  * 族の options の 1 つの鍵の指定。**鍵の名前は保存されるので、版の中で変えない。**
@@ -60,6 +63,21 @@ export interface CatalogOptionSpec {
    * 選ぶ画面の欄には出さず、置く道(一括配置の留めの角)だけが書く。
    */
   readonly optional?: boolean;
+}
+
+/**
+ * 選ぶ画面で呼びを寸法で絞る欄 1 つ(P-01)。行の `dims` の `key` の値で絞る。`range` は最小・最大で絞る欄(内径・外径・幅など、
+ * 値が細かく続いて並ぶ寸法)、`exact` は表にある値から 1 つを選んで絞る欄(呼び径・ピッチ・断面の太さなど、決まった段の値だけを取る寸法)。
+ * 比べは両端を含み、許容差の中を同じとみる(ui の `catalogRowFilter.ts`)。
+ */
+interface CatalogFilterField {
+  /** 行の `dims` の鍵。選ぶ画面に出す行(`listed` が false でない行)は、どれもこの鍵の有限の値を持つ(単体の検査が確かめる)。 */
+  readonly key: string;
+  /** 画面の欄の名前の i18n の鍵(寸法の表と同じ `catalog.dimension.*`)。 */
+  readonly labelKey: string;
+  /** 値の単位(今は長さだけ。角度などの欄を足す時に和を足す)。 */
+  readonly unit: 'mm';
+  readonly kind: 'range' | 'exact';
 }
 
 /**
@@ -157,6 +175,11 @@ export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
   readonly stock: 'linear' | 'count';
   readonly diagram: DimensionDiagramId;
   readonly rows: readonly Row[];
+  /**
+   * 選ぶ画面で呼びを寸法で絞る欄(宣言の順に、呼びの欄の前に出す。P-01)。持たない族は寸法の欄を出さない。
+   * 保存しない導出の欄なので、足しても保存の形と catalogRevision は変わらない。
+   */
+  readonly filterFields?: readonly CatalogFilterField[];
   build(row: Row, values: Readonly<Record<string, string>>): PartDocument | null;
   nominalVolume(row: Row, values: Readonly<Record<string, string>>): number | null;
   partName(row: Row, values: Readonly<Record<string, string>>): string;

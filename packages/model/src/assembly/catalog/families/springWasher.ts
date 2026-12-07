@@ -8,6 +8,7 @@
  * (廃止)は入れない。2 号は 2〜39(23 行)、3 号は資料に値のある 6〜27(12 行)。括弧付きの呼び(資料の注「なるべく用いない」)は
  * 行の note に書く。今の規格部品の「ばね座金」(15 行)は変えずに残し、この族は別に置く(部品の名前に「2 号」「3 号」と付ける)。
  * 形は内径 d・外径 D・厚さ t の輪の簡略形状(`profiles/bush.ts` の管)。切れ目とねじれは入れない。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径を範囲で絞る(呼び径は行の寸法に無いので欄にしない)。
  */
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -76,6 +77,10 @@ function familyOf(duty: Duty, rows: readonly Row[]): CatalogFamily {
     stock: 'count',
     diagram: 'washer',
     rows: rowsOf(rows),
+    filterFields: [
+      { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    ],
     build: (row) => buildBushPart(dimensionsOf(row), name(row)),
     nominalVolume: (row) => bushVolume(dimensionsOf(row)),
     partName: (row) => name(row),

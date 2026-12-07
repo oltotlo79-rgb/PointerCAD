@@ -35,4 +35,17 @@ describe('キーの割当の表(B-06)', () => {
       .replace('{shown}', String(COMMAND_DEFINITIONS.length)).replace('{conflicts}', '2'));
     expect(markup).toContain('role="alert"');
   });
+
+  it('置く前に回す命令(R-02)の行を「アセンブリ」と今のキーで出し、既に素の X を持つ利用者では X の行を割当なしにして衝突に数えない', () => {
+    const row = (id: string, label: string, keys: string): string => `data-command-id="${id}" aria-pressed="false" `
+      + `title="${t('settings.shortcuts.commandGuide')}">${label}</button></td><td>${t('command.document.assembly')}</td><td>${keys}</td>`;
+    const markup = render({});
+    expect(markup).toContain(row('placement.turnXPlus', t('command.placement.turnXPlus'), 'X'));
+    expect(markup).toContain(row('placement.turnZMinus', t('command.placement.turnZMinus'), 'Shift+Z'));
+    const stored = render({ 'toolbar.view.grid': [{ key: 'x', primary: false, shift: false, alt: false }] });
+    expect(stored).toContain(row('placement.turnXPlus', t('command.placement.turnXPlus'), t('settings.shortcuts.unassigned')));
+    expect(stored).toContain(row('placement.turnXMinus', t('command.placement.turnXMinus'), 'Shift+X'));
+    expect(stored).toContain(t('settings.shortcuts.count').replace('{total}', String(COMMAND_DEFINITIONS.length))
+      .replace('{shown}', String(COMMAND_DEFINITIONS.length)).replace('{conflicts}', '0'));
+  });
 });

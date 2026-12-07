@@ -22,6 +22,7 @@ const FIELD_NAMES: Readonly<Record<string, MessageKey>> = {
   children: 'documentDiff.field.members', order: 'documentDiff.field.order', origin: 'documentDiff.field.origin',
   manualOrthogonalJoints: 'documentDiff.field.manualOrthogonalJoints',
   assemblyDimensions: 'documentDiff.field.assemblyDimensions',
+  drives: 'documentDiff.field.drives',
   constraints: 'documentDiff.field.constraints', activeConfigurationId: 'documentDiff.field.configuration',
 };
 function fieldName(path: readonly string[]): string {

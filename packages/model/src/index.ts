@@ -1117,7 +1117,7 @@ export type {
 export { MECHANISM_COUPLING_KINDS, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from './assembly/types.js';
 /** 3D の寸法記入(N-30)の保存の形と、記入を使った組立の文書が名乗る版。 */
 export type { AssemblyDimension } from './assembly/types.js';
-export { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema } from './assembly/types.js';
+export { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA } from './assembly/types.js';
 export * from './assembly/joints/mechanismCoupling.js';
 export * from './assembly/joints/camFollower.js';
 export * from './assembly/joints/camCouplingDocument.js';
@@ -1295,6 +1295,15 @@ export { BEARING_RING_FAMILY_IDS, bearingRingCandidates } from './assembly/acces
 export { PIPE_END_FITTING_FAMILY_IDS } from './assembly/accessories/pipeEndFittings.js';
 export { accessoryIdsOf, accessoryIssues, mergeAccessorySets, splitAccessorySets, syncAccessorySets } from './assembly/accessories/accessorySync.js';
 export type { AccessoryEndReference, AccessoryEnds, AccessoryRole, AccessorySetId, AccessorySetRecord } from './assembly/accessories/accessoryRecord.js';
+export { DRIVE_RECORD_KINDS, type DriveDesignation, type DriveRecord, type DriveRecordMember } from './assembly/drive/driveRecord.js';
+/** ベルト・チェーンを掛ける命令(Q-04)。画面が読む名前だけを出す(計算 Q-01・形 Q-03 は命令の中で使う)。 */
+export type { DriveNoticeCode, DriveWheelSize } from './assembly/drive/driveTypes.js';
+export { driveRowPitch, PRODUCT_DRIVE_CATALOG, type DriveCatalog, type DriveProfile } from './assembly/drive/driveCatalog.js';
+export {
+  planDriveCommand, type DriveCommandFailureCode, type DriveCommandRequest, type DriveCommandResult,
+} from './assembly/drive/applyDrive.js';
+/** 掛けたベルト・チェーンの追従と、接合チェックの窓に出す理由・知らせ(Q-05)。 */
+export { driveChecks, syncDrives, type DriveCheck, type DriveSyncIssueCode } from './assembly/drive/syncDrives.js';
 export type { FrameCornerRule, FrameLine, FrameMembersResult } from './assembly/frame/frameMembers.js';
 export type { FrameDimensionBasis } from './assembly/frame/frameDimensionBasis.js';
 export type {

@@ -11,6 +11,7 @@
  * **長さは資料に呼び長さの一覧が無いので、規格の呼び長さとして名乗らず、利用者が式で入れる**(平行ピンと同じ)。
  * 範囲の根拠: 上限は資料に無いので置かない。下限は形が成り立つ長さ(なべは 0 を超える、皿は呼び長さが頭を含むので k を超える)。
  * 形は `profiles/screw.ts` の簡略形状(十字穴・ねじ先・頭の丸みは入れない)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(3 族とも同じ欄。長さは指定の欄のまま)。
  */
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildScrewPart, screwVolume, type ScrewDimensions, type ScrewHead } from '../profiles/screw.js';
@@ -93,6 +94,10 @@ function familyOf(style: HeadStyle, rows: readonly Row[]): CatalogFamily {
     stock: 'count',
     diagram: 'bolt',
     rows: rowsOf(rows),
+    filterFields: [
+      { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+      { key: 'pitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
+    ],
     build: (row, values) => {
       const length = lengthOf(values);
       return length === null ? null : buildScrewPart(head, dimensionsOf(row), length, screwName(style, row, values));

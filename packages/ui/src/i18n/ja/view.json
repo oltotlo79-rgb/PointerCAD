@@ -314,6 +314,7 @@
   "documentDiff.field.origin": "原点",
   "documentDiff.field.manualOrthogonalJoints": "手動直交接合の記録",
   "documentDiff.field.assemblyDimensions": "3D の寸法の記入",
+  "documentDiff.field.drives": "ベルト・チェーンの記録",
   "documentDiff.field.constraints": "拘束",
   "documentDiff.field.configuration": "現在の構成",
   "documentDiff.field.content": "内容",

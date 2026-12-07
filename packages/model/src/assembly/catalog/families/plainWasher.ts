@@ -8,6 +8,7 @@
  * 行の note に書く。並形面取りは寸法が並形と同じなので別の族にしない(面取りは形に入れない)。
  * 今の規格部品の「平座金」(11 行、要確認)は変えずに残し、この族は別に置く(部品の名前に「並形」「小形」と付けて区別する)。
  * 形は内径 d1・外径 d2・厚さ h の輪の簡略形状(`profiles/bush.ts` の管)。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径を範囲で絞る(呼び径は行の寸法に無いので欄にしない)。
  */
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -76,6 +77,10 @@ function familyOf(form: WasherForm, rows: readonly (readonly [string, number, nu
     stock: 'count',
     diagram: 'washer',
     rows: rowsOf(rows),
+    filterFields: [
+      { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    ],
     build: (row) => buildBushPart(dimensionsOf(row), name(row)),
     nominalVolume: (row) => bushVolume(dimensionsOf(row)),
     partName: (row) => name(row),

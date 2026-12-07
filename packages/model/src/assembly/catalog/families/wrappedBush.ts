@@ -7,6 +7,7 @@
  * 作れる長さが内径ごとに違うので、行は(内径, 長さ)の組ごとに持つ(表に無い長さは置けない)。
  * **画面・部品の名前・保存の行の鍵には製造元の名前と系列名を出さない**(行の鍵と呼びは寸法で表す)。
  * 形は管の簡略形状(`profiles/bush.ts`)。公差・圧入後の内径・許容荷重は扱わない。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径・長さを範囲で絞る(行の表示の「内径 × 外径 × 長さ」と同じ寸法)。
  */
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -77,6 +78,11 @@ export const WRAPPED_BUSH_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bush',
   rows: WRAPPED_BUSH_ROWS,
+  filterFields: [
+    { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'length', labelKey: 'catalog.dimension.length', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildBushPart(dimensionsOf(row), bushName(row)),
   nominalVolume: (row) => bushVolume(dimensionsOf(row)),
   partName: (row) => bushName(row),

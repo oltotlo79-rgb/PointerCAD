@@ -1,6 +1,7 @@
 import { findComponent, frameSlotCandidates, releaseRigidGroup, rigidGroupsOf, type AssemblyDocument, type MateKind } from '@pointercad/model';
 import type { AppState } from '../../store/appState.js';
 import { activeComponentPick } from '../../store/componentPickActions.js';
+import { driveBeltReadiness } from '../../store/driveBeltActions.js';
 import { useAppStore } from '../../store/useAppStore.js';
 import type { EditToolReadiness } from '../../sketch/editCommands.js';
 import { cancelMate, jointKindReadiness, mateKindReadiness, startJoint, startMate } from '../../assembly/mateActions.js';
@@ -59,7 +60,7 @@ export function assemblyToolbarIdle(state: AppState, allowTargetDraft = false): 
     && !state.isComputing && !state.assemblyReplacementBusy && state.assemblyReplacementPreview === null
     && state.assemblyBoltedJointDraft === null && state.assemblyFilletWeldDraft === null && state.assemblyCircularWeldDraft === null
     && state.assemblyFrameSlotDraft === null && state.assemblyJointBracketDraft === null
-    && state.assemblyMemberStretchDraft === null;
+    && state.assemblyMemberStretchDraft === null && state.assemblyDriveBeltDraft === null;
 }
 
 /**
@@ -149,6 +150,7 @@ export function assemblyBuildReadiness(state: AppState, id: AssemblyMenuActionId
     return state.assemblyView?.sourceDocument === state.assembly && state.assembly.components.length > 0
       ? { ready: true, reasonKey: null } : { ready: false, reasonKey: 'command.unavailable.geometry' };
   }
+  if (id === 'driveBelt') return idle ? driveBeltReadiness(state) : { ready: false, reasonKey: 'assembly.tool.placementBusy' };
   return selected;
 }
 
@@ -204,6 +206,7 @@ export function chooseAssemblyBuild(id: AssemblyMenuActionId): void {
   }
   else if (id === 'memberStretch') state.beginMemberStretch();
   else if (id === 'dimensionMove') state.beginDimensionMove();
+  else if (id === 'driveBelt') state.beginDriveBelt();
   else toggleSelectedFixed();
 }
 

@@ -14,6 +14,8 @@ import { K4B_CATALOG_FAMILIES } from './registry/k4b.js';
 import { K5_CATALOG_FAMILIES } from './registry/k5.js';
 import { K6_CATALOG_FAMILIES } from './registry/k6.js';
 import { K28_CATALOG_FAMILIES } from './registry/k28.js';
+import { P07_CATALOG_FAMILIES } from './registry/p07.js';
+import { P14_CATALOG_FAMILIES } from './registry/p14.js';
 import type { CatalogFamily, CatalogFamilyEntry } from './types.js';
 
 /** 保存の形(`options.family`・`options.item`)が使う鍵。族の options の指定には使えない。 */
@@ -111,4 +113,6 @@ export const PRODUCT_CATALOG_REGISTRY: CatalogRegistry = createCatalogRegistry([
   ...K5_CATALOG_FAMILIES,
   ...K6_CATALOG_FAMILIES,
   ...K28_CATALOG_FAMILIES,
+  ...P07_CATALOG_FAMILIES,
+  ...P14_CATALOG_FAMILIES,
 ]);

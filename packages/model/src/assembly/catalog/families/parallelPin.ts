@@ -11,6 +11,7 @@
  * 下限は、ピンとして形が成り立つ長さ: 両端の面取り c(約、資料の呼び径ごとの値)が重ならないよう、長さは 2c を超える
  * (例 呼び径 6 は 2.4 を超える、呼び径 50 は 16 を超える)。2c 以下の長さは組まない(置く前に断る)。
  * 形は面取りを入れない円柱(`profiles/pin.ts`)で、面取りは長さの下限の決まりにだけ使う。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径(行の径)を表の値で絞る(長さは指定の欄のまま)。
  */
 import type { ExpressionValue } from '@pointercad/expression';
 
@@ -74,6 +75,9 @@ export const PARALLEL_PIN_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'pin',
   rows: PARALLEL_PIN_ROWS,
+  filterFields: [
+    { key: 'diameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+  ],
   build: (row, values) => {
     const length = pinLength(row, values);
     return length === null ? null : buildPinPart(row.dims.diameter ?? NaN, length, pinName(row, values));

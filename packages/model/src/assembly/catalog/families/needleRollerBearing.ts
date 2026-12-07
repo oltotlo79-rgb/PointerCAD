@@ -8,6 +8,7 @@
  * シェル形(HK)・製造元の系列(NK・NKS)は後へ回す(統括の決定 2026-11-16 02:5x)。
  * 形は内径 Fw・外径 D・幅 C の輪の簡略形状(`profiles/bush.ts` の管)。ころ・保持器・つばは形に入れない。
  * 荷重・回転の性能・質量の参考値は扱わない。
+ * 選ぶ画面の寸法の欄(P-03): 内径(ころの内接円の径 Fw)・外径・幅を範囲で絞る。
  */
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -65,6 +66,11 @@ export const NEEDLE_ROLLER_BEARING_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bearing',
   rows: NEEDLE_ROLLER_BEARING_ROWS,
+  filterFields: [
+    { key: 'rollerInscribedDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outsideDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'width', labelKey: 'catalog.dimension.width', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildBushPart(dimensionsOf(row), bearingName(row)),
   nominalVolume: (row) => bushVolume(dimensionsOf(row)),
   partName: (row) => bearingName(row),

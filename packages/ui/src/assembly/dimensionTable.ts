@@ -52,6 +52,7 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
   ['innerDiameter', L('catalog.dimension.innerDiameter')], ['boreDiameter', L('catalog.dimension.innerDiameter')],
   ['outerDiameter', L('catalog.dimension.outerDiameter')], ['outsideDiameter', L('catalog.dimension.outerDiameter')],
   ['width', L('catalog.dimension.width')], ['height', L('catalog.dimension.height')], ['depth', L('catalog.dimension.depth')],
+  ['nominalWidth', L('catalog.dimension.nominalWidth')], ['faceWidthMin', L('catalog.dimension.faceWidthMin')],
   ['length', L('catalog.dimension.length')], ['overallLength', L('catalog.dimension.overallLength')],
   ['totalHeight', L('catalog.dimension.totalHeight')], ['thickness', L('catalog.dimension.thickness')],
   ['wallThickness', L('catalog.dimension.wallThickness')], ['webThickness', L('catalog.dimension.webThickness')],
@@ -129,6 +130,14 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
   ['areaCm2', L('catalog.dimension.area', 'cm²')], ['ixCm4', L('catalog.dimension.ix', 'cm⁴')],
   ['iyCm4', L('catalog.dimension.iy', 'cm⁴')], ['zxCm3', L('catalog.dimension.zx', 'cm³')], ['zyCm3', L('catalog.dimension.zy', 'cm³')],
 ]);
+
+/**
+ * この表が寸法の鍵に付ける名前の鍵(表に出さない鍵は undefined)。同じ窓の寸法の欄(`CatalogDimensionFields.tsx`)が、
+ * 種類をまたぐ共通の名前に表の名前を補う時に引く。
+ */
+export function dimensionTableLabel(key: string): MessageKey | undefined {
+  return DIMENSION_LABELS.get(key)?.label;
+}
 
 /** 寸法の鍵と値から表の行(白の一覧の鍵で、有限の数の物だけ。並びは渡した順)。 */
 function dimensionRows(dims: Readonly<Record<string, number>>): readonly DimensionRow[] {

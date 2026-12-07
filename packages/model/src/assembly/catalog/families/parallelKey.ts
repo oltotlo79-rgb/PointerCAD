@@ -6,6 +6,7 @@
  * parallelKey で、検査が照らす。面取り c は形に入れないので持たない。旧 JIS の 1 種は入れない。
  * **長さは資料に呼び長さの一覧が無いので、規格の呼び長さとして名乗らず、利用者が式で入れる**(上限は置かない)。
  * 形は `profiles/key.ts` の直方体の簡略形状。
+ * 選ぶ画面の寸法の欄(P-03): 幅・高さを範囲で絞る(長さは指定の欄のまま)。
  */
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildKeyPart, keyVolume } from '../profiles/key.js';
@@ -53,6 +54,10 @@ export const PARALLEL_KEY_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'key',
   rows: PARALLEL_KEY_ROWS,
+  filterFields: [
+    { key: 'width', labelKey: 'catalog.dimension.width', unit: 'mm', kind: 'range' },
+    { key: 'height', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
+  ],
   build: (row, values) => {
     const length = lengthOf(values);
     return length === null ? null : buildKeyPart(row.dims.width ?? NaN, row.dims.height ?? NaN, length, keyName(row, values));

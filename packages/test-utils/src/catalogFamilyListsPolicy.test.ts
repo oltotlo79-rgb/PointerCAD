@@ -19,8 +19,9 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const REGISTRY = 'packages/model/src/assembly/catalog/registry.ts';
 const ENTRY = /^\s*\{ id: '([^']+)', group: '([^']+)', kindKey: '([^']+)'/gmu;
-const IMPORT = /import \{ (K[0-9A-Z]+)_CATALOG_FAMILIES \} from '\.\/registry\/([a-z0-9]+)\.js';/gu;
-const SPREAD = /\.\.\.(K[0-9A-Z]+)_CATALOG_FAMILIES/gu;
+// 包みの一覧の名前は包みの番号(K-05 → K5、P-07 → P07)。頭の 1 字は群の字で、K に限らない。
+const IMPORT = /import \{ ([A-Z][0-9A-Z]+)_CATALOG_FAMILIES \} from '\.\/registry\/([a-z0-9]+)\.js';/gu;
+const SPREAD = /\.\.\.([A-Z][0-9A-Z]+)_CATALOG_FAMILIES/gu;
 const SLICE = /catalogFamilyEntries\('([A-Za-z]+)'\)\.slice\((-?\d+)(?:,\s*(-?\d+))?\)\.map\(\(entry\) => entry\.id\)\)\s*\.toEqual\(([^;]+?)\);/gsu;
 const NAMED = /^([A-Z][A-Z0-9_]*)\.map\(/u;
 const SHARE = 0.9;
@@ -32,7 +33,7 @@ interface ArraySpan { readonly start: number; readonly end: number; readonly lit
 interface Target { readonly name: string; readonly order: readonly string[] }
 interface Findings { readonly checked: string[]; readonly failures: string[] }
 
-/** 登録口の `...K*_CATALOG_FAMILIES` の順に、包みのファイルの項目を読む。 */
+/** 登録口の `...<包み>_CATALOG_FAMILIES` の順に、包みのファイルの項目を読む。 */
 function registryEntries(read: (path: string) => string): FamilyEntry[] {
   const text = read(REGISTRY);
   const modules = new Map([...text.matchAll(IMPORT)].map((match) => [match[1], match[2]] as const));
@@ -223,6 +224,8 @@ const LOCAL_IMPORT = /from '\.\/([A-Za-z0-9]+)\.js'/gu;
 const NO_READING_TABLE: ReadonlyMap<string, string> = new Map([
   ['compression-spring', '線径・中心径・自由長・巻数を入れる族'],
   ['oil-seal-specified', '内径・外径・幅を入れる族'],
+  ['shaft-collar-specified', '内径・外径・幅を入れる族'],
+  ['linear-shaft-specified', '軸径・長さを入れる族'],
   ['t-slot-frame-specified', '断面の寸法を入れる族'],
   ['angle-bracket-specified', '寸法を入れる族'],
   ['join-plate-specified', '寸法を入れる族'],

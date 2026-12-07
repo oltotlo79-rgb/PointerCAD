@@ -8,6 +8,7 @@
  * **画面・部品の名前・保存の行の鍵には製造元の名前と型番を出さない**(行の鍵と呼びは内径で表す)。
  * 形は全幅 B の輪(内径 d・外径 D、`profiles/bush.ts` の管)の簡略形状。外輪の幅 C・ころ・側板は形に入れない
  * (内輪の外径は資料に無いので、推測の寸法で段を作らない)。荷重・質量・回転の性能は扱わない。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径・幅(内輪の全幅 B。行の表示の幅と同じ)を範囲で絞る。
  */
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -59,6 +60,11 @@ export const ROLLER_FOLLOWER_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bearing',
   rows: ROLLER_FOLLOWER_ROWS,
+  filterFields: [
+    { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outsideDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'innerRingWidth', labelKey: 'catalog.dimension.width', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildBushPart(dimensionsOf(row), rollerFollowerName(row)),
   nominalVolume: (row) => bushVolume(dimensionsOf(row)),
   partName: (row) => rollerFollowerName(row),

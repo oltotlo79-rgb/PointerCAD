@@ -6,12 +6,14 @@ import { FrameJointBracketPopover } from '../assembly/FrameJointBracketPopover.j
 import { MemberStretchPopover } from '../assembly/MemberStretchPopover.js';
 import { DimensionMovePopover } from '../assembly/DimensionMovePopover.js';
 import { StandardPartPicker } from '../assembly/StandardPartPickerPanel.js';
+import { PlacementAngleEntry } from '../assembly/PlacementAngleEntry.js';
 import { ExplodePopover } from '../assembly/ExplodePopover.js';
 import { ReplacementPopover } from '../assembly/ReplacementPopover.js';
 import { BoltedJointPopover, BoltedJointRebuildPanel } from '../assembly/BoltedJointPopover.js';
 import { FrameSlotFasteningPopover } from '../assembly/FrameSlotFasteningPopover.js';
 import { FilletWeldPopover } from '../assembly/FilletWeldPopover.js';
 import { CircularFilletWeldPopover } from '../assembly/CircularFilletWeldPopover.js';
+import { DriveBeltPopover } from '../assembly/DriveBeltPopover.js';
 import { useAppStore } from '../store/useAppStore.js';
 
 function CircularWeldOverlay(): React.JSX.Element {
@@ -27,6 +29,7 @@ export function AssemblyOverlays(): React.JSX.Element {
   return <>
     <PlaceComponentPopover />
     <StandardPartPicker />
+    <PlacementAngleEntry />
     <ExplodePopover />
     <ReplacementPopover />
     <BoltedJointPopover />
@@ -39,6 +42,7 @@ export function AssemblyOverlays(): React.JSX.Element {
     <FrameJointCheckPanel />
     <FrameJointBracketPopover />
     <MemberStretchPopover />
+    <DriveBeltPopover />
     <DimensionMovePopover />
   </>;
 }

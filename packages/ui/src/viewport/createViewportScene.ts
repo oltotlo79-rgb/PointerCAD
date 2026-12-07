@@ -27,6 +27,7 @@ import type { MemberStretchMarkers } from '../assembly/memberStretchDraft.js';
 import type { BoltedJointHoleHint } from '../assembly/boltedJointHoleHints.js';
 import type { FrameStroke } from '../assembly/frameStroke.js';
 import type { FrameStrokeView } from './createFrameStrokeLayer.js';
+import type { PlacementGhost, PlacementGhostView } from './createPlacementGhostLayer.js';
 import { HOME_ORBIT, type OrbitState } from './cameraMath.js';
 import type { ConstraintMark } from '../sketch/constraintPicking.js';
 import type { CanvasDraw } from './canvasLayer.js';
@@ -214,6 +215,10 @@ export interface ViewportScene {
   setFrameStroke(stroke: FrameStroke | null): void;
   /** 検査専用の口が読む、一時の線の点の数・線の本数・閉じているか。 */
   frameStrokeView(): FrameStrokeView;
+  /** 置く途中の仮の姿(R-01。点で置く間の、置く点と置く前の回しの向き)を描く。null で隠す。 */
+  setPlacementGhost(ghost: PlacementGhost | null): void;
+  /** 検査専用の口が読む、今描いている仮の姿(箱が実線か見積もりの破線か、部品の座標の箱の中心と大きさ)。 */
+  placementGhostView(): PlacementGhostView;
   /**
    * 外観の割り当てを差し替える(FR-1106〜1109)。文書の割り当てと、
    * カーネルが選び直した面の対応から `createSolidLayer.ts` の `buildAppearanceInput` が

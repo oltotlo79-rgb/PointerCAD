@@ -10,6 +10,7 @@ import { EmptyBoxIcon } from '../shell/icons.js';
 import { JointSliderControls } from './AssemblyMotionControls.js';
 import { SavedSideSeatControls } from './SavedSideSeatControls.js';
 import { ComponentRotationForm } from './ComponentRotationForm.js';
+import { CopyPlacePointButton } from './PlacePointButton.js';
 import { AssemblyStabilitySection } from './AssemblyStabilitySection.js';
 import { BomTable } from './BomTable.js';
 import { catalogSourceLabel } from './catalogFamilyChoices.js';
@@ -247,6 +248,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
       </dl>
       {document !== null && view !== null ? <SavedSideSeatControls document={document} view={view} component={component} /> : null}
       {document !== null && view !== null ? <ComponentRotationForm document={document} view={view} component={component} /> : null}
+      {document !== null && view !== null ? <CopyPlacePointButton componentId={component.id} /> : null}
       {component.source.kind === 'part'
         ? <><BeginPartEditButton componentId={component.id} />
           <AssemblyContextReferenceForm key={`context:${component.id}`} componentId={component.id} /></> : null}

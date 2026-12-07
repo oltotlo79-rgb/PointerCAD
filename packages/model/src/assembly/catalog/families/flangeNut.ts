@@ -6,6 +6,7 @@
  * 2 回目の独立の読み(文字の流れから)は catalogOracles.fixture.ts の flangeNut で、検査が照らす。
  * 同じ頁の上半分(販売店の在庫の表)と附属書 JA の表は入れない。M14 は資料で括弧付き(なるべく用いない)の呼びで、行の note に書く。
  * 形は `profiles/flangeNut.ts` の簡略形状(六角柱＋フランジの円柱＋通しのねじ穴)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径・二面幅は表の値で、高さ(m の最大)は範囲で絞る(六角ナットと同じ欄)。
  */
 import { buildFlangeNutPart, flangeNutVolume, type FlangeNutDimensions } from '../profiles/flangeNut.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -59,6 +60,11 @@ export const FLANGE_NUT_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'nut',
   rows: FLANGE_NUT_ROWS,
+  filterFields: [
+    { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+    { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
+    { key: 'heightMax', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildFlangeNutPart(dimensionsOf(row), nutName(row)),
   nominalVolume: (row) => flangeNutVolume(dimensionsOf(row)),
   partName: (row) => nutName(row),

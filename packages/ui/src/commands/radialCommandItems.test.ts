@@ -1,7 +1,7 @@
 import { findHelpTopic } from '@pointercad/help-content';
 import { describe, expect, it } from 'vitest';
-import { commandDefinition, type CommandId, type CommandDocumentKind } from './commandDefinitions.js';
-import { radialCommandIds, radialCommandDescription } from './radialCommandItems.js';
+import { commandDefinition, placementTurnOf, type CommandId, type CommandDocumentKind } from './commandDefinitions.js';
+import { placementRadialCommandIds, radialCommandIds, radialCommandDescription, radialCommandLabel } from './radialCommandItems.js';
 import { t } from '../i18n/t.js';
 import type { RadialMenuSlot } from './radialMenuGeometry.js';
 
@@ -64,5 +64,42 @@ describe('放射メニューは画面の8道具を既存の操作入口へつな
       expect(radialCommandDescription(ids[slot])).not.toBe(t('radial.unavailable'));
       expect(radialCommandDescription(ids[slot]).trim()).not.toBe('');
     }
+  });
+  it('置く途中の 8 つ(R-03)は組立の命令で、向かい合う項目が逆の回しになり、短い名前と説明を持つ。ほかの命令の名前は命令の名前のまま', () => {
+    const ids = placementRadialCommandIds();
+    expect(ids).toEqual(['placement.turnXPlus', 'placement.turnYPlus', 'placement.turnZPlus', 'placement.angleInput',
+      'placement.turnXMinus', 'placement.turnYMinus', 'placement.turnZMinus', 'placement.resetTurns']);
+    for (const [forward, back] of [[0, 4], [1, 5], [2, 6]] as const) {
+      const turn = placementTurnOf(ids[forward]);
+      if (turn === null) throw new Error('a placement turn is expected');
+      expect(placementTurnOf(ids[back])).toEqual({ axis: turn.axis, angleDeg: -turn.angleDeg });
+    }
+    const labels = ['X +90°', 'Y +90°', 'Z +90°', '角度を数で', 'X -90°', 'Y -90°', 'Z -90°', '向きを戻す'];
+    for (const slot of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
+      const definition = commandDefinition(ids[slot]);
+      expect(definition?.documentKinds).toEqual(['assembly']);
+      expect(findHelpTopic(definition?.helpTopic ?? '')).toBeDefined();
+      expect(radialCommandLabel(ids[slot], definition?.labelKey ?? 'radial.unavailable')).toBe(labels[slot]);
+      expect(radialCommandDescription(ids[slot])).not.toBe(t('radial.unavailable'));
+    }
+    expect(radialCommandDescription('placement.turnZMinus')).toBe(t('radial.placementTurnHint'));
+    expect(radialCommandDescription('placement.angleInput')).toBe(t('radial.placementAngleHint'));
+    expect(radialCommandDescription('placement.resetTurns')).toBe(t('radial.placementResetHint'));
+    expect(radialCommandLabel('history.undo', 'toolbar.history.undo')).toBe(t('toolbar.history.undo'));
+  });
+  it('組立で部品を 1 つ選んでいる時だけ、右上(規格部品を置く)を「選んだ部品を回す」に替え、ほかの 7 項目を保つ(R-04)', () => {
+    const ordinary = radialCommandIds('assembly'), selected = radialCommandIds('assembly', false, false, false, {}, true);
+    expect(ordinary[1]).toBe('toolbar.assembly.placeStandardPart');
+    expect(selected[1]).toBe('assembly.rotateComponent');
+    expect(selected.filter((_, index) => index !== 1)).toEqual(ordinary.filter((_, index) => index !== 1));
+    expect(new Set(selected).size).toBe(8);
+    const definition = commandDefinition(selected[1]);
+    expect(definition).toMatchObject({ enabledBy: 'componentRotation', documentKinds: ['assembly'], helpTopic: 'assembly-place',
+      shortcuts: [] });
+    expect(findHelpTopic(definition?.helpTopic ?? '')).toBeDefined();
+    expect(radialCommandLabel(selected[1], definition?.labelKey ?? 'radial.unavailable')).toBe('選んだ部品を回す');
+    expect(radialCommandDescription(selected[1])).toBe(t('radial.rotateComponentHint'));
+    expect(radialCommandIds('part', false, false, false, {}, true)).toBe(radialCommandIds('part'));
+    expect(radialCommandIds('drawing', false, false, false, {}, true)).toBe(radialCommandIds('drawing'));
   });
 });

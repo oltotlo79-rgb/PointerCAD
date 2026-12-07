@@ -38,11 +38,11 @@ function sameSphereGridSpec(a: SphereGridSpec | null, b: SphereGridSpec | null):
 
 type OverlayMethods = Pick<ViewportScene, 'setInterference' | 'setJointCheck' | 'setAssemblyDimensions' | 'setMemberStretch' | 'setHoleHints' | 'holeHintCount' | 'setCutPreview' | 'setSectionView' | 'setAnalysisField'
   | 'setAnalysisMode' | 'setCanvases' | 'setCylinderBasisGuide' | 'setPlanarBasisGuide' | 'setSphereGrid' | 'setReferences'
-  | 'setMeasurement' | 'setFrameStroke' | 'frameStrokeView' | 'setFaceOffsetHandle'>;
+  | 'setMeasurement' | 'setFrameStroke' | 'frameStrokeView' | 'setPlacementGhost' | 'placementGhostView' | 'setFaceOffsetHandle'>;
 
 export function createSceneOverlays(layers: ViewportSceneLayers, options: ViewportSceneOptions, isDisposed: () => boolean) {
   const { solidLayer, interferenceLayer, jointCheckLayer, stretchPreviewLayer, holeHintLayer, analysisFieldLayer, analysisModeLayer, canvasLayer, cylinderBasisLayer,
-    planarBasisLayers, referenceLayer, measureLayer, assemblyDimensionLayer, frameStrokeLayer } = layers;
+    planarBasisLayers, referenceLayer, measureLayer, assemblyDimensionLayer, frameStrokeLayer, placementGhostLayer } = layers;
   let cylinderGuide: CylinderBasisGuide | null = null;
   let planarGuide: PlanarBasisGuide | null = null;
   /** 切断面の予告(FR-432)。道具を使っている間だけ入り、確定・取消で null に戻る。 */
@@ -85,6 +85,16 @@ export function createSceneOverlays(layers: ViewportSceneLayers, options: Viewpo
 
     frameStrokeView(): ReturnType<ViewportScene['frameStrokeView']> {
       return frameStrokeLayer.view();
+    },
+
+    setPlacementGhost(ghost): void {
+      // 層は初めて出す時に線を作るので、破棄の後は作らない(作ると返す人がいない)。
+      if (isDisposed()) return;
+      placementGhostLayer.update(ghost);
+    },
+
+    placementGhostView(): ReturnType<ViewportScene['placementGhostView']> {
+      return placementGhostLayer.view();
     },
 
     setCutPreview(preview): void {

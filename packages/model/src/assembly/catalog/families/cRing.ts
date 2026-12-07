@@ -6,6 +6,7 @@
  * 2 つ目の独立の出どころは製造元の表(JIS の呼びの範囲だけを照らす)と 2001 年の版の抜粋で、cRingOracle.fixture.json を検査が照らす
  * (行ごとに、どちらかが 8 欄〔d3・t・b・a・d5・d1・d2・m〕の全部で一致した行だけを入れた)。資料の番号・URL・発行元は担当の資料の記録だけに置く。
  * 形は簡略形状: 偏心の輪・耳・穴・切口を入れず、幅 b の同心の輪を Z 軸の向きに厚さ t で作る(軸用は内径 d3・外径 d3 + 2b、穴用は外径 d3・内径 d3 − 2b)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径(適用する軸・穴の径)と d3(軸用は内径・穴用は外径)を範囲で絞る。
  */
 import { createEmptyPartDocument } from '../../../part/createPartDocument.js';
 import type { PartDocument } from '../../../part/types.js';
@@ -118,6 +119,12 @@ function familyOf(kind: RingKind, tuples: readonly RingTuple[]): CatalogFamily {
     stock: 'count',
     diagram: 'washer',
     rows: rowsOf(kind, tuples),
+    filterFields: [
+      { key: 'appliedDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'range' },
+      kind === 'shaft'
+        ? { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' }
+        : { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    ],
     build: (row): PartDocument | null => {
       const radii = ringRadii(kind, row);
       const t = thickness(row);

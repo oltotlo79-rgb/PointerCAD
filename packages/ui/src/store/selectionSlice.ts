@@ -30,6 +30,7 @@ import { captureConnectionSelection, hasCurrentConnectionGeometry, selectedVerte
 import { selectedExtrudeProfiles } from '../solid/sketchRefs.js';
 import { clearExtrudeRegion } from '../solid/extrudeSuggestion.js';
 import type { AppState } from './appState.js';
+import { endCopyPick } from './componentPickActions.js';
 
 function inputForSelection(state: AppState, selection: readonly string[]) {
   const input = state.numericInput;
@@ -127,7 +128,7 @@ export const createSelectionSlice: StateCreator<
         : state.activeTool === 'faceRotate' && (state.selectionKind === 'face' || state.selectionKind === 'edge')
           && (selectionKind === 'face' || selectionKind === 'edge')
           ? { selectionKind, connectionSelection: null }
-          : { selectionKind, selection: [], connectionSelection: null },
+          : { selectionKind, selection: [], connectionSelection: null, ...endCopyPick(state, []) },
     );
   },
   createSelectionSetFromSelection: (name) => {
@@ -192,8 +193,10 @@ export const createSelectionSlice: StateCreator<
   },
   setSelection: (selection, source) => {
     // 選び直したら、直前に断られた面・立体・オフセットの理由は用済みなので消す(NFR-UX-5)。
+    // 選択が替わると、複写して置く頼み(R-05)も消す(選び直しても生き返らない)。
     set({
       selection,
+      ...endCopyPick(get(), selection),
       numericInput: inputForSelection(get(), selection),
       connectionSelection: captureConnectionSelection(get(), selection, source),
       faceErrorKey: null,
@@ -210,6 +213,7 @@ export const createSelectionSlice: StateCreator<
         : [...state.selection, id];
       return {
         selection,
+        ...endCopyPick(state, selection),
         numericInput: inputForSelection(state, selection),
         connectionSelection: captureConnectionSelection(state, selection, source, true),
         faceErrorKey: null,

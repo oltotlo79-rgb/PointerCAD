@@ -1,4 +1,4 @@
-import { createUndoStack, EMPTY_PART_LIBRARY, pruneContextPlaneLinks, pushUndo, redo, syncAccessorySets, undo,
+import { createUndoStack, EMPTY_PART_LIBRARY, pruneContextPlaneLinks, pushUndo, redo, syncAccessorySets, syncDrives, undo,
   type AssemblyDocument, type UndoStack } from '@pointercad/model';
 import type { StoreApi } from 'zustand';
 import { openedAnalysisResults } from '../beam/savedBeamResults.js';
@@ -9,6 +9,7 @@ import { emptyDimensionMoveState } from './dimensionMoveActions.js';
 import type { PreparedDocumentSession } from './documentIdentity.js';
 import { emptyJointBracketState } from './frameJointBracketActions.js';
 import { emptyMemberStretchState } from './memberStretchActions.js';
+import { emptyDriveBeltState } from './driveBeltActions.js';
 import { createAssemblyPartEditActions, finishAssemblyPartEdit, syncAssemblyPartEdit,
   type AssemblyPartEditActions } from './partEditActions.js';
 import { emptySheetMetalTool } from './sheetMetalSlice.js';
@@ -36,6 +37,14 @@ function endedDragDrives(state: AppState): Pick<AppState, 'assemblyOccurrenceDri
 function withSyncedAccessories(document: AssemblyDocument, previous: AssemblyDocument | null): AssemblyDocument {
   const synced = syncAccessorySets(document, undefined, previous ?? undefined);
   return synced.ok ? synced.document : document;
+}
+
+/**
+ * 掛けたベルト・チェーンを、輪の今の位置と大きさへ作り直した文書(Q-05。合わない記録は元のまま。理由と知らせは接合チェックが出す)。
+ * 記録と部品が前の文書と同じ記録は作り直さない。何も変わらない時は同じ文書。
+ */
+function withSyncedDrives(document: AssemblyDocument, previous: AssemblyDocument | null): AssemblyDocument {
+  return syncDrives(document, undefined, previous ?? undefined);
 }
 
 /** 文書を替える全経路で解析結果と非同期要求を同時に失効させる正本。 */
@@ -78,7 +87,7 @@ export function createAssemblyDocumentActions(
       assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
       assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyChildWeldEdit: null,
       assemblyJointDrive: null,
-      ...emptyInterferenceState(), assemblyJointCheckSelectedKey: null, ...emptyJointBracketState(), ...emptyMemberStretchState(), ...emptyDimensionMoveState(), ...emptyComponentPickState(), ...endedDragDrives(state),
+      ...emptyInterferenceState(), assemblyJointCheckSelectedKey: null, ...emptyJointBracketState(), ...emptyMemberStretchState(), ...emptyDriveBeltState(), ...emptyDimensionMoveState(), ...emptyComponentPickState(), ...endedDragDrives(state),
       ...syncAssemblyPartEdit(state, stack, true),
       documentVersion: state.documentVersion + 1,
       canUndo: stack.past.length > 0,
@@ -111,7 +120,9 @@ export function createAssemblyDocumentActions(
     applyAssembly: (assembly, library = get().assemblyLibrary, adopt) => {
       // An edit that breaks a saved cross-level gear or cam keeps the file readable: the repaired document is committed
       // instead (one Undo step), and what was suspended or removed is reported.
-      const repaired = get().pruneAssemblyCrossLevelCouplings(withSyncedAccessories(assembly, get().assembly), library.assemblies ?? new Map());
+      const previous = get().assembly;
+      const synced = withSyncedDrives(withSyncedAccessories(assembly, previous), previous);
+      const repaired = get().pruneAssemblyCrossLevelCouplings(synced, library.assemblies ?? new Map());
       if (repaired.document !== assembly) {
         get().applyAssembly(repaired.document, library, adopt);
         set({ assemblyCrossLevelGearRepairs: repaired.repairs });
@@ -146,7 +157,7 @@ export function createAssemblyDocumentActions(
           assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyChildWeldEdit: null,
           assemblyJointDrive: null,
           assemblyCrossLevelGearRepairs: repaired.repairs,
-          ...emptyInterferenceState(), assemblyJointCheckSelectedKey: null, ...emptyJointBracketState(), ...emptyMemberStretchState(), ...emptyDimensionMoveState(), ...emptyComponentPickState(), ...endedDragDrives(current) };
+          ...emptyInterferenceState(), assemblyJointCheckSelectedKey: null, ...emptyJointBracketState(), ...emptyMemberStretchState(), ...emptyDriveBeltState(), ...emptyDimensionMoveState(), ...emptyComponentPickState(), ...endedDragDrives(current) };
       });
     },
     setAssemblyFileState: (assemblyFileName, savedAssembly) => {

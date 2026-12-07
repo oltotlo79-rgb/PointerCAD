@@ -202,5 +202,147 @@ export function registerStandardPartSearchTests(test: typeof baseTest,
       expect(seen.dialogs).toEqual([]);
       expect(seen.errors).toEqual([]);
     });
+
+    /*
+     * P-01: 族が宣言した寸法の欄で呼びを絞る(CatalogDimensionFields.tsx。欄は材質の後・呼びの前)。行の数と値は族の表から数えた
+     * (angularContactBallBearing.ts の BASES: 内径 20 は 7004・7204・7304 の各 3 行、外径は 42・47・52、幅は 12・14・15、内径は 10〜100。
+     * oRing.ts の GROUPS: P の太さ 3.5 は 28 行、そのうち内径 30〜40 は 30.7〜39.7 の 10 行)。
+     * 1) アンギュラ玉軸受(183 の呼び)で内径 20〜20 → 9、外径 50〜60 → 7304 の 3 つ。
+     * 2) 幅の最大 10 を足すと、幅で 0 件になった(ほかの欄との組)と出て、呼びの欄が消え、置く釦は押せない。幅を消すと 3 つに戻り、置くと 7304 が 1 つ入る。
+     * 3) 内径の最小 30・最大 20 は「最小が最大より大きい」、最小 500 は、この種類の内径の範囲(10〜100 mm)を出す。
+     * 4) 種類を O リング P に替えると欄は空に戻り、断面の太さ 3.5 で 28、内径 30〜40 を足して 10。
+     */
+    test('寸法の欄で呼びを絞り、0 件の時はどの欄で 0 件になったかを出し、種類を替えると欄が空に戻る(P-01)', async ({ page }) => {
+      const seen = watch(page);
+      await startEmptyAssembly(page, appForPage(page));
+      await chooseToolMenuItem(page, '組む', '規格部品');
+      const dialog = picker(page);
+      await expect(dialog).toBeVisible();
+      const field = (labelKey: string): string => uiMessage('catalog', labelKey);
+      const bound = (labelKey: string, side: 'min' | 'max'): Locator => dialog.getByRole('textbox', {
+        name: uiMessage('catalog', side === 'min' ? 'catalog.filter.min' : 'catalog.filter.max').replace('{field}', field(labelKey)), exact: true });
+      const message = (key: string, labelKey: string): Locator => dialog.getByText(uiMessage('catalog', key)
+        .replace('{field}', field(labelKey)), { exact: true });
+      const count = (shown: number, listed: number): Locator => dialog.getByText(uiMessage('catalog', 'catalog.filter.count')
+        .replace('{count}', String(shown)).replace('{total}', String(listed)), { exact: true });
+      const size = combo(dialog, 'assembly', 'assembly.standardPart.size');
+      const place = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.place'), exact: true });
+      const inner = 'catalog.dimension.innerDiameter';
+
+      // 1) 内径と外径の範囲で絞る。
+      await combo(dialog, 'assembly', 'assembly.standardPart.category').selectOption('mechanical');
+      await combo(dialog, 'catalog', 'catalog.mechanical.kind').selectOption('angular-contact-ball-bearing');
+      await expect(size.locator('option')).toHaveCount(183);
+      await bound(inner, 'min').fill('20');
+      await bound(inner, 'max').fill('20');
+      await expect(size.locator('option')).toHaveCount(9);
+      await expect(count(9, 183)).toBeVisible();
+      await bound('catalog.dimension.outerDiameter', 'min').fill('50');
+      await bound('catalog.dimension.outerDiameter', 'max').fill('60');
+      await expect(size.locator('option')).toHaveCount(3);
+      await expect(size).toHaveValue('7304');
+
+      // 2) 幅で 0 件。幅を消して置く。
+      await bound('catalog.dimension.width', 'max').fill('10');
+      await expect(message('catalog.filter.empty.combination', 'catalog.dimension.width')).toBeVisible();
+      await expect(size).toHaveCount(0);
+      await expect(place).toBeDisabled();
+      await bound('catalog.dimension.width', 'max').fill('');
+      await expect(size.locator('option')).toHaveCount(3);
+      const token = await beginRecompute(page);
+      await place.click();
+      await waitForRecompute(page, token);
+      expect((await readAssemblyStats(page)).components.map((component) => component.name)).toEqual(['アンギュラ玉軸受 7304:1']);
+
+      // 3) 最小が最大より大きい・この種類の範囲の外。
+      await bound(inner, 'min').fill('30');
+      await expect(message('catalog.filter.empty.inverted', inner)).toBeVisible();
+      await bound(inner, 'max').fill('');
+      await bound(inner, 'min').fill('500');
+      await expect(dialog.getByText(uiMessage('catalog', 'catalog.filter.empty.noMatch').replace('{field}', field(inner))
+        .replace('{min}', '10').replace('{max}', '100').replace('{unit}', 'mm'), { exact: true })).toBeVisible();
+
+      // 4) 種類を替えると欄は空に戻る。一致の欄(断面の太さ)と範囲の欄で絞る。
+      await combo(dialog, 'catalog', 'catalog.mechanical.kind').selectOption('o-ring-p');
+      await expect(size.locator('option')).toHaveCount(122);
+      await expect(bound(inner, 'min')).toHaveValue('');
+      await dialog.getByRole('combobox', { name: field('catalog.dimension.crossSection'), exact: true }).selectOption('3.5');
+      await expect(count(28, 122)).toBeVisible();
+      await bound(inner, 'min').fill('30');
+      await bound(inner, 'max').fill('40');
+      await expect(size.locator('option')).toHaveCount(10);
+      await expect(count(10, 122)).toBeVisible();
+      expect((await readAssemblyStats(page)).components).toHaveLength(1);
+
+      expect(seen.dialogs).toEqual([]);
+      expect(seen.errors).toEqual([]);
+    });
+
+    /*
+     * P-02: 種類を選ぶ前に、検索の欄へ寸法の名前と値を入れて種類をまたいで探す(catalogSearch.ts の searchPickerEntries、読み方は
+     * dimensionSearchTerms.ts)。行の数と値は族の表から数えた(oRing.ts:29: P 系列で内径 19〜21 は P20(19.8)・P21(20.8)の 2 行、
+     * P 系列は全部で 122 行。angularContactBallBearing.ts:36: 7204 は内径 20・外径 47 で、接触角の記号 3 つ(:52)の 3 行、全部で 183 行)。
+     * 1) 分類が六角ボルトのまま「内径 19〜21 P20」で探すと、言葉と同じ呼びの P20 が 1 件目。押すと分類が機械要素・種類が O リング P・
+     *    呼びが P20 になり、内径の欄は最小 19・最大 21 で呼びは 2/122 に絞られ、検索の欄は空になる。
+     * 2) 「アンギュラ 内径 20 外径 47」は 3 件。Enter で 1 件目へ選び直すと、種類がアンギュラ玉軸受・呼びが 7204 になり、内径 20〜20・
+     *    外径 47〜47 の欄で 3/183 に絞られる。置くと 7204 が 1 つ入る。
+     * 「内径 19〜21」だけでは、寸法の欄を宣言する族が増えると上から 30 件に O リングが入らない事があるので、呼び「P20」を言葉に添える。
+     */
+    test('種類を選ぶ前に寸法の名前と値で探し、選ぶと窓がその族・呼びへ移って寸法の欄に値が入る(P-02)', async ({ page }) => {
+      const seen = watch(page);
+      await startEmptyAssembly(page, appForPage(page));
+      await chooseToolMenuItem(page, '組む', '規格部品');
+      const dialog = picker(page);
+      await expect(dialog).toBeVisible();
+      const search = dialog.getByRole('searchbox', { name: uiMessage('assembly', 'assembly.standardPart.search.label'), exact: true });
+      const results = dialog.getByRole('listbox', { name: uiMessage('assembly', 'assembly.standardPart.search.results'), exact: true });
+      const field = (labelKey: string): string => uiMessage('catalog', labelKey);
+      const bound = (labelKey: string, side: 'min' | 'max'): Locator => dialog.getByRole('textbox', {
+        name: uiMessage('catalog', side === 'min' ? 'catalog.filter.min' : 'catalog.filter.max').replace('{field}', field(labelKey)), exact: true });
+      const count = (shown: number, listed: number): Locator => dialog.getByText(uiMessage('catalog', 'catalog.filter.count')
+        .replace('{count}', String(shown)).replace('{total}', String(listed)), { exact: true });
+      const category = combo(dialog, 'assembly', 'assembly.standardPart.category');
+      const kind = combo(dialog, 'catalog', 'catalog.mechanical.kind');
+      const size = combo(dialog, 'assembly', 'assembly.standardPart.size');
+      const inner = 'catalog.dimension.innerDiameter';
+      const outer = 'catalog.dimension.outerDiameter';
+
+      // 1) 種類をまたいで探し、O リング P の P20 へ選び直す。
+      await expect(category).toHaveValue('hexBolt');
+      await search.fill(`${field(inner)} 19〜21 P20`);
+      const first = results.getByRole('option').first();
+      await expect(first).toContainText(uiMessage('catalog', 'catalog.mechanical.row.oRing')
+        .replace('{size}', 'P20').replace('{inner}', '19.8').replace('{section}', '2.4'));
+      await first.click();
+      await expect(category).toHaveValue('mechanical');
+      await expect(kind).toHaveValue('o-ring-p');
+      await expect(size).toHaveValue('P20');
+      await expect(bound(inner, 'min')).toHaveValue('19');
+      await expect(bound(inner, 'max')).toHaveValue('21');
+      await expect(size.locator('option')).toHaveCount(2);
+      await expect(count(2, 122)).toBeVisible();
+      await expect(search).toHaveValue('');
+
+      // 2) 言葉と寸法の語を並べ、Enter でアンギュラ玉軸受 7204 へ選び直して置く。
+      await search.fill(`アンギュラ ${field(inner)} 20 ${field(outer)} 47`);
+      await expect(results.getByRole('option')).toHaveCount(3);
+      await search.press('Enter');
+      await expect(kind).toHaveValue('angular-contact-ball-bearing');
+      await expect(size).toHaveValue('7204');
+      await expect(bound(inner, 'min')).toHaveValue('20');
+      await expect(bound(inner, 'max')).toHaveValue('20');
+      await expect(bound(outer, 'min')).toHaveValue('47');
+      await expect(bound(outer, 'max')).toHaveValue('47');
+      await expect(size.locator('option')).toHaveCount(3);
+      await expect(count(3, 183)).toBeVisible();
+      await expect(search).toHaveValue('');
+      const token = await beginRecompute(page);
+      await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.place'), exact: true }).click();
+      await waitForRecompute(page, token);
+      expect((await readAssemblyStats(page)).components.map((component) => component.name)).toEqual(['アンギュラ玉軸受 7204:1']);
+
+      expect(seen.dialogs).toEqual([]);
+      expect(seen.errors).toEqual([]);
+    });
   });
 }

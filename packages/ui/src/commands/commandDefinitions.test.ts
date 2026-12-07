@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   COMMAND_DEFINITIONS,
   currentShortcutList,
+  placementTurnOf,
   resolveShortcut,
   shortcutMatches,
   type CommandKeyContext,
@@ -22,7 +23,8 @@ describe('command definitions', () => {
     const ids = COMMAND_DEFINITIONS.map((definition) => definition.id);
     expect(new Set(ids).size).toBe(ids.length);
     // B-04(操作の割り当て 1-2)でホーム視点の Home を一覧に足したので 22 → 23。
-    expect(currentShortcutList()).toHaveLength(23);
+    // R-02 で置く前に 90° 回すキー(X・Y・Z と、その Shift)を足したので 23 → 29。
+    expect(currentShortcutList()).toHaveLength(29);
     expect(currentShortcutList().every((entry) => ids.includes(entry.commandId))).toBe(true);
     for (const definition of COMMAND_DEFINITIONS) {
       for (const binding of definition.shortcuts) {
@@ -136,5 +138,59 @@ describe('command definitions', () => {
     for (const modifier of [{ ctrl: true }, { meta: true }, { alt: true }, { shift: true }, { repeat: true }]) {
       expect(resolveShortcut(input('Home', modifier), context())).toBeNull();
     }
+  });
+
+  it('置く前に回すキー(X・Y・Z、逆向きは Shift)は、組立で点を選んで置いている間だけ当たり、ほかの時は誰の入力も取らない', () => {
+    const placing = context({ documentKind: 'assembly', placing: true });
+    const chords = [
+      { key: 'x', shift: false, commandId: 'placement.turnXPlus', display: 'X', turn: { axis: 0, angleDeg: 90 } },
+      { key: 'X', shift: true, commandId: 'placement.turnXMinus', display: 'Shift+X', turn: { axis: 0, angleDeg: -90 } },
+      { key: 'y', shift: false, commandId: 'placement.turnYPlus', display: 'Y', turn: { axis: 1, angleDeg: 90 } },
+      { key: 'Y', shift: true, commandId: 'placement.turnYMinus', display: 'Shift+Y', turn: { axis: 1, angleDeg: -90 } },
+      { key: 'z', shift: false, commandId: 'placement.turnZPlus', display: 'Z', turn: { axis: 2, angleDeg: 90 } },
+      { key: 'Z', shift: true, commandId: 'placement.turnZMinus', display: 'Shift+Z', turn: { axis: 2, angleDeg: -90 } },
+    ] as const;
+    for (const chord of chords) {
+      const key = input(chord.key, { shift: chord.shift });
+      const result = resolveShortcut(key, placing);
+      expect(result?.commandId).toBe(chord.commandId);
+      expect(result?.binding).toMatchObject({ display: chord.display, contextLabelKey: 'command.context.placement', phase: 'bubble',
+        preventDefault: true });
+      expect(placementTurnOf(chord.commandId)).toEqual(chord.turn);
+      expect(resolveShortcut(key, context({ documentKind: 'assembly' }))).toBeNull();
+      for (const blocked of [{ placing: false }, { documentKind: 'part' as const }, { documentKind: 'drawing' as const },
+        { textEntry: true }, { composing: true }, { helpOpen: true }, { insideMenu: true }, { insideDialog: true },
+        { phase: 'capture' as const }]) {
+        expect(resolveShortcut(key, { ...placing, ...blocked })).toBeNull();
+      }
+      // Ctrl/Cmd・Alt つきと押しっぱなしの繰り返しでは回さない(Ctrl/Cmd+Z・Y は今どおり元に戻す・やり直す)。
+      for (const modifier of [{ ctrl: true }, { meta: true }, { alt: true }, { repeat: true }]) {
+        expect(placementTurnOf(resolveShortcut({ ...key, ...modifier }, placing)?.commandId ?? '')).toBeNull();
+      }
+    }
+    expect(resolveShortcut(input('z', { ctrl: true }), placing)?.commandId).toBe('history.undo');
+    expect(placementTurnOf('history.undo')).toBeNull();
+    expect(currentShortcutList().filter(entry => placementTurnOf(entry.commandId) !== null)).toEqual(chords.map(chord => ({
+      commandId: chord.commandId, labelKey: `command.${chord.commandId}`, shortcut: chord.display,
+      contextKey: 'command.context.placement', helpTopic: 'standard-parts',
+    })));
+  });
+
+  it('置く途中の輪の「角度を数で」と「向きを戻す」は組立だけの命令で、既定のキーを持たず、90° の回しの表に入らない(R-03)', () => {
+    for (const id of ['placement.angleInput', 'placement.resetTurns'] as const) {
+      const definition = COMMAND_DEFINITIONS.find(item => item.id === id);
+      expect(definition).toMatchObject({ documentKinds: ['assembly'], labelKey: `command.${id}`, helpTopic: 'standard-parts',
+        enabledBy: 'placementTurn', shortcuts: [] });
+      expect(placementTurnOf(id)).toBeNull();
+      expect(currentShortcutList().some(entry => entry.commandId === id)).toBe(false);
+    }
+  });
+
+  it('置いた後の回しを開く命令(R-04)は組立だけで、部品を選んでいる時に使える種類を持ち、既定のキーを持たない', () => {
+    const definition = COMMAND_DEFINITIONS.find(item => item.id === 'assembly.rotateComponent');
+    expect(definition).toMatchObject({ documentKinds: ['assembly'], labelKey: 'command.assembly.rotateComponent',
+      helpTopic: 'assembly-place', enabledBy: 'componentRotation', shortcuts: [] });
+    expect(placementTurnOf('assembly.rotateComponent')).toBeNull();
+    expect(currentShortcutList().some(entry => entry.commandId === 'assembly.rotateComponent')).toBe(false);
   });
 });

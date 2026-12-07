@@ -5,6 +5,7 @@
  * 「O リングの寸法」の欄の 呼び番号・内径 d1・太さ d2 を、頁の画像から読んだ 1 回目の転記。
  * 2 回目の独立の読み(語の位置と太さの欄の区切りの線から)は catalogOracles.fixture.ts の oRing で、検査が照らす。
  * 許容差・溝の寸法・材料の区分は扱わない。形は内径 d1・太さ d2 のトーラス(`profiles/oRing.ts`)。質量はゴムの密度による概算。
+ * 選ぶ画面の寸法の欄(P-01、P・G で同じ): 内径は細かく続いて並ぶので範囲で、太さ(線材の径)は決まった段の値なので表にある値から選んで絞る。
  */
 import { buildORingPart, oRingVolume, type ORingDimensions } from '../profiles/oRing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -81,6 +82,10 @@ function familyOf(series: Series, id: string, kindKey: string): CatalogFamily {
     stock: 'count',
     diagram: 'oRing',
     rows: rowsOf(series),
+    filterFields: [
+      { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'crossSection', labelKey: 'catalog.dimension.crossSection', unit: 'mm', kind: 'exact' },
+    ],
     build: (row) => buildORingPart(dimensionsOf(row), partName(row)),
     nominalVolume: (row) => oRingVolume(dimensionsOf(row)),
     partName,

@@ -7,6 +7,7 @@
  * - 穴の径: 管用テーパねじ(JIS B 0203)の基準径の位置の谷の径 d1(`thread/pipeThread.ts`)。
  * 照らす側の値は pipeFittingOracle.fixture.json。形は `profiles/pipeFitting.ts` の簡略形状(帯・リブ・面取り・ねじの山とテーパは作らない)。
  * 可鍛鋳鉄の密度は密度の表に無いので、密度の材質を持たない(質量は出さない。統括の決定 2026-11-17 19:5x の (1) と同じ扱い)。
+ * 選ぶ画面の寸法の欄(P-03): 内径(穴の径)・外径・長さを範囲で絞る(3 族とも同じ欄)。
  */
 import { findPipeThread } from '../../../thread/pipeThread.js';
 import { buildPipeFittingPart, pipeFittingVolume, type PipeFittingDimensions, type PipeFittingKind } from '../profiles/pipeFitting.js';
@@ -63,6 +64,11 @@ function fittingFamily(kind: PipeFittingKind): CatalogFamily {
     stock: 'count',
     diagram: kind === 'elbow' ? 'pipeElbow' : kind === 'tee' ? 'pipeTee' : 'pipeSocket',
     rows: rowsOf(kind),
+    filterFields: [
+      { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'length', labelKey: 'catalog.dimension.length', unit: 'mm', kind: 'range' },
+    ],
     build: (row) => buildPipeFittingPart(kind, dimensionsOf(row), name(row)),
     nominalVolume: (row) => pipeFittingVolume(kind, dimensionsOf(row)),
     partName: name,

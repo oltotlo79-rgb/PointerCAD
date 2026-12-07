@@ -9,6 +9,7 @@
  * (なるべく用いない)の呼びで、行の note に書く。今の規格部品の「六角穴付きボルト」(M3〜M20)は変えずに残す。
  * **長さは資料の首下長さの段の表(一般に流通する範囲)を規格の範囲として名乗らず、利用者が式で入れる**(小ねじと同じ)。
  * 範囲の根拠: 上限は置かない。下限は 0 を超える長さ。形は `profiles/screw.ts` の簡略形状(六角穴は頭の上面から)。
+ * 選ぶ画面の寸法の欄(P-01): 呼び径とピッチは決まった段の値なので、表にある値から選んで絞る(長さは行の値でなく式の欄なので絞らない)。
  */
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildSocketHeadScrewPart, socketHeadScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
@@ -67,6 +68,10 @@ export const SOCKET_HEAD_CAP_SCREW_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bolt',
   rows: SOCKET_HEAD_CAP_SCREW_ROWS,
+  filterFields: [
+    { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+    { key: 'pitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
+  ],
   build: (row, values) => {
     const length = lengthOf(values);
     return length === null ? null : buildSocketHeadScrewPart(dimensionsOf(row), length, screwName(row, values));

@@ -4,14 +4,19 @@
  * - 押した点(見えている部品の頂点か、高さ 0 の水平な面の上。固定の方眼なら格子点)に部品の原点が来るように置く。
  *   部品の種類(アルミフレーム・鋼材・機械要素・部品のファイル)では分けない。部品のファイルは押した点の座標を X・Y・Z の欄へ入れる(file)。
  * - 今の「置く」(原点)と流れはそのまま。置く物の指定は、押した時に作り直す(付属の組の欄など、窓の今の値を使う)。
+ * - 置く前に回せる頼みの間は、回すキー(R-02。利用者の割当を含む今効くキー)を別の案内に出し、角度を数で入れる欄を開く釦(R-03)を出す。
+ *   置く物の種類によらず回せる(R-05。部品のファイルの置く窓と、右の欄の部品の節の「複写して 3D で置く」でも同じ)。
  */
 import type { SteelSectionCatalog } from '@pointercad/model';
 
-import { t } from '../i18n/t.js';
-import { activeComponentPick, type ComponentPickSlice } from '../store/componentPickActions.js';
+import { placementTurnHint } from '../commands/commandLabels.js';
+import { t, type MessageKey } from '../i18n/t.js';
+import { currentShortcutAssignments } from '../settings/shortcutSettings.js';
+import { activeComponentPick, canTurnPlacement, type ComponentPickSlice } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { pickedAccessory, standardAccessoryOptionsFor } from './accessoryChoice.js';
 import { standardPlacedTarget, type PickerJumpTarget } from './catalogSearch.js';
+import { openPlacementAngleEntry } from './placementAngle.js';
 import { commitStandardPartChoice, type StandardPartCategory, type StructuralMaterialChoice } from './standardPartPicker.js';
 
 type Placement = NonNullable<NonNullable<ComponentPickSlice['assemblyComponentPick']>['placement']>;
@@ -40,29 +45,57 @@ export function partFilePlacement(): PlacementResult {
   return { ok: true, value: { kind: 'partFile' } };
 }
 
+/** 複写して置く物(R-05。押した点に、この部品と同じ部品を足す)。 */
+function copyPlacement(componentId: string): PlacementResult {
+  return { ok: true, value: { kind: 'copy', componentId } };
+}
+
 interface PlacePointButtonProps {
   /** 置く物の指定を作る口(押した時に呼ぶ)。null の時は釦を出さない(曲げ・編集できる部品など、押した所に置けない置き方)。 */
   readonly placement: (() => PlacementResult) | null;
   /** 部品のファイルの配置の窓(欄へ入れる。釦の名前と説明が替わる)。 */
   readonly file?: boolean;
+  /** 右の欄の部品の節の複写して置く釦(R-05。釦の名前と説明が替わる)。 */
+  readonly copy?: boolean;
   /** 置く物の指定が読めない時(選ぶ窓の「置く」と同じ理由を窓に出す)。 */
   readonly onError?: (reason: 'unknownChoice' | 'invalidLength') => void;
 }
 
-export function PlacePointButton({ placement, file = false, onError }: PlacePointButtonProps): React.JSX.Element | null {
+/** 釦の名前と説明の鍵(部品のファイル・複写・規格部品と族の行)。 */
+const BUTTON_TEXT: Readonly<Record<'file' | 'copy' | 'part', { readonly label: MessageKey; readonly guide: MessageKey }>> = {
+  file: { label: 'assembly.placePoint.fileLabel', guide: 'assembly.placePoint.fileGuide' },
+  copy: { label: 'assembly.placePoint.copyLabel', guide: 'assembly.placePoint.copyGuide' },
+  part: { label: 'assembly.placePoint.label', guide: 'assembly.placePoint.guide' },
+};
+
+export function PlacePointButton({ placement, file = false, copy = false, onError }: PlacePointButtonProps): React.JSX.Element | null {
   const pick = useAppStore((state) => activeComponentPick(state));
+  const turnable = useAppStore((state) => canTurnPlacement(state));
+  const assignments = useAppStore((state) => currentShortcutAssignments(state.displaySettings));
   if (placement === null) return null;
   const picking = pick?.purpose === 'placementPoint';
+  const text = BUTTON_TEXT[file ? 'file' : copy ? 'copy' : 'part'];
   const toggle = (): void => {
     const built = picking ? null : placement();
     if (built !== null && !built.ok) { onError?.(built.reason); return; }
     useAppStore.getState().toggleComponentPick('placementPoint', [], built?.value);
   };
   return <>
-    <button type="button" className="pcad-button" aria-pressed={picking}
-      title={t(file ? 'assembly.placePoint.fileGuide' : 'assembly.placePoint.guide')} onClick={toggle}>
-      {t(file ? 'assembly.placePoint.fileLabel' : 'assembly.placePoint.label')}</button>
+    <button type="button" className="pcad-button" aria-pressed={picking} title={t(text.guide)} onClick={toggle}>
+      {t(text.label)}</button>
     {picking ? <p className="pcad-popover__hint" aria-live="polite">
       {t(pick?.notice === 'notPlaced' ? 'assembly.placePoint.refused' : 'assembly.placePoint.hint')}</p> : null}
+    {picking && turnable ? <p className="pcad-popover__hint">{placementTurnHint(assignments)}</p> : null}
+    {picking && turnable ? <button type="button" className="pcad-button" title={t('assembly.placeAngle.openGuide')}
+      onClick={() => { openPlacementAngleEntry(); }}>{t('assembly.placeAngle.open')}</button> : null}
   </>;
+}
+
+/**
+ * 右の欄の部品の節の「複写して 3D で置く」(R-05)。選ぶ窓と部品を置く窓が開いていない時だけ出す(その間は複写の頼みを開けない。
+ * componentPickActions.ts の placementPointOpen)。
+ */
+export function CopyPlacePointButton({ componentId }: { readonly componentId: string }): React.JSX.Element | null {
+  const free = useAppStore((state) => !state.standardPartPickerOpen && state.assemblyPlacement === null);
+  return free ? <PlacePointButton copy placement={() => copyPlacement(componentId)} /> : null;
 }

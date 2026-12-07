@@ -1,6 +1,7 @@
 import { observeThumbnailCaptureReasons, type createThumbnailCaptureReasonJournal } from '../file/thumbnail.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { FrameStrokeView } from './createFrameStrokeLayer.js';
+import type { PlacementGhostView } from './createPlacementGhostLayer.js';
 import type { CutPreview } from './createSolidLayer.js';
 import type { ViewportMeshReservation, ViewportScene } from './createViewportScene.js';
 import type { ViewportAssemblyInput } from './viewportCanvasAssemblyInput.js';
@@ -35,6 +36,8 @@ declare global {
     pcadViewportMemoryStats?: () => ViewportMeshReservation | null;
     /** 検査専用。3D の画面で打った点の一時の線(E-08 第 2 段)の点の数・線の本数・閉じているか。 */
     pcadViewportFrameStroke?: () => FrameStrokeView;
+    /** 検査専用。置く途中の仮の姿(R-01・R-06)の箱が実線か見積もりの破線か、部品の座標の箱の中心と大きさ。 */
+    pcadViewportPlacementGhost?: () => PlacementGhostView;
     pcadViewportMeshObservation?: () => ViewportMeshObservationSnapshot;
     /** 検査専用。scene へ渡した最後の切断の予告(切断の予告の画面検査が予告の面を読む)。 */
     pcadViewportCutPreview?: () => CutPreview | null;
@@ -200,6 +203,12 @@ export function publishSceneDiagnostics(sources: SceneDiagnosticsSources) {
     if (window.pcadViewportFrameStroke === readFrameStroke) delete window.pcadViewportFrameStroke;
   });
   window.pcadViewportFrameStroke = readFrameStroke;
+  const readPlacementGhost = (): PlacementGhostView => isAlive() ? scene.placementGhostView()
+    : { shown: false, box: 'none', center: null, size: null };
+  lifetime.register('placement ghost observation', () => {
+    if (window.pcadViewportPlacementGhost === readPlacementGhost) delete window.pcadViewportPlacementGhost;
+  });
+  window.pcadViewportPlacementGhost = readPlacementGhost;
   // 切断の予告は、scene へ渡した最後の値だけを検査専用の口から読めるようにする(製品の状態には含めない)。
   let lastCutPreview: CutPreview | null = null;
   const showCutPreview = (preview: CutPreview | null): void => {

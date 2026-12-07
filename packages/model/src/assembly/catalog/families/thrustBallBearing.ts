@@ -7,6 +7,7 @@
  * 行は平面座形の呼び番号ごと(40 行)。調心座形・調心座金付きと 513・514 系は入れない。
  * 形は軸軌道盤(d・d1)・玉の帯・ハウジング軌道盤(D1・D)の 3 つの輪の簡略形状(`profiles/thrustBearing.ts`)。
  * 荷重・回転の性能・質量の参考値は扱わない。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径・高さを範囲で絞る。
  */
 import { buildThrustBearingPart, thrustBearingVolume, type ThrustBearingDimensions } from '../profiles/thrustBearing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -71,6 +72,11 @@ export const THRUST_BALL_BEARING_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bearing',
   rows: THRUST_BALL_BEARING_ROWS,
+  filterFields: [
+    { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outsideDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'height', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildThrustBearingPart(dimensionsOf(row), bearingName(row)),
   nominalVolume: (row) => thrustBearingVolume(dimensionsOf(row)),
   partName: (row) => bearingName(row),

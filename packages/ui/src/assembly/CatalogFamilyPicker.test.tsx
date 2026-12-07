@@ -14,6 +14,7 @@ import type * as ImportedReactTypes from 'react';
 import { t } from '../i18n/t.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { CatalogDimensionFields } from './CatalogDimensionFields.js';
 import { CatalogFamilyPicker, type CatalogFamilyPickerProps } from './CatalogFamilyPicker.js';
 import {
   ALUMINUM_FRAME_PICKER_CATEGORY, catalogFamilyEntries, catalogRowLabel, commitCatalogItemChoice, familyKindKey,
@@ -383,6 +384,37 @@ describe('選ぶ窓の機械要素', () => {
       options: { family: 'angular-contact-ball-bearing', item: '7205B' },
       catalogRevision: 'angular-contact-ball-bearing-2026-11-r1', generatorRevision: 'radial-bearing-1' });
     expect(useAppStore.getState().assembly?.components.at(-1)?.name).toBe('アンギュラ玉軸受 7205B:1');
+  });
+
+  it('寸法の欄で呼びを絞り、0 件の時は呼びの欄を出さず置かず、種類を替えると欄の値を空に戻す(P-01)', async () => {
+    await loadAll();
+    let nodes = change(select(mechanical(), 'catalog.mechanical.kindGuide'), 'angular-contact-ball-bearing');
+    const fields = (): Element => one(nodes, (item) => item.type === CatalogDimensionFields);
+    const enter = (key: string, min: string, max: string): void => {
+      (fields().props.onChange as (key: string, draft: { min: string; max: string }) => void)(key, { min, max });
+      nodes = render();
+    };
+    const sizes = (): unknown[] => options(select(nodes, 'catalog.mechanical.sizeGuide')).map((item) => item.props.value);
+    expect((fields().props.fields as readonly { key: string }[]).map((field) => field.key)).toEqual(['boreDiameter', 'outsideDiameter', 'width']);
+    enter('boreDiameter', '20', '20');
+    expect(sizes()).toEqual(['7004', '7004B', '7004C', '7204', '7204B', '7204C', '7304', '7304B', '7304C']);
+    enter('outsideDiameter', '50', '60');
+    expect(sizes()).toEqual(['7304', '7304B', '7304C']);
+    expect(submit(nodes)?.options).toEqual({ family: 'angular-contact-ball-bearing', item: '7304' });
+    enter('width', '', '10');
+    expect(fields().props.result).toMatchObject({ rows: [], empty: { fieldKey: 'width', reason: { kind: 'combination' } } });
+    expect(nodes.some((item) => item.type === 'select' && item.props.title === t('catalog.mechanical.sizeGuide'))).toBe(false);
+    expect(nodes.some((item) => item.type === 'p' && item.props.children === t('catalog.mechanical.notLoaded'))).toBe(false);
+    expect(one(nodes, (item) => item.type === 'button' && item.props.type === 'submit').props.disabled).toBe(true);
+    expect(one(nodes, (item) => item.type === PlacePointButton).props.placement).toBeNull();
+    enter('width', '', '');
+    expect(sizes()).toEqual(['7304', '7304B', '7304C']);
+    nodes = change(select(nodes, 'catalog.mechanical.kindGuide'), 'o-ring-p');
+    expect(fields().props.drafts).toEqual({});
+    expect(options(select(nodes, 'catalog.mechanical.sizeGuide'))).toHaveLength(122);
+    // 欄を宣言しない族(寸法を入れる圧縮コイルばね。行が 1 つで絞れない)は欄を出さない。
+    nodes = change(select(nodes, 'catalog.mechanical.kindGuide'), 'compression-spring');
+    expect(nodes.some((item) => item.type === CatalogDimensionFields)).toBe(false);
   });
 
   it('スラスト玉軸受は呼び番号と内径・外径・高さの文字の一覧から選んで置ける', async () => {

@@ -30,6 +30,7 @@ import { componentDragPlane } from './dragComponent.js';
 import { frameStrokeHitAt } from './frameStrokePick.js';
 import { nextFrameStrokePoint, type FrameStrokeHit } from '../assembly/frameStroke.js';
 import { createSketchInteractionIndicators } from './sketchInteractionIndicators.js';
+import { createPlacementPreview, placementPreviewChange } from './placementPreview.js';
 import { pointSnapRadiusPixels, vertexSnapRadiusPixels } from '../settings/snapRadiusSetting.js';
 import { currentGridSetting } from '../settings/gridSetting.js';
 import { placementGridSnapFor, snapDragPointToGrid, type PlacementGridSnap } from '../assembly/placementGridSnap.js';
@@ -55,7 +56,7 @@ function assignedSelectionKind(event: KeyboardEvent, state: AppState, assignment
 
 export interface AssemblyInteraction { readonly detach: () => void; readonly cancelDrag: () => void; }
 type AssemblyPickScene = Pick<ViewportScene, 'pickAssemblyFace' | 'pickComponent' | 'worldToScreen'>
-  & Partial<Pick<ViewportScene, 'screenToPlanePoint' | 'assemblyDisplayInvalidated'>>;
+  & Partial<Pick<ViewportScene, 'screenToPlanePoint' | 'assemblyDisplayInvalidated' | 'setPlacementGhost'>>;
 type PreviewKeyTarget = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 type AssemblyInputCanvas = Pick<HTMLCanvasElement, 'addEventListener' | 'removeEventListener' | 'focus'>
   & Partial<Pick<HTMLCanvasElement, 'setPointerCapture' | 'releasePointerCapture'>>
@@ -100,6 +101,8 @@ interface AssemblyDragInput {
    * 拾い直す。false・null・拒否は拾い直さない(取り直しの使い切り refresh-spent を含む)。
    */
   readonly prepareHoverInput?: () => Promise<boolean> | null;
+  /** 置く途中の仮の姿(R-01)が変わった時に描き直しを頼む(場面は店が変わった時と、これで頼まれた時だけ描く)。 */
+  readonly requestDraw?: () => void;
 }
 
 export function mateTargetFromFaceHit(
@@ -284,16 +287,20 @@ function frameStrokePlacementAt(state: MateInputState, scene: AssemblyPickScene,
   return { strokeHit: { kind: hit.kind, point }, snap: keepsSnap ? { ...hit, point } : null };
 }
 
-/** 一筆書きと点指定配置の候補から既存の吸着の印を作る。 */
-function placementSnapIndicator(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number], keys: ModifierKeys):
-  MateInputState['snapIndicator'] {
+/**
+ * 一筆書きと点指定配置の候補から、既存の吸着の印と、押せば置かれる点(点指定配置の時だけ。押下 placementPointPointerDown と同じ
+ * 当たり。一筆書きの間は null)を作る。点は置く途中の仮の姿(R-01)に使う。
+ */
+function placementPreviewAt(state: MateInputState, scene: AssemblyPickScene, at: readonly [number, number], keys: ModifierKeys):
+  { readonly point: Vec3 | null; readonly indicator: MateInputState['snapIndicator'] } {
   const stroke = state.frameStroke?.active === true ? state.frameStroke : null;
-  const hit = stroke === null ? assemblyPlacementHitAt(state, scene, at, GROUND_STROKE, keys)
-    : frameStrokePlacementAt(state, scene, at, stroke, keys)?.snap ?? null;
-  if (hit === null || hit.kind === 'level') return null;
+  const placed = stroke === null ? assemblyPlacementHitAt(state, scene, at, GROUND_STROKE, keys) : null;
+  const hit = stroke === null ? placed : frameStrokePlacementAt(state, scene, at, stroke, keys)?.snap ?? null;
+  const point = placed?.point ?? null;
+  if (hit === null || hit.kind === 'level') return { point, indicator: null };
   const screen = scene.worldToScreen(hit.point);
-  return screen === null ? null : { screen, kind: hit.kind === 'vertex' ? 'endpoint' : hit.kind, elementId: null,
-    ...(hit.kind === 'midpoint' && hit.division !== undefined ? { division: hit.division } : {}) };
+  return { point, indicator: screen === null ? null : { screen, kind: hit.kind === 'vertex' ? 'endpoint' : hit.kind, elementId: null,
+    ...(hit.kind === 'midpoint' && hit.division !== undefined ? { division: hit.division } : {}) } };
 }
 
 /**
@@ -613,7 +620,8 @@ interface AssemblyPointerDownControls extends ReturnType<typeof createAssemblyPi
   readonly releaseInput: () => boolean;
   readonly cancelMate: (cause?: string) => void;
   readonly queueDragMove: (event: PointerEvent) => void;
-  readonly cancelHover: () => void;
+  /** 押下の前に hover の拾い直しを止め、置く途中の印を片付ける(左の押下は仮の姿も。右・中は印だけ。R-03)。 */
+  readonly cancelHover: (event: PointerEvent) => void;
 }
 
 /** A child recompute can expire the display receipt while the parent's source publication remains current. */
@@ -740,7 +748,7 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
     }
   };
   const onPointerDown = (event: PointerEvent): void => {
-    cancelMate('next-input'); cancelHover();
+    cancelMate('next-input'); cancelHover(event);
     const before = useAppStore.getState();
     if (before.partEdit?.contextPick != null && event.button === 0 && !event.altKey) {
       event.preventDefault(); event.stopImmediatePropagation(); canvas.focus({ preventScroll: true });
@@ -830,32 +838,52 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
   return onPointerDown;
 }
 
-function attachPlacementPreviewKeys(canvas: AssemblyInputCanvas, clearPreview: () => void): readonly (() => void)[] {
+const TEXT_ENTRY_TAGS: ReadonlySet<unknown> = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+
+/**
+ * キーを打った所が文字の欄(commandRegistry.ts の isTextEntry と同じ欄)か。window の捕捉の段で受けるので、DOM の型を名指しせず、
+ * 出来事の対象の tagName・isContentEditable を読む。
+ */
+function typedInTextEntry(event: Event): boolean {
+  const { target } = event;
+  if (target === null) return false;
+  return ('tagName' in target && TEXT_ENTRY_TAGS.has(target.tagName))
+    || ('isContentEditable' in target && target.isContentEditable === true);
+}
+
+function attachPlacementPreviewKeys(canvas: AssemblyInputCanvas,
+  preview: Pick<ReturnType<typeof createPlacementPreview>, 'clear' | 'clearIndicator'>): readonly (() => void)[] {
   const previewWindow = canvas.ownerDocument?.defaultView;
   const previewKeys: PreviewKeyTarget = previewWindow ?? canvas;
+  const { clear, clearIndicator } = preview;
   // 焦点が配置欄にあっても、修飾キーが変わったら以前の印を消す。次のポインタ入力で現在の修飾から拾い直す。
+  // 吸着を止める修飾は押す点が変わるので仮の姿も片付け、ほかの Shift・Alt は印だけを消す(Shift+X で回す間も仮の姿を残す。R-02)。
+  // 文字の欄(置く前に回す角度の欄など)で打つ止める修飾は、押す点を変えないので印だけを消す(`*`・Ctrl+V を打つ間も仮の姿を残す。R-03)。
   const onPreviewModifier = (event: Event): void => {
     if (!('key' in event)) return;
     const { key } = event;
-    if (key === 'Shift' || key === 'Alt' || ((key === 'Control' || key === 'Meta')
-      && currentSnapPauseModifier(useAppStore.getState().displaySettings) === 'ctrl')) clearPreview();
+    const pause = currentSnapPauseModifier(useAppStore.getState().displaySettings);
+    const pausing = (pause === 'shift' && key === 'Shift') || (pause === 'ctrl' && (key === 'Control' || key === 'Meta'));
+    if (pausing && !typedInTextEntry(event)) clear();
+    else if (pausing || key === 'Shift' || key === 'Alt') clearIndicator();
   };
   previewKeys.addEventListener('keydown', onPreviewModifier, true);
   previewKeys.addEventListener('keyup', onPreviewModifier, true);
-  canvas.addEventListener('blur', clearPreview);
-  previewWindow?.addEventListener('blur', clearPreview);
+  canvas.addEventListener('blur', clearIndicator);
+  previewWindow?.addEventListener('blur', clearIndicator);
   return [
     () => previewKeys.removeEventListener('keydown', onPreviewModifier, true),
     () => previewKeys.removeEventListener('keyup', onPreviewModifier, true),
-    () => canvas.removeEventListener('blur', clearPreview),
-    () => previewWindow?.removeEventListener('blur', clearPreview),
+    () => canvas.removeEventListener('blur', clearIndicator),
+    () => previewWindow?.removeEventListener('blur', clearIndicator),
   ];
 }
 
 export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: AssemblyPickScene, dragInput?: AssemblyDragInput): AssemblyInteraction {
   const gesture: AssemblyPointerState = { detached: false, pendingMate: null, captured: null };
-  const placementIndicators = createSketchInteractionIndicators();
-  const clearPlacementPreview = placementIndicators.clearOwnedIndicators;
+  // 点を選んで置く間の吸着の印と置く途中の仮の姿(R-01)。片付けは両方を消す。画面を出た・ホイールでは印だけを消す(R-02)。
+  const placementPreview = createPlacementPreview(createSketchInteractionIndicators(), scene, dragInput?.requestDraw);
+  const { clear: clearPlacementPreview, clearIndicator: clearSnapIndicator } = placementPreview;
   const cancelMate = (cause = 'cancelled'): void => { const previous = gesture.pendingMate; gesture.pendingMate = null; previous?.finish(false, cause); };
   let frame: number | null = null;
   let pending: Vec3 | null = null;
@@ -902,7 +930,8 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
   const { pick, idleWeldChildBeadPath } = createAssemblyPicking(scene, pointer, dragInput);
   const onPointerDown = createAssemblyPointerDown(canvas, scene, dragInput, gesture, {
     pick, idleWeldChildBeadPath, pointer, releaseInput, cancelMate, queueDragMove,
-    cancelHover: () => { hoverRepick.cancel(); clearPlacementPreview(); },
+    // 右・中ボタンの押下(右クリックの輪・視点の操作)では仮の姿を最後の点に残す(輪から回すと、その点のまま向きが直る。R-03)。
+    cancelHover: (event) => { hoverRepick.cancel(); if (event.button === 0) clearPlacementPreview(); else clearSnapIndicator(); },
   });
   // 失効で片付けた表示の hover は、取り直しの後に同じ点で 1 回だけ拾い直す(拾い直しは頼み直さない)。
   const hoverRepick = createHoverRepick(canvas, dragInput?.prepareHoverInput, (event) => {
@@ -928,19 +957,19 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
       if (event.pointerId === gesture.captured) queueDragMove(event);
       return;
     }
-    if (event.altKey || event.buttons !== 0) { clearPlacementPreview(); return; }
+    // 右・中ボタンを押したまま動かした時(視点の操作)は吸着の印だけを消し、仮の姿は最後の点に残す(R-03)。
+    // 左を押したまま(3D の画面の外で押して入った時)と Alt つきは今どおり全部片付ける(R-02)。
+    if (event.altKey || event.buttons !== 0) { if (event.altKey || (event.buttons & 1) !== 0) clearPlacementPreview(); else clearSnapIndicator(); return; }
     if (state.frameStroke?.active === true || componentPickAccepts(state) === 'point') {
       if (state.hoveredElementId !== null) state.setHovered(null);
-      const indicator = placementSnapIndicator(state, scene, pointer(event), event);
-      if (indicator === null) clearPlacementPreview();
-      else placementIndicators.showSnap(indicator);
+      placementPreview.show(state, placementPreviewAt(state, scene, pointer(event), event));
       return;
     }
     const target = pick(event);
     decideHover(state, event, target, scene.assemblyDisplayInvalidated?.() === true, hoverRepick);
   };
   const onPointerLeave = (event: PointerEvent): void => {
-    hoverRepick.cancel(); clearPlacementPreview();
+    hoverRepick.cancel(); clearSnapIndicator();
     const state = useAppStore.getState();
     if (state.assembly === null || state.partEdit !== null) return;
     event.stopImmediatePropagation();
@@ -950,7 +979,8 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     if (assemblyReceivesPointer()) event.stopImmediatePropagation();
     // 保留中の押下の解放: 押したまま動いた操作は、離した後にドラッグも選択もしない('moved')。動かずに離した押下は
     // 採用しても選択だけにし(後からドラッグを始めない)、一時の capture を返す。
-    if (gesture.pendingMate?.pointerId === event.pointerId) {
+    // 保留が無い時は pointerId の無い出来事(undefined どうしの一致)でも中へ入らない(下の onPointerCancel と同じ)。
+    if (gesture.pendingMate !== null && gesture.pendingMate.pointerId === event.pointerId) {
       if (gesture.pendingMate.latest !== null) cancelMate('moved');
       else { gesture.pendingMate.released = true; releasePendingCapture(canvas, gesture.pendingMate); }
     }
@@ -961,9 +991,11 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     else finishComponentDrag(point);
   };
   const onPointerCancel = (event: PointerEvent): void => {
-    clearPlacementPreview();
+    // 視点の操作が返す capture(lostpointercapture。右クリックで輪を出す時も届く)では仮の姿を残し、pointercancel は全部片付ける(R-03)。
+    if (event.type === 'lostpointercapture') clearSnapIndicator(); else clearPlacementPreview();
     // 離した時に返した一時の capture の lostpointercapture は、その押下も次の入力も取り消さない。
-    if (gesture.pendingMate?.pointerId === event.pointerId
+    // 保留が無い時は、pointerId の無い lostpointercapture(undefined どうしの一致)でも null の capture を読まない。
+    if (gesture.pendingMate !== null && gesture.pendingMate.pointerId === event.pointerId
       && !(event.type === 'lostpointercapture' && gesture.pendingMate.capture === 'released')) cancelMate('pointercancel');
     if (assemblyReceivesPointer()) event.stopImmediatePropagation();
     if (gesture.captured !== null && event.pointerId === gesture.captured) cancelDrag();
@@ -1023,15 +1055,13 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
   canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('lostpointercapture', onPointerCancel);
   canvas.addEventListener('keydown', onKeyDown);
-  const removePlacementPreviewKeys = attachPlacementPreviewKeys(canvas, clearPlacementPreview);
-  canvas.addEventListener('wheel', clearPlacementPreview);
+  const removePlacementPreviewKeys = attachPlacementPreviewKeys(canvas, placementPreview);
+  canvas.addEventListener('wheel', clearSnapIndicator);
   const unsubscribe = useAppStore.subscribe((state, previous) => {
-    if (state.assemblyComponentPick !== previous.assemblyComponentPick || state.frameStroke !== previous.frameStroke
-      || state.activeDocumentId !== previous.activeDocumentId || state.assemblyView !== previous.assemblyView
-      || state.assembly !== previous.assembly || state.standardPartPickerOpen !== previous.standardPartPickerOpen
-      || state.assemblyPlacement?.kind !== previous.assemblyPlacement?.kind
-      || state.partEdit !== previous.partEdit || state.displaySettings !== previous.displaySettings
-      || state.snapEnabled !== previous.snapEnabled || state.snapKinds !== previous.snapKinds) clearPlacementPreview();
+    // 置く前の回しだけが変わった時は、吸着の印を残したまま仮の姿の向きだけを直す(ほかの変化は今までどおり片付ける)。
+    const previewChange = placementPreviewChange(state, previous);
+    if (previewChange === 'clear') clearPlacementPreview();
+    else if (previewChange === 'turn') placementPreview.turn(state);
     const staleField = gesture.pendingMate?.stale() ?? null;
     if (gesture.pendingMate !== null && staleField !== null) cancelMate(`store:${staleField}`);
     if (gesture.captured !== null && (state.assemblyDrag === null || !currentComponentDrag(state.assemblyDrag))) cancelDrag();
@@ -1049,7 +1079,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
       () => canvas.removeEventListener('lostpointercapture', onPointerCancel),
       () => canvas.removeEventListener('keydown', onKeyDown),
       ...removePlacementPreviewKeys,
-      () => canvas.removeEventListener('wheel', clearPlacementPreview), unsubscribe,
+      () => canvas.removeEventListener('wheel', clearSnapIndicator), unsubscribe,
     ];
     let released = releaseInput();
     for (const action of actions) { try { action(); } catch { released = false; } }

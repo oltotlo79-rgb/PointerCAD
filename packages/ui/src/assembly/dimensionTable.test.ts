@@ -233,6 +233,17 @@ describe('族の行の表', () => {
     expect(bearing.rows.find((item) => item.key === 'contactAngle')?.unit).toBe('°');
   });
 
+  it('歯付きプーリー: ベルトの幅は「幅の呼び」、面の幅は「面の幅（最小）」の名前で出し、ただの「幅」とは出さない(P-07)', () => {
+    const family = loaded('timing-pulley-trapezoidal');
+    const row = family.rows.find((candidate) => candidate.key.startsWith('MXL-025-'));
+    if (row === undefined) throw new Error('MXL 025 の行が無い');
+    const shown = familyFigurePart(family, row, {}).rows.filter((item) => ['nominalWidth', 'faceWidthMin', 'width'].includes(item.key));
+    expect(shown.map((item) => [item.key, item.label, item.value, item.unit])).toEqual([
+      ['nominalWidth', 'catalog.dimension.nominalWidth', row.dims.nominalWidth, 'mm'],
+      ['faceWidthMin', 'catalog.dimension.faceWidthMin', row.dims.faceWidthMin, 'mm']]);
+    expect([t('catalog.dimension.nominalWidth'), t('catalog.dimension.faceWidthMin')]).toEqual(['幅の呼び', '面の幅（最小）']);
+  });
+
   it('全部の族の全部の行: 番号つきの座標・溝の印を出さず、値は有限、名前の文は i18n にある', () => {
     for (const entry of PRODUCT_CATALOG_REGISTRY.entries) {
       const family = loaded(entry.id);

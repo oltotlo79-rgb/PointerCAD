@@ -1,4 +1,5 @@
 import { TOOLBAR_COMMAND_CATALOG, type ToolbarCommandId } from './toolbarCommandCatalog.js';
+import type { PlacementTurn } from '../assembly/placementRotation.js';
 import type { MessageKey } from '../i18n/t.js';
 
 export type CommandDocumentKind = 'part' | 'assembly' | 'drawing';
@@ -26,6 +27,8 @@ export interface CommandKeyContext {
   readonly activatedBySpace: boolean;
   readonly insideMenu: boolean;
   readonly insideDialog: boolean;
+  /** 組立で点を選んで置いている間(置く前の回しを持てる頼みがある時)。省いた時は置いていない時として扱う。 */
+  readonly placing?: boolean;
 }
 
 export interface ShortcutBinding {
@@ -46,6 +49,8 @@ export interface ShortcutBinding {
   readonly allowAlt?: boolean;
   readonly rejectSpaceActivation?: boolean;
   readonly rejectRepeat?: boolean;
+  /** 組立で点を選んで置いている間(CommandKeyContext.placing)だけ当たる。 */
+  readonly onlyWhilePlacing?: boolean;
   readonly preventDefault: boolean;
   readonly stopPropagation?: boolean;
 }
@@ -55,13 +60,24 @@ export interface CommandDefinition {
   readonly documentKinds: readonly CommandDocumentKind[];
   readonly labelKey: MessageKey;
   readonly helpTopic: string;
-  readonly enabledBy: 'always' | 'undo' | 'redo' | 'strength' | 'measurement' | 'connectPoints' | 'faceFromPoints' | 'pointAtReference';
+  readonly enabledBy: 'always' | 'undo' | 'redo' | 'strength' | 'measurement' | 'connectPoints' | 'faceFromPoints' | 'pointAtReference'
+    | 'placementTurn' | 'componentRotation';
   readonly shortcuts: readonly ShortcutBinding[];
 }
 
 const PART_AND_ASSEMBLY: readonly CommandDocumentKind[] = ['part', 'assembly'];
 const EVERY_DOCUMENT: readonly CommandDocumentKind[] = ['part', 'assembly', 'drawing'];
 const DRAWING_ONLY: readonly CommandDocumentKind[] = ['drawing'];
+const ASSEMBLY_ONLY: readonly CommandDocumentKind[] = ['assembly'];
+
+/** 置く前に 90° 回すキー(R-02)。置いている間だけ当たり、押しっぱなしでは回り続けない。 */
+function placementTurnKey(key: 'x' | 'y' | 'z', reverse: boolean): ShortcutBinding {
+  return {
+    key, display: `${reverse ? 'Shift+' : ''}${key.toUpperCase()}`, contextLabelKey: 'command.context.placement', phase: 'bubble',
+    primary: 'none', shift: reverse ? 'required' : 'forbidden', documentKinds: ASSEMBLY_ONLY, onlyWhilePlacing: true,
+    allowInMenu: false, rejectRepeat: true, preventDefault: true,
+  };
+}
 
 export const CORE_COMMAND_DEFINITIONS = [
   {
@@ -185,7 +201,63 @@ export const CORE_COMMAND_DEFINITIONS = [
     shortcuts: [{ key: ' ', display: 'Space', contextLabelKey: 'command.context.viewport', phase: 'bubble',
       primary: 'none', shift: 'forbidden', documentKinds: PART_AND_ASSEMBLY, rejectSpaceActivation: true, preventDefault: true }],
   },
+  {
+    id: 'placement.turnXPlus', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.turnXPlus', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [placementTurnKey('x', false)],
+  },
+  {
+    id: 'placement.turnXMinus', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.turnXMinus', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [placementTurnKey('x', true)],
+  },
+  {
+    id: 'placement.turnYPlus', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.turnYPlus', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [placementTurnKey('y', false)],
+  },
+  {
+    id: 'placement.turnYMinus', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.turnYMinus', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [placementTurnKey('y', true)],
+  },
+  {
+    id: 'placement.turnZPlus', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.turnZPlus', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [placementTurnKey('z', false)],
+  },
+  {
+    id: 'placement.turnZMinus', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.turnZMinus', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [placementTurnKey('z', true)],
+  },
+  // R-03: 置く途中の輪と部品の窓から使う。既定のキーは持たない(割当の窓でキーを付けられる。付けたキーも置く間だけ効く)。
+  {
+    id: 'placement.angleInput', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.angleInput', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [],
+  },
+  {
+    id: 'placement.resetTurns', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.placement.resetTurns', helpTopic: 'standard-parts',
+    enabledBy: 'placementTurn', shortcuts: [],
+  },
+  // R-04: 置いた後の回し(右の欄の部品の節の「部品を回す」)を、3D の右クリックの輪とキーから開く。既定のキーは持たない
+  // (割当の窓でキーを付けられる)。
+  {
+    id: 'assembly.rotateComponent', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.assembly.rotateComponent', helpTopic: 'assembly-place',
+    enabledBy: 'componentRotation', shortcuts: [],
+  },
 ] as const satisfies readonly CommandDefinition[];
+
+type PlacementTurnCommandId = Extract<(typeof CORE_COMMAND_DEFINITIONS)[number]['id'], `placement.turn${string}`>;
+/** 置く前の回しの命令ごとの軸と角度(R-02)。軸の + の向きから見て反時計回りが +(placementRotation.ts の PlacementTurn)。 */
+export const PLACEMENT_TURNS: Readonly<Record<PlacementTurnCommandId, PlacementTurn>> = {
+  'placement.turnXPlus': { axis: 0, angleDeg: 90 },
+  'placement.turnXMinus': { axis: 0, angleDeg: -90 },
+  'placement.turnYPlus': { axis: 1, angleDeg: 90 },
+  'placement.turnYMinus': { axis: 1, angleDeg: -90 },
+  'placement.turnZPlus': { axis: 2, angleDeg: 90 },
+  'placement.turnZMinus': { axis: 2, angleDeg: -90 },
+};
+const PLACEMENT_TURN_BY_ID: ReadonlyMap<string, PlacementTurn> = new Map(Object.entries(PLACEMENT_TURNS));
+
+/** 置く前の回しの命令なら、その軸と角度。ほかの命令は null。 */
+export function placementTurnOf(id: string): PlacementTurn | null {
+  return PLACEMENT_TURN_BY_ID.get(id) ?? null;
+}
 
 export type CoreCommandId = (typeof CORE_COMMAND_DEFINITIONS)[number]['id'];
 export type CommandId = CoreCommandId | ToolbarCommandId;
@@ -228,6 +300,7 @@ export function shortcutMatches(
   if (binding.shift === 'required' && !input.shift) return false;
   if (binding.shift === 'forbidden' && input.shift) return false;
   if (!binding.documentKinds.includes(context.documentKind)) return false;
+  if (binding.onlyWhilePlacing === true && context.placing !== true) return false;
   if (context.helpOpen && binding.allowWhenHelpOpen !== true) return false;
   if (context.textEntry && binding.allowInTextEntry !== true) return false;
   if (context.composing && binding.allowDuringComposition !== true) return false;

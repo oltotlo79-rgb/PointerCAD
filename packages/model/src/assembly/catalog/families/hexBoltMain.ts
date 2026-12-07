@@ -10,6 +10,7 @@
  * **長さは資料に呼び長さの一覧が無いので、規格の呼び長さとして名乗らず、利用者が式で入れる**。
  * 範囲の根拠: 上限は置かない。呼び長さの欄の b が資料に無い長さ(例 M33〜M52 の ℓ≦125、M56〜M64 の ℓ≦200)は、ねじ長さを
  * 決められないので作らない。外ねじは min(ℓ, b)。形は `profiles/screw.ts` の六角ボルトの簡略形状。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチ・二面幅を表の値で絞る。
  */
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildHexBoltPart, hexBoltVolume, type HexBoltDimensions } from '../profiles/screw.js';
@@ -80,6 +81,11 @@ export const HEX_BOLT_MAIN_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bolt',
   rows: HEX_BOLT_MAIN_ROWS,
+  filterFields: [
+    { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+    { key: 'pitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
+    { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
+  ],
   build: (row, values) => {
     const length = lengthOf(values);
     return length === null ? null

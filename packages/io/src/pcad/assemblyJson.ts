@@ -9,6 +9,8 @@ import { ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimension
 import { readManualOrthogonalJoints } from './codecs/manualOrthogonalJoints.js';
 import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, serializeFrameJointRecords } from './codecs/frameJointRecords.js';
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
+import { DRIVE_RECORDS_SCHEMA } from '@pointercad/model';
+import { assertDriveRecordsVersion, hasDriveRecordsField, readDriveRecords, serializeDriveRecords } from './codecs/driveRecords.js';
 /**
  * アセンブリ文書と `.pcada` の `document.json` の相互変換
  * (要件§8、FR-801)。
@@ -407,6 +409,7 @@ function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocu
     }
   }
   assertAccessorySetsVersion(document);
+  assertDriveRecordsVersion(document);
   assertAssemblyDimensions(document);
   if (document.mates.some((mate) => mate.alignmentSign !== undefined && mate.kind === 'coincident' && document.schemaVersion < ORIENTED_PLANE_MATE_SCHEMA_VERSION)) {
     throw pcadVersionError('orientedPlaneMate', document, 'Persisted plane orientation requires document schema 26');
@@ -445,6 +448,10 @@ function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocu
     // 付属の組の記録。空の時は書かない(記録を使わないファイルの形を変えない)。
     ...(document.accessorySets === undefined || document.accessorySets.length === 0 ? {} : {
       accessorySets: serializeAccessorySetRecords(document.accessorySets),
+    }),
+    // ベルト・チェーンの記録(Q-02)。空の時は書かない(記録を使わないファイルの形とバイトを変えない)。
+    ...(document.drives === undefined || document.drives.length === 0 ? {} : {
+      drives: serializeDriveRecords(document.drives, readMateTarget, serializeMateTarget),
     }),
     // 3D の寸法記入(N-30)。空の時は書かない(記入を使わないファイルの形とバイトを変えない)。
     ...(document.assemblyDimensions === undefined || document.assemblyDimensions.length === 0 ? {} : {
@@ -1312,6 +1319,10 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
   const accessorySets = Object.hasOwn(record.value, 'accessorySets')
     ? readAccessorySetRecords(record.value['accessorySets'], joinPath(path, 'accessorySets')) : undefined;
   if (accessorySets !== undefined && !accessorySets.ok) return accessorySets;
+  const drives = Object.hasOwn(record.value, 'drives')
+    ? readDriveRecords(record.value['drives'], joinPath(path, 'drives'), readMateTarget) : undefined;
+  if (drives !== undefined && !drives.ok) return drives;
+  if (drives !== undefined && schemaVersion.value < DRIVE_RECORDS_SCHEMA) return fieldProblem(joinPath(path, 'drives'), 'type');
   const assemblyDimensions = readAssemblyDimensions(record.value, path);
   if (assemblyDimensions !== undefined && !assemblyDimensions.ok) return assemblyDimensions;
   const mechanismCouplings: Checked<readonly MechanismGearCoupling[] | undefined> =
@@ -1364,6 +1375,7 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
       ...(manual === undefined ? {} : { manualOrthogonalJoints: manual }),
       ...(frameJoints === undefined ? {} : { frameJoints: frameJoints.value }),
       ...(accessorySets === undefined ? {} : { accessorySets: accessorySets.value }),
+      ...(drives === undefined ? {} : { drives: drives.value }),
       ...(assemblyDimensions === undefined ? {} : { assemblyDimensions: assemblyDimensions.value }),
       ...(beamAnalysisInputs.value === undefined ? {} : { beamAnalysisInputs: beamAnalysisInputs.value }),
       components: components.value,
@@ -1714,6 +1726,9 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
   }
   if (schema.value < 23 && hasAccessorySetsField(raw['document'])) {
     return fail('notPcad', '付属の組の記録を読むには保存形式の版23が必要です。');
+  }
+  if (schema.value < DRIVE_RECORDS_SCHEMA && hasDriveRecordsField(body)) {
+    return fail('notPcad', `ベルト・チェーンの記録を読むには保存形式の版${String(DRIVE_RECORDS_SCHEMA)}が必要です。`);
   }
   if (schema.value < PCAD_SCHEMA_VERSION) {
     // 移行先(`SCHEMA_MIGRATIONS[schema.value]`)が無い版(例: 版 1)は、この時点では

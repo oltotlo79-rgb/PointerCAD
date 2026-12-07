@@ -7,6 +7,7 @@
  * 2 回目の独立の読み(文字の流れから)は catalogOracles.fixture.ts の eRing で、検査が照らす。
  * 資料の注で JIS 規格外の呼び(2.3)は入れない(17 行)。形は `profiles/retainingRing.ts` の簡略形状(輪から切口幅の帯を切り取る)。
  * 溝の寸法(d2・m)と適用する軸径は形に入れず、行の寸法として持つ(部品表・確かめの参考)。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径を範囲で絞る。
  */
 import { buildRetainingRingPart, retainingRingVolume, type RetainingRingDimensions } from '../profiles/retainingRing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -65,6 +66,10 @@ export const E_RING_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'washer',
   rows: E_RING_ROWS,
+  filterFields: [
+    { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+    { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+  ],
   build: (row) => buildRetainingRingPart(dimensionsOf(row), ringName(row)),
   nominalVolume: (row) => retainingRingVolume(dimensionsOf(row)),
   partName: (row) => ringName(row),

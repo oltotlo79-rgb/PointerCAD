@@ -7,6 +7,7 @@
  * 資料の表の団体規格(JIS ではない)の値は使わない。
  * **長さは資料に呼び長さの一覧が無い(在庫の表だけ)ので、規格の呼び長さとして名乗らず、利用者が式で入れる**(上限は置かない)。
  * 形は六角穴付きボルトと同じ簡略形状(`profiles/screw.ts`。頭は外径 dk・高さ k の円柱で、丸みは入れない。六角穴は頭の上面から)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(六角穴付きボルトと同じ欄)。
  */
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildSocketHeadScrewPart, socketHeadScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
@@ -61,6 +62,10 @@ export const BUTTON_HEAD_SCREW_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'bolt',
   rows: BUTTON_HEAD_SCREW_ROWS,
+  filterFields: [
+    { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+    { key: 'pitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
+  ],
   build: (row, values) => {
     const length = lengthOf(values);
     return length === null ? null : buildSocketHeadScrewPart(dimensionsOf(row), length, screwName(row, values));

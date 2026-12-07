@@ -11,6 +11,7 @@ import {
   ASSEMBLY_ANGLE_RADIUS_SCHEMA,
   ASSEMBLY_DIMENSIONS_SCHEMA,
   DEFAULT_BOM_SETTINGS,
+  DRIVE_RECORDS_SCHEMA,
   createDefaultNamedViews,
   createDefaultConfigurationsFromSources,
   type AssemblyDocument,
@@ -91,10 +92,11 @@ export const PCAD_SCHEMA_VERSION = 22;
 /**
  * 読める版の上限(部品・組立・図面で共通)。版 23 は穴を持つスケッチ面など、版 24 は次の版(v1.0.4)で足した欄・種類
  * (辺からの距離の穴 M-02 など)を使った文書だけが名乗る。版 25 は向きを保存する同心拘束。版 26 は平面合致の向きも保存する。
- * 組立の 3D 寸法は距離を使う版と、さらに角度・半径を使う版を持つ。標準の保存版は 22 のまま。
+ * 組立の 3D 寸法は距離を使う版と、さらに角度・半径を使う版を持つ。版 30 はベルト・チェーンの記録など、この版で足す欄を使った
+ * 文書だけが名乗る。標準の保存版は 22 のまま。
  */
 // Schema 27 preserves manual orthogonal joint records.
-export const PCAD_MAX_SCHEMA_VERSION = ASSEMBLY_ANGLE_RADIUS_SCHEMA;
+export const PCAD_MAX_SCHEMA_VERSION = DRIVE_RECORDS_SCHEMA;
 
 /** 封筒に書くアプリ名。他のアプリの JSON を取り違えて読まないための目印。 */
 export const PCAD_APP_NAME = 'PointerCAD';
@@ -450,6 +452,11 @@ function migrateAssemblyDocumentToV8(
 }
 
 export const SCHEMA_MIGRATIONS: Readonly<Record<number, SchemaMigration | undefined>> = {
+  // 版 29 → 30 は番号だけ(ベルト・チェーンの記録など、この版で足す欄を使った文書だけが 30 を名乗る。欄の形は変えない)。
+  [ASSEMBLY_ANGLE_RADIUS_SCHEMA]: (raw) => {
+    if (!isRecord(raw) || !isRecord(raw['document'])) return raw;
+    return { ...raw, schema: DRIVE_RECORDS_SCHEMA, document: { ...raw['document'], schemaVersion: DRIVE_RECORDS_SCHEMA } };
+  },
   [ASSEMBLY_DIMENSIONS_SCHEMA]: (raw) => {
     if (!isRecord(raw) || !isRecord(raw['document'])) return raw;
     return { ...raw, schema: ASSEMBLY_ANGLE_RADIUS_SCHEMA, document: { ...raw['document'], schemaVersion: ASSEMBLY_ANGLE_RADIUS_SCHEMA } };

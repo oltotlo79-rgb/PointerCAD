@@ -131,17 +131,23 @@ export function commandChordLabel(chord: CommandChord): string {
   return isCodeChord(chord) ? codeChordLabel(chord) : assignedChordLabel(chord);
 }
 
-/** Custom keys never take over typing or IME. The fixed Ctrl/Cmd+S keeps its existing exception. */
+/**
+ * Custom keys never take over typing or IME. The fixed Ctrl/Cmd+S keeps its existing exception.
+ * 置く前に回す命令(R-02)の割当は、基の束の「置いている間だけ」と使う場面の文を残す(割り当てたキーも置いている間だけ効く)。
+ * 既定のキーの無い置く間の命令(R-03 の数の欄・向きを戻す)も、基の束を「置いている間だけ」と置く所の文にする。
+ */
 export function assignedBindings(definition: CommandDefinition, chord: CommandChord): readonly ShortcutBinding[] {
+  const placing = definition.enabledBy === 'placementTurn';
   const bases: readonly ShortcutBinding[] = definition.shortcuts.length > 0 ? definition.shortcuts : [{
-    key: '', display: '', contextLabelKey: 'command.context.all', phase: 'bubble', primary: 'none',
+    key: '', display: '', contextLabelKey: placing ? 'command.context.placement' : 'command.context.all', phase: 'bubble', primary: 'none',
     shift: 'forbidden', documentKinds: definition.documentKinds, preventDefault: true, rejectRepeat: true,
+    ...(placing ? { onlyWhilePlacing: true } : {}),
   }];
   return bases.map(binding => ({
     ...binding,
     key: isCodeChord(chord) ? '' : chord.key, code: isCodeChord(chord) ? chord.code : undefined,
     display: commandChordLabel(chord),
-    contextLabelKey: 'command.context.assigned',
+    contextLabelKey: binding.onlyWhilePlacing === true ? binding.contextLabelKey : 'command.context.assigned',
     primary: chord.primary ? 'ctrl-or-meta' : 'none',
     shift: chord.shift ? 'required' : 'forbidden',
     allowAlt: chord.alt,
@@ -157,14 +163,14 @@ function chordInput(chord: CommandChord, ctrl: boolean, meta: boolean): CommandK
   return { key, code: isCodeChord(chord) ? chord.code : undefined, ctrl, meta, shift: chord.shift, alt: chord.alt, repeat: false };
 }
 
-/** 2 つの束が、同じ組の 1 回の押し方で両方とも動くか(同じ文書の種類・同じ段)。 */
+/** 2 つの束が、同じ組の 1 回の押し方で両方とも動くか(同じ文書の種類・同じ段。置いている間だけの束も見る)。 */
 function overlaps(a: ShortcutBinding, b: ShortcutBinding, chord: CommandChord): boolean {
   if (a.phase !== b.phase) return false;
   for (const documentKind of a.documentKinds) {
     if (!b.documentKinds.includes(documentKind)) continue;
     const context: CommandKeyContext = {
       documentKind, phase: a.phase, helpOpen: false, textEntry: false, composing: false,
-      activatedBySpace: false, insideMenu: false, insideDialog: false,
+      activatedBySpace: false, insideMenu: false, insideDialog: false, placing: true,
     };
     for (const [ctrl, meta] of [[chord.primary, false], [false, chord.primary]] as const) {
       const input = chordInput(chord, ctrl, meta);
@@ -313,11 +319,12 @@ function commandsForInput(input: CommandKeyInput, context: CommandKeyContext, as
 
 /**
  * その組を押した時に動く命令(キーで探す)。実行と同じ順(利用者の割当が既定より先に勝つ)で、どれかの文書の種類・段・
- * NumLock の入切で動く物。探した結果は、そのキーを押した時に実際に動く命令と一致する。
+ * NumLock の入切で動く物(組立で点を選んで置いている間だけ動く物も含む)。探した結果は、そのキーを押した時に実際に動く命令と一致する。
  */
 export function commandsUsingChord(chord: CommandChord, assignments: ShortcutAssignments): readonly CommandId[] {
   const contexts = DOCUMENT_KINDS.flatMap(documentKind => (['capture', 'bubble'] as const).map((phase): CommandKeyContext => ({
-    documentKind, phase, helpOpen: false, textEntry: false, composing: false, activatedBySpace: false, insideMenu: false, insideDialog: false })));
+    documentKind, phase, helpOpen: false, textEntry: false, composing: false, activatedBySpace: false, insideMenu: false, insideDialog: false,
+    placing: true })));
   const inputs = ([[chord.primary, false], [false, chord.primary]] as const).flatMap(([ctrl, meta]) => pressedInputs(chord, ctrl, meta));
   const found = new Set(contexts.flatMap(context => inputs.flatMap(input => commandsForInput(input, context, assignments))));
   return COMMAND_DEFINITIONS.filter(definition => found.has(definition.id)).map(definition => definition.id);

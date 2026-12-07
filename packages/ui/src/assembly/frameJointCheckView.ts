@@ -39,8 +39,8 @@ export function frameJointCheckStopped(view: FrameJointCheckView): boolean {
   return !view.forced && (!view.result.ok || view.elapsedMs > FRAME_JOINT_CHECK_TIME_LIMIT_MS);
 }
 
-/** 部品の形(ボディ)の、部品の座標の外接箱(形の無い部品は null)。 */
-function localBox(bodies: readonly SolidBody[]): PartBox | null {
+/** 部品の形(ボディ)の、部品の座標の外接箱(形の無い部品は null)。置く途中の仮の姿の箱(placementGhost.ts)も使う。 */
+export function partLocalBox(bodies: readonly SolidBody[]): PartBox | null {
   let min: Vec3 | null = null, max: Vec3 | null = null;
   for (const body of bodies) {
     const [ox, oy, oz] = body.coordinateFrame?.origin ?? [0, 0, 0];
@@ -65,7 +65,7 @@ ReadonlyMap<string, PartBox> {
   for (const component of document.components) {
     const key = view.resolved.partKeys.get(component.id), placement = view.resolved.placements.get(component.id);
     if (exclude.has(component.id) || component.suppressed || key === undefined || placement === undefined) continue;
-    if (!local.has(key)) local.set(key, localBox(view.bodies.get(key) ?? []));
+    if (!local.has(key)) local.set(key, partLocalBox(view.bodies.get(key) ?? []));
     const box = local.get(key) ?? null;
     if (box === null) continue;
     const corners = [box.min[0], box.max[0]].flatMap((x) => [box.min[1], box.max[1]].flatMap((y) => [box.min[2], box.max[2]]

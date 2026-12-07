@@ -36,6 +36,12 @@ describe('toolbar command catalog', () => {
       labelKey: 'assembly.tool.dimensionMove', tooltipKey: 'assembly.dimensionMove.tooltip',
       documentKinds: ['assembly'], helpTopic: 'assembly-place',
     }]);
+    // ベルト・チェーン(Q-04)も「組む」の 1 項目。同じく数の区切りから外して、ここで確かめる。
+    expect(expandedGroups.filter(entry => entry.sourceId === 'driveBelt')).toEqual([{
+      id: 'toolbar.assembly.driveBelt', group: 'assembly', sourceId: 'driveBelt',
+      labelKey: 'assembly.tool.driveBelt', tooltipKey: 'assembly.drive.tooltip',
+      documentKinds: ['assembly'], helpTopic: 'assembly-place',
+    }]);
     expect(expandedGroups.filter(entry => entry.sourceId === 'createPart')).toEqual([{
       id: 'toolbar.assembly.createPart', group: 'assembly', sourceId: 'createPart',
       labelKey: 'assembly.tool.createPart', tooltipKey: 'assembly.tool.createPartTooltip',
@@ -70,7 +76,8 @@ describe('toolbar command catalog', () => {
       && entry.id !== 'toolbar.assembly.frameSlotFastening' && entry.id !== 'toolbar.assembly.jointCheck'
       && entry.id !== 'toolbar.assembly.jointSwap' && entry.id !== 'toolbar.assembly.memberStretch'
       && entry.id !== 'toolbar.assembly.createPart' && entry.id !== 'toolbar.solidMachining.pushPull'
-      && entry.id !== 'toolbar.assembly.dimensionMove' && entry.id !== 'toolbar.fileMenu.openExample');
+      && entry.id !== 'toolbar.assembly.dimensionMove' && entry.id !== 'toolbar.assembly.driveBelt'
+      && entry.id !== 'toolbar.fileMenu.openExample');
     // GR-30 が「見た目」へ「図形の測定値」を1行足したので 109 → 110(Q1=A4)。
     // R16 adds exactly one shared save-point command; drawing aliases it.
     // 追加要件6 が「組む」へ「ボルトで締結」「締結を外す」の2項目を足したので 111 → 113。

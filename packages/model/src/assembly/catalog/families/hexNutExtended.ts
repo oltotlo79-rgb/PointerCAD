@@ -9,6 +9,7 @@
  * 頁の画像から読んだ 1 回目の転記。2 回目の独立の読み(文字の流れから)は catalogOracles.fixture.ts の hexNut で、検査が照らす。
  * M1.6 はねじの表(`thread/metricThread.ts`、M2〜M64)に無いので入れない。ねじは並目だけ(細目は今の分類で選べる M3〜M20)。
  * 形は今の六角ナットと同じ作り(`buildHexNutBody`: 対辺 S の六角柱・高さ m 最大・下穴径の通しのねじ穴)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径・対辺(二面幅)は表の値で、高さ(m の最大)は範囲で絞る(3 族とも同じ欄)。
  */
 import { findMetricThread, threadMinorDiameter } from '../../../thread/metricThread.js';
 import { buildHexNutBody } from '../../standard/partPrimitives.js';
@@ -95,6 +96,11 @@ function hexNutFamily(style: NutStyle, id: string, kindKey: string, rows: readon
   return {
     id, group: 'mechanical', kindKey, catalogRevision: 'hex-nut-2026-11-r1', generatorRevision: 'hex-nut-1',
     options: [], stock: 'count', diagram: 'nut', rows,
+    filterFields: [
+      { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+      { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
+      { key: 'heightMax', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
+    ],
     build: (row) => (Number.isFinite(pitchOf(row)) ? buildHexNutBody({ designation: row.size,
       nominalDiameter: row.dims.nominalDiameter ?? NaN, acrossFlats: row.dims.acrossFlats ?? NaN, height: row.dims.heightMax ?? NaN },
     { series: 'coarse', pitch: pitchOf(row) }, NAMES[style](row.size)) : null),

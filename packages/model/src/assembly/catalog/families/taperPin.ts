@@ -7,6 +7,7 @@
  * **長さは資料に呼び長さの一覧が無いので、規格の呼び長さとして名乗らず、利用者が式で入れる**(平行ピンと同じ)。
  * 範囲の根拠: 上限は置かない。下限は両端の a(約、資料の呼び径ごとの値)が重ならない長さ(2a を超える)。
  * 形は `profiles/taperPin.ts` の円すい台の簡略形状(a は長さの下限の決まりにだけ使う)。
+ * 選ぶ画面の寸法の欄(P-03): 呼び径を表の値で絞る(長さは指定の欄のまま)。
  */
 import type { ExpressionValue } from '@pointercad/expression';
 
@@ -62,6 +63,9 @@ export const TAPER_PIN_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'pin',
   rows: TAPER_PIN_ROWS,
+  filterFields: [
+    { key: 'diameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
+  ],
   build: (row, values) => {
     const length = pinLength(row, values);
     return length === null ? null : buildTaperPinPart(row.dims.diameter ?? NaN, length, pinName(row, values));

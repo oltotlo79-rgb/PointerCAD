@@ -10,6 +10,7 @@
  * 閉止フランジ(BL)は、厚さが板と同じかを資料で確かめられないので入れない。
  * 照らす側の値は pipeFlangeOracle.fixture.json。形は `profiles/pipeFlange.ts` の簡略形状(座・ハブ・面取りは作らない)。
  * 材料の種類(SS400 など)は資料の表に無いので、密度の材質を持たない(質量は出さない)。
+ * 選ぶ画面の寸法の欄(P-03): 内径(合う管の外径)・外径を範囲で絞る。
  */
 import { ALL_STEEL_PRODUCTS } from '../../standard/steelCatalog.js';
 import { buildPipeFlangePart, pipeFlangeVolume, type PipeFlangeDimensions } from '../profiles/pipeFlange.js';
@@ -79,6 +80,10 @@ function flangeFamily(grade: FlangeGrade): CatalogFamily {
     stock: 'count',
     diagram: 'pipeFlange',
     rows: rowsOf(grade),
+    filterFields: [
+      { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+    ],
     build: (row) => buildPipeFlangePart(dimensionsOf(row), name(row)),
     nominalVolume: (row) => pipeFlangeVolume(dimensionsOf(row)),
     partName: name,

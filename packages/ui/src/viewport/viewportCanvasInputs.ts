@@ -231,6 +231,8 @@ export function attachViewportInputs(deps: ViewportInputDependencies) {
     viewDirection: () => viewDirection(controls.getOrbit()),
     prepareMateInput: assemblyInput.prepareMateInput,
     observeMateInput: assemblyInput.observeMateInput, prepareHoverInput: assemblyInput.prepareHoverInput,
+    // 置く途中の仮の姿(R-01)は店に入れないので、変わった時の描き直しはここから頼む。
+    requestDraw: () => { if (isAlive()) requestDraw(); },
   });
   lifetime.register('assembly input', () => { assemblyInteraction?.detach(); });
   const interaction = attachSketchInteraction(canvas, scene, () => controls.getOrbit(), () => controls.isDragging(), deps.sketchTiming,

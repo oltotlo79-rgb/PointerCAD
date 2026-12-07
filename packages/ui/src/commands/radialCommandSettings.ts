@@ -14,15 +14,19 @@ export const EMPTY_RADIAL_COMMANDS: RadialCommands = Object.freeze({});
 export const RADIAL_SLOT_COUNT = 8;
 
 /**
- * 選択の文脈で右上に差し込む命令(点を選んだ時だけ出る)。利用者の並びには置かせない(差し込みと重なって
- * 同じ命令が 2 か所に出るのを防ぐ)。
+ * 選択の文脈で右上に差し込む命令(部品で点を選んだ時・組立で部品を 1 つ選んだ時〔R-04〕だけ出る)。利用者の並びには置かせない
+ * (差し込みと重なって同じ命令が 2 か所に出るのを防ぐ)。
  */
 const CONTEXTUAL_RADIAL_COMMANDS: ReadonlySet<string> = new Set(['sketch.connectPoints', 'sketch.faceFromPoints',
-  'sketch.pointAtReference']);
+  'sketch.pointAtReference', 'assembly.rotateComponent']);
 
-/** その種類の放射メニューに置ける命令か(登録があり、その文書の種類で使え、文脈の差し込みの命令でない)。 */
+/**
+ * その種類の放射メニューに置ける命令か(登録があり、その文書の種類で使え、文脈の差し込みの命令でも置く間の命令でもない)。
+ * 置く間の命令(置く前の回し・数の欄・向きを戻す)は、置く間に輪全体が置く途中の 8 つに替わる(R-03)ので、利用者の並びには置かせない。
+ */
 export function radialCommandFits(id: string, kind: CommandDocumentKind): id is CommandId {
-  return !CONTEXTUAL_RADIAL_COMMANDS.has(id) && commandDefinition(id)?.documentKinds.includes(kind) === true;
+  const definition = commandDefinition(id);
+  return !CONTEXTUAL_RADIAL_COMMANDS.has(id) && definition?.enabledBy !== 'placementTurn' && definition?.documentKinds.includes(kind) === true;
 }
 
 /** 8 つの並びの検査。8 つちょうど・その種類で使える命令・重なり無しの時だけ並びを返す。 */

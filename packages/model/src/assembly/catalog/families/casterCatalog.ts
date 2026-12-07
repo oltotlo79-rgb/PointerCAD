@@ -8,6 +8,7 @@
  * - 車輪とフォークの材料が違う行がほとんどなので、密度を持たず、部品表の材質は資料の材質の文字、質量は資料の 1 個の値だけ
  *   (部位ごとに材料の違う行の決まり。統括の決定 2026-11-18 08:1x)。資料の質量が無い行は質量を出さない。
  * - 耐荷重などの資料の値は持たない。
+ * - 選ぶ画面の寸法の欄(P-03): 全体の高さを範囲で絞る(呼びの「高さ N」と同じ値。検索の寸法の語「高さ 100」でも探せる)。
  */
 import { findMetricThread } from '../../../thread/metricThread.js';
 import { withName } from '../../standard/partPrimitives.js';
@@ -108,6 +109,7 @@ export function createCasterFamily(records: readonly CasterRecord[]): CatalogFam
   return {
     id: 't-slot-caster', group: 'aluminumFrame', kindKey: 'catalog.frame.kind.caster', catalogRevision: 't-slot-caster-2026-11-r1',
     generatorRevision: 'caster-1', options: [], stock: 'count', diagram: 'caster', rows: records.map(rowOf),
+    filterFields: [{ key: 'height', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' }],
     build: (row) => {
       const dims = casterDimensionsOf(row);
       const part = dims === null ? null : buildCasterPart(dims);

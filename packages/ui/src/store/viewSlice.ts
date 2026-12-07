@@ -33,7 +33,8 @@ type ViewOrientation = 'front' | 'back' | 'right' | 'left' | 'top' | 'bottom';
 /** 焦点を移す先の欄(`focusRequest`)。 */
 type FocusRequestTarget =
   | { readonly kind: 'commandLine' }
-  | { readonly kind: 'solidField'; readonly featureId: string; readonly fieldKey: SolidFieldKey };
+  | { readonly kind: 'solidField'; readonly featureId: string; readonly fieldKey: SolidFieldKey }
+  | { readonly kind: 'componentRotation'; readonly componentId: string };
 
 /** 焦点を移す頼み。`serial` は頼むたびに増え、戻らない(古い頼みを果たした受け手が、新しい頼みを消さないため)。 */
 interface FocusRequest {
@@ -131,7 +132,8 @@ export interface ViewSlice {
   /**
    * 画面の欄へ焦点を移す頼み(1 つだけ持つ)。欄を持っている部品が、自分の欄を指す頼みに気づいて焦点を移し、
    * `consumeFocusRequest` で消す。指す先はコマンドラインの欄(FR-208。`Space` の受け口 `shell/CommandLine.tsx`)と、
-   * 右の欄の立体の 1 欄(押し引きで穴の面を押した時の径の欄。M-05 4-1b。`shell/solidFieldFocus.ts`)。
+   * 右の欄の立体の 1 欄(押し引きで穴の面を押した時の径の欄。M-05 4-1b。`shell/solidFieldFocus.ts`)と、
+   * 組立の部品の節の「部品を回す」の欄(輪とキーの命令「選んだ部品を回す」。R-04。`assembly/componentRotationOpen.ts`)。
    * ビューポートへ戻す `focusViewportRequestCount` は React の外の受け手なので別に持つ。
    */
   readonly focusRequest: FocusRequest | null;

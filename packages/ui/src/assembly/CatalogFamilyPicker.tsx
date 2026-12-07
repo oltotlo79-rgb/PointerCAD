@@ -1,7 +1,8 @@
 /**
- * 選ぶ窓の族の分類(「機械要素」「アルミフレーム」。登録口の族)の中身: 分類 → 種類 → 材質(行の材質が 2 つ以上ある族だけ) → 呼び →
- * 長さなどの指定 → 置く(設計 §5.6 の最小の所)。族の表はこの分類を選んだ時にその分類の分だけ登録口が読み込み(`useCatalogFamilies`)、
+ * 選ぶ窓の族の分類(「機械要素」「アルミフレーム」。登録口の族)の中身: 分類 → 種類 → 材質(行の材質が 2 つ以上ある族だけ) →
+ * 寸法の欄(族が宣言した欄だけ。P-01) → 呼び → 長さなどの指定 → 置く(設計 §5.6 の最小の所)。族の表はこの分類を選んだ時にその分類の分だけ登録口が読み込み(`useCatalogFamilies`)、
  * 読み込みの状態の 1 行をここに出す。
+ * 検索の寸法の語(「内径 20」など。P-02)で選び直した時は、その語の値を寸法の欄の初めの値にする(呼びの一覧は同じ値で絞った行)。
  * 長さを持つ族(フレームなど)は、置いた部品の切断の一覧の表(`CatalogStockTable`)も出す。
  * 置いた後も窓と選択を残し、Enter でもう 1 個置ける(今の規格部品の窓と同じ。NFR-UX-4)。
  */
@@ -18,7 +19,9 @@ import {
 } from './catalogFamilyChoices.js';
 import type { CatalogLoadState } from './catalogFamilyLoading.js';
 import type { CatalogFamilyStart, PickerJumpTarget } from './catalogSearch.js';
+import { CatalogDimensionFields } from './CatalogDimensionFields.js';
 import { CatalogLoadStatus } from './CatalogLoadStatus.js';
+import { filterRowsByDimensions, type DimensionDraft } from './catalogRowFilter.js';
 import { CatalogStockTable } from './CatalogStockTable.js';
 import { AccessoryFields } from './AccessoryFields.js';
 import { familyAccessoryProps, pickedAccessory } from './accessoryChoice.js';
@@ -48,7 +51,7 @@ export interface CatalogFamilyPickerProps {
   readonly onCategory: (value: string) => void;
   /** 分類の欄の選択肢(今の窓と同じ物)。 */
   readonly categoryOptions: readonly React.JSX.Element[];
-  /** 検索で選び直した時の初めの種類・材質・呼び(無ければ最初の種類。K-07a)。 */
+  /** 検索で選び直した時の初めの種類・材質・呼び(無ければ最初の種類。K-07a)と寸法の欄の値(寸法の語で探した時。P-02)。 */
   readonly start: CatalogFamilyStart | null;
   /** 検索の行を選んだ時(窓をその行へ選び直す)。 */
   readonly onJump: (target: PickerJumpTarget) => void;
@@ -87,6 +90,7 @@ React.JSX.Element {
   const sideDistance = sideSeatDistance(sideDistanceText);
   const [mountReversed, setMountReversed] = useState(false);
   const [reviewMountSeat, setReviewMountSeat] = useState(false);
+  const [dimensionDrafts, setDimensionDrafts] = useState<Readonly<Partial<Record<string, DimensionDraft>>>>(start?.dimensionDrafts ?? {});
   const mount = useAppStore((state) => {
     const pick = activeComponentPick(state);
     return pick?.purpose === 'placementMount' ? pick : null;
@@ -95,8 +99,10 @@ React.JSX.Element {
   const family = entry === undefined ? undefined : PRODUCT_CATALOG_REGISTRY.loaded(entry.id);
   const materials = family === undefined ? [] : familyMaterials(family);
   const activeMaterial = materials.includes(material) ? material : materials[0];
-  const rows = (family === undefined ? [] : listedRows(family))
+  const listed = (family === undefined ? [] : listedRows(family))
     .filter((candidate) => materials.length < 2 || candidate.materialLabel === activeMaterial);
+  const narrowed = filterRowsByDimensions(listed, family?.filterFields ?? [], dimensionDrafts);
+  const rows = narrowed.rows;
   const row = rows.find((candidate) => candidate.key === itemKey) ?? rows[0];
   const hintKey = family === undefined ? null : familyHintKey(family);
   const accessory = familyAccessoryProps(family, row, values);
@@ -144,7 +150,7 @@ React.JSX.Element {
           <select title={t(FAMILY_KIND_FIELD_KEYS[group].guide)} className="pcad-field__input" value={entry?.id ?? ''}
             onChange={(event) => {
               if (!entries.some((candidate) => candidate.id === event.currentTarget.value)) return;
-              choose(setFamilyId, event.currentTarget.value); setMaterial(''); setValues({});
+              choose(setFamilyId, event.currentTarget.value); setMaterial(''); setValues({}); setDimensionDrafts({});
             }}>
             {entries.map((candidate) => <option key={candidate.id} value={candidate.id}>{t(familyKindKey(candidate.kindKey))}</option>)}
           </select>
@@ -156,8 +162,12 @@ React.JSX.Element {
             {materials.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>}
-        {family === undefined || row === undefined ? <p className="pcad-popover__hint" role="status">
-          {t('catalog.mechanical.notLoaded')}</p> : <label className="pcad-field">
+        {family?.filterFields === undefined ? null : <CatalogDimensionFields fields={family.filterFields} rows={listed}
+          drafts={dimensionDrafts} result={narrowed} onChange={(key, draft) => {
+            setDimensionDrafts({ ...dimensionDrafts, [key]: draft }); setError(null);
+          }} />}
+        {family === undefined || (row === undefined && narrowed.empty === null) ? <p className="pcad-popover__hint" role="status">
+          {t('catalog.mechanical.notLoaded')}</p> : row === undefined ? null : <label className="pcad-field">
           <span className="pcad-field__label">{t('assembly.standardPart.size')}</span>
           <select title={t('catalog.mechanical.sizeGuide')} className="pcad-field__input" value={row.key}
             onChange={(event) => {

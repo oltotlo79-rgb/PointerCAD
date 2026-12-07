@@ -9,6 +9,7 @@
  * 同じ寸法である事を検査が資料の行で確かめる。行は資料にある形式と基本番号の組だけ(409 行)。
  * 形は深溝玉軸受と同じ簡略形状(内輪・ころの帯・外輪の 3 つの輪、`profiles/radialBearing.ts`)。
  * つば・ころ・保持器・L 形つば輪は形に入れない。荷重・回転の性能・質量の参考値は扱わない。
+ * 選ぶ画面の寸法の欄(P-03): 内径・外径・幅を範囲で絞る(5 形とも同じ欄)。
  */
 import { buildRadialBearingPart, radialBearingVolume, type RadialBearingDimensions } from '../profiles/radialBearing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -127,6 +128,11 @@ function familyOf(type: CylindricalRollerBearingType): CatalogFamily {
     stock: 'count',
     diagram: 'bearing',
     rows: rowsOf(type),
+    filterFields: [
+      { key: 'boreDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'outsideDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
+      { key: 'width', labelKey: 'catalog.dimension.width', unit: 'mm', kind: 'range' },
+    ],
     build: (row) => buildRadialBearingPart(dimensionsOf(row), bearingName(row)),
     nominalVolume: (row) => radialBearingVolume(dimensionsOf(row)),
     partName: (row) => bearingName(row),

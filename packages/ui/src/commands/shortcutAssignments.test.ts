@@ -201,3 +201,59 @@ describe('shortcutConflicts and commandsUsingChord', () => {
     expect(commandsUsingChord(place('Numpad9', '9'), { 'history.redo': [chord('9', { primary: false })] })).toEqual(['history.redo']);
   });
 });
+
+// R-02: 置く前に回すキーも割当の窓の仕組みに乗る(置いている間だけ効き、衝突の確かめとキーで探すが効く)。
+describe('置く前に回す命令の割当', () => {
+  const placing: CommandKeyContext = { ...context, documentKind: 'assembly', placing: true };
+  it('キーで探すと置く前の回しが出る(Ctrl+Z は今どおり元に戻すだけ)', () => {
+    expect(commandsUsingChord(plain('x'), {})).toEqual(['placement.turnXPlus']);
+    expect(commandsUsingChord(plain('z', { shift: true }), {})).toEqual(['placement.turnZMinus']);
+    expect(commandsUsingChord(chord('z'), {})).toEqual(['history.undo']);
+  });
+  it('組立でも効く命令に素の X を選ぶと衝突、部品だけの命令なら通り、入れ替えは通る', () => {
+    expect(validateShortcutAssignments({ 'toolbar.view.grid': plain('x') }))
+      .toEqual({ ok: false, problem: { kind: 'conflict', commandId: 'toolbar.view.grid', otherCommandId: 'placement.turnXPlus' } });
+    expect(validateShortcutAssignments({ 'toolbar.sketch.line': plain('x') }).ok).toBe(true);
+    expect(validateShortcutAssignments({ 'placement.turnXPlus': plain('q'), 'toolbar.view.grid': plain('x') }).ok).toBe(true);
+  });
+  it('割り当てたキーも置いている間だけ効き、使う場面の文を保つ', () => {
+    const assignments = { 'placement.turnXPlus': [plain('q')] } as const;
+    expect(resolveAssignedShortcut(press('q', 'KeyQ'), placing, assignments, () => true)?.commandId).toBe('placement.turnXPlus');
+    expect(resolveAssignedShortcut(press('q', 'KeyQ'), { ...placing, placing: false }, assignments, () => true)).toBeNull();
+    expect(resolveAssignedShortcut(press('x', 'KeyX'), placing, assignments, () => true)).toBeNull();
+    const definition = commandDefinition('placement.turnXPlus');
+    if (definition === null) throw new Error('placement turn command missing');
+    expect(effectiveBindings(definition, assignments)).toMatchObject([{ key: 'q', display: 'Q',
+      contextLabelKey: 'command.context.placement', onlyWhilePlacing: true }]);
+  });
+  it('保存済みの素の X が組立の命令にあれば、利用者の割当が勝ち、置く前の X は外れる(Shift+X は残る)', () => {
+    const stored = { 'toolbar.view.grid': [plain('x')] } as const;
+    const turnX = commandDefinition('placement.turnXPlus');
+    const turnXBack = commandDefinition('placement.turnXMinus');
+    if (turnX === null || turnXBack === null) throw new Error('placement turn command missing');
+    expect(effectiveBindings(turnX, stored)).toEqual([]);
+    expect(effectiveBindings(turnXBack, stored)).toHaveLength(1);
+    expect(validateShortcutAssignments(stored, stored).ok).toBe(true);
+    expect(resolveAssignedShortcut(press('x', 'KeyX'), placing, stored, () => true)?.commandId).toBe('toolbar.view.grid');
+    expect(resolveAssignedShortcut(press('X', 'KeyX', { shift: true }), placing, stored, () => true)?.commandId)
+      .toBe('placement.turnXMinus');
+  });
+  it('既定のキーの無い数の欄・向きを戻す(R-03)に割り当てたキーも置いている間だけ効き、置く所の文を持つ。ほかの命令の割当は今のまま', () => {
+    const assignments = { 'placement.angleInput': [plain('a')], 'placement.resetTurns': [plain('r')] } as const;
+    expect(validateShortcutAssignments(assignments).ok).toBe(true);
+    expect(resolveAssignedShortcut(press('a', 'KeyA'), placing, assignments, () => true)?.commandId).toBe('placement.angleInput');
+    expect(resolveAssignedShortcut(press('r', 'KeyR'), placing, assignments, () => true)?.commandId).toBe('placement.resetTurns');
+    expect(resolveAssignedShortcut(press('a', 'KeyA'), { ...placing, placing: false }, assignments, () => true)).toBeNull();
+    for (const id of ['placement.angleInput', 'placement.resetTurns'] as const) {
+      const definition = commandDefinition(id);
+      if (definition === null) throw new Error('placement command missing');
+      expect(effectiveBindings(definition, assignments)).toMatchObject([{ contextLabelKey: 'command.context.placement',
+        onlyWhilePlacing: true }]);
+    }
+    const grid = commandDefinition('toolbar.view.grid');
+    if (grid === null) throw new Error('grid command missing');
+    const [gridBinding] = effectiveBindings(grid, { 'toolbar.view.grid': [plain('a')] });
+    expect(gridBinding?.contextLabelKey).toBe('command.context.assigned');
+    expect(gridBinding?.onlyWhilePlacing).toBeUndefined();
+  });
+});

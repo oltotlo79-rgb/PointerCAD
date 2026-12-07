@@ -22,6 +22,7 @@ import {
 } from '@pointercad/model';
 import type { StateCreator } from 'zustand';
 import type { AssemblyPresentationPose } from '../assembly/animation.js';
+import type { PlacementRotation } from '../assembly/placementRotation.js';
 import { createCircularWeldActions, type CircularWeldSlice } from './circularWeldActions.js';
 import { createFrameEdgePickActions, type FrameEdgePickSlice } from './frameEdgePickActions.js';
 import { createFrameStrokeActions, type FrameStrokeSlice } from './frameStrokeActions.js';
@@ -29,6 +30,7 @@ import { createFrameSlotFasteningActions, type FrameSlotFasteningSlice } from '.
 import { createFrameJointCheckActions, type FrameJointCheckSlice } from './frameJointCheckActions.js';
 import { createFrameJointBracketActions, type FrameJointBracketSlice } from './frameJointBracketActions.js';
 import { createMemberStretchActions, type MemberStretchSlice } from './memberStretchActions.js';
+import { createDriveBeltActions, type DriveBeltSlice } from './driveBeltActions.js';
 import { createDimensionMoveActions, type DimensionMoveSlice } from './dimensionMoveActions.js';
 import { createComponentPickActions, type ComponentPickSlice } from './componentPickActions.js';
 import { createBoltedJointActions } from './boltedJointActions.js';
@@ -118,6 +120,11 @@ export type AssemblyPlacementState =
       readonly attachments: EmbeddedPartAttachments;
       /** 確定前のXYZ式。配置操作の正本として文書と同じストアに置く。 */
       readonly sources: readonly [string, string, string];
+      /**
+       * 置く向き(R-05。「3D で押して入れる」で押した時に、置く前の回しを移した物)。確定はこの向きで置く。無ければ回さない。
+       * 文書・保存・履歴には入らない。
+       */
+      readonly placementRotation?: PlacementRotation;
     };
 
 export type AssemblyMotionNotice =
@@ -130,7 +137,7 @@ export type AssemblyMotionNotice =
 
 /** アセンブリのスライスが持つ欄と操作。 */
 export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, FrameStrokeSlice, FrameSlotFasteningSlice,
-  FrameJointCheckSlice, FrameJointBracketSlice, MemberStretchSlice, DimensionMoveSlice, ComponentPickSlice,
+  FrameJointCheckSlice, FrameJointBracketSlice, MemberStretchSlice, DriveBeltSlice, DimensionMoveSlice, ComponentPickSlice,
   StandardPartPlacementSlice, BoltedJointDraftSlice, FilletWeldSlice, AssemblyJointDriveSlice, AssemblyExplodeSlice, AssemblyPartEditActions {
   /**
    * 開いているアセンブリ文書(FR-601)。**開いていなければ null**(= 部品を開いている)。
@@ -293,7 +300,7 @@ export type AssemblyOwnedInitialState = Pick<AssemblySlice,
   | 'frameEdgePick' | 'frameStroke' | 'assemblyFrameSlotDraft' | 'assemblyFrameSlotPreview' | 'assemblyFrameSlotNut'
   | 'assemblyJointCheckOpen' | 'assemblyJointCheck' | 'assemblyJointCheckSelectedKey'
   | 'assemblyJointBracketDraft' | 'assemblyJointBracketPreview' | 'assemblyJointBracketData'
-  | 'assemblyMemberStretchDraft' | 'assemblyMemberStretchPreview'
+  | 'assemblyMemberStretchDraft' | 'assemblyMemberStretchPreview' | 'assemblyDriveBeltDraft' | 'assemblyDriveBeltPreview'
   | 'assemblyDimensionMoveDraft' | 'assemblyDimensionMovePreview' | 'assemblyComponentPick' | 'assemblyOpenedAnalysisResults'>;
 
 /** 協調の関節の駆動の持ち主。この記録そのものがストアに残っている間だけ結果を反映できる。 */
@@ -427,6 +434,8 @@ export function createAssemblyInitialState(session?: PreparedDocumentSession): A
     assemblyJointBracketData: null,
     assemblyMemberStretchDraft: null,
     assemblyMemberStretchPreview: null,
+    assemblyDriveBeltDraft: null,
+    assemblyDriveBeltPreview: null,
     assemblyDimensionMoveDraft: null,
     assemblyDimensionMovePreview: null,
     assemblyComponentPick: null,
@@ -446,7 +455,7 @@ export const createAssemblySlice: StateCreator<
   return {
     ...createAssemblyInitialState(),
     partEdit: null,
-    ...createCircularWeldActions(set, get), ...createFrameEdgePickActions(set, get), ...createFrameStrokeActions(set, get), ...createFrameSlotFasteningActions(set, get), ...createFrameJointCheckActions(set, get), ...createFrameJointBracketActions(set, get), ...createMemberStretchActions(set, get), ...createDimensionMoveActions(set, get), ...createComponentPickActions(set, get), ...createBoltedJointActions(set, get),
+    ...createCircularWeldActions(set, get), ...createFrameEdgePickActions(set, get), ...createFrameStrokeActions(set, get), ...createFrameSlotFasteningActions(set, get), ...createFrameJointCheckActions(set, get), ...createFrameJointBracketActions(set, get), ...createMemberStretchActions(set, get), ...createDriveBeltActions(set, get), ...createDimensionMoveActions(set, get), ...createComponentPickActions(set, get), ...createBoltedJointActions(set, get),
     recoveryRecord: null,
     ...createAssemblyDocumentActions(set, get, createAssemblyInitialState),
     setAssemblyMechanismCouplings: (couplings) => {

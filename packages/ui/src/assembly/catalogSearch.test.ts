@@ -1,15 +1,19 @@
 /**
  * 規格部品の選ぶ窓の検索(K-07a)の並びと照合と、選び直した後の窓の値。並びは製品の表(今の 8 分類・鋼材・登録口の族)から作る。
+ * 寸法の語で種類をまたいで探す事(P-02。P-03 の今の分類の行の欄と、空白で区切った値を含む)は末尾の describe。
  */
-import { ALL_STEEL_PRODUCTS, PRODUCT_CATALOG_REGISTRY } from '@pointercad/model';
-import { describe, expect, it } from 'vitest';
+import { ALL_STEEL_PRODUCTS, type FastenerDimensionSeries, PRODUCT_CATALOG_REGISTRY } from '@pointercad/model';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { t } from '../i18n/t.js';
 import { familyPickerCategory, listedRows } from './catalogFamilyChoices.js';
 import {
   defaultLengthSource, pickerJumpState, pickerSearchEntries, recentPartOf, searchPickerEntries, STANDARD_PART_CATEGORY_LABELS, standardPlacedTarget,
 } from './catalogSearch.js';
-import { STANDARD_PART_CATEGORIES, standardPartChoices, structuralPartChoices } from './standardPartPicker.js';
+import { standardPartDimensions } from './standardPartDimensions.js';
+import {
+  STANDARD_PART_CATEGORIES, standardPartChoices, standardPartUsesDimensionSeries, structuralPartChoices, type StandardPartCategory,
+} from './standardPartPicker.js';
 
 const search = (query: string, limit?: number) => searchPickerEntries(pickerSearchEntries(), query, limit);
 const m10Bolt = (series: 'annexJA' | 'main') => standardPartChoices('hexBolt', series).find((choice) => choice.size === 'M10');
@@ -160,5 +164,137 @@ describe('最近使った物の 1 件(K-07b)', () => {
     expect(part).toEqual({ key: row?.key, label: row?.label, detail: row?.detail, target });
     expect(recentPartOf({ kind: 'standard', category: 'hexBolt', choiceKey: 'hexBolt:無い行', dimensionSeries: 'annexJA', lengthSource: null })).toBeNull();
     expect(recentPartOf({ kind: 'family', group: 'mechanical', start: { familyId: '無い族', material: '', itemKey: 'x', values: {} } })).toBeNull();
+  });
+});
+
+describe('寸法の語で種類をまたいで探す(P-02)', () => {
+  const INNER = 'catalog.dimension.innerDiameter';
+  const SECTION = 'catalog.dimension.crossSection';
+  const NOMINAL = 'catalog.dimension.nominalDiameter';
+  const ANGULAR = 'angular-contact-ball-bearing';
+  const O_RING_P = 'o-ring-p';
+  const SOCKET_HEAD = 'socket-head-cap-screw';
+  const inner = t(INNER);
+
+  beforeAll(async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(PRODUCT_CATALOG_REGISTRY.entries.map((entry) => entry.id));
+  });
+
+  /**
+   * 検索を通さない照らし: その名前の欄を持つ行で、値が min〜max(null はその側を限らない)の行の鍵を、検索の並びの順に数える。
+   * 今の分類の行(standardPartDimensions.ts の欄。分類・寸法系・行の順)を先に、続けて選ぶ窓に出す分類の族の行(登録の順・族の行の順)
+   * (宣言が増えても、この照らしが同じ数え方で追う)。
+   */
+  function declaredRowKeys(labelKey: string, min: number | null, max: number | null): string[] {
+    const within = (value: number | undefined): boolean =>
+      value !== undefined && Number.isFinite(value) && (min === null || value >= min) && (max === null || value <= max);
+    const seriesOf = (category: StandardPartCategory): readonly (FastenerDimensionSeries | undefined)[] =>
+      standardPartUsesDimensionSeries(category) ? ['annexJA', 'main'] : [undefined];
+    const standard = STANDARD_PART_CATEGORIES.filter((category) => category !== 'structuralSection').flatMap((category) =>
+      seriesOf(category).flatMap((series) => standardPartChoices(category, series).flatMap((choice) => {
+        const dimensions = standardPartDimensions(choice.key);
+        const field = dimensions?.fields.find((candidate) => candidate.labelKey === labelKey);
+        return field !== undefined && within(dimensions?.values[field.key]) ? [`${choice.key}|${series ?? ''}`] : [];
+      })));
+    const families = PRODUCT_CATALOG_REGISTRY.entries.flatMap((familyEntry) => {
+      const family = PRODUCT_CATALOG_REGISTRY.loaded(familyEntry.id);
+      const field = family?.filterFields?.find((candidate) => candidate.labelKey === labelKey);
+      if (family === undefined || field === undefined || familyPickerCategory(family.group) === null) return [];
+      return listedRows(family).filter((row) => within(row.dims[field.key])).map((row) => `${family.id}|${row.key}`);
+    });
+    return [...standard, ...families];
+  }
+  const keysOf = (query: string, family?: string): string[] => search(query, 100000).entries.map((candidate) => candidate.key)
+    .filter((key) => family === undefined || key.startsWith(`${family}|`));
+  const rowKeys = (family: string, rows: readonly string[]): string[] => rows.map((row) => `${family}|${row}`);
+
+  it('「内径 20」は内径の欄を持つ行(今の分類と族)を全部、検索の並びの順に返す。アンギュラ玉軸受は 7004・7204・7304 の各 3 行、今の分類は深溝玉軸受の 3 行', () => {
+    expect(keysOf(`${inner} 20`)).toEqual(declaredRowKeys(INNER, 20, 20));
+    // angularContactBallBearing.ts:29・36・43 の内径 20 の 3 つの呼び × :52 の接触角の記号 3 つ。
+    expect(keysOf(`${inner} 20`, ANGULAR))
+      .toEqual(rowKeys(ANGULAR, ['7004', '7004B', '7004C', '7204', '7204B', '7204C', '7304', '7304B', '7304C']));
+    // 今の分類の行で内径 20 は深溝玉軸受の 6004・6204・6304 だけ(bearings.ts:8・13・18)。
+    expect(search(`${inner} 20`, 100000).entries.filter((candidate) => candidate.target.kind !== 'family').map((candidate) => candidate.key))
+      .toEqual(['6004', '6204', '6304'].map((size) => `deepGrooveBallBearing:JIS-B-1521:2012:${size}|`));
+    // 値の後の mm は空白で区切ってもよい。
+    expect(keysOf(`${inner} 20 mm`)).toEqual(keysOf(`${inner} 20`));
+  });
+
+  it('範囲「内径 19〜21」は種類をまたぐ(アンギュラ玉軸受と O リング P の P20・P21)。続けて書く・空白で区切る・全角・mm を付けても同じ結果', () => {
+    const found = keysOf(`${inner} 19〜21`);
+    expect(found).toEqual(declaredRowKeys(INNER, 19, 21));
+    // oRing.ts:29 の P20(内径 19.8)・P21(内径 20.8)。
+    expect(keysOf(`${inner} 19〜21`, O_RING_P)).toEqual(rowKeys(O_RING_P, ['P20', 'P21']));
+    expect(new Set(found.map((key) => key.split('|')[0])).size).toBeGreaterThanOrEqual(2);
+    for (const query of [`${inner}19~21`, `${inner} 19～21`, `${inner} １９〜２１`, `${inner} 19mm〜21mm`,
+      `${inner} 19 \u301c 21`, `${inner} 19 mm \u301c 21 mm`, `${inner}19 \u301c21`]) expect(keysOf(query), query).toEqual(found);
+  });
+
+  it('片側だけの範囲: 「内径 100〜」は 100 以上、「内径 〜10」は 10 以下', () => {
+    expect(keysOf(`${inner} 100〜`)).toEqual(declaredRowKeys(INNER, 100, null));
+    // angularContactBallBearing.ts:34・41・48 の内径 100 の呼び × 記号 3 つ。
+    expect(keysOf(`${inner} 100〜`, ANGULAR))
+      .toEqual(rowKeys(ANGULAR, ['7020', '7020B', '7020C', '7220', '7220B', '7220C', '7320', '7320B', '7320C']));
+    expect(keysOf(`${inner} 〜10`)).toEqual(declaredRowKeys(INNER, null, 10));
+    // :28・35・42 の内径 10 の呼び。7300 は記号つきの行が無い(:60)。
+    expect(keysOf(`${inner} 〜10`, ANGULAR)).toEqual(rowKeys(ANGULAR, ['7000', '7000B', '7000C', '7200', '7200B', '7200C', '7300']));
+  });
+
+  it('一致の欄(呼び径・ピッチ)は値 1 つで同じ値の行、範囲は両端を含む。窓の欄に値を入れるのは値 1 つの語だけ', () => {
+    const nominal = search(`${t(NOMINAL)} 8`, 100000).entries;
+    expect(nominal.map((candidate) => candidate.key)).toEqual(declaredRowKeys(NOMINAL, 8, 8));
+    // 今の分類の呼び径 8 は、六角ボルト(附属書 JA・本体)・六角ナット(附属書 JA・本体)・平座金・ばね座金・六角穴付きボルト・なべ小ねじの M8
+    // (fasteners.ts:28・17・53・45・66・80・94・108。検索の並びは分類・寸法系の順)。
+    expect(nominal.filter((candidate) => candidate.target.kind === 'standard').map((candidate) => candidate.key)).toEqual([
+      'hexBolt:JIS-B-1180:2014:M8:P1.25:annexJA|annexJA', 'hexBolt:JIS-B-1180:2014:M8:P1.25:main|main',
+      'hexNut:JIS-B-1181:2014:M8:P1.25:annexJA|annexJA', 'hexNut:JIS-B-1181:2014:M8:P1.25:main|main',
+      'plainWasher:JIS-B-1256:2008:M8|', 'springWasher:JIS-B-1251:2018:M8|', 'socketHeadCapScrew:JIS-B-1176:2014:M8:P1.25|',
+      'panHeadScrew:JIS-B-1111:2017:M8|',
+    ]);
+    // socketHeadCapScrew.ts:31 の M8 だけが呼び径 8。
+    expect(keysOf(`${t(NOMINAL)} 8`, SOCKET_HEAD)).toEqual(rowKeys(SOCKET_HEAD, ['M8']));
+    const m8 = nominal.find((candidate) => candidate.key === `${SOCKET_HEAD}|M8`)?.target;
+    expect(m8?.kind === 'family' ? m8.start.dimensionDrafts : null).toEqual({ nominalDiameter: { min: '8', max: '8' } });
+    // :32 の M14・M16 がピッチ 2。:31 の M10(1.5)・M12(1.75)を足すとピッチ 1.5〜2。
+    const pitch = t('catalog.dimension.pitch');
+    expect(keysOf(`${pitch} 2`, SOCKET_HEAD)).toEqual(rowKeys(SOCKET_HEAD, ['M14', 'M16']));
+    const ranged = search(`${pitch} 1.5〜2`, 100000).entries.filter((candidate) => candidate.key.startsWith(`${SOCKET_HEAD}|`));
+    expect(ranged.map((candidate) => candidate.key)).toEqual(rowKeys(SOCKET_HEAD, ['M10', 'M12', 'M14', 'M16']));
+    expect(ranged.every((candidate) => candidate.target.kind === 'family' && !('dimensionDrafts' in candidate.target.start))).toBe(true);
+  });
+
+  it('断面の太さは「線径」「太さ」とも書ける(同じ欄の語)。O リング P の太さ 3.5 は 28 行', () => {
+    const found = keysOf(`${t(SECTION)} 3.5`);
+    expect(found).toEqual(declaredRowKeys(SECTION, 3.5, 3.5));
+    expect(keysOf(`${t('catalog.filter.alias.wireDiameter')} 3.5`)).toEqual(found);
+    expect(keysOf(`${t('catalog.filter.alias.section')} 3.5`)).toEqual(found);
+    // oRing.ts:30-33 の太さ 3.5 の 28 行。
+    expect(keysOf(`${t(SECTION)} 3.5`, O_RING_P)).toHaveLength(28);
+  });
+
+  it('言葉と寸法の語を並べると両方を満たす行で、選び直す先は寸法の欄の初めの値を持つ(「アンギュラ 内径 20 外径 47」は 7204 の 3 行)', () => {
+    const found = search(`アンギュラ ${inner} 20 ${t('catalog.dimension.outerDiameter')} 47`);
+    // angularContactBallBearing.ts:36 の 7204(内径 20・外径 47)× 記号 3 つ。
+    expect(found.entries.map((candidate) => candidate.key)).toEqual(rowKeys(ANGULAR, ['7204', '7204B', '7204C']));
+    expect(found.more).toBe(0);
+    expect(found.entries[0]?.target).toEqual({ kind: 'family', group: 'mechanical', start: { familyId: ANGULAR, material: '', itemKey: '7204',
+      values: {}, dimensionDrafts: { boreDiameter: { min: '20', max: '20' }, outsideDiameter: { min: '47', max: '47' } } } });
+  });
+
+  it('30 件の上限は寸法の語でも同じ(上から 30 件と、出しきれなかった数)。限りが重ならない語は 0 件', () => {
+    const all = declaredRowKeys(INNER, 10, 100);
+    const found = search(`${inner} 10〜100`);
+    expect(found.entries.map((candidate) => candidate.key)).toEqual(all.slice(0, 30));
+    // アンギュラ玉軸受だけで内径 10〜100 の 183 行(angularContactBallBearing.ts:9・27-49)。
+    expect(found.more).toBe(all.length - 30);
+    expect(found.more).toBeGreaterThan(0);
+    expect(search(`${inner} 30〜20`)).toEqual({ entries: [], more: 0 });
+  });
+
+  it('名前だけの語・名前でない語(「内径」「M8」)は今までどおり文字で照らし、M8 は分類と族をまたぐ', () => {
+    expect(keysOf(inner)).toEqual(pickerSearchEntries().filter((candidate) => candidate.text.includes(inner)).map((candidate) => candidate.key));
+    const m8 = search('M8', 100000).entries;
+    expect(m8.some((candidate) => candidate.target.kind === 'standard')).toBe(true);
+    expect(new Set(m8.flatMap(({ target }) => target.kind === 'family' ? [target.start.familyId] : [])).size).toBeGreaterThanOrEqual(2);
   });
 });

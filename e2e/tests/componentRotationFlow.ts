@@ -15,8 +15,11 @@ import { uiMessage, uiMessagePattern } from './uiMessages.js';
  * Z −10〜10 の中央。手で解いた値)と部品 1 個。「回す」で向きが Z 軸の 90° の (0, 0, sin45°, cos45°) = (0, 0, 0.707107, 0.707107)
  * になり、位置は (40, 0, 0) のまま(中心が部品の原点なので動かない)。元に戻す 1 回で (0, 0, 0, 1) に戻る。1 つ目は固定なので、
  * 選んで開くと断る理由が出て「回す」を押せない。窓・欄は役割と名前で探す(名前は ja の文言から。uiMessage)。
+ * R-04: 2 つ目の箱を選んで 3D で右クリックすると、輪の右上(既定は「規格部品を置く」)が「選んだ部品を回す」に替わり
+ * (radialCommandItems.ts の radialCommandIds)、押すと同じ欄が開いて同じ予告が出て、角度の欄に焦点が移る(ComponentRotationForm.tsx)。
  */
 const TITLE_KEY = 'propertyPanel.assemblyRotate.title';
+const ROTATE_COMMAND = 'assembly.rotateComponent';
 const message = (key: string): string => uiMessage('propertyPanel', key);
 const HALF = Math.SQRT1_2;
 
@@ -26,6 +29,21 @@ async function openRotation(page: Page): Promise<Locator> {
   const form = page.getByRole('form', { name: message(TITLE_KEY), exact: true });
   await expect(form).toBeVisible();
   return form;
+}
+
+/** 箱 2 つの組立(配置の X が 0 と 40)を開き、部品の行が 2 つ出るまで待つ。 */
+async function openTwoBoxes(page: Page, info: TestInfo, app: ElectronApplication | undefined): Promise<void> {
+  await startAssembly(page, app);
+  const fixturePath = info.outputPath('two-box-component-rotation.pcada');
+  await writeFile(fixturePath, await twoBoxAssemblyFile(40));
+  await openSaveFlowFile(page, fixturePath, app);
+  await expect(componentRows(page)).toHaveCount(2);
+}
+
+/** 初めの欄の予告(中心 (40, 0, 0)・部品 1 個)。 */
+function initialPreview(): string {
+  const center = message('propertyPanel.assemblyRotate.center').replace('{x}', '40').replace('{y}', '0').replace('{z}', '0');
+  return `${center} ${message('propertyPanel.assemblyRotate.summary').replace('{count}', '1')}`;
 }
 
 async function expectRotation(page: Page, expected: readonly number[]): Promise<void> {
@@ -43,17 +61,11 @@ export function registerComponentRotationTests(test: typeof base,
       async ({ page }, info: TestInfo) => {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
-        const app = appForPage(page);
-        await startAssembly(page, app);
-        const fixturePath = info.outputPath('two-box-component-rotation.pcada');
-        await writeFile(fixturePath, await twoBoxAssemblyFile(40));
-        await openSaveFlowFile(page, fixturePath, app);
-        await expect(componentRows(page)).toHaveCount(2);
+        await openTwoBoxes(page, info, appForPage(page));
 
         await componentRows(page).nth(1).click();
         const form = await openRotation(page);
-        const center = message('propertyPanel.assemblyRotate.center').replace('{x}', '40').replace('{y}', '0').replace('{z}', '0');
-        await expect(form.getByRole('status')).toHaveText(`${center} ${message('propertyPanel.assemblyRotate.summary').replace('{count}', '1')}`);
+        await expect(form.getByRole('status')).toHaveText(initialPreview());
         const turned = await beginRecompute(page);
         await form.getByRole('button', { name: message('propertyPanel.assemblyRotate.commit'), exact: true }).click();
         await waitForRecompute(page, turned);
@@ -68,6 +80,29 @@ export function registerComponentRotationTests(test: typeof base,
         const fixed = await openRotation(page);
         await expect(fixed.getByRole('status')).toContainText(message('propertyPanel.assemblyRotate.reason.fixed'));
         await expect(fixed.getByRole('button', { name: message('propertyPanel.assemblyRotate.commit'), exact: true })).toBeDisabled();
+        expect(errors).toEqual([]);
+      });
+
+    test('箱を選んで 3D で右クリックすると輪の右上が「選んだ部品を回す」になり、押すと「部品を回す」の欄が開いて予告が出て、角度の欄に焦点が移る(R-04)',
+      async ({ page }, info: TestInfo) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await openTwoBoxes(page, info, appForPage(page));
+
+        await componentRows(page).nth(1).click();
+        const bounds = await page.locator('canvas.pcad-viewport__canvas').boundingBox();
+        if (bounds === null) throw new Error('3D の作業画面がありません。');
+        await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { button: 'right' });
+        const menu = page.getByRole('menu', { name: uiMessage('commands', 'radial.title'), exact: true });
+        await expect(menu.locator('[role="menuitem"][data-radial-slot="1"]')).toHaveAttribute('data-command-id', ROTATE_COMMAND);
+        await expect(menu.locator(`[data-command-id="${ROTATE_COMMAND}"]`)).toHaveText(uiMessage('commands', 'command.assembly.rotateComponent'));
+        await menu.locator(`[data-command-id="${ROTATE_COMMAND}"]`).click();
+        await expect(menu).toHaveCount(0);
+
+        const form = page.getByRole('form', { name: message(TITLE_KEY), exact: true });
+        await expect(form).toBeVisible();
+        await expect(form.getByRole('status')).toHaveText(initialPreview());
+        await expect(form.getByTitle(message('propertyPanel.assemblyRotate.angleGuide'), { exact: true })).toBeFocused();
         expect(errors).toEqual([]);
       });
   });

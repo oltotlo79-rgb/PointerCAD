@@ -2993,6 +2993,13 @@ button.pcad-tree__row:focus-visible {
   width: min(340px, calc(100% - 32px));
 }
 
+/* 置く前に回す角度を数で入れる欄(R-03)。規格部品の窓(左 16px・幅 340px)の右に並べ、狭い時は右端に寄せる。 */
+.pcad-popover--placement-angle {
+  z-index: 3;
+  top: 16px;
+  left: min(372px, calc(100% - 276px));
+}
+
 /* 分解とジョイントで共有する、ビューポート下端の時間軸。 */
 .pcad-assembly-motion {
   position: absolute;

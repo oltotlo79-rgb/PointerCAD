@@ -61,10 +61,15 @@ function rounded(value: number): number {
   return result === 0 ? 0 : result;
 }
 
-/** 角度が 360° の倍か(余りを [0, 360) へ寄せて、0 か 360 と許容差の中で一致するか)。 */
-function isWholeTurn(angleDeg: number): boolean {
+/** 角度が 360° の倍か(余りを [0, 360) へ寄せて、0 か 360 と許容差の中で一致するか)。置く前の回し(placementRotation.ts)も使う。 */
+export function isWholeTurn(angleDeg: number): boolean {
   const remainder = ((angleDeg % FULL_TURN_DEG) + FULL_TURN_DEG) % FULL_TURN_DEG;
   return withinMagnitude(remainder, WHOLE_TURN_TOLERANCE_DEG) || withinMagnitude(remainder - FULL_TURN_DEG, WHOLE_TURN_TOLERANCE_DEG);
+}
+
+/** 世界の軸 1 つのまわりに角度(度)だけ回す四元数(置いた後に回す・置く前の回しの両方)。 */
+export function axisTurn(axis: ComponentRotationAxis, angleDeg: number): Quaternion {
+  return quaternionFromAxisAngle(unitOf(axis), (angleDeg * Math.PI) / 180);
 }
 
 interface Turned {
@@ -100,7 +105,7 @@ function planComponentRotation(document: AssemblyDocument, request: ComponentRot
   // 組の中の締結の記録は組ごと回るので指し先として数えない(組の外の合致・ジョイントなどは数える)。
   const referenced = componentReferenceCount({ ...document, boltedJoints: undefined }, movedIds);
   if (referenced > 0) return refused('referenced', referenced);
-  const turn = quaternionFromAxisAngle(unitOf(request.axis), (request.angleDeg * Math.PI) / 180);
+  const turn = axisTurn(request.axis, request.angleDeg);
   const turned = new Map(moved.map((candidate) => [candidate.id, turnedComponent(candidate, turn, request.pivot)] as const));
   const union = (pick: (entry: Turned) => readonly ComponentRotationAxis[]): readonly ComponentRotationAxis[] =>
     COMPONENT_ROTATION_AXES.filter((axis) => [...turned.values()].some((entry) => pick(entry).includes(axis)));

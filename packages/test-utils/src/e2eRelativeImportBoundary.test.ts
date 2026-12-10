@@ -2,21 +2,23 @@ import { readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { moduleSpecifiers, productFiles, unresolvedDynamicImports } from './packageImportBoundary.testSupport.js';
+import { moduleAnalysis, productFiles, unresolvedDynamicImports } from './packageImportBoundary.testSupport.js';
 import { e2eImportBaseline } from './e2eImportBaseline.testSupport.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const sourceFile = (path: string): boolean => /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(path);
 interface Reference { consumer: string; specifier: string; target: string }
 
-function references(consumer: string, source: string): Reference[] {
-  if (!consumer.startsWith('e2e/')) return [];
-  return moduleSpecifiers(consumer, source).flatMap(specifier => {
+function referencesFrom(consumer: string, analysis: ReturnType<typeof moduleAnalysis>): Reference[] {
+  return analysis.references.flatMap(({ specifier }) => {
     const path = (specifier.split(/[?#]/u, 1)[0] ?? '').replaceAll('\\', '/');
     if (!path.startsWith('./') && !path.startsWith('../')) return [];
     const target = posix.normalize(posix.join(posix.dirname(consumer), path));
     return /^(?:packages|apps)(?:\/|$)/u.test(target) ? [{ consumer, specifier, target }] : [];
   });
+}
+function references(consumer: string, source: string): Reference[] {
+  return consumer.startsWith('e2e/') ? referencesFrom(consumer, moduleAnalysis(consumer, source)) : [];
 }
 function key(reference: Reference): string {
   return JSON.stringify([reference.consumer, reference.specifier, reference.target]);
@@ -45,9 +47,9 @@ describe('P10 e2e cross-layer relative imports', () => {
   it('does not add a product reference beyond the exact reasoned baseline', () => {
     const files = productFiles(root, 'e2e', sourceFile);
     expect(files.length).toBeGreaterThan(0);
-    const sources = files.map(consumer => ({ consumer, text: readFileSync(resolve(root, consumer), 'utf8') }));
-    const found = sources.flatMap(({ consumer, text }) => references(consumer, text));
-    expect(sources.filter(({ consumer, text }) => unresolvedDynamicImports(consumer, text) > 0).map(({ consumer }) => consumer)).toEqual([]);
+    const analyses = files.map(consumer => ({ consumer, analysis: moduleAnalysis(consumer, readFileSync(resolve(root, consumer), 'utf8')) }));
+    const found = analyses.flatMap(({ consumer, analysis }) => referencesFrom(consumer, analysis));
+    expect(analyses.filter(({ analysis }) => analysis.dynamicExpressions.length > 0).map(({ consumer }) => consumer)).toEqual([]);
     expect(new Set(e2eImportBaseline.map(key)).size).toBe(e2eImportBaseline.length);
     expect(e2eImportBaseline.every(item => item.count > 0 && item.reason.trim().length > 0)).toBe(true);
     expect(unapproved(found)).toEqual([]);

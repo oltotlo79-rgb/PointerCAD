@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-07T22:09:00.718770+09:00",
+  "actualTime": "2026-12-10T19:04:39.272654+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -6593,8 +6593,8 @@
       "source": "packages/help-content/src/controlInventory.test.ts"
     },
     "packages/help-content/src/featureHelpBindings.ts": {
-      "sha256": "f43147930e6d4206aafa8a512ee311d2492e2711fe8742bce0b6a4693a5e0b94",
-      "bytes": 8824,
+      "sha256": "b0430d0765ed5338d5f31f253056f619419fd00d32139e7fa5a0e6233b151e24",
+      "bytes": 9387,
       "source": "packages/help-content/src/featureHelpBindings.ts"
     },
     "packages/help-content/src/helpFeatureCoverage.test.ts": {
@@ -16593,8 +16593,8 @@
       "source": "packages/test-utils/src/e2eImportBaseline.testSupport.ts"
     },
     "packages/test-utils/src/e2eRelativeImportBoundary.test.ts": {
-      "sha256": "6069b8d09690de1a63d526265e04f685d09344e6abc73eb7bdb78ea21f36d6c2",
-      "bytes": 4538,
+      "sha256": "d148a8396e472211c398b803539d04b369fedf142c15b9212ae4d7d36be8fe48",
+      "bytes": 4642,
       "source": "packages/test-utils/src/e2eRelativeImportBoundary.test.ts"
     },
     "packages/test-utils/src/e2eWebServer.test.ts": {
@@ -26883,8 +26883,8 @@
       "source": "scripts/lib/task_workspace.py"
     },
     "scripts/lib/unusedExports.mjs": {
-      "sha256": "7190b2a6883512683c4037fa4410088f2a8fed3b32085236ed7d3fda37f96196",
-      "bytes": 26404,
+      "sha256": "6956dc6a7622f1e375fc7c065a7329c4ae6f60da8314998a05db85d4a20aa3ef",
+      "bytes": 26471,
       "source": "scripts/lib/unusedExports.mjs"
     },
     "scripts/lib/validationReceipt.ps1": {
@@ -27278,7 +27278,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "00c03cb850be4cb0c2ad0163da5e3723da6f82463da46eb334a0b18cdaaad449",
+  "archiveSha256": "a5f1edf1cff1abd98c386e67374c29c6e1ecbc418e2bd476c08c64c624e1d44d",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -27288,7 +27288,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "eb5fa99a563c122549bd1415f0fb46e5f5b9ece4f42c34658981367cc40eab91",
+  "derivedFrom": "cbb84dea0d5a4f4584c9e8cfd1e844639c012bbc78a089fd74cf8b2aab463e08",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -27304,12 +27304,12 @@
       "sha256": "09739bab7fc7a94f6a671022dab4e9a918861cd2474a8a87410b10255a82c66d"
     },
     "previousIndex": {
-      "sha256": "1213ee2ecbaaddf1d5dd1d87cef6c16895e9e8837e39ec6599070e7691b7d094",
-      "bytes": 1290253
+      "sha256": "b187438e96dcbb2aff8784d71613d45eb3c8fb2055c8ba4c5a21a62979aefcb9",
+      "bytes": 1309228
     },
     "previousArchive": {
-      "sha256": "c0b8706fe346b3b92ac102d4a3eb8160911c92a5cddb5bf939ca83a8277d2237",
-      "bytes": 17682879
+      "sha256": "00c03cb850be4cb0c2ad0163da5e3723da6f82463da46eb334a0b18cdaaad449",
+      "bytes": 17940604
     },
     "r5ProposedUnion": {
       "source": {
@@ -27367,27 +27367,27 @@
         "path": "scratchpad/claude/agents/cl-v103-delivery-env-1101/regen_index.py",
         "sha256": "29f2d2648fe225b8fb1f9f2226f6f0405386c372d0d27e83556bf630da754a97"
       },
-      "actualTime": "2026-12-07T02:27:15.756132+09:00",
-      "derivedFrom": "08b153f37f8ac7b5755cff25dbf3dc0abf3a4cc1a077a1c9b29fae592d0d89ac",
+      "actualTime": "2026-12-07T22:09:00.718770+09:00",
+      "derivedFrom": "eb5fa99a563c122549bd1415f0fb46e5f5b9ece4f42c34658981367cc40eab91",
       "delta": {
-        "updated": 29,
-        "new": 0,
+        "updated": 104,
+        "new": 78,
         "removed": 0,
         "sourceFieldChanged": 0
       }
     },
     "domain": {
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
-      "gitHead": "659c38516e50bc156a58981e20ef55cf6e98a848",
+      "gitHead": "bff6c2641c7ff8c6da736170a8d0325a5a14427d",
       "members": 5455,
-      "membersSha256": "d24ac01285b65a9e076c1c504aa96475469170454b1a5965f13d8c817291cfa7"
+      "membersSha256": "4166e1cf9ee623818af202015f8bc7a640806b5f5eb85acc8090da468fc15b4b"
     },
     "delta": {
-      "updated": 104,
-      "new": 78,
+      "updated": 3,
+      "new": 0,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "60689bdd5292914c13145842d73e5f4297a18bbc35c88ad71a7a3e331c7b6f00"
+    "deltaSha256": "338aa29a9715fa96bfebf47e46248d07ee8bd244b952253fc5eb98c94b91c096"
   }
 }

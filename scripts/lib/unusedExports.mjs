@@ -149,26 +149,28 @@ const lineOf = (sf, node) => sf.getLineAndCharacterOfPosition(node.getStart(sf))
 const literalText = node => node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null;
 
 /** `const { a } = await import(x)`, `const ns = await import(x)` and `(await import(x)).a` keep names; others use all. */
-function dynamicImportRecord(node, sf, fact, spec) {
+function dynamicImportRecord(node, sf, fact, spec, ancestors) {
   const record = { spec, line: lineOf(sf, node), kind: 'dynamic', typeOnly: false, names: [], ns: null, def: null, dynamicAll: true };
-  const holder = node.parent && ts.isAwaitExpression(node.parent) ? node.parent.parent : undefined;
+  const parent = ancestors.at(-1);
+  const holder = parent && ts.isAwaitExpression(parent) ? ancestors.at(-2) : undefined;
+  const outer = ancestors.at(-3);
   if (holder && ts.isVariableDeclaration(holder) && ts.isIdentifier(holder.name)) {
     record.ns = holder.name.text; record.dynamicAll = false; fact.importBindings[record.ns] = { spec, name: '*' };
   } else if (holder && ts.isVariableDeclaration(holder) && ts.isObjectBindingPattern(holder.name)
     && !holder.name.elements.some(element => element.dotDotDotToken)) {
     record.names = holder.name.elements.map(element => ({ imported: (element.propertyName ?? element.name).getText(sf), local: element.name.getText(sf) }));
     record.dynamicAll = false;
-  } else if (holder && ts.isParenthesizedExpression(holder) && holder.parent && ts.isPropertyAccessExpression(holder.parent)) {
-    record.names = [{ imported: holder.parent.name.text, local: holder.parent.name.text }];
+  } else if (holder && ts.isParenthesizedExpression(holder) && outer && ts.isPropertyAccessExpression(outer)) {
+    record.names = [{ imported: outer.name.text, local: outer.name.text }];
     record.dynamicAll = false;
   }
   fact.imports.push(record);
 }
 
-function callRecord(node, sf, fact) {
+function callRecord(node, sf, fact, ancestors) {
   const callee = node.expression, spec = literalText(node.arguments[0]);
   if (!spec) return;
-  if (callee.kind === ts.SyntaxKind.ImportKeyword) dynamicImportRecord(node, sf, fact, spec);
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) dynamicImportRecord(node, sf, fact, spec, ancestors);
   else if (ts.isIdentifier(callee) && callee.text === 'require') {
     fact.imports.push({ spec, line: lineOf(sf, node), kind: 'require', typeOnly: false, names: [], ns: null, def: null });
   } else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'vi'
@@ -178,8 +180,13 @@ function callRecord(node, sf, fact) {
 }
 
 function walkFacts(sf, fact, identifiers) {
+  // Only locally exported identifiers enter the report. The walk also provides ancestry to dynamic imports.
+  const ancestors = [];
   const visit = node => {
-    if (ts.isIdentifier(node)) identifiers.set(node.text, (identifiers.get(node.text) ?? 0) + 1);
+    if (ts.isIdentifier(node)) {
+      const count = identifiers.get(node.text);
+      if (count !== undefined) identifiers.set(node.text, count + 1);
+    }
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)
       && fact.importBindings[node.expression.text]?.name === '*') {
       (fact.nsAccess[node.expression.text] ??= Object.create(null))[node.name.text] = true;
@@ -189,30 +196,33 @@ function walkFacts(sf, fact, identifiers) {
       && fact.importBindings[node.left.text].typeOnly === true) {
       (fact.nsAccess[node.left.text] ??= Object.create(null))[node.right.text] = true;
     }
-    if (ts.isCallExpression(node)) callRecord(node, sf, fact);
+    if (ts.isCallExpression(node)) callRecord(node, sf, fact, ancestors);
     if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'URL' && node.arguments?.length >= 2) {
       const spec = literalText(node.arguments[0]);
       if (spec && node.arguments[1].getText(sf).includes('import.meta.url')) {
         fact.imports.push({ spec, line: lineOf(sf, node), kind: 'url', typeOnly: false, names: [], ns: null, def: null });
       }
     }
+    ancestors.push(node);
     ts.forEachChild(node, visit);
+    ancestors.pop();
   };
   visit(sf);
 }
 
 /** collect.mjs analyzeFile(), reduced to the facts used by the dead-code view. */
 export function collectExportFacts(file, text) {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, scriptKind(file));
   const fact = { path: file, pkg: packageOf(file), cls: classifyInventoryFile(file), imports: [], exports: [],
     importBindings: Object.create(null), nsAccess: Object.create(null), idRefs: Object.create(null) };
-  const exportedLocal = new Set(), identifiers = new Map();
+  const exportedLocal = new Set();
   for (const statement of sf.statements) {
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) importRecord(statement, sf, fact);
     else if (ts.isExportDeclaration(statement)) exportDeclarationRecords(statement, sf, fact, exportedLocal);
     else if (ts.isExportAssignment(statement)) fact.exports.push({ name: 'default', kind: 'default', from: null, line: lineOf(sf, statement), typeOnly: false });
     else if (hasModifier(statement, ts.SyntaxKind.ExportKeyword)) exportedDeclarationRecords(statement, sf, fact, exportedLocal);
   }
+  const identifiers = new Map([...exportedLocal].map(name => [name, 0]));
   walkFacts(sf, fact, identifiers);
   for (const name of exportedLocal) {
     // The declaration itself and an `export { x }` clause are not uses (same-name shadows still count: audit approximation).
@@ -224,7 +234,6 @@ export function collectExportFacts(file, text) {
 
 function walkFiles(root, directory, out) {
   const absolute = path.join(root, directory);
-  if (!fs.existsSync(absolute)) return;
   const entries = fs.readdirSync(absolute, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   for (const entry of entries) {
     const name = `${directory}/${entry.name}`;
@@ -237,7 +246,7 @@ function walkFiles(root, directory, out) {
 
 function filesystemSources(root) {
   const names = [];
-  for (const directory of CONSUMER_ROOTS) walkFiles(root, directory, names);
+  for (const directory of CONSUMER_ROOTS) if (fs.existsSync(path.join(root, directory))) walkFiles(root, directory, names);
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) if (entry.isFile()) names.push(entry.name);
   return names;
 }
@@ -269,7 +278,14 @@ function createResolver(byPath, fileExists, packages) {
     if (/\.(?:ts|tsx|mts|cts)$/u.test(base)) return [base];
     return [base + '.ts', base + '.tsx', base + '/index.ts', base + '/index.tsx', base + '.js', base + '.mjs', base];
   };
-  const pick = base => candidates(base).find(name => byPath.has(name)) ?? candidates(base).find(fileExists) ?? null;
+  const picked = new Map();
+  const pick = base => {
+    if (!picked.has(base)) {
+      const paths = candidates(base);
+      picked.set(base, paths.find(name => byPath.has(name)) ?? paths.find(fileExists) ?? null);
+    }
+    return picked.get(base);
+  };
   const cache = new Map();
   return (from, spec) => {
     const key = `${from}\n${spec}`;

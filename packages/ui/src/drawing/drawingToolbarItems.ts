@@ -2,7 +2,14 @@ import type { MessageKey } from '../i18n/t.js';
 import type { ToolMenuItem } from '../shell/toolbarMenus.js';
 import { DrawingSheetIcon, SectionToolIcon, CircleToolIcon, PlaneIcon, TrimToolIcon, LineToolIcon,
   BomIcon, GridIcon, LayersIcon, FileMenuIcon, SaveAsIcon, PrintIcon, OpenFileIcon,
-  SnapCenterIcon, WireframeIcon, EditGroupIcon, CubeIcon } from '../shell/icons.js';
+  SnapCenterIcon, WireframeIcon, EditGroupIcon, CubeIcon,
+  DrawingTrueLengthIcon, DistanceConstraintIcon, DrawingVerticalDimensionIcon, DiameterConstraintIcon,
+  RadiusConstraintIcon, AngleConstraintIcon, DrawingArcLengthIcon, DrawingSphereDiameterIcon,
+  DrawingSphereRadiusIcon, DrawingCoordinateIcon, DrawingDimensionIcon, DrawingChainDimensionIcon,
+  DrawingParallelDimensionIcon, DrawingCoordinateSeriesIcon, DrawingProgressiveDimensionIcon, DrawingArrangeDimensionsIcon,
+  DrawingAutoDimensionIcon, TextToolIcon, DrawingLeaderAnnotationIcon, DrawingGdtIcon,
+  DrawingDuplicateGdtIcon, DrawingWeldIcon,
+  type IconComponent } from '../shell/icons.js';
 
 export const DRAWING_DIMENSION_KINDS = [
   { key: 'drawing.dimension.length', kind: 'length', measurement: 'trueDistance' },
@@ -23,6 +30,59 @@ export const DRAWING_DIMENSION_KINDS = [
  * 一覧の中身も「図柄のボタンのほかの操作」にそろえる。
  */
 export const DRAWING_FILE_BUTTON_ACTIONS = ['open', 'save'] as const;
+
+const drawingDimensionItems = [
+  ...DRAWING_DIMENSION_KINDS.map((item) => ({
+    id: item.key, labelKey: item.key, tooltipKey: 'drawing.dimension.selectHint' as const,
+  })),
+  { id: 'dimension', labelKey: 'drawing.tool.dimension', tooltipKey: 'drawing.dimension.selectHint' },
+  { id: 'chain', labelKey: 'drawing.series.chain', tooltipKey: 'drawing.series.pick' },
+  { id: 'parallel', labelKey: 'drawing.series.parallel', tooltipKey: 'drawing.series.pick' },
+  { id: 'coordinateSeries', labelKey: 'drawing.series.coordinate', tooltipKey: 'drawing.series.pick' },
+  { id: 'progressive', labelKey: 'drawing.series.progressive', tooltipKey: 'drawing.series.pick' },
+  { id: 'arrangeDimensions', labelKey: 'drawing.arrange.title', tooltipKey: 'drawing.arrange.select' },
+  { id: 'autoDimension', labelKey: 'drawing.dimension.auto', tooltipKey: 'drawing.toolbar.autoHint' },
+] as const;
+
+const drawingAnnotationItems = [
+  { id: 'note', labelKey: 'drawing.tool.note', tooltipKey: 'drawing.toolbar.noteHint' },
+  { id: 'annotation', labelKey: 'drawing.tool.annotation', tooltipKey: 'drawing.toolbar.annotationHint' },
+  { id: 'datum', labelKey: 'drawing.gdt.datum', tooltipKey: 'drawing.gdt.datumHint' },
+  { id: 'gdt', labelKey: 'drawing.gdt.title', tooltipKey: 'drawing.gdt.hint' },
+  { id: 'duplicateGdt', labelKey: 'drawing.gdt.duplicate', tooltipKey: 'drawing.gdt.selectCopy' },
+  { id: 'weld', labelKey: 'drawing.weld.title', tooltipKey: 'drawing.weld.pick' },
+  { id: 'centerMark', labelKey: 'drawing.tool.centerMark', tooltipKey: 'drawing.toolbar.centerHint' },
+] as const;
+
+const drawingDimensionIcons = {
+  'drawing.dimension.length': DrawingTrueLengthIcon,
+  'drawing.dimension.horizontal': DistanceConstraintIcon,
+  'drawing.dimension.vertical': DrawingVerticalDimensionIcon,
+  'drawing.dimension.diameter': DiameterConstraintIcon,
+  'drawing.dimension.radius': RadiusConstraintIcon,
+  'drawing.dimension.angle': AngleConstraintIcon,
+  'drawing.dimension.arcLength': DrawingArcLengthIcon,
+  'drawing.dimension.sphereDiameter': DrawingSphereDiameterIcon,
+  'drawing.dimension.sphereRadius': DrawingSphereRadiusIcon,
+  'drawing.dimension.coordinate': DrawingCoordinateIcon,
+  dimension: DrawingDimensionIcon,
+  chain: DrawingChainDimensionIcon,
+  parallel: DrawingParallelDimensionIcon,
+  coordinateSeries: DrawingCoordinateSeriesIcon,
+  progressive: DrawingProgressiveDimensionIcon,
+  arrangeDimensions: DrawingArrangeDimensionsIcon,
+  autoDimension: DrawingAutoDimensionIcon,
+} satisfies Record<typeof drawingDimensionItems[number]['id'], IconComponent>;
+
+const drawingAnnotationIcons = {
+  note: TextToolIcon,
+  annotation: DrawingLeaderAnnotationIcon,
+  datum: PlaneIcon,
+  gdt: DrawingGdtIcon,
+  duplicateGdt: DrawingDuplicateGdtIcon,
+  weld: DrawingWeldIcon,
+  centerMark: SnapCenterIcon,
+} satisfies Record<typeof drawingAnnotationItems[number]['id'], IconComponent>;
 
 export const DRAWING_TOOL_GROUPS = [
   /*
@@ -49,23 +109,10 @@ export const DRAWING_TOOL_GROUPS = [
     { id: 'broken', labelKey: 'drawing.tool.brokenView', tooltipKey: 'drawing.toolbar.brokenHint', Icon: LineToolIcon },
   ] },
   { label: 'drawing.toolbar.dimensions', helpTopic: 'dimension', tooltip: 'drawing.toolbar.dimensionsHint', Icon: LineToolIcon, items: [
-    ...DRAWING_DIMENSION_KINDS.map((item) => ({ id: item.key, labelKey: item.key, tooltipKey: 'drawing.dimension.selectHint' as const, Icon: LineToolIcon })),
-    { id: 'dimension', labelKey: 'drawing.tool.dimension', tooltipKey: 'drawing.dimension.selectHint', Icon: LineToolIcon },
-    { id: 'chain', labelKey: 'drawing.series.chain', tooltipKey: 'drawing.series.pick', Icon: LineToolIcon },
-    { id: 'parallel', labelKey: 'drawing.series.parallel', tooltipKey: 'drawing.series.pick', Icon: LineToolIcon },
-    { id: 'coordinateSeries', labelKey: 'drawing.series.coordinate', tooltipKey: 'drawing.series.pick', Icon: LineToolIcon },
-    { id: 'progressive', labelKey: 'drawing.series.progressive', tooltipKey: 'drawing.series.pick', Icon: LineToolIcon },
-    { id: 'arrangeDimensions', labelKey: 'drawing.arrange.title', tooltipKey: 'drawing.arrange.select', Icon: GridIcon },
-    { id: 'autoDimension', labelKey: 'drawing.dimension.auto', tooltipKey: 'drawing.toolbar.autoHint', Icon: LineToolIcon },
+    ...drawingDimensionItems.map((item) => ({ ...item, Icon: drawingDimensionIcons[item.id] })),
   ] },
   { label: 'drawing.toolbar.annotations', helpTopic: 'drawing-note', tooltip: 'drawing.toolbar.annotationsHint', Icon: EditGroupIcon, items: [
-    { id: 'note', labelKey: 'drawing.tool.note', tooltipKey: 'drawing.toolbar.noteHint', Icon: EditGroupIcon },
-    { id: 'annotation', labelKey: 'drawing.tool.annotation', tooltipKey: 'drawing.toolbar.annotationHint', Icon: EditGroupIcon },
-    { id: 'datum', labelKey: 'drawing.gdt.datum', tooltipKey: 'drawing.gdt.datumHint', Icon: PlaneIcon },
-    { id: 'gdt', labelKey: 'drawing.gdt.title', tooltipKey: 'drawing.gdt.hint', Icon: EditGroupIcon },
-    { id: 'duplicateGdt', labelKey: 'drawing.gdt.duplicate', tooltipKey: 'drawing.gdt.selectCopy', Icon: EditGroupIcon },
-    { id: 'weld', labelKey: 'drawing.weld.title', tooltipKey: 'drawing.weld.pick', Icon: EditGroupIcon },
-    { id: 'centerMark', labelKey: 'drawing.tool.centerMark', tooltipKey: 'drawing.toolbar.centerHint', Icon: SnapCenterIcon },
+    ...drawingAnnotationItems.map((item) => ({ ...item, Icon: drawingAnnotationIcons[item.id] })),
   ] },
   { label: 'toolbar.look.groupLabel', helpTopic: 'drawing-layer', tooltip: 'drawing.toolbar.lookHint', Icon: LayersIcon, items: [
     { id: 'sheet', labelKey: 'drawing.property.sheet', tooltipKey: 'drawing.toolbar.sheetHint', Icon: DrawingSheetIcon },

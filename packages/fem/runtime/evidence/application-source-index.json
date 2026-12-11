@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-10T19:04:39.272654+09:00",
+  "actualTime": "2026-12-11T11:04:18.670315+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -19563,8 +19563,8 @@
       "source": "packages/ui/src/drawing/drawingToolbarActions.ts"
     },
     "packages/ui/src/drawing/drawingToolbarItems.ts": {
-      "sha256": "f216314a6e441b697ca00c0d71b5163cd7a0dc61905a79ea52b430aad1ac4e8e",
-      "bytes": 7735,
+      "sha256": "bfe4d22628267b67d67d5f01356350c6e46696f092c6417d9f8d060bf900d084",
+      "bytes": 9622,
       "source": "packages/ui/src/drawing/drawingToolbarItems.ts"
     },
     "packages/ui/src/drawing/drawingTouch.test.ts": {
@@ -22963,8 +22963,8 @@
       "source": "packages/ui/src/shell/geometryFieldConsumers.test.tsx"
     },
     "packages/ui/src/shell/icons.tsx": {
-      "sha256": "a6372da18f2f361b7afb88bfa15f3ec59483d88a24e95d3cfbe92e77fb93ed07",
-      "bytes": 65778,
+      "sha256": "793ae7da124586db723a4348e68641a004e825c473974c462affe20cc0803324",
+      "bytes": 69928,
       "source": "packages/ui/src/shell/icons.tsx"
     },
     "packages/ui/src/shell/memoryWarning.test.ts": {
@@ -27278,7 +27278,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "a5f1edf1cff1abd98c386e67374c29c6e1ecbc418e2bd476c08c64c624e1d44d",
+  "archiveSha256": "ddccabf248e9d920339b41080d0a67558806d6820dcd182743e4da4525c995ff",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -27288,7 +27288,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "cbb84dea0d5a4f4584c9e8cfd1e844639c012bbc78a089fd74cf8b2aab463e08",
+  "derivedFrom": "819944a0f55d404ac19877876fa10a1dafd46dbaba4b2404756beeec3128d35f",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -27304,12 +27304,12 @@
       "sha256": "09739bab7fc7a94f6a671022dab4e9a918861cd2474a8a87410b10255a82c66d"
     },
     "previousIndex": {
-      "sha256": "b187438e96dcbb2aff8784d71613d45eb3c8fb2055c8ba4c5a21a62979aefcb9",
-      "bytes": 1309228
+      "sha256": "ab00fa4e15eed2c2c9ed4bf50c1afff9ef3494f8ae99302c80883dc397b1a35d",
+      "bytes": 1309227
     },
     "previousArchive": {
-      "sha256": "00c03cb850be4cb0c2ad0163da5e3723da6f82463da46eb334a0b18cdaaad449",
-      "bytes": 17940604
+      "sha256": "a5f1edf1cff1abd98c386e67374c29c6e1ecbc418e2bd476c08c64c624e1d44d",
+      "bytes": 17940868
     },
     "r5ProposedUnion": {
       "source": {
@@ -27367,27 +27367,27 @@
         "path": "scratchpad/claude/agents/cl-v103-delivery-env-1101/regen_index.py",
         "sha256": "29f2d2648fe225b8fb1f9f2226f6f0405386c372d0d27e83556bf630da754a97"
       },
-      "actualTime": "2026-12-07T22:09:00.718770+09:00",
-      "derivedFrom": "eb5fa99a563c122549bd1415f0fb46e5f5b9ece4f42c34658981367cc40eab91",
+      "actualTime": "2026-12-10T19:04:39.272654+09:00",
+      "derivedFrom": "cbb84dea0d5a4f4584c9e8cfd1e844639c012bbc78a089fd74cf8b2aab463e08",
       "delta": {
-        "updated": 104,
-        "new": 78,
+        "updated": 3,
+        "new": 0,
         "removed": 0,
         "sourceFieldChanged": 0
       }
     },
     "domain": {
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
-      "gitHead": "bff6c2641c7ff8c6da736170a8d0325a5a14427d",
+      "gitHead": "b25975fec52f4369365381bbe13d602b39585710",
       "members": 5455,
-      "membersSha256": "4166e1cf9ee623818af202015f8bc7a640806b5f5eb85acc8090da468fc15b4b"
+      "membersSha256": "9d106707d1b7dbdf95308e37be8fec76c91366404a9371d3842a7c0cf4be0a8d"
     },
     "delta": {
-      "updated": 3,
+      "updated": 2,
       "new": 0,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "338aa29a9715fa96bfebf47e46248d07ee8bd244b952253fc5eb98c94b91c096"
+    "deltaSha256": "b9b75292b804afcd18c963cb916df159d0f71caccdbc52a6d942be247e2e0f11"
   }
 }

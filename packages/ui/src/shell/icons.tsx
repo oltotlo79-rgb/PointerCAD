@@ -1817,3 +1817,150 @@ export function OffsetBodyIcon(props: IconProps): React.JSX.Element {
     </SvgIcon>
   );
 }
+
+export function DrawingTrueLengthIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="m2 10 4 4M10 2l4 4M4 12l8-8M4.5 9.5 4 12l2.5-.5m3-7L12 4l-.5 2.5" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingVerticalDimensionIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M3 2.5h10M3 13.5h10M8 2.5v11m-2-8 2-3 2 3m-4 5 2 3 2-3" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingArcLengthIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4.5 12a5 5 0 0 1 7 0M2 9a8 8 0 0 1 12 0M2 6v3h3m9-3v3h-3" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingSphereDiameterIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <circle cx={8} cy={8} r={6} />
+      <ellipse cx={8} cy={8} rx={2.6} ry={6} />
+      <path d="M2 8h12M4 6.5 2 8l2 1.5m8-3L14 8l-2 1.5" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingSphereRadiusIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <circle cx={8} cy={8} r={6} />
+      <ellipse cx={8} cy={8} rx={2.6} ry={6} />
+      <path d="m8 8 4-4m-2.5 0H12v2.5" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingCoordinateIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M3 2v11h11m-4-8v8m-7-8h7" />
+      <circle cx={10} cy={5} r={1.5} fill="currentColor" stroke="none" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingDimensionIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 12h12M3 6v4m10-4v4M3 8h10M7 4h2" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingChainDimensionIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 5v6m6-6v6m6-6v6M2 8h12M4 6.5 2 8l2 1.5m8-3L14 8l-2 1.5" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingParallelDimensionIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 3v10m0-8h12m0-2v4M2 11h8m0-2v4M4 3.5 2 5l2 1.5m0 3L2 11l2 1.5" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingCoordinateSeriesIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 2v12h12M6 8v6m6-10v10" />
+      <circle cx={6} cy={8} r={1.4} fill="currentColor" stroke="none" />
+      <circle cx={12} cy={4} r={1.4} fill="currentColor" stroke="none" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingProgressiveDimensionIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4.5 11H14M7 11V7m3 4V5m3 6V3" />
+      <circle cx={3} cy={11} r={1.5} />
+    </SvgIcon>
+  );
+}
+
+export function DrawingArrangeDimensionsIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 2v12" strokeDasharray="1 2" />
+      <path d="M5 4h9M5 8h6m-6 4h8" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingAutoDimensionIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 9v5m12-5v5M2 11.5h12M4 10l-2 1.5L4 13m8-3 2 1.5-2 1.5M8 2v6M5 5h6" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingLeaderAnnotationIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M7 3h7M7 6h5m1 2H8l-5 5m0-3v3h3" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingGdtIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <rect x={1.5} y={4.5} width={13} height={7} rx={0.75} />
+      <path d="M8 4.5v7M3.5 9l2.5-2m4.5 1h2" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingDuplicateGdtIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <rect x={1.5} y={3} width={10.5} height={6.5} rx={0.75} />
+      <path d="M7.5 3v6.5M3.5 7.5l2-2m4 1h.5m4.5 0V13H4.5v-1" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingWeldIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M5.5 8h9m-9 0L2 12m0-2.5V12h2.5M8 8V4l4 4" />
+    </SvgIcon>
+  );
+}

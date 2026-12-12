@@ -19,7 +19,8 @@ import type {
   DrawingView,
 } from '@pointercad/model';
 
-import { drawingNumberIssue, drawingSheetExpressionMatches } from '@pointercad/model';
+import { DRAWING_FEATURE_SCHEMA, drawingNumberIssue, drawingSheetExpressionMatches, drawingUsesSchema32,
+  isPriorDrawingSchemaVersion } from '@pointercad/model';
 import { isSubShapeOrigin, serializeSubShapeOrigin } from './codecs/subShapeOrigin.js';
 import { cleanDrawingFlatReference, isDrawingFlatReference } from './drawingFlatJson.js';
 import { isFiniteNumber, isRecord, isUnknownArray } from './guards.js';
@@ -32,6 +33,7 @@ import {
   PCAD_APP_NAME,
   PCAD_DRAWING_KIND,
   PCAD_DRAWING_KINDS,
+  PCAD_DRAWING_TEMPLATE_KIND,
   PCAD_SCHEMA_VERSION,
   PCAD_MAX_SCHEMA_VERSION,
   type PcadDrawingEnvelope,
@@ -221,6 +223,7 @@ function cleanAnnotation(annotation: Annotation): Annotation {
     ...(annotation.surfaceFinish === undefined ? {} : { surfaceFinish: { process: annotation.surfaceFinish.process,
       parameter: annotation.surfaceFinish.parameter, value: cleanExpressionValue(annotation.surfaceFinish.value) } }),
     ...(annotation.machiningFeatureId === undefined ? {} : { machiningFeatureId: annotation.machiningFeatureId }),
+    ...(annotation.machiningNoteKind === undefined ? {} : { machiningNoteKind: annotation.machiningNoteKind }),
     height: annotation.height,
     layerId: annotation.layerId,
     ...(annotation.style === undefined ? {} : { style: cleanStyle(annotation.style) }),
@@ -295,6 +298,7 @@ function cleanDrawingDocument(document: DrawingDocument): DrawingDocument {
     id: document.id,
     name: document.name,
     schemaVersion: document.schemaVersion,
+    ...(document.priorDrawingSchemaVersion === undefined ? {} : { priorDrawingSchemaVersion: document.priorDrawingSchemaVersion }),
     source: cleanSource(document.source),
     sheet: cleanSheet(document.sheet),
     views: document.views.map(cleanView),
@@ -316,6 +320,10 @@ export function serializeDrawing(
   document: DrawingDocument,
   options: SerializeDrawingOptions = {},
 ): string {
+  const kind = options.kind ?? PCAD_DRAWING_KIND;
+  if (!drawingFeatureSchemaMatches(document, kind) || !document.annotations.every(hasValidMachiningNoteKind)) {
+    throw new RangeError('Drawing schema32 features or machining note fields are inconsistent');
+  }
   assertReferenceOriginVersion(document, document.schemaVersion);
   if (document.schemaVersion < 19 && document.tables.some((table) => table.options.stockList === true)) {
     throw new RangeError('Steel stock drawing tables require schema19');
@@ -328,7 +336,7 @@ export function serializeDrawing(
   }
   const envelope: PcadDrawingEnvelope = {
     schema: document.schemaVersion,
-    kind: options.kind ?? PCAD_DRAWING_KIND,
+    kind,
     app: PCAD_APP_NAME,
     savedAt: options.savedAt ?? new Date().toISOString(),
     document: cleanDrawingDocument(document),
@@ -434,7 +442,7 @@ export function isSheet(value: unknown): value is DrawingSheet {
     || !hasString(value, 'paperSizeId')
     || !isLiteral(value['orientation'], ['landscape', 'portrait'])
     || !isFiniteNumber(value['scale']) || value['scale'] <= 0
-    || value['projectionMethod'] !== 'third'
+    || !isLiteral(value['projectionMethod'], ['first', 'third'] as const)
     || !isRecord(value['frame'])
     || !hasBoolean(value['frame'], 'visible')
     || !isRecord(value['titleBlock'])) return false;
@@ -547,6 +555,29 @@ function isDimension(value: unknown): value is Dimension {
     : isToleranceValue(tolerance['upper']) && isToleranceValue(tolerance['lower']);
 }
 
+function hasValidMachiningNoteKind(annotation: Record<string, unknown> | Annotation): boolean {
+  const value: unknown = annotation['machiningNoteKind'];
+  const target = annotation['sourceTarget'];
+  return value === undefined || (isLiteral(value, ['chamfer', 'hole'] as const)
+    && annotation['kind'] === 'leaderNote' && typeof annotation['machiningFeatureId'] === 'string'
+    && annotation['machiningFeatureId'].length > 0 && isRecord(target) && target['kind'] === 'subShape'
+    && isRecord(target['ref']) && isRecord(target['ref']['fingerprint'])
+    && isLiteral(target['ref']['fingerprint']['kind'], ['face', 'edge'] as const));
+}
+
+export function drawingTemplateSchemaMatches(sheet: DrawingSheet, schemaVersion: number): boolean {
+  return (sheet.projectionMethod === 'first') === (schemaVersion === DRAWING_FEATURE_SCHEMA);
+}
+
+function drawingFeatureSchemaMatches(document: DrawingDocument, kind: PcadDrawingKind): boolean {
+  if (kind === PCAD_DRAWING_TEMPLATE_KIND && !drawingTemplateSchemaMatches(document.sheet, document.schemaVersion)) return false;
+  const usesSchema32 = drawingUsesSchema32(document);
+  return usesSchema32 === (document.schemaVersion === DRAWING_FEATURE_SCHEMA)
+    && (document.priorDrawingSchemaVersion === undefined
+      || (usesSchema32 && isPriorDrawingSchemaVersion(document.priorDrawingSchemaVersion)
+        && document.priorDrawingSchemaVersion <= PCAD_MAX_SCHEMA_VERSION));
+}
+
 function isAnnotation(value: unknown): value is Annotation {
   return isRecord(value)
     && hasString(value, 'id')
@@ -563,6 +594,7 @@ function isAnnotation(value: unknown): value is Annotation {
       && isLiteral(value['surfaceFinish']['process'], ['basic', 'removal', 'noRemoval'])
       && isLiteral(value['surfaceFinish']['parameter'], ['Ra', 'Rz'])
       && isRecord(value['surfaceFinish']['value']) && isToleranceValue(value['surfaceFinish']['value'])))
+    && hasValidMachiningNoteKind(value)
     && hasNumber(value, 'height')
     && hasString(value, 'layerId')
     && hasOptionalStyle(value);
@@ -664,6 +696,9 @@ function readCurrentEnvelope(raw: Record<string, unknown>): DrawingReadResult {
       `ファイルの版の記録が食い違っています(封筒 ${String(raw['schema'])} / 文書 ${String(raw['document'].schemaVersion)})。`,
     );
   }
+  if (!drawingFeatureSchemaMatches(raw['document'], raw['kind'])) {
+    return failure('invalidField', 'Drawing schema32 requires first-angle projection or a typed machining note');
+  }
   const numberIssue = drawingNumberIssue(raw['document'], true);
   if (numberIssue !== null) {
     return { ok: false, error: { code: 'invalidField', message: numberIssue.message,
@@ -698,7 +733,7 @@ export function parseDrawingWithDiagnostic(text: string): DrawingReadResult {
     return failure('notPcad', NOT_DRAWING_MESSAGE);
   }
   const schema = parsed['schema'];
-  if (schema > PCAD_MAX_SCHEMA_VERSION) {
+  if (schema > PCAD_MAX_SCHEMA_VERSION && schema !== DRAWING_FEATURE_SCHEMA) {
     return failure(
       'unsupportedNewVersion',
       `この図面は新しい版の PointerCAD で保存されています(版 ${String(schema)})。`,

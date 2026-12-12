@@ -1,0 +1,30 @@
+.pcad-popover--catalog-family { max-height: calc(100% - 32px); overflow-y: auto; }
+.pcad-popover--catalog-family select[size] { height: auto; max-height: min(13rem, 34dvh); }
+.pcad-catalog-size {
+  max-width: 100%;
+  max-height: 13rem;
+  overflow: auto;
+  border: 1px solid var(--pcad-border);
+}
+
+.pcad-catalog-size table {
+  min-width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: var(--pcad-font-size-small);
+}
+
+.pcad-catalog-size caption,
+.pcad-catalog-size th,
+.pcad-catalog-size td {
+  padding: var(--pcad-space-1);
+  text-align: left;
+}
+
+.pcad-catalog-size th { font-weight: normal; }
+.pcad-catalog-size .pcad-catalog-size__number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pcad-catalog-size button[aria-pressed="true"] { border-color: currentColor; font-weight: bold; }

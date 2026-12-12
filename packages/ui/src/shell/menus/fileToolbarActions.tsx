@@ -101,8 +101,8 @@ export function runFileAction(id: FileActionId, saveAs: boolean): void {
 }
 
 /** 部品・アセンブリのどちらからでも、既存の確認と保存先初期化を通って空の組立を始める。 */
-export function runNewAssembly(deps: PartFileDeps = createDefaultPartFileDeps()): Promise<void> {
-  return newAssembly(deps);
+export function runNewAssembly(deps: PartFileDeps = createDefaultPartFileDeps(), options?: Parameters<typeof newAssembly>[1]): Promise<void> {
+  return newAssembly(deps, options);
 }
 
 // ---------------------------------------------------------------------------

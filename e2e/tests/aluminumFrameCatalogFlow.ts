@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import {
   catalogFamilyKinds, chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway, twoBoxAssemblyFile,
+  showStandardPartFields,
 } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome } from './boltedJointTestSupport.js';
 import { disableFilePickers } from './filePickers.js';
@@ -49,6 +50,7 @@ function stockDetails(dialog: Locator): Locator {
 
 export async function openFramePicker(page: Page): Promise<Locator> {
   await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+  await showStandardPartFields(page);
   const dialog = picker(page);
   await expect(dialog).toBeVisible();
   await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('aluminumFrame');
@@ -415,6 +417,7 @@ export function registerAluminumFrameCatalogTests(test: typeof base,
       const app = appForPage(page);
       await startAssembly(page, app);
       await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+      await showStandardPartFields(page);
       const dialog = picker(page);
       await expect(dialog).toBeVisible();
       await dialog.getByTitle(uiMessage('assembly', 'assembly.guide.standardCategory'), { exact: true }).selectOption('structuralSection');

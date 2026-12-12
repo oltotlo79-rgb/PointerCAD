@@ -8,6 +8,7 @@ import { cancelMate, jointKindReadiness, mateKindReadiness, startJoint, startMat
 import { assemblyDimensionViewOf } from '../../assembly/assemblyDimensionActions.js';
 import { startPlaceSubAssembly, startReplaceFromAssemblyTool } from '../../assembly/replaceActions.js';
 import { startCreatePart, startPlaceComponent, toggleSelectedFixed } from '../../assembly/placeComponentActions.js';
+import { openWorkerPose } from '../../assembly/workerPoseActions.js';
 import { selectedWeldId } from '../../assembly/filletWeldDraft.js';
 import { selectedCircularWeldId } from '../../store/circularWeldActions.js';
 import { selectedJointRecordId } from '../../assembly/frameJointBracketDraft.js';
@@ -56,7 +57,7 @@ export function explodeActionReadiness(
 }
 
 export function assemblyToolbarIdle(state: AppState, allowTargetDraft = false): boolean {
-  return state.assemblyPlacement === null && (allowTargetDraft || state.assemblyMateDraft === null) && state.assemblyDrag === null
+  return state.workerPoseDraft === null && state.assemblyPlacement === null && (allowTargetDraft || state.assemblyMateDraft === null) && state.assemblyDrag === null
     && !state.isComputing && !state.assemblyReplacementBusy && state.assemblyReplacementPreview === null
     && state.assemblyBoltedJointDraft === null && state.assemblyFilletWeldDraft === null && state.assemblyCircularWeldDraft === null
     && state.assemblyFrameSlotDraft === null && state.assemblyJointBracketDraft === null
@@ -98,7 +99,9 @@ export function assemblyBuildReadiness(state: AppState, id: AssemblyMenuActionId
   const idle = assemblyToolbarIdle(state), selected = assemblyActionReadiness(state.assembly, state.selection);
   if (id === 'createPart') return idle && assemblySideOperationsIdle(state)
     ? { ready: true, reasonKey: null } : { ready: false, reasonKey: 'assembly.tool.createPartBusy' };
-  if (id === 'placePart') return state.assemblyPlacement === null && !state.assemblyReplacementBusy
+  if (id === 'placePart') return state.workerPoseDraft === null && state.assemblyPlacement === null && !state.assemblyReplacementBusy
+    ? { ready: true, reasonKey: null } : { ready: false, reasonKey: 'assembly.tool.placementBusy' };
+  if (id === 'placeWorker') return idle && assemblySideOperationsIdle(state) && state.partEdit === null
     ? { ready: true, reasonKey: null } : { ready: false, reasonKey: 'assembly.tool.placementBusy' };
   if (id === 'placeStandardPart' || id === 'placeSubAssembly') return idle
     ? { ready: true, reasonKey: null } : { ready: false, reasonKey: 'assembly.tool.placementBusy' };
@@ -170,6 +173,7 @@ export function chooseAssemblyBuild(id: AssemblyMenuActionId): void {
   if (!assemblyBuildReadiness(state, id).ready) return;
   if (id === 'placePart') void startAssemblyPartPlacement();
   else if (id === 'createPart') startCreatePart();
+  else if (id === 'placeWorker') openWorkerPose();
   else if (id === 'placeStandardPart') state.openStandardPartPicker();
   else if (id === 'placeSubAssembly') void startPlaceSubAssembly();
   else if (id === 'replacePart') void startReplaceFromAssemblyTool();

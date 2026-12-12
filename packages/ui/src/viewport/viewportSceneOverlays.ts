@@ -90,7 +90,7 @@ export function createSceneOverlays(layers: ViewportSceneLayers, options: Viewpo
     setPlacementGhost(ghost): void {
       // 層は初めて出す時に線を作るので、破棄の後は作らない(作ると返す人がいない)。
       if (isDisposed()) return;
-      placementGhostLayer.update(ghost);
+      placementGhostLayer.update(ghost, options.gpuMeshBudget);
     },
 
     placementGhostView(): ReturnType<ViewportScene['placementGhostView']> {

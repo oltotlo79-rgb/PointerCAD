@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { labelWorldHeight } from './cameraMath.js';
 import { createPlacementGhostLayer, type PlacementGhost, type PlacementGhostLayer } from './createPlacementGhostLayer.js';
+import { createGpuMeshBudget } from './solidMeshAdmission.js';
 import { DEFAULT_THEME_COLORS, type ThemeColors } from './themeColors.js';
 
 type GhostLayer = PlacementGhostLayer;
@@ -212,4 +213,27 @@ describe('置く途中の仮の姿の層', () => {
     expect([...geometries, ...materials].map((resource) => returns.get(resource) ?? 0)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
     expect(resourcesOf(layer)).toEqual({ geometries: [], materials: [] });
   });
+});
+
+it('実三角形の局所原点を確定姿勢で写し、GPU予算不足の時は箱へ戻り、取消時に枠を返す', () => {
+  const layer = createPlacementGhostLayer();
+  const ghost: PlacementGhost = { origin: [10, 20, 30], rotation: [0, 0, HALF, HALF],
+    box: { min: [3, 0, 0], max: [4, 1, 0] }, meshes: [{
+      origin: [3, 0, 0], positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]),
+    }] };
+  const denied = createGpuMeshBudget(24);
+  layer.update(ghost, denied);
+  expect(layer.view().box).toBe('solid');
+  expect(denied.reservedBytes()).toBe(0);
+  const accepted = createGpuMeshBudget(128);
+  layer.update({ ...ghost }, accepted);
+  const surface = objectOf(layer, 'placement-ghost:surface', THREE.Mesh);
+  expectClose(worldPosition(surface), [10, 23, 30]);
+  expectClose(worldRotation(surface), [0, 0, HALF, HALF]);
+  expect(layer.view().box).toBe('none');
+  expect(accepted.reservedBytes()).toBe(48);
+  layer.update(null);
+  expect(accepted.reservedBytes()).toBe(0);
+  expect(layer.group.getObjectByName('placement-ghost:surface')).toBeUndefined();
+  layer.dispose();
 });

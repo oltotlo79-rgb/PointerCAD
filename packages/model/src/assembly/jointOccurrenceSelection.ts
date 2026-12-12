@@ -1,5 +1,5 @@
 import { withinMagnitude } from '../numericTolerance.js';
-import { expressionValueFromNumber } from '@pointercad/expression';
+import { exactExpressionValueFromNumber, expressionValueFromNumber } from '@pointercad/expression';
 import type { SubShapeRef } from '../geometry/subShapeRef.js';
 import type { MateSubShapeGeometry, SolidBody } from '../kernelBridge.js';
 import type { PartDocument } from '../part/types.js';
@@ -11,6 +11,7 @@ import { FASTENING_LENGTH_TOLERANCE_MM } from './fastening/types.js';
 import { resolveJointOccurrence, type JointOccurrenceInputs, type JointOccurrencePath,
   type JointOccurrenceView, type ResolvedJointOccurrence } from './jointOccurrence.js';
 import { canonicalTextOf } from './partLibrary.js';
+import { normalizeQuaternion, type RigidPlacement } from './placementMath.js';
 import { joinRigidGroup, rigidGroupMemberIds } from './rigidGroups.js';
 import type { AssemblyComponent, AssemblyDocument, JointOccurrenceConnection, Placement } from './types.js';
 
@@ -31,11 +32,17 @@ export interface JointOccurrencePair {
   /** Ephemeral planner inputs only. Never install this document into the store. */
   readonly geometryDocument: AssemblyDocument;
   readonly revisions: ReadonlyMap<string, string>;
+  /**
+   * W-05: root owners (and their rigid-group members) whose saved placement differs from the solved one. The commit
+   * writes these solved placements in the same document as the inserted parts, so the new rigid union keeps the
+   * solved pose on the next solve and one undo removes both. Empty when every saved placement already matches.
+   */
+  readonly ownerPlacements: ReadonlyMap<string, Placement>;
 }
 
 export type JointOccurrenceCommandFailure =
   | 'occurrence-unavailable' | 'same-occurrence' | 'same-owner-unsupported'
-  | 'owner-unavailable' | 'owner-pose-not-stored' | 'owner-constrained'
+  | 'owner-unavailable' | 'owner-constrained'
   | 'preview-changed' | 'invalid-generated-components';
 
 export type JointOccurrencePairResult = { readonly ok: true; readonly pair: JointOccurrencePair }
@@ -50,6 +57,23 @@ function storedWorld(occurrence: ResolvedJointOccurrence): Placement {
   const { position, rotation } = occurrence.worldPlacement;
   return { position: [expressionValueFromNumber(position[0]), expressionValueFromNumber(position[1]),
     expressionValueFromNumber(position[2])], rotation };
+}
+
+/**
+ * The saved placement to write so it equals the solved one (W-05), or null when they already agree within the
+ * placement tolerances. Axes and the rotation that already agree keep their saved expressions.
+ */
+function solvedPlacementToStore(placement: Placement, solved: RigidPlacement): Placement | null {
+  const stored = rigidPlacementOf(placement);
+  const rotationDifference = Math.min(...[1, -1].map(sign => Math.max(...stored.rotation
+    .map((value, index) => Math.abs(value - sign * (solved.rotation[index] ?? NaN))))));
+  const positionAgrees = stored.position.map((value, index) =>
+    withinMagnitude(value - (solved.position[index] ?? NaN), FASTENING_LENGTH_TOLERANCE_MM));
+  const rotationAgrees = Number.isFinite(rotationDifference) && rotationDifference <= PLACEMENT_QUATERNION_TOLERANCE;
+  if (positionAgrees.every(Boolean) && rotationAgrees) return null;
+  const axis = (index: 0 | 1 | 2) => positionAgrees[index] === true ? placement.position[index]
+    : exactExpressionValueFromNumber(solved.position[index]);
+  return { position: [axis(0), axis(1), axis(2)], rotation: rotationAgrees ? placement.rotation : normalizeQuaternion(solved.rotation) };
 }
 
 function geometryComponent(occurrence: ResolvedJointOccurrence): AssemblyComponent {
@@ -70,6 +94,7 @@ export function prepareJointOccurrencePair(context: JointOccurrenceCommandContex
   const document = context.inputs.document;
   const owners = new Set([a.motionOwnerId, b.motionOwnerId]
     .flatMap(id => rigidGroupMemberIds(document, id)));
+  const ownerPlacements = new Map<string, Placement>();
   for (const id of owners) {
     const matches = document.components.filter(component => component.id === id);
     const component = matches[0], solved = context.view.resolved.placements.get(id);
@@ -77,15 +102,10 @@ export function prepareJointOccurrencePair(context: JointOccurrenceCommandContex
         || !validPlacement(component.placement)) {
       return { ok: false, reason: 'owner-unavailable' };
     }
-    // Rigid-group offsets are derived from saved root placements. Inserting at a
-    // different solved root pose would jump on the next solve; do not materialize it silently.
-    const stored = rigidPlacementOf(component.placement);
-    const rotationDifference = Math.min(...[1, -1].map(sign => Math.max(...stored.rotation
-      .map((value, index) => Math.abs(value - sign * (solved.rotation[index] ?? NaN))))));
-    if (!stored.position.every((value, index) => withinMagnitude(value - (solved.position[index] ?? NaN), FASTENING_LENGTH_TOLERANCE_MM))
-        || !Number.isFinite(rotationDifference) || rotationDifference > PLACEMENT_QUATERNION_TOLERANCE) {
-      return { ok: false, reason: 'owner-pose-not-stored' };
-    }
+    // Rigid-group offsets are derived from saved root placements. Inserting at a different solved root pose would jump
+    // on the next solve, so the commit writes the solved pose into the saved placement first (W-05. It was refused).
+    const written = solvedPlacementToStore(component.placement, solved);
+    if (written !== null) ownerPlacements.set(id, written);
   }
   // A new rigid union can remove a mechanism degree of freedom even without movement.
   // This bounded route refuses affected constraints instead of dropping them.
@@ -97,7 +117,16 @@ export function prepareJointOccurrencePair(context: JointOccurrenceCommandContex
     `${file.contentHash}:${file.attachmentsDigest}`]));
   const geometryDocument = { ...createAssemblyDocument('joint geometry evaluation'),
     components: [geometryComponent(a), geometryComponent(b)] };
-  return { ok: true, pair: { first: a, second: b, geometryDocument, revisions } };
+  return { ok: true, pair: { first: a, second: b, geometryDocument, revisions, ownerPlacements } };
+}
+
+/** The document with the pair's owners at their solved placements (W-05). The same document when none differ. */
+function withOwnerPlacements(document: AssemblyDocument, pair: JointOccurrencePair): AssemblyDocument {
+  if (pair.ownerPlacements.size === 0) return document;
+  return { ...document, components: document.components.map(component => {
+    const placement = pair.ownerPlacements.get(component.id);
+    return placement === undefined ? component : { ...component, placement };
+  }) };
 }
 
 export function occurrenceForGeometryComponent(pair: JointOccurrencePair, component: AssemblyComponent): ResolvedJointOccurrence | null {
@@ -135,7 +164,8 @@ export function appendJointOccurrenceComponents(context: JointOccurrenceCommandC
   if (generatedIds.length === 0 || new Set(generatedIds).size !== generatedIds.length) {
     return { ok: false, document, reason: 'invalid-generated-components' };
   }
-  let next = document;
+  // The checked pair's solved owner placements go into the same document (W-05), before the generated parts join them.
+  let next = withOwnerPlacements(document, checked.pair);
   const componentIds: string[] = [];
   for (const id of generatedIds) {
     const matches = staged.components.filter(component => component.id === id);

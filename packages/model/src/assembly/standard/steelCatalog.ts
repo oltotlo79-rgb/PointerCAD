@@ -669,6 +669,10 @@ export function steelProducts(material: SteelMaterialGrade,
 export function steelSectionCatalogs(material: SteelMaterialGrade): readonly SteelSectionCatalog[] {
   return [...new Set(steelProducts(material).map((row) => row.catalog))];
 }
+/** その断面の行を持つ鋼種（r1 → r2 の鋼種の並び）。断面から先に選ぶ窓が、断面ごとに選べる鋼種を引く（steelSectionCatalogs の逆）。 */
+export function steelSectionGrades(catalog: SteelSectionCatalog): readonly SteelMaterialGrade[] {
+  return [...STEEL_MATERIAL_GRADES, ...STEEL_R2_MATERIAL_GRADES].filter((grade) => steelProducts(grade, catalog).length > 0);
+}
 export function steelProductOptions(row: SteelProduct): Readonly<Record<string, string>> {
   return { steelProduct: row.key, materialGrade: row.materialGrade,
     materialStandard: row.materialStandard, productStandard: row.productStandard,

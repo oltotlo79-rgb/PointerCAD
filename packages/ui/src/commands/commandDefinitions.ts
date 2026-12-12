@@ -27,7 +27,7 @@ export interface CommandKeyContext {
   readonly activatedBySpace: boolean;
   readonly insideMenu: boolean;
   readonly insideDialog: boolean;
-  /** 組立で点を選んで置いている間(置く前の回しを持てる頼みがある時)。省いた時は置いていない時として扱う。 */
+  /** 組立で点を選んで置いている間か、置いた部品を 1 つ選んでいる時(R-07)。省いた時はどちらでもない時として扱う。 */
   readonly placing?: boolean;
 }
 
@@ -61,7 +61,7 @@ export interface CommandDefinition {
   readonly labelKey: MessageKey;
   readonly helpTopic: string;
   readonly enabledBy: 'always' | 'undo' | 'redo' | 'strength' | 'measurement' | 'connectPoints' | 'faceFromPoints' | 'pointAtReference'
-    | 'placementTurn' | 'componentRotation';
+    | 'placementTurn' | 'componentRotation' | 'documentMode';
   readonly shortcuts: readonly ShortcutBinding[];
 }
 
@@ -239,6 +239,12 @@ export const CORE_COMMAND_DEFINITIONS = [
   {
     id: 'assembly.rotateComponent', documentKinds: ASSEMBLY_ONLY, labelKey: 'command.assembly.rotateComponent', helpTopic: 'assembly-place',
     enabledBy: 'componentRotation', shortcuts: [],
+  },
+  // X-01: ツールバーの「アセンブリ／部品」のタブと同じ切り替えを、割当の窓・右クリックの輪から使う。組立の中で部品を直す間は
+  // 文書の種類が部品になるので、部品と組立の両方に置く(組立を開いていない時は断る)。既定のキーは持たない。
+  {
+    id: 'assembly.switchMode', documentKinds: PART_AND_ASSEMBLY, labelKey: 'command.assembly.switchMode', helpTopic: 'assembly',
+    enabledBy: 'documentMode', shortcuts: [],
   },
 ] as const satisfies readonly CommandDefinition[];
 

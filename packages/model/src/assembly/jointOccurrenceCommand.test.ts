@@ -230,16 +230,50 @@ describe('nested joint commands: zero-motion adapter', () => {
     expect(inputs.document.components).toHaveLength(2);
   });
 
-  it('refuses same-owner leaves, suppression and incompatible root solved pose', async () => {
+  it('refuses same-owner leaves, suppression and a root solved pose its child solve does not match', async () => {
     const f = await fixture();
     expect(prepareJointOccurrencePair(f.context, [A, 'standing'], [A, 'base']))
       .toEqual({ ok: false, reason: 'same-owner-unsupported' });
     const suppressed = replaceRoot(f.context, { ...f.context.inputs.document,
       components: f.context.inputs.document.components.map(component => ({ ...component, suppressed: true })) });
     expect(previewOccurrenceFilletWeld(suppressed, f.picks, f.choices).ok).toBe(false);
+    // 根の解だけを動かし、子の組の解を合わせていない(食い違った)解は、経路が解けずに断る。
     const resolved = { ...f.context.view.resolved, placements: new Map(f.context.view.resolved.placements) };
     resolved.placements.set(A, { position: [10, 0, 0], rotation: [0, 0, 0, 1] });
-    expect(previewOccurrenceFilletWeld({ ...f.context, view: { ...f.context.view, resolved } }, f.picks, f.choices).ok).toBe(false);
+    expect(previewOccurrenceFilletWeld({ ...f.context, view: { ...f.context.view, resolved } }, f.picks, f.choices))
+      .toEqual({ ok: false, reason: 'occurrence-unavailable', rejections: [] });
+  });
+
+  // W-05(利用者の指示 2026-12-07「アセンブリ内の部品で溶接できないなどの制限を私は許容してない」で「断る」から「通る」へ替えた):
+  // 解いた根の位置が保存した位置と違う時は、解いた位置を保存した位置へ書いてから置く(同じ 1 つの文書。元の文書は変えない)。
+  it('writes a solved root pose that differs from the saved one into the same committed document (W-05)', async () => {
+    const f = await fixture();
+    // 両方の持ち主を +10 mm(x)動かした解(子の組の解も合わせた、食い違いの無い解)。保存した文書は原点のまま。
+    // 互いの位置は変わらないので、溶接の形は x へ 10 ずれるだけ。
+    const { document, library, subAssemblies } = f.context.inputs;
+    const solvedDocument = { ...document, components: document.components.map(component =>
+      ({ ...component, placement: weldTestPlacement([10, 0, 0]) })) };
+    const resolved = resolveAssembly(solvedDocument, { library, subAssemblies });
+    const context = { ...f.context, view: { ...f.context.view, resolved } };
+    const pair = prepareJointOccurrencePair(context, [A, 'standing'], [B, 'base']);
+    if (!pair.ok) throw new Error(pair.reason);
+    expect([...pair.pair.ownerPlacements.keys()]).toEqual([A, B]);
+    const preview = previewOccurrenceFilletWeld(context, f.picks, f.choices);
+    if (!preview.ok) throw new Error(JSON.stringify(preview));
+    expect(preview.plan.frame.origin).toEqual([10, 34, 10]);
+    const before = JSON.stringify(f.context.inputs.document);
+    const result = commitOccurrenceFilletWeld(context, f.picks, f.choices, preview);
+    if (!result.ok) throw new Error(result.reason);
+    const owners = result.document.components.filter(component => component.id === A || component.id === B);
+    expect(owners.map(component => [component.placement.position.map(entry => entry.value), component.placement.rotation]))
+      .toEqual([[[10, 0, 0], [0, 0, 0, 1]], [[10, 0, 0], [0, 0, 0, 1]]]);
+    expect(result.document.components.find(component => result.componentIds.includes(component.id))?.placement.position
+      .map(entry => entry.value)).toEqual([20, 34, 10]);
+    expect(JSON.stringify(f.context.inputs.document)).toBe(before);
+    // 保存した位置が解と合う持ち主は書かない(同じ部品のまま)。
+    const agreed = prepareJointOccurrencePair(f.context, [A, 'standing'], [B, 'base']);
+    if (!agreed.ok) throw new Error(agreed.reason);
+    expect(agreed.pair.ownerPlacements.size).toBe(0);
   });
 
   it('keeps fixed owners fixed and rejects an affected mate without deleting it', async () => {

@@ -13,6 +13,7 @@ import { useAppStore } from '../../store/useAppStore.js';
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type MessageKey, t } from '../../i18n/t.js';
 import type { EditToolReadiness } from '../../sketch/editCommands.js';
+import { useViewportFit } from '../../sketch/useViewportFit.js';
 import { useMenuOpenerTracking } from '../dialogFocus.js';
 import { ChevronRightIcon, type IconComponent } from '../icons.js';
 import {
@@ -174,6 +175,9 @@ export function ToolMenu<Id extends string>({
   // 項目から開いた窓を閉じた時に、この釦へ焦点を戻せるよう、項目の押下を見張る(C-03)。
   useMenuOpenerTracking();
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // 開いた一覧を画面の中へ収める(端から寄せ、画面より大きい分は中で送る。X-11)。
+  useViewportFit(panelRef, open);
 
   useEffect(() => {
     if (!open) {
@@ -277,7 +281,7 @@ export function ToolMenu<Id extends string>({
         <ChevronRightIcon className="pcad-menu__chevron pcad-menu__chevron--small" />
       </button>
       {open ? (
-        <div className="pcad-menu__panel" role="group" aria-label={groupLabel}>
+        <div ref={panelRef} className="pcad-menu__panel" role="group" aria-label={groupLabel}>
           {items.map((item, index) => {
             const readiness = readinessOf?.(item.id) ?? null;
             const ready = readiness === null || readiness.ready;

@@ -9,6 +9,7 @@ import { PRODUCT_DRIVE_CATALOG } from '@pointercad/model';
 import { isCompositionKey } from '../commands/compositionKey.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
+import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
   DRIVE_BELT_AXES, DRIVE_BELT_MOVES, driveBeltCandidate, driveBeltKinds, driveBeltProfile, driveBeltProfiles, driveBeltReady, driveBeltToothed,
@@ -151,7 +152,7 @@ export function DriveBeltPopover(): React.JSX.Element | null {
         if (event.key !== 'Escape' || isCompositionKey(event.nativeEvent)) return;
         event.preventDefault(); event.stopPropagation(); useAppStore.getState().cancelDriveBelt();
       }}>
-      <strong className="pcad-popover__title">{title}</strong>
+      <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
       <p role="status">{t('assembly.drive.prompt')}</p>
       <div className="pcad-popover__fields">
         <label className="pcad-field">

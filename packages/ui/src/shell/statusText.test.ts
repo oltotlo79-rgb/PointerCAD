@@ -1271,6 +1271,9 @@ describe('合致を保つ部品ドラッグの帯(P7 タスク18)', () => {
     ['cancelled', 'cancelled', 'assembly.drag.cancelled'],
     ['fixed', 'failure', 'assemblyError.fixedComponentDrag'],
     ['waiting', 'failure', 'assembly.drag.waiting'],
+    ['operation', 'failure', 'assembly.drag.operation'],
+    ['selectionKind', 'failure', 'assembly.drag.selectionKind'],
+    ['tool', 'failure', 'assembly.drag.tool'],
     ['unavailable', 'failure', 'assembly.drag.unavailable'],
     ['failed', 'failure', 'assembly.drag.failed'],
     ['interrupted', 'failure', 'assembly.drag.interrupted'],
@@ -1278,6 +1281,12 @@ describe('合致を保つ部品ドラッグの帯(P7 タスク18)', () => {
     const line = describeStatus({ ...quiet(), assemblyDragNotice: notice });
     expect(line.kind).toBe(kind);
     expect(line.text).toBe(t(key));
+  });
+
+  it('始められない理由(計算の途中・途中の操作・選ぶ種類・道具・動かせない・固定)ごとに違う文を出す(W-01・R-12)', () => {
+    const texts = (['waiting', 'operation', 'selectionKind', 'tool', 'unavailable', 'fixed'] as const)
+      .map((notice) => describeStatus({ ...quiet(), assemblyDragNotice: notice }).text);
+    expect(new Set(texts).size).toBe(texts.length);
   });
 
   it('ドラッグ失敗は合致の診断より先に出す', () => {

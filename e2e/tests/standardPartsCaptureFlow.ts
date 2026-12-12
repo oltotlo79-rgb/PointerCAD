@@ -2,7 +2,7 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { captureManualDetail } from './captureManualDetail.js';
-import { chooseToolMenuItem } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, showStandardPartFields } from './assemblyTestSupport.js';
 import { startNewAssemblyCapture } from './assemblyCaptureSupport.js';
 
 /**
@@ -16,6 +16,7 @@ export async function standardPartsCaptureFlow(page: Page, info: TestInfo): Prom
   await startNewAssemblyCapture(page);
 
   await chooseToolMenuItem(page, '組む', '規格部品');
+  await showStandardPartFields(page);
   const picker = page.getByRole('dialog', { name: '規格部品を置く' });
   await expect(picker).toBeVisible();
   // p7-standard-parts.spec.tsの(d)と同じ切替え: 本体規格(k=5.3mm)・M8。

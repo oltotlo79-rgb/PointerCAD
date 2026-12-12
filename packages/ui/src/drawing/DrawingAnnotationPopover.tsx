@@ -1,11 +1,30 @@
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
-import type { Annotation, DimensionTarget, SurfaceFinishProcess } from '@pointercad/drawing';
+import { drawingSymbol, type Annotation, type DimensionTarget, type DrawingSymbolKind, type SurfaceFinishProcess } from '@pointercad/drawing';
 import { useState } from 'react';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { addDrawingMachiningNote, addDrawingSurfaceFinish, defaultDrawingAnnotationPosition, editDrawingSourceAnnotation } from './annotationCommands.js';
 import { resolveMachiningAnnotation } from './annotationDisplay.js';
 import { useDrawingToolDefaults } from './useDrawingToolDefaults.js';
+
+const machiningPreviewSymbols: Record<Exclude<DrawingSymbolKind, 'firstAngle' | 'thirdAngle'>, string> = {
+  depth: '\u21a7', counterbore: '\u2334', countersink: '\u2335',
+  square: '\u25a1', arcLength: '\u2312', sphere: 'S',
+};
+
+function machiningPreviewSymbol(kind: DrawingSymbolKind, key: number): React.ReactNode {
+  if (kind !== 'firstAngle' && kind !== 'thirdAngle') return machiningPreviewSymbols[kind];
+  const symbol = drawingSymbol(kind);
+  if (symbol === null) return null;
+  return <svg key={key} role="img" aria-label={t(kind === 'firstAngle' ? 'drawing.sheet.projectionFirst' : 'drawing.sheet.projectionThird')}
+    width="2em" height="1em" viewBox="-11 -5 22 10" fill="none" stroke="currentColor" strokeWidth={0.4}>
+    {symbol.lines.map(({ from, to }, index) => <line key={index} x1={from[0]} y1={-from[1]} x2={to[0]} y2={-to[1]} />)}
+    {symbol.centerLines.map(({ from, to }, index) => <line key={index} x1={from[0]} y1={-from[1]}
+      x2={to[0]} y2={-to[1]} strokeDasharray="2 1 0.5 1" />)}
+    {symbol.arcs.filter(({ startAngle }) => startAngle === 0).map(({ center, radius }, index) =>
+      <circle key={index} cx={center[0]} cy={-center[1]} r={radius} />)}
+  </svg>;
+}
 
 export function DrawingAnnotationPopover({ target, annotation, inline = false }: {
   readonly target: DimensionTarget; readonly annotation?: Annotation; readonly inline?: boolean;
@@ -15,7 +34,7 @@ export function DrawingAnnotationPopover({ target, annotation, inline = false }:
   const source = useAppStore((state) => state.drawingSourceResolution);
   const library = useAppStore((state) => state.drawingSources);
   const busy = useAppStore((state) => state.drawingBusy);
-  const machining = document === null ? null : resolveMachiningAnnotation(document, library, target, annotation?.machiningFeatureId);
+  const machining = document === null || source === null ? null : resolveMachiningAnnotation(document, library, target, source, annotation?.machiningFeatureId, annotation?.machiningNoteKind);
   const [kind, setKind] = useState(annotation === undefined ? machining === null ? 'surface' : 'machining' : annotation.kind === 'surfaceFinish' ? 'surface' : 'machining');
   const [process, setProcess] = useState<SurfaceFinishProcess>(annotation?.surfaceFinish?.process ?? 'basic');
   const [parameter, setParameter] = useState<'Ra' | 'Rz'>(annotation?.surfaceFinish?.parameter ?? 'Ra');
@@ -44,7 +63,8 @@ export function DrawingAnnotationPopover({ target, annotation, inline = false }:
       <option value="surface">{t('drawing.annotation.surface')}</option>
       <option value="machining">{t('drawing.annotation.machining')}</option>
     </select></label>
-    {kind === 'machining' ? <output>{machining?.tokens.filter((token) => token.kind === 'text').map((token) => token.text).join(' ') ?? t('drawing.error.machiningSourceMissing')}</output> : <>
+    {kind === 'machining' ? <output>{machining?.tokens.flatMap((token, index) => [index === 0 ? '' : ' ',
+      token.kind === 'text' ? token.text : machiningPreviewSymbol(token.symbol, index)]) ?? t('drawing.error.machiningSourceMissing')}</output> : <>
       <label title={t('drawing.annotation.process.controlHint')}>{t('drawing.annotation.process')}<select aria-label={t('drawing.annotation.process')} value={process} onChange={(event) => {
         const next = event.target.value; if (next === 'basic' || next === 'removal' || next === 'noRemoval') setProcess(next);
       }}>

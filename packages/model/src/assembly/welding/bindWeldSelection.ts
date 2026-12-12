@@ -269,9 +269,16 @@ export function commitOccurrenceFilletWeldEdit(context: JointOccurrenceCommandCo
   const replaced = removeFilletWeld(appended.document, prepared.connection.componentIds);
   // Both owners and every bead were already in the same validated group. The
   // append helper's group join needs no change to surviving original members.
+  // Only the solved owner placements the append wrote (W-05) are kept on them.
   const originals = new Map(document.components.map(component => [component.id, component]));
+  const keep = (component: AssemblyComponent): AssemblyComponent => {
+    const original = originals.get(component.id);
+    if (original === undefined) return component;
+    const placement = prepared.pair.ownerPlacements.get(component.id);
+    return placement === undefined ? original : { ...original, placement };
+  };
   return { ...appended, document: { ...replaced,
-    components: replaced.components.map(component => originals.get(component.id) ?? component),
+    components: replaced.components.map(keep),
     jointOccurrenceConnections: (document.jointOccurrenceConnections ?? []).map((connection, index) =>
       index === prepared.connectionIndex ? appended.connection : connection),
   } };

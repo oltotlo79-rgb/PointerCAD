@@ -29,6 +29,9 @@ interface PanelHookRuntime {
   pending: Array<() => void | (() => void)>;
   effects: Array<(() => void | (() => void)) | undefined>;
   cleanups: Array<() => void>;
+  layoutPending: Set<number>;
+  layoutEffects: Map<number, () => void | (() => void)>;
+  layoutCleanups: Map<number, () => void>;
 }
 const panelHooks = vi.hoisted(() => ({ active: null as PanelHookRuntime | null }));
 
@@ -64,6 +67,18 @@ vi.mock('react', async (importOriginal) => {
       if (!(slot in runtime.slots)) runtime.slots[slot] = { current: initial };
       return runtime.slots[slot] as { current: T };
     },
+    useLayoutEffect: (effect: () => void | (() => void), deps?: readonly unknown[]): void => {
+      const runtime = panelHooks.active;
+      if (runtime === null) return actual.useLayoutEffect(effect, deps);
+      const slot = runtime.cursor++;
+      const before = runtime.slots[slot] as readonly unknown[] | undefined;
+      if (deps === undefined || before === undefined || before.length !== deps.length
+          || before.some((value, index) => !Object.is(value, deps[index]))) {
+        runtime.slots[slot] = deps;
+        runtime.layoutEffects.set(slot, effect);
+        runtime.layoutPending.add(slot);
+      }
+    },
     useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]): void => {
       const runtime = panelHooks.active;
       if (runtime === null) return actual.useEffect(effect, deps);
@@ -92,14 +107,34 @@ vi.mock('../store/useAppStore.js', async (importOriginal) => {
   return { ...actual, useAppStore: hook };
 });
 
+function flushLayoutEffects(runtime: PanelHookRuntime): void {
+  for (const slot of runtime.layoutPending) {
+    runtime.layoutCleanups.get(slot)?.();
+    runtime.layoutCleanups.delete(slot);
+    const cleanup = runtime.layoutEffects.get(slot)?.();
+    if (cleanup !== undefined) runtime.layoutCleanups.set(slot, cleanup);
+  }
+  runtime.layoutPending.clear();
+}
+
+function cleanLayoutEffects(runtime: PanelHookRuntime): void {
+  for (const cleanup of runtime.layoutCleanups.values()) cleanup();
+  runtime.layoutCleanups.clear();
+}
+
 function panelHarness() {
-  const runtime: PanelHookRuntime = { slots: [], cursor: 0, pending: [], effects: [], cleanups: [] };
+  const runtime: PanelHookRuntime = {
+    slots: [], cursor: 0, pending: [], effects: [], cleanups: [],
+    layoutPending: new Set(), layoutEffects: new Map(), layoutCleanups: new Map(),
+  };
   return {
     render(props: Parameters<typeof ExchangePanel>[0]): ReactElement {
       runtime.cursor = 0;
       panelHooks.active = runtime;
       try {
         const root = ExchangePanel(props);
+        // This Node harness has no mounted host ref. The browser flow exercises actual panel geometry.
+        flushLayoutEffects(runtime);
         for (const effect of runtime.pending.splice(0)) {
           const cleanup = effect();
           if (cleanup !== undefined) runtime.cleanups.push(cleanup);
@@ -108,14 +143,20 @@ function panelHarness() {
       } finally { panelHooks.active = null; }
     },
     strictReplay(): void {
+      cleanLayoutEffects(runtime);
       for (const cleanup of runtime.cleanups.splice(0).reverse()) cleanup();
+      for (const slot of runtime.layoutEffects.keys()) runtime.layoutPending.add(slot);
+      flushLayoutEffects(runtime);
       for (const effect of runtime.effects) {
         if (effect === undefined) continue;
         const cleanup = effect();
         if (cleanup !== undefined) runtime.cleanups.push(cleanup);
       }
     },
-    unmount(): void { for (const cleanup of runtime.cleanups.splice(0).reverse()) cleanup(); },
+    unmount(): void {
+      cleanLayoutEffects(runtime);
+      for (const cleanup of runtime.cleanups.splice(0).reverse()) cleanup();
+    },
   };
 }
 

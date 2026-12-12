@@ -16,6 +16,7 @@ import { concatZipParts, encodeSaveDocument, readDocumentBundle, writeDocumentBu
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveAssembly } from '../file/assemblyFile.js';
 import type { FileGateway } from '../file/fileGateway.js';
+import { issuePlacementPreview } from './placementPreviewSettlement.js';
 import { assemblyBuildReadiness, chooseAssemblyBuild } from '../shell/menus/assemblyToolActions.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -25,6 +26,7 @@ import {
   deleteSelectedComponents,
   duplicateSelectedComponent,
   placementRotationAtCommit,
+  updatePlaceComponentAngle,
   startPlaceComponent,
   toggleSelectedFixed,
   toggleSelectedVisible,
@@ -167,6 +169,21 @@ describe('部品配置の非同期入口', () => {
     expect(state().assembly?.components).toHaveLength(0);
   });
 
+  it('部品ファイルは任意の軸の角度を式で指定でき、無効な角度では確定しない', async () => {
+    openEmptyAssembly();
+    const deps = await ready();
+    updatePlaceComponentAngle(0, 'sin(');
+    expect(await commitPlaceComponent(deps)).toMatchObject({ ok: false });
+    expect(useAppStore.getState().assembly?.components).toHaveLength(0);
+    updatePlaceComponentAngle(0, '45*2');
+    updatePlaceComponentAngle(1, '180/2');
+    await commitPlaceComponent(deps);
+    const placed = useAppStore.getState().assembly?.components[0];
+    [0.5, 0.5, -0.5, 0.5].forEach((value, index) => {
+      expect(placed?.placement.rotation[index]).toBeCloseTo(value, 12);
+    });
+  });
+
   it('点を押さずに確定しても、開いている頼みの今の回し(仮の姿の向き。途中の回しは決めて足す)で置き、頼みを閉じる(R-05)', async () => {
     openEmptyAssembly();
     const deps = await ready();
@@ -224,6 +241,57 @@ describe('部品配置の非同期入口', () => {
     expect(placementRotationAtCommit(state())).toBeUndefined();
     await commitPlaceComponent(deps);
     expect(state().assembly?.components[0]?.placement.rotation).toEqual([0, 0, 0, 1]);
+  });
+
+  it('再配置は古い仮表示の所有終了まで適用を保留し、取消後は後着で配置しない', async () => {
+    openEmptyAssembly();
+    const deps = await ready();
+    await commitPlaceComponent(deps);
+    const state = () => useAppStore.getState();
+    const initial = state().assembly;
+    const settlement = deferred<boolean>();
+    const settlePlacementPreviews = vi.fn(() => settlement.promise);
+    const retired = { resolve: () => Promise.resolve([]), resolvePlacementPreview: () => Promise.resolve([]), settlePlacementPreviews };
+    useAppStore.setState({ assemblyReplacementRunner: retired });
+    await ready(deps);
+    await issuePlacementPreview(retired, createEmptyPartDocument(), emptyEmbeddedPartAttachments(), 'old-placement', () => false);
+    enterSources(['30', '', '']);
+    const revoked = commitPlaceComponent(deps);
+    expect(state().assemblyPlacement?.kind).toBe('committing');
+    expect(state().assembly).toBe(initial);
+    cancelPlaceComponent();
+    const replacement = { resolve: () => Promise.resolve([]), resolvePlacementPreview: () => Promise.resolve([]),
+      settlePlacementPreviews: () => Promise.resolve(true) };
+    useAppStore.setState({ assemblyReplacementRunner: replacement });
+    await ready(deps);
+    await issuePlacementPreview(replacement, createEmptyPartDocument(), emptyEmbeddedPartAttachments(), 'current-placement', () => false);
+    enterSources(['40', '', '']);
+    const current = commitPlaceComponent(deps);
+    await expect(commitPlaceComponent(deps)).resolves.toBeNull();
+    expect(state().assembly).toBe(initial);
+    settlement.settle(true);
+    await Promise.all([revoked, current]);
+    expect(state().assembly?.components).toHaveLength(2);
+    expect(state().assembly?.components[1]?.placement.position[0]).toMatchObject({ source: '40', value: 40 });
+    state().undo();
+    expect(state().assembly).toEqual(initial);
+    settlePlacementPreviews.mockResolvedValue(false);
+    const embedReady = deferred<void>();
+    const latePreviewDeps: PlaceComponentDeps = { ...deps, embed: async (...args) => {
+      await embedReady.promise;
+      return deps.embed(...args);
+    } };
+    await ready(latePreviewDeps);
+    const refused = commitPlaceComponent(latePreviewDeps);
+    await issuePlacementPreview(retired, createEmptyPartDocument(), emptyEmbeddedPartAttachments(), 'unreturned-placement', () => false);
+    embedReady.settle(undefined);
+    await refused;
+    expect(state().assemblyPlacement).toBeNull();
+    expect(state().assembly).toEqual(initial);
+    settlePlacementPreviews.mockResolvedValue(true);
+    await ready(deps);
+    await commitPlaceComponent(deps);
+    expect(state().assembly?.components).toHaveLength(2);
   });
 
   it('式配置の文字列と20mmをUndo/Redo・保存往復後も保つ', async () => {

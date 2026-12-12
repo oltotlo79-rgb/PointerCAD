@@ -12,6 +12,7 @@ import {
   ASSEMBLY_DIMENSIONS_SCHEMA,
   DEFAULT_BOM_SETTINGS,
   DRIVE_RECORDS_SCHEMA,
+  WORKER_POSES_SCHEMA,
   createDefaultNamedViews,
   createDefaultConfigurationsFromSources,
   type AssemblyDocument,
@@ -97,6 +98,8 @@ export const PCAD_SCHEMA_VERSION = 22;
  */
 // Schema 27 preserves manual orthogonal joint records.
 export const PCAD_MAX_SCHEMA_VERSION = DRIVE_RECORDS_SCHEMA;
+/** 作業員の記録を持つ組立専用の版。部品と図面そのものの上限は従来どおり。 */
+export const PCAD_MAX_ASSEMBLY_SCHEMA_VERSION = WORKER_POSES_SCHEMA;
 
 /** 封筒に書くアプリ名。他のアプリの JSON を取り違えて読まないための目印。 */
 export const PCAD_APP_NAME = 'PointerCAD';
@@ -261,6 +264,8 @@ export interface PcadPartFile {
  * 持たない——ひな形は部品の話であり、アセンブリのひな形は要件に無いため。
  */
 export interface PcadAssemblyEnvelope {
+  /** 版31だけが持つ、作業員を除いた組立の版。 */
+  readonly workerBaseSchemaVersion?: number;
   /** 書式の版。アセンブリ文書の `schemaVersion` と同じ値(部品と同じ系列)。 */
   readonly schema: number;
   /** 中身の種別。常に `PCAD_ASSEMBLY_KIND`。 */

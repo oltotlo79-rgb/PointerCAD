@@ -10,15 +10,14 @@ import type { AssemblyComponent, AssemblyDocument } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
-import type { AppState } from '../store/appState.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
   COMPONENT_ROTATION_AXES, COMPONENT_ROTATION_PIVOTS, INITIAL_COMPONENT_ROTATION_DRAFT, previewComponentRotation,
   type ComponentRotationAxis, type ComponentRotationDraft, type ComponentRotationPivot, type ComponentRotationPlan,
-  type ComponentRotationPreview, type ComponentRotationRejection,
+  type ComponentRotationPreview,
 } from './componentRotation.js';
-import { componentRotationRequest } from './componentRotationOpen.js';
+import { COMPONENT_ROTATION_REASON_KEYS, componentRotationBusy, componentRotationRequest } from './componentRotationOpen.js';
 
 const AXIS_KEYS: Readonly<Record<ComponentRotationAxis, MessageKey>> = {
   0: 'assembly.dimensionMove.axis.x', 1: 'assembly.dimensionMove.axis.y', 2: 'assembly.dimensionMove.axis.z',
@@ -30,17 +29,11 @@ const ISSUE_KEYS: Readonly<Record<NonNullable<ComponentRotationPreview['issue']>
   stale: 'assembly.dimensionMove.issue.stale', noCenter: 'propertyPanel.assemblyRotate.issue.noCenter',
   angle: 'propertyPanel.assemblyRotate.issue.angle',
 };
-const REASON_KEYS: Readonly<Record<ComponentRotationRejection, MessageKey>> = {
-  unknownComponent: 'propertyPanel.assemblyRotate.reason.unknownComponent', nonFinite: 'propertyPanel.assemblyRotate.reason.nonFinite',
-  noChange: 'propertyPanel.assemblyRotate.reason.noChange', fixed: 'propertyPanel.assemblyRotate.reason.fixed',
-  referenced: 'propertyPanel.assemblyRotate.reason.referenced',
-};
-
 const axesText = (axes: readonly ComponentRotationAxis[]): string => axes.map((axis) => t(AXIS_KEYS[axis])).join(t('display.listSeparator'));
 
 /** 計画の文: 断る理由か、回す部品の数(式を入れていた座標が数になる時はその旨)。 */
 function planText(plan: ComponentRotationPlan): string {
-  if (!plan.ok) return t(REASON_KEYS[plan.reason]).replace('{count}', String(plan.count));
+  if (!plan.ok) return t(COMPONENT_ROTATION_REASON_KEYS[plan.reason]).replace('{count}', String(plan.count));
   const summary = t('propertyPanel.assemblyRotate.summary').replace('{count}', String(plan.movedIds.length));
   return plan.formulaAxes.length === 0 ? summary
     : `${summary} ${t('propertyPanel.assemblyRotate.rewriteFormula').replace('{axes}', axesText(plan.formulaAxes))}`;
@@ -72,12 +65,8 @@ interface RotationFieldsProps extends RotationProps {
   readonly focusSerial: number | null;
 }
 
-/** ほかの操作の途中(計算・置く・合わせる・引っぱる)か。途中は回さない。 */
-const busyOf = (state: AppState): boolean => state.isComputing || state.assemblyPlacement !== null
-  || state.assemblyMateDraft !== null || state.assemblyDrag !== null;
-
 function RotationFields({ document, view, component, focusSerial }: RotationFieldsProps): React.JSX.Element {
-  const busy = useAppStore(busyOf);
+  const busy = useAppStore(componentRotationBusy);
   const [draft, setDraft] = useState<ComponentRotationDraft>(INITIAL_COMPONENT_ROTATION_DRAFT);
   const angleInput = useRef<HTMLInputElement>(null);
   // 輪とキーの命令で開いた時は角度の欄へ焦点を移して全選択する(数を打てば入れ替わり、Enter で「回す」が動く)。
@@ -89,7 +78,7 @@ function RotationFields({ document, view, component, focusSerial }: RotationFiel
   const preview = useMemo(() => previewComponentRotation(document, view, component.id, draft), [document, view, component.id, draft]);
   const commit = (): void => {
     const state = useAppStore.getState();
-    if (busyOf(state) || state.assembly !== document || state.assemblyView !== view) return;
+    if (componentRotationBusy(state) || state.assembly !== document || state.assemblyView !== view) return;
     // 予告と同じ入力で作り直し、通った時だけ入れる(予告の後に文書・表示が替わっていれば、上の照らしで入れない)。
     const plan = previewComponentRotation(document, view, component.id, draft).plan;
     if (plan === null || !plan.ok) return;

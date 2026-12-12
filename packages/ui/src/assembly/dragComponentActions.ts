@@ -12,9 +12,13 @@ import { resolveCurrentMateTarget } from './mateCommands.js';
 import { currentAssemblyDragOverlay } from './assemblyDisplayPlacements.js';
 import { measurePoseJointValues } from './jointSlider.js';
 
-/** interrupted: the drag ended for a change the user did not make in this drag (shown above the save message, A-26). */
-export type AssemblyDragNotice = 'dragging' | 'fixed' | 'waiting' | 'unavailable' | 'cancelled' | 'failed' | 'complete' | 'limited'
-  | 'interrupted';
+/**
+ * interrupted: the drag ended for a change the user did not make in this drag (shown above the save message, A-26).
+ * waiting / operation / selectionKind / tool: why a drag did not start (W-01・R-12): the shape is still being solved,
+ * a placement or mate is in progress, the pick kind is not the solid, the tool is not select.
+ */
+export type AssemblyDragNotice = 'dragging' | 'fixed' | 'waiting' | 'operation' | 'selectionKind' | 'tool' | 'unavailable'
+  | 'cancelled' | 'failed' | 'complete' | 'limited' | 'interrupted';
 export interface AssemblyDragState {
   readonly token: string;
   readonly document: AssemblyDocument;
@@ -95,8 +99,11 @@ export function beginComponentDrag(componentId: string, plane: WorkPlane, grab: 
   if (state.assemblyDrag !== null) return false;
   if (component?.fixed) return refuse('fixed');
   if (document === null || component === undefined || component.suppressed || !component.visible) return refuse('unavailable');
-  if (view === null || view.sourceDocument !== document || state.isComputing || state.assemblyPlacement !== null
-    || state.assemblyMateDraft !== null || state.selectionKind !== 'body' || state.activeTool !== 'select') return refuse('waiting');
+  if (view === null || view.sourceDocument !== document || state.isComputing) return refuse('waiting');
+  // 合致を作り始めると選ぶ種類が面になるので、途中の操作を選ぶ種類より先に言う。
+  if (state.assemblyPlacement !== null || state.assemblyMateDraft !== null) return refuse('operation');
+  if (state.selectionKind !== 'body') return refuse('selectionKind');
+  if (state.activeTool !== 'select') return refuse('tool');
   if (!finiteComponentDragVector(grab, 3) || !finiteComponentDragVector(plane.origin, 3)
     || !finiteComponentDragVector(plane.normal, 3)) return refuse('failed');
   try {

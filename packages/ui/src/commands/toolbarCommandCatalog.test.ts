@@ -11,7 +11,20 @@ describe('toolbar command catalog', () => {
       labelKey: 'measure.dimension3d.section', tooltipKey: 'measure.dimension3d.toolHint',
       documentKinds: ['assembly'], helpTopic: 'mate',
     }]);
-    const expandedGroups = TOOLBAR_COMMAND_CATALOG.filter(entry => !['sheetMetal', 'script', 'drawing', 'view', 'plane', 'reference', 'snap', 'assemblyUtility', 'analysis'].includes(entry.group));
+    // 規格品の入口(X-01・X-02)は部品・組立の両方の 1 項目。数の区切りから群ごと外して、ここで確かめる(既定のキーは持たない)。
+    expect(TOOLBAR_COMMAND_CATALOG.filter(entry => entry.group === 'catalog')).toEqual([{
+      id: 'toolbar.catalog.standardParts', group: 'catalog', sourceId: 'standardParts',
+      labelKey: 'toolbar.catalog.standardParts', tooltipKey: 'toolbar.catalog.standardPartsTooltip',
+      documentKinds: ['part', 'assembly'], helpTopic: 'standard-parts',
+    }]);
+    expect(commandDefinition('toolbar.catalog.standardParts')?.shortcuts).toEqual([]);
+    const expandedGroups = TOOLBAR_COMMAND_CATALOG.filter(entry => !['sheetMetal', 'script', 'drawing', 'view', 'plane', 'reference', 'snap', 'assemblyUtility', 'analysis', 'catalog'].includes(entry.group));
+    // ベルト・チェーン(第 43 回の束)も「組む」の 1 項目。同じく数の区切りから外して、ここで確かめる。
+    expect(expandedGroups.filter(entry => entry.sourceId === 'driveBelt')).toEqual([{
+      id: 'toolbar.assembly.driveBelt', group: 'assembly', sourceId: 'driveBelt',
+      labelKey: 'assembly.tool.driveBelt', tooltipKey: 'assembly.drive.tooltip',
+      documentKinds: ['assembly'], helpTopic: 'assembly-place',
+    }]);
     // The ninth assembly item is circular weld; keep all pre-existing count partitions below.
     expect(expandedGroups.filter(entry => entry.sourceId === 'circularFilletWeld')).toEqual([{
       id: 'toolbar.assembly.circularFilletWeld', group: 'assembly', sourceId: 'circularFilletWeld',
@@ -40,6 +53,11 @@ describe('toolbar command catalog', () => {
     expect(expandedGroups.filter(entry => entry.sourceId === 'driveBelt')).toEqual([{
       id: 'toolbar.assembly.driveBelt', group: 'assembly', sourceId: 'driveBelt',
       labelKey: 'assembly.tool.driveBelt', tooltipKey: 'assembly.drive.tooltip',
+      documentKinds: ['assembly'], helpTopic: 'assembly-place',
+    }]);
+    expect(expandedGroups.filter(entry => entry.sourceId === 'placeWorker')).toEqual([{
+      id: 'toolbar.assembly.placeWorker', group: 'assembly', sourceId: 'placeWorker',
+      labelKey: 'assembly.worker.title', tooltipKey: 'assembly.worker.toolGuide',
       documentKinds: ['assembly'], helpTopic: 'assembly-place',
     }]);
     expect(expandedGroups.filter(entry => entry.sourceId === 'createPart')).toEqual([{
@@ -75,7 +93,8 @@ describe('toolbar command catalog', () => {
       && entry.id !== 'toolbar.assembly.circularFilletWeld'
       && entry.id !== 'toolbar.assembly.frameSlotFastening' && entry.id !== 'toolbar.assembly.jointCheck'
       && entry.id !== 'toolbar.assembly.jointSwap' && entry.id !== 'toolbar.assembly.memberStretch'
-      && entry.id !== 'toolbar.assembly.createPart' && entry.id !== 'toolbar.solidMachining.pushPull'
+      && entry.id !== 'toolbar.assembly.createPart' && entry.id !== 'toolbar.assembly.placeWorker'
+      && entry.id !== 'toolbar.solidMachining.pushPull'
       && entry.id !== 'toolbar.assembly.dimensionMove' && entry.id !== 'toolbar.assembly.driveBelt'
       && entry.id !== 'toolbar.fileMenu.openExample');
     // GR-30 が「見た目」へ「図形の測定値」を1行足したので 109 → 110(Q1=A4)。

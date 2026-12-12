@@ -13,6 +13,7 @@ import type { DimensionMoveAxis } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
+import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { activeComponentPick } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -94,7 +95,7 @@ export function DimensionMovePopover(): React.JSX.Element | null {
     <form ref={root} className="pcad-popover pcad-popover--frame-slot" role="dialog" aria-label={title} data-testid="dimension-move"
       onSubmit={(event) => { event.preventDefault(); useAppStore.getState().commitDimensionMove(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); useAppStore.getState().cancelDimensionMove(); } }}>
-      <strong className="pcad-popover__title">{title}</strong>
+      <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
       <label className="pcad-field">
         <span className="pcad-field__label">{t('assembly.dimensionMove.axis')}</span>
         <select ref={first} className="pcad-field__input" title={t('assembly.dimensionMove.axisGuide')} value={String(draft.direction)}

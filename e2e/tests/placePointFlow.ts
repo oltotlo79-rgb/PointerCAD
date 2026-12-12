@@ -2,7 +2,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { choice, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { boxPartFile, chooseToolMenuItem, installAssemblyFileGateway, readAssemblyStats, twoBoxAssemblyFile } from './assemblyTestSupport.js';
+import { boxPartFile, chooseToolMenuItem, installAssemblyFileGateway, readAssemblyStats, twoBoxAssemblyFile, showStandardPartFields } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, expectVectorClose, goHome, homeViewPagePoint } from './boltedJointTestSupport.js';
 import type { WorldPoint } from './homeViewProjection.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -27,7 +27,7 @@ import { uiMessage } from './uiMessages.js';
  * 箱の無い時だけ placementGhost.ts:70-78 の見積もりを使い、createPlacementGhostLayer.ts:177-180 が破線の箱へ替える)。画素ではなく検査専用の
  * 口 window.pcadViewportPlacementGhost(viewportCanvasDiagnostics.ts:206-211。描いた線から読む createPlacementGhostLayer.ts:182-190)で、
  * 箱が実線か破線か・部品の座標の箱の中心と大きさを確かめる。見積もりは X ±13/√3・Y ±6.5・Z −5.5〜30(大きさ 26/√3 × 13 × 35.5、中心 Z 12.25)。
- * 置いた後にもう一度点で置く頼みを開くと、同じ形のボルトが表示に在るので、その網の外接箱を実線で出し、大きさと中心は見積もりと同じ。
+ * 置いた後にもう一度点で置く頼みを開くと、同じ形のボルトが表示に在るので、その網の実三角形を仮表示し、大きさと中心は見積もりと同じ。
  * 置いた後の waitForRecompute(recompute.ts:186-221。最新の依頼の世代が成功で終わり、計算部の待ちが 0 になるまで)が済んだ時には、置いた
  * ボルトの網が表示に入っている(attachAssembly.ts:1018-1027 が、完了の世代・結末と表示の網 bodies を同じ 1 回の setState で出し、検査専用の口
  * pcadRecomputeStats〔PointerCadApp.tsx:151-161〕はその同じ欄を読む)。2 回目の頼みはその後に開くので、仮の姿は置いた後の表示を読む。
@@ -39,12 +39,13 @@ const pickerOf = (page: Page): Locator =>
 interface PlacementGhostView {
   readonly shown: boolean;
   readonly box: string;
+  readonly surface?: true;
   readonly center: readonly number[] | null;
   readonly size: readonly number[] | null;
 }
 
 async function placementGhostView(page: Page): Promise<PlacementGhostView> {
-  return page.evaluate(() => {
+  return page.evaluate((): PlacementGhostView => {
     const read: unknown = Reflect.get(window, 'pcadViewportPlacementGhost');
     const value: unknown = typeof read === 'function' ? read() : null;
     if (value === null || typeof value !== 'object') throw new Error('検査専用の口 pcadViewportPlacementGhost が見つかりません。');
@@ -61,17 +62,21 @@ async function placementGhostView(page: Page): Promise<PlacementGhostView> {
     const shown: unknown = Reflect.get(value, 'shown');
     const box: unknown = Reflect.get(value, 'box');
     if (typeof shown !== 'boolean' || typeof box !== 'string') throw new Error('pcadViewportPlacementGhost の欄の型が違います。');
-    return { shown, box, center: vector('center'), size: vector('size') };
+    const surface = Reflect.get(value, 'surface') === true;
+    return { shown, box, ...(surface ? { surface: true } : {}), center: vector('center'), size: vector('size') };
   });
 }
 
 /** 点で置く頼みを開き、ワールドの点の上へポインタを動かして、仮の姿の箱が `box` の種類で出るまで待って返す。 */
-async function hoverGhost(page: Page, button: Locator, world: WorldPoint, box: 'solid' | 'dashed'): Promise<PlacementGhostView> {
+async function hoverGhost(page: Page, button: Locator, world: WorldPoint, shape: 'surface' | 'dashed'): Promise<PlacementGhostView> {
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   const [x, y] = await homeViewPagePoint(page, world);
   await page.mouse.move(x, y);
-  await expect.poll(async () => (await placementGhostView(page)).box).toBe(box);
+  await expect.poll(async () => {
+    const view = await placementGhostView(page);
+    return view.surface === true ? 'surface' : view.box;
+  }).toBe(shape);
   const view = await placementGhostView(page);
   expect(view.shown).toBe(true);
   return view;
@@ -112,6 +117,7 @@ async function openTwoBoxesOnFixedGrid(page: Page, info: TestInfo, app: Electron
 async function openPickerOnFixedGrid(page: Page, info: TestInfo, app: ElectronApplication | undefined): Promise<Locator> {
   await openTwoBoxesOnFixedGrid(page, info, app);
   await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+  await showStandardPartFields(page);
   const dialog = pickerOf(page);
   await expect(dialog).toBeVisible();
   return dialog;
@@ -288,7 +294,7 @@ export function registerPlacePointTests(test: typeof base,
       await expect(button).toHaveAttribute('aria-pressed', 'false');
       await expect.poll(() => placementGhostView(page)).toEqual({ shown: false, box: 'none', center: null, size: null });
       // 同じ形のボルトが表示に在るので、表示の網の外接箱(実線)。網は単精度なので小数 2 桁で見積もりと照らす。
-      const shown = await hoverGhost(page, button, [60.2, -39.8, 0], 'solid');
+      const shown = await hoverGhost(page, button, [60.2, -39.8, 0], 'surface');
       expectVectorClose(shown.size ?? [], estimate.size ?? [], 2);
       expectVectorClose(shown.center ?? [], estimate.center ?? [], 2);
       expect(errors).toEqual([]);

@@ -59,6 +59,7 @@ import { mathGeometryPanelVisible } from '../math/mathGeometryRows.js';
 
 import { ConstraintList } from '../sketch/ConstraintList.js';
 import { ExpressionField } from '../sketch/ExpressionField.js';
+import { useViewportFit } from '../sketch/useViewportFit.js';
 import { PropertyMathField, replacePropertySketchFeature } from '../math/PropertyMathField.js';
 import { initialDraftVersionState, reconcileDraftVersion } from './fieldDraft.js';
 import { ChevronRightIcon } from './icons.js';
@@ -705,6 +706,9 @@ function ChoiceButtons({
   const isLong = choice.presentation === 'menu' || choice.options.length > LONG_CHOICE_OPTION_THRESHOLD;
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // 開いた一覧を画面の中へ収める(端から寄せ、画面より大きい分は中で送る。X-11)。
+  useViewportFit(panelRef, open);
   const groupLabel = t(choice.labelKey);
 
   useEffect(() => {
@@ -770,7 +774,7 @@ function ChoiceButtons({
           <ChevronRightIcon className="pcad-menu__chevron" />
         </button>
         {open ? (
-          <div className="pcad-menu__panel" role="group" aria-label={groupLabel}>
+          <div ref={panelRef} className="pcad-menu__panel" role="group" aria-label={groupLabel}>
             {choice.options.map((option) => (
               <button title={t('controlGuide.button.choose').replace('{group}', groupLabel).replace('{value}', numericChoiceOptionLabel(option))}
                 key={option.value}

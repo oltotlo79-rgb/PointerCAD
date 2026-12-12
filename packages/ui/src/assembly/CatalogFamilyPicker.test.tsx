@@ -20,12 +20,17 @@ import {
   ALUMINUM_FRAME_PICKER_CATEGORY, catalogFamilyEntries, catalogRowLabel, commitCatalogItemChoice, familyKindKey,
   MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
+import { pickerSearchEntries } from './catalogSearch.js';
 import { familyFigurePart } from './dimensionTable.js';
+import { CatalogSizeTable } from './CatalogSizeTable.js';
 import { CatalogStockTable } from './CatalogStockTable.js';
 import { FramePanelDetails } from './FramePanelDetails.js';
 import { FrameMemberTools } from './FrameMemberTools.js';
 import { PlacePointButton } from './PlacePointButton.js';
+import { PartGallery } from './PartGallery.js';
 import { StandardPartPicker } from './StandardPartPickerPanel.js';
+import { StandardPartVariant } from './StandardPartVariant.js';
+import { structuralPartChoices } from './standardPartPicker.js';
 
 interface HookState { readonly values: unknown[]; index: number }
 
@@ -183,12 +188,47 @@ function registeredKindNames(group: FamilyPickerCategory): string[] {
   });
 }
 
+const BASIC_KIND_VARIANTS = [
+  ['hexBolt', ['hex-bolt-main']],
+  ['socketHeadCapScrew', ['socket-head-cap-screw']],
+  ['panHeadScrew', ['cross-recessed-pan-head-screw']],
+  ['springWasher', ['spring-washer-number2', 'spring-washer-number3']],
+] as const;
+
+// A concrete family in each group verifies the visible grouping as well as the label order.
+const MECHANICAL_GROUP_EXAMPLES = [
+  ['軸受', 'cam-follower-stud-metric'],
+  ['ねじ', 'cross-recessed-countersunk-screw'],
+  ['ナット', 'flange-nut'],
+  ['座金', 'plain-washer-normal'],
+  ['ピン', 'taper-pin'],
+  ['キー', 'parallel-key-square'],
+  ['止め輪', 'e-ring'],
+  ['ばね', 'compression-spring'],
+  ['シール', 'oil-seal-specified'],
+  ['伝動・軸部品', 'timing-pulley-trapezoidal'],
+] as const;
+
+function expectMechanicalGroups(kind: Element, expectedOptions: number): void {
+  const groups = elements(kind.props.children as ReactNode).filter((item) => item.type === 'optgroup');
+  expect(groups.map(({ props }) => props.label)).toEqual(MECHANICAL_GROUP_EXAMPLES.map(([label]) => label));
+  expect(groups.flatMap(options)).toHaveLength(expectedOptions);
+  for (const [label, family] of MECHANICAL_GROUP_EXAMPLES) {
+    const group = one(groups, ({ props }) => props.label === label);
+    expect(options(group).map(({ props }) => props.value), label).toContain(family);
+  }
+  expect(options(groups[0]).find(({ props }) => props.value === 'cam-follower-stud-metric')?.props.children)
+    .toBe(t('catalog.mechanical.kind.camFollower'));
+}
+
 beforeEach(() => {
   pickerHooks = newHookState(); familyHooks = null;
   resetTestStore();
   vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
   useAppStore.getState().openAssembly(createAssemblyDocument('機械要素の選択'));
   expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
+  // 開いた直後は 1 段目「絵で選ぶ」(X-03)。「欄で選ぶ」と同じ受け口で 2 段目(欄)へ移る。
+  (one(render(), (element) => element.type === PartGallery).props.onFields as () => void)();
 });
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
 
@@ -269,8 +309,35 @@ describe('選ぶ窓の機械要素', () => {
   it('読み込んだ後は、種類の一覧と呼びの一覧が出て、選んだ行が族の保存の形で置かれ、Enter でもう 1 個置ける', async () => {
     await loadAll();
     let nodes = mechanical();
-    const kinds = options(select(nodes, 'catalog.mechanical.kindGuide'));
-    expect(kinds.map((item) => item.props.children)).toEqual(registeredKindNames(MECHANICAL_PICKER_CATEGORY));
+    const kind = select(nodes, 'catalog.mechanical.kindGuide');
+    expect(kind.props.size).toBe(10);
+    const kinds = options(kind);
+    const registered = catalogFamilyEntries(MECHANICAL_PICKER_CATEGORY);
+    const movedFamilies = new Set<string>(BASIC_KIND_VARIANTS.flatMap(([, families]) => [...families]));
+    const mechanicalEntries = registered.filter(({ id }) => !movedFamilies.has(id));
+    expect(kinds.map(({ props }) => [props.value, props.children, props.disabled ?? false]).sort())
+      .toEqual(mechanicalEntries.map(({ id, kindKey }) => {
+        expect(familyKindKey(kindKey), id).toBe(kindKey);
+        return [id, t(familyKindKey(kindKey)), false];
+      }).sort());
+    expectMechanicalGroups(kind, mechanicalEntries.length);
+    const shownFamilies = kinds.map(({ props }) => props.value);
+    for (const [category, families] of BASIC_KIND_VARIANTS) {
+      const basic = change(select(nodes, 'assembly.guide.standardCategory'), category);
+      expect(select(basic, 'assembly.guide.standardCategory').props.value).toBe(category);
+      const variant = one(basic, (item) => item.type === StandardPartVariant);
+      const html = renderToStaticMarkup(variant);
+      const selectable = [...html.matchAll(/<option value="([^"]+)">/gu)].map((match) => match[1]);
+      expect(selectable.sort()).toEqual([...families].sort());
+      shownFamilies.push(...selectable);
+      nodes = mechanical();
+    }
+    const registeredIds = registered.map(({ id }) => id).sort();
+    expect(new Set(shownFamilies).size).toBe(shownFamilies.length);
+    expect(shownFamilies.sort()).toEqual(registeredIds);
+    const searchableFamilies = new Set(pickerSearchEntries().flatMap(({ target }) =>
+      target.kind === 'family' && target.group === MECHANICAL_PICKER_CATEGORY ? [target.start.familyId] : []));
+    expect([...searchableFamilies].sort()).toEqual(registeredIds);
     nodes = change(select(nodes, 'catalog.mechanical.kindGuide'), 'cam-follower-stud-metric');
     // 材質の違う行が無い族では、材質の欄も長さの欄も出さない。
     expect(nodes.some((item) => item.type === 'select' && item.props.title === t('catalog.mechanical.materialGuide'))).toBe(false);
@@ -285,7 +352,23 @@ describe('選ぶ窓の機械要素', () => {
     expect(sizes[2]?.props.children).toBe('外径 16（ねじ M6×1.0、全長 28）');
     // 呼びの一覧は寸法だけで表す(型番を出さない)。
     for (const item of sizes) expect(String(item.props.children)).toMatch(/^外径 [0-9]+（ねじ M[0-9]+×[0-9.]+、全長 [0-9]+）$/u);
-    nodes = change(select(nodes, 'catalog.mechanical.sizeGuide'), 'D16');
+    const table = one(nodes, (item) => item.type === CatalogSizeTable);
+    const props = table.props as unknown as React.ComponentProps<typeof CatalogSizeTable>;
+    const tableHooks = newHookState();
+    const tableNodes = () => renderComponent(tableHooks, () => CatalogSizeTable(props));
+    const rowButtons = () => tableNodes().filter((item) => item.type === 'button' && item.props['aria-pressed'] !== undefined);
+    const nominal = one(tableNodes(), (item) => item.type === 'button' && item.props.title ===
+      t('catalog.sizeTable.sortGuide').replace('{name}', `${t('catalog.dimension.outerDiameter')} (mm)`));
+    (nominal.props.onClick as () => void)();
+    expect(rowButtons()[0]?.props.children).toBe(sizes[0]?.props.children);
+    const increasing = rowButtons().map((item) => item.props.children);
+    const nextHeader = one(tableNodes(), (item) => item.type === 'button' && item.props.title === nominal.props.title);
+    (nextHeader.props.onClick as () => void)();
+    expect(rowButtons().map((item) => item.props.children)).toEqual([...increasing].reverse());
+    const picked = one(rowButtons(), (item) => item.props.children === sizes[2]?.props.children);
+    (picked.props.onClick as () => void)();
+    nodes = render();
+    expect(select(nodes, 'catalog.mechanical.sizeGuide').props.value).toBe('D16');
     const placed = submit(nodes);
     expect(placed).toEqual({ kind: 'standardPart', catalog: 'catalogItem', size: 'D16',
       options: { family: 'cam-follower-stud-metric', item: 'D16' },
@@ -645,6 +728,24 @@ describe('選ぶ窓の配管(K-28)', () => {
     expect(options(select(nodes, 'catalog.piping.kindGuide')).map((item) => item.props.children))
       .toEqual(registeredKindNames(PIPING_PICKER_CATEGORY));
     expect(options(select(nodes, 'catalog.mechanical.sizeGuide'))).toHaveLength(14);
+  });
+
+  it('配管の窓の「管（ガス管 SGP）を選ぶ」は、鋼材の窓の配管用炭素鋼鋼管（ガス管）の最初の呼びへ選び直し、ほかの分類には出さない(X-03)', async () => {
+    await loadAll();
+    const jumpOf = (nodes: Element[]): Element[] => nodes.filter((item) => item.type === 'button'
+      && item.props.title === t('catalog.piping.steelPipeJumpGuide'));
+    expect(jumpOf(mechanical())).toEqual([]);
+    let nodes = change(select(render(), 'assembly.guide.standardCategory'), PIPING_PICKER_CATEGORY);
+    const jump = one(jumpOf(nodes), () => true);
+    expect(jump.props.children).toBe(t('catalog.piping.steelPipeJump'));
+    (jump.props.onClick as () => void)();
+    nodes = render();
+    expect(nodes[0]?.type).not.toBe(CatalogFamilyPicker);
+    expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe('structuralSection');
+    expect(select(nodes, 'assembly.steel.shapeGuide').props.value).toBe('steelPipe:SGP');
+    expect(select(nodes, 'assembly.steel.materialGuide').props.value).toBe('SGP');
+    expect(select(nodes, 'assembly.guide.standardSize').props.value).toBe(structuralPartChoices('SGP', 'steelPipe')[0].key);
+    expect(useAppStore.getState().assembly?.components).toHaveLength(0);
   });
 
   it('配管の行の文字: キャップは高さと外径、プラグは頭の二面幅と高さ、ニップル・ブッシングは長さと二面幅、フランジは外径・厚さ・ボルト穴', async () => {

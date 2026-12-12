@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createDrawingDocument, createDrawingTemplate, drawingFromTemplate, type DrawingTemplate } from '@pointercad/model';
+import { createDrawingDocument, createDrawingTemplate, drawingFromTemplate, withDrawingFeatureSchema,
+  type Annotation, type DrawingTemplate } from '@pointercad/model';
 import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
 import { drawingTemplateEntries, readDrawingTemplateFile, writeDrawingTemplateFile } from './drawingTemplateFile.js';
 import { FIXED_ENTRY_MTIME, PCAD_DOCUMENT_ENTRY, zipPcadEntries } from './pcadFile.js';
 import { parseDrawingTemplate, serializeDrawingTemplate } from './drawingTemplateJson.js';
-import { serializeDrawing } from './drawingJson.js';
+import { parseDrawing, serializeDrawing } from './drawingJson.js';
 import { isRecord } from './guards.js';
 import { PCAD_DRAWING_TEMPLATE_KIND, PCAD_SCHEMA_VERSION } from './schema.js';
 
@@ -98,6 +99,30 @@ describe('図面ひな形.pcadtの保存と互換(P8-58)', () => {
       .toMatchObject({ ok: false, error: { code: 'unsupportedVersion' } });
   });
   it('壊れたJSONを断る', () => expect(parseDrawingTemplate('{')).toMatchObject({ ok: false, error: { code: 'invalidJson' } }));
+  it('enforces first-angle schema32 in both template formats while a third-angle drawing can carry machining notes', () => {
+    const base = createDrawingDocument('Standard sheet', source);
+    const note: Annotation = { id: 'hole-note', kind: 'leaderNote', text: '', position: [10, 10], height: 3.5,
+      layerId: 'layer-5', machiningFeatureId: 'hole-1', machiningNoteKind: 'hole', sourceTarget: {
+        kind: 'subShape', sourceRef: source.sourceRef, viewId: 'view-1',
+        ref: { bodyFeatureId: 'hole-1', index: 0, fingerprint: {
+          kind: 'face', surfaceKind: 'cylinder', area: 12, position: [0, 0, 0], axis: [0, 0, 1], radius: 1,
+        } },
+      } };
+    const annotated = withDrawingFeatureSchema({ ...base, annotations: [note] }, base.schemaVersion);
+    const drawing = serializeDrawing(annotated, { savedAt });
+    const legacyTemplate = drawing.replace('"kind": "drawing"', '"kind": "drawingTemplate"');
+    expect(parseDrawing(drawing)).toMatchObject({ ok: true, kind: 'drawing' });
+    expect(parseDrawing(legacyTemplate).ok).toBe(false);
+    expect(parseDrawingTemplate(legacyTemplate)).toMatchObject({ ok: false, error: { code: 'invalidTemplate' } });
+    expect(() => serializeDrawing(annotated, { kind: PCAD_DRAWING_TEMPLATE_KIND, savedAt })).toThrow();
+    const first = withDrawingFeatureSchema({ ...base, sheet: { ...base.sheet, projectionMethod: 'first' } }, base.schemaVersion);
+    const full = serializeDrawing(first, { kind: PCAD_DRAWING_TEMPLATE_KIND, savedAt });
+    expect(parseDrawingTemplate(full)).toMatchObject({ ok: true, template: { sheet: first.sheet } });
+    const settings = serializeDrawingTemplate({ ...fixture(), sheet: first.sheet }, savedAt);
+    expect(parseDrawingTemplate(settings)).toMatchObject({ ok: true, template: { sheet: first.sheet } });
+    expect(parseDrawingTemplate(settings.replace('"projectionMethod": "first"', '"projectionMethod": "third"')))
+      .toMatchObject({ ok: false, error: { code: 'invalidTemplate' } });
+  });
   it('ZIPでない入力を断る', () => expect(readDrawingTemplateFile(strToU8('plain'))).toMatchObject({ ok: false, error: { code: 'notZip' } }));
   it('設定のないZIPを断る', () => expect(readDrawingTemplateFile(zipSync({ 'other.txt': strToU8('x') })))
     .toMatchObject({ ok: false, error: { code: 'missingDocument' } }));

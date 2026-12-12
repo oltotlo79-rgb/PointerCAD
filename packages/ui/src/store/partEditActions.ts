@@ -6,6 +6,7 @@ import {
 } from '@pointercad/model';
 import type { StoreApi } from 'zustand';
 import { sharedPartOccurrenceCount } from '../assembly/partOccurrenceCount.js';
+import type { MessageKey } from '../i18n/t.js';
 import { retainPartOrigin } from '../file/selectedOrigin.js';
 import type { AppState } from './appState.js';
 import type { AssemblySnapshot } from './assemblySlice.js';
@@ -32,9 +33,19 @@ interface AssemblyPartEditTarget extends AssemblySnapshot {
   readonly session: symbol | undefined;
 }
 
+/** targetUnavailable の中身(W-01。断る文を分ける): 組立の読み込み・更新の途中、部品が無い・抑制・部品のファイルでない、中身が無い。 */
+type AssemblyPartEditUnavailableCause = 'assemblyChanging' | 'componentMissing' | 'suppressed' | 'notPart' | 'definitionMissing';
+
 type AssemblyPartEditCapture =
   | { readonly ok: true; readonly target: AssemblyPartEditTarget }
-  | { readonly ok: false; readonly reason: 'targetUnavailable' | 'targetPartShared' | 'targetCountUnknown' };
+  | { readonly ok: false; readonly reason: 'targetUnavailable'; readonly cause: AssemblyPartEditUnavailableCause }
+  | { readonly ok: false; readonly reason: 'targetPartShared' | 'targetCountUnknown' };
+
+const UNAVAILABLE_KEYS: Readonly<Record<AssemblyPartEditUnavailableCause, MessageKey>> = {
+  assemblyChanging: 'assembly.partEdit.refusal.assemblyChanging', componentMissing: 'assembly.partEdit.refusal.componentMissing',
+  suppressed: 'assembly.partEdit.refusal.suppressed', notPart: 'assembly.partEdit.refusal.notPart',
+  definitionMissing: 'assembly.partEdit.refusal.definitionMissing',
+};
 
 type AssemblyPartEditCommit = 'applied' | 'unchanged' | 'stale' | 'failed';
 
@@ -163,19 +174,18 @@ function sameOtherParts(left: AssemblySnapshot['library'], right: AssemblySnapsh
 
 function capture(state: AppState, componentId: string): AssemblyPartEditCapture {
   const { assembly, assemblyLibrary: library, assemblyUndoStack: history } = state;
+  const unavailable = (cause: AssemblyPartEditUnavailableCause): AssemblyPartEditCapture => ({ ok: false, reason: 'targetUnavailable', cause });
   if (assembly === null || history === null || history.present.document !== assembly || history.present.library !== library) {
-    return { ok: false, reason: 'targetUnavailable' };
+    return unavailable('assemblyChanging');
   }
   const component = findComponent(assembly, componentId);
-  if (component === undefined || component.suppressed || component.source.kind !== 'part') {
-    return { ok: false, reason: 'targetUnavailable' };
-  }
+  if (component === undefined) return unavailable('componentMissing');
+  if (component.suppressed) return unavailable('suppressed');
+  if (component.source.kind !== 'part') return unavailable('notPart');
   const { partRef } = component.source;
   const part = library.parts.get(partRef), attachments = library.attachments.get(partRef);
   const file = library.partFiles.find(entry => entry.ref === partRef);
-  if (part === undefined || attachments === undefined || file === undefined) {
-    return { ok: false, reason: 'targetUnavailable' };
-  }
+  if (part === undefined || attachments === undefined || file === undefined) return unavailable('definitionMissing');
   const occurrences = sharedPartOccurrenceCount(assembly, library, partRef);
   if (!occurrences.complete) return { ok: false, reason: 'targetCountUnknown' };
   if (occurrences.count !== 1) return { ok: false, reason: 'targetPartShared' };
@@ -187,6 +197,28 @@ function capture(state: AppState, componentId: string): AssemblyPartEditCapture 
       constraintPrompt: state.constraintPrompt, constraintTargets: state.constraintTargets,
       workPlaneId: state.workPlaneId, timelineIndex: state.timelineIndex, session: state.partEdit?.id },
   };
+}
+
+/** 組立のほかの操作(置く・合致・ドラッグ・動きの再生・差し替え)の途中か。途中は部品を直し始めない。 */
+function assemblyOperationBusy(state: AppState): boolean {
+  return state.assemblyPlacement !== null || state.assemblyMateDraft !== null || state.assemblyDrag !== null
+    || state.assemblyMotionPlaying || state.assemblyReplacementBusy;
+}
+
+/**
+ * 組立の中で部品を直し始めるのを断る理由の文(W-01)。始められる時は null。beginAssemblyPartEdit と同じ順に照らす:
+ * 別の部品を直している・ほかの操作の途中・capture の理由(targetUnavailable は中身ごと)・保存できない添付。
+ */
+export function assemblyPartEditRefusal(state: AppState, componentId: string): MessageKey | null {
+  if (state.partEdit !== null) return 'assembly.partEdit.refusal.editing';
+  if (assemblyOperationBusy(state)) return 'assembly.partEdit.refusal.busy';
+  const target = capture(state, componentId);
+  if (!target.ok) {
+    return target.reason === 'targetUnavailable' ? UNAVAILABLE_KEYS[target.cause]
+      : target.reason === 'targetPartShared' ? 'assembly.partEdit.refusal.targetPartShared' : 'assembly.partEdit.refusal.targetCountUnknown';
+  }
+  const { part, attachments, file } = target.target;
+  return canPersistPartAttachments(part, attachments, file.ref) ? null : 'assembly.partEdit.refusal.attachments';
 }
 
 function ownsTarget(state: AppState, target: AssemblyPartEditTarget): boolean {
@@ -233,8 +265,7 @@ export function createAssemblyPartEditActions(set: StoreApi<AppState>['setState'
     beginAssemblyPartEdit: componentId => {
       const state = get();
       const target = capture(state, componentId);
-      if (state.partEdit !== null || state.assemblyPlacement !== null || state.assemblyMateDraft !== null
-        || state.assemblyDrag !== null || state.assemblyMotionPlaying || state.assemblyReplacementBusy
+      if (state.partEdit !== null || assemblyOperationBusy(state)
         || !target.ok || !canPersistPartAttachments(target.target.part, target.target.attachments, target.target.file.ref)) return false;
       // 複写して置く頼み(R-05)は、ここで消す。選択を直に空にするので、終わりで部品の選択を戻すと生き返るため。
       set({ ...attachWorkingPart(state, target.target, true), ...endCopyPick(state), canUndo: state.canUndo, canRedo: state.canRedo,

@@ -32,6 +32,7 @@ import type { ManualOrthogonalJoint } from './frame/manualOrthogonalJoint.js';
 import type { FrameJointRecord } from './frame/frameJointRecord.js';
 import type { AccessorySetRecord } from './accessories/accessoryRecord.js';
 import type { DriveRecord } from './drive/driveRecord.js';
+import type { WorkerPoseRecord } from './workerPose.js';
 import type { BeamAnalysisInputs as TypeBeamAnalysisInputs } from '../analysis/beamInputs.js';
 import type { CrossLevelGearCouplingDefinition as TypeCrossLevelGearCouplingDefinition } from './joints/crossLevelGearDocument.js';
 import type { CrossLevelCamCouplingDefinition as TypeCrossLevelCamCouplingDefinition } from './joints/crossLevelCamLifecycle.js';
@@ -275,6 +276,8 @@ export const ASSEMBLY_ANGLE_RADIUS_SCHEMA = ASSEMBLY_DIMENSIONS_SCHEMA + 1;
  * 同じ値を使う(利用者の回答「使ったファイルだけ、この版で 1 つの新しい版にまとめる」)。
  */
 export const DRIVE_RECORDS_SCHEMA = ASSEMBLY_ANGLE_RADIUS_SCHEMA + 1;
+/** 作業員を配置した組立だけが名乗る封筒の版。 */
+export const WORKER_POSES_SCHEMA = DRIVE_RECORDS_SCHEMA + 1;
 
 export const ASSEMBLY_DIMENSION_KINDS = ['pointDistance', 'planeDistance', 'planeAngle', 'lineAngle', 'radius'] as const;
 type AssemblyDimensionKind = typeof ASSEMBLY_DIMENSION_KINDS[number];
@@ -437,6 +440,8 @@ export interface BomSettings {
 export const MECHANISM_COUPLING_KINDS = ['gear'] as const;
 
 export interface AssemblyDocument {
+  /** Authored worksite figures. Surface meshes and segment poses are derived for display. */
+  readonly workerPoses?: readonly WorkerPoseRecord[];
   readonly manualOrthogonalJoints?: readonly ManualOrthogonalJoint[];
   /** Nested joint ownership; IO codec/version integration is required before public saving. */
   readonly jointOccurrenceConnections?: readonly JointOccurrenceConnection[];

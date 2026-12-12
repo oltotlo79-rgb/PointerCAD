@@ -22,6 +22,8 @@ import {
 } from '@pointercad/model';
 import type { StateCreator } from 'zustand';
 import type { AssemblyPresentationPose } from '../assembly/animation.js';
+import type { PlacementPreviewGeometry } from '../assembly/placementPreviewGeometry.js';
+import type { WorkerPoseDraft } from '../assembly/workerPoseActions.js';
 import type { PlacementRotation } from '../assembly/placementRotation.js';
 import { createCircularWeldActions, type CircularWeldSlice } from './circularWeldActions.js';
 import { createFrameEdgePickActions, type FrameEdgePickSlice } from './frameEdgePickActions.js';
@@ -37,6 +39,7 @@ import { createBoltedJointActions } from './boltedJointActions.js';
 import { createStandardPartPlacementActions, type StandardPartPlacementSlice } from './standardPartPlacementActions.js';
 import { createBoltedJointDraftActions, type BoltedJointDraftSlice } from './boltedJointDraftActions.js';
 import { createFilletWeldActions, type FilletWeldSlice } from './filletWeldActions.js';
+import { createUnsuppressJointActions, type UnsuppressJointSlice } from './unsuppressJointActions.js';
 import { createAssemblyJointDriveActions, type AssemblyJointDriveSlice } from './assemblyJointDriveActions.js';
 import { createAssemblyExplodeActions, type AssemblyExplodeSlice } from './assemblyExplodeActions.js';
 import type { AutoSaveRecord } from '@pointercad/io';
@@ -120,6 +123,8 @@ export type AssemblyPlacementState =
       readonly attachments: EmbeddedPartAttachments;
       /** 確定前のXYZ式。配置操作の正本として文書と同じストアに置く。 */
       readonly sources: readonly [string, string, string];
+      readonly angleSources?: readonly [string, string, string];
+      readonly previewGeometry?: PlacementPreviewGeometry;
       /**
        * 置く向き(R-05。「3D で押して入れる」で押した時に、置く前の回しを移した物)。確定はこの向きで置く。無ければ回さない。
        * 文書・保存・履歴には入らない。
@@ -138,7 +143,8 @@ export type AssemblyMotionNotice =
 /** アセンブリのスライスが持つ欄と操作。 */
 export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, FrameStrokeSlice, FrameSlotFasteningSlice,
   FrameJointCheckSlice, FrameJointBracketSlice, MemberStretchSlice, DriveBeltSlice, DimensionMoveSlice, ComponentPickSlice,
-  StandardPartPlacementSlice, BoltedJointDraftSlice, FilletWeldSlice, AssemblyJointDriveSlice, AssemblyExplodeSlice, AssemblyPartEditActions {
+  StandardPartPlacementSlice, BoltedJointDraftSlice, FilletWeldSlice, AssemblyJointDriveSlice, AssemblyExplodeSlice, AssemblyPartEditActions,
+  UnsuppressJointSlice {
   /**
    * 開いているアセンブリ文書(FR-601)。**開いていなければ null**(= 部品を開いている)。
    *
@@ -153,6 +159,7 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
    */
   readonly openAssembly: (document: AssemblyDocument, library?: PartLibrary,
     options?: { readonly preserveSaveTarget?: boolean; readonly preparedSession?: PreparedDocumentSession;
+      readonly openStandardPartPicker?: boolean;
       /** 開いたファイルの、指紋が合った解析の結果(J-03b)。開いた文書のまま(同じ物)の間だけ使う。 */
       readonly analysisResults?: ReadonlyMap<string, SavedAnalysisResult>;
       /** 保存してあった結果を io が出さなかった(指紋の不一致・壊れた中身)。梁の窓に理由を 1 行出す。 */
@@ -202,6 +209,7 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   readonly setAssemblyReplacementRunner: (runner: AssemblyReplacementRunner | null) => void;
   /** 「部品を配置」の一時状態。取消・文書切替・確定編集で必ず消える。 */
   readonly assemblyPlacement: AssemblyPlacementState | null;
+  readonly workerPoseDraft: WorkerPoseDraft | null;
   /** 合致コマンドの打ちかけ。文書の寿命に結び、保存・Undoへは入れない。 */
   /** 合致・ジョイント・3D 寸法のうち、今ピックを受け取る道具の打ちかけ。 */
   readonly assemblyMateDraft: AssemblyMateDraft | AssemblyDimensionDraft | null;
@@ -283,7 +291,7 @@ export type AssemblyInitialState = Pick<AssemblySlice,
 
 export type AssemblyOwnedInitialState = Pick<AssemblySlice,
   'assemblyLibrary' | 'assemblyUndoStack' | 'savedAssembly' | 'assemblyFileName'
-  | 'assemblyInitialName' | 'assemblyView' | 'assemblyPlacement' | 'assemblyMateDraft'
+  | 'assemblyInitialName' | 'assemblyView' | 'assemblyPlacement' | 'workerPoseDraft' | 'assemblyMateDraft'
   | 'assemblyDrag' | 'assemblyDragOverlay' | 'assemblyDragNotice' | 'assemblyMotionTime'
   | 'assemblyMotionPlaying' | 'assemblyMotionPlacements' | 'assemblyMotionSourceDocument' | 'assemblyPresentationPose'
   | 'assemblyMotionJointValues' | 'assemblyMotionNotice' | 'assemblyExplodeDraft'
@@ -392,6 +400,7 @@ export function createAssemblyInitialState(session?: PreparedDocumentSession): A
     assemblyInitialName: null,
     assemblyView: null,
     assemblyPlacement: null,
+    workerPoseDraft: null,
     assemblyMateDraft: null,
     assemblyDrag: null,
     assemblyDragOverlay: null,
@@ -526,6 +535,7 @@ export const createAssemblySlice: StateCreator<
     ...createStandardPartPlacementActions(set, get),
     ...createBoltedJointDraftActions(set, get),
     ...createFilletWeldActions(set, get),
+    ...createUnsuppressJointActions(set, get),
     ...createAssemblyJointDriveActions(set, get),
     ...createAssemblyExplodeActions(set, get),
   };

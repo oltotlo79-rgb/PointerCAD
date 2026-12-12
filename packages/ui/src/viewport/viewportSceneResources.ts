@@ -21,6 +21,7 @@ import { createJointCheckLayer } from './createJointCheckLayer.js';
 import { createStretchPreviewLayer } from './createStretchPreviewLayer.js';
 import { createHoleHintLayer } from './createHoleHintLayer.js';
 import { createMeasureLayer } from './createMeasureLayer.js';
+import { createWorkerLayer } from './createWorkerLayer.js';
 import { createPlacementGhostLayer } from './createPlacementGhostLayer.js';
 import { createAssemblyDimensionLayer } from './createAssemblyDimensionLayer.js';
 import { createReferenceLayer } from './createReferenceLayer.js';
@@ -152,6 +153,8 @@ export function createSceneLayers(scene: THREE.Scene, acquired: SceneAcquire, cr
   // 置く途中の仮の姿(R-01。置く点と置く前の回しの向きの印)も、形を変えず独立した層へ重ねる。断面では切らない。
   const placementGhostLayer = acquired('placementGhostLayer', createPlacementGhostLayer());
   scene.add(placementGhostLayer.group);
+  const workerLayer = acquired('worker layer', createWorkerLayer());
+  scene.add(workerLayer.group);
   const analysisFieldLayer = acquired('analysisFieldLayer', createSolidFieldLayer());
   scene.add(analysisFieldLayer.group);
   const analysisModeLayer = acquired('analysisModeLayer', createSolidModeLayer());
@@ -210,7 +213,7 @@ export function createSceneLayers(scene: THREE.Scene, acquired: SceneAcquire, cr
 
   return { skyLight, keyLight, lineMaterial, gridGroup, grid, axisLines, solidLayer, assemblyLayer, interferenceLayer, jointCheckLayer, stretchPreviewLayer, holeHintLayer,
     analysisFieldLayer, analysisModeLayer, canvasLayer, sketchLayer, referenceLayer, trackingLayer, constraintLayer,
-    inferenceLayer, measureLayer, assemblyDimensionLayer, cylinderBasisLayer, planarBasisLayers, frameStrokeLayer, placementGhostLayer };
+    inferenceLayer, measureLayer, assemblyDimensionLayer, cylinderBasisLayer, planarBasisLayers, frameStrokeLayer, placementGhostLayer, workerLayer };
 }
 
 /** 完成した Scene の層と描画資源の破棄を登録する(登録順がそのまま破棄の順)。 */
@@ -237,6 +240,7 @@ export function registerSceneLayerCleanup(
   ownedCleanup.register('hole hint layer', () => { layers.holeHintLayer.dispose(); });
   ownedCleanup.register('frame stroke layer', () => { layers.frameStrokeLayer.dispose(); });
   ownedCleanup.register('placement ghost layer', () => { layers.placementGhostLayer.dispose(); });
+  ownedCleanup.register('worker layer', () => { layers.workerLayer.dispose(); });
   ownedCleanup.register('analysis field layer', () => { layers.analysisFieldLayer.dispose(); });
   ownedCleanup.register('analysis mode layer', () => { layers.analysisModeLayer.dispose(); });
   ownedCleanup.register('canvas images and textures', () => { layers.canvasLayer.dispose(); });
@@ -326,8 +330,8 @@ export function updateLabelScreenScale(layers: ViewportSceneLayers, orbit: Orbit
  * (引いている最中は中身だけ書き換える)。切っているあいだは材質へ配らない。
  */
 export function createSectionClipping(layers: Pick<ViewportSceneLayers, 'solidLayer' | 'assemblyLayer' | 'interferenceLayer' | 'jointCheckLayer'
-  | 'stretchPreviewLayer' | 'holeHintLayer'>) {
-  const { solidLayer, assemblyLayer, interferenceLayer, jointCheckLayer, stretchPreviewLayer, holeHintLayer } = layers;
+  | 'stretchPreviewLayer' | 'holeHintLayer' | 'workerLayer'>) {
+  const { solidLayer, assemblyLayer, interferenceLayer, jointCheckLayer, stretchPreviewLayer, holeHintLayer, workerLayer } = layers;
   const sectionPlane = new THREE.Plane();
   /** いま平面を配ってあるか。枚数(0 ↔ 1)が変わったときだけ材質へ配り直す。 */
   let sectionActive = false;
@@ -341,6 +345,7 @@ export function createSectionClipping(layers: Pick<ViewportSceneLayers, 'solidLa
         jointCheckLayer.setSectionPlanes([]);
         stretchPreviewLayer.setSectionPlanes([]);
         holeHintLayer.setSectionPlanes([]);
+        workerLayer.setSectionPlanes([]);
         sectionActive = false;
       }
       solidLayer.updateSectionHandle(null);
@@ -360,6 +365,7 @@ export function createSectionClipping(layers: Pick<ViewportSceneLayers, 'solidLa
       jointCheckLayer.setSectionPlanes([sectionPlane]);
       stretchPreviewLayer.setSectionPlanes([sectionPlane]);
       holeHintLayer.setSectionPlanes([sectionPlane]);
+      workerLayer.setSectionPlanes([sectionPlane]);
       sectionActive = true;
     }
     solidLayer.updateSectionHandle(view.handle);

@@ -112,13 +112,19 @@ export interface DrawingTitleBlock {
 }
 
 /** 用紙、縮尺、投影法の指定(FR-701、FR-703、FR-723、FR-725)。 */
+export type DrawingProjectionMethod = 'first' | 'third';
+
+/** Drawing-only envelope version for first-angle projection and typed machining notes. */
+export const DRAWING_FEATURE_SCHEMA = 32;
+export const FIRST_ANGLE_DRAWING_SCHEMA = DRAWING_FEATURE_SCHEMA;
+
 export interface DrawingSheet {
   readonly paperSizeId: string;
   readonly orientation: 'landscape' | 'portrait';
   readonly scale: number;
   /** 用紙の縮尺の原式。省略時は従来の数値指定。 */
   readonly scaleExpression?: string;
-  readonly projectionMethod: 'third';
+  readonly projectionMethod: DrawingProjectionMethod;
   readonly frame: DrawingFrameSettings;
   readonly titleBlock: DrawingTitleBlock;
   readonly generalTolerance?: string;
@@ -193,6 +199,8 @@ export interface Annotation {
   };
   /** ねじ等の表示文字は元部品から作る。注記へ複製して保存しない。 */
   readonly machiningFeatureId?: string;
+  /** Explicitly distinguishes a new source-verified machining note from an older leader. */
+  readonly machiningNoteKind?: 'chamfer' | 'hole';
   readonly height: number;
   readonly layerId: string;
   readonly style?: DrawingElementStyle | null;
@@ -241,6 +249,8 @@ export interface DrawingDocument {
   readonly id: string;
   readonly name: string;
   readonly schemaVersion: number;
+  /** The document's previous version, kept only while the new drawing features are used. */
+  readonly priorDrawingSchemaVersion?: number;
   readonly source: DrawingSource;
   readonly sheet: DrawingSheet;
   readonly views: readonly DrawingView[];

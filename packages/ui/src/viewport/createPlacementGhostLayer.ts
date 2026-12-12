@@ -12,6 +12,8 @@
 import type { PartBox, Quaternion, Vec3 } from '@pointercad/model';
 import * as THREE from 'three';
 
+import type { PlacementPreviewMesh } from '../assembly/placementPreviewGeometry.js';
+import { LOCAL_DISPLAY_GPU_MESH_BUDGET, type GpuMeshBudget } from './solidMeshAdmission.js';
 import { labelWorldHeight } from './cameraMath.js';
 import { DEFAULT_THEME_COLORS, type ThemeColors } from './themeColors.js';
 
@@ -24,12 +26,14 @@ export interface PlacementGhost {
   readonly rotation: Quaternion;
   readonly box: PartBox | null;
   readonly estimated?: true;
+  readonly meshes?: readonly PlacementPreviewMesh[];
 }
 
 /** 今描いている仮の姿(画面検査が読む)。箱の中心と大きさは部品の座標(置く向きを掛ける前)。箱が無い時は null。 */
 export interface PlacementGhostView {
   readonly shown: boolean;
   readonly box: 'none' | 'solid' | 'dashed';
+  readonly surface?: true;
   readonly center: Vec3 | null;
   readonly size: Vec3 | null;
 }
@@ -38,7 +42,7 @@ export interface PlacementGhostView {
 export interface PlacementGhostLayer {
   readonly group: THREE.Group;
   /** 仮の姿を描く。null で隠す(作った線は破棄まで持つ)。 */
-  update(ghost: PlacementGhost | null): void;
+  update(ghost: PlacementGhost | null, budget?: GpuMeshBudget): void;
   /** 向きの印の長さを画面の上で一定に保つ(描くたびに呼ぶ。札の大きさと同じ計り方)。線を作る前に決めた長さも、作った線に掛かる。 */
   updateScreenScale(distance: number, viewportHeightPixels: number, uiScalePercent: number): void;
   setThemeColors(colors: ThemeColors): void;
@@ -145,6 +149,7 @@ export function createPlacementGhostLayer(): PlacementGhostLayer {
   /** 見積もりの箱の破線(初めて見積もりの箱を出す時に作る)。 */
   let estimateLines: DashedGhostLine | null = null;
   let last: PlacementGhost | null = null;
+  const surfaces = createPlacementSurfaces(pose);
   /** 線を返す。初めての時だけ、今の色で作って入れ物へ足す。 */
   const ensureLines = (): GhostLines => {
     if (lines !== null) return lines;
@@ -165,17 +170,18 @@ export function createPlacementGhostLayer(): PlacementGhostLayer {
 
   return {
     group,
-    update(ghost): void {
+    update(ghost, budget): void {
       if (ghost === last) return;
       last = ghost;
       group.visible = ghost !== null;
+      const drawSurface = surfaces.update(ghost?.meshes, colors.track, budget ?? LOCAL_DISPLAY_GPU_MESH_BUDGET);
       if (ghost === null) return;
       const { boxLines } = ensureLines();
       pose.position.set(...ghost.origin);
       pose.quaternion.set(...ghost.rotation);
       const box = ghost.box;
       // 見積もりの箱は破線、表示の網からの箱は実線。描かない方の箱は隠す。
-      const drawn = box === null ? null : ghost.estimated === true ? ensureEstimateLines() : boxLines;
+      const drawn = box === null || drawSurface ? null : ghost.estimated === true ? ensureEstimateLines() : boxLines;
       boxLines.visible = drawn === boxLines;
       if (estimateLines !== null) estimateLines.visible = drawn === estimateLines;
       if (drawn !== null && box !== null) placeBoxLines(drawn, box);
@@ -184,7 +190,11 @@ export function createPlacementGhostLayer(): PlacementGhostLayer {
       const solid = lines?.boxLines.visible === true ? lines.boxLines : null;
       const dashed = estimateLines?.visible === true ? estimateLines : null;
       const drawn = group.visible ? dashed ?? solid : null;
-      if (drawn === null) return { shown: group.visible, box: 'none', center: null, size: null };
+      if (drawn === null) {
+        const surface = group.visible ? surfaces.bounds() : null;
+        if (surface !== null) return { shown: true, box: 'none', surface: true, ...surface };
+        return { shown: group.visible, box: 'none', center: null, size: null };
+      }
       const { position, scale } = drawn;
       return { shown: true, box: drawn === dashed ? 'dashed' : 'solid', center: [position.x, position.y, position.z],
         size: [scale.x, scale.y, scale.z] };
@@ -198,9 +208,11 @@ export function createPlacementGhostLayer(): PlacementGhostLayer {
       colors = next;
       if (lines !== null) paintGhostLines(lines, next);
       estimateLines?.material.color.setHex(next.track);
+      surfaces.setColor(next.track);
     },
     dispose(): void {
       // まだ作っていない時は返す物が無い(破線の箱は、線を作った後にだけ作る)。
+      surfaces.dispose();
       if (lines === null) return;
       axes.remove(...lines.axisLines);
       pose.remove(lines.boxLines);
@@ -216,5 +228,70 @@ export function createPlacementGhostLayer(): PlacementGhostLayer {
       lines = null;
       estimateLines = null;
     },
+  };
+}
+
+/** Own only GPU copies; the mesh arrays stay owned by the source publication. */
+function createPlacementSurfaces(parent: THREE.Group) {
+  const owner = Symbol('placement-ghost-surfaces');
+  type Surface = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  let current: readonly PlacementPreviewMesh[] | undefined;
+  let budget: GpuMeshBudget | undefined;
+  let active: Surface[] = [];
+  const dispose = (): void => {
+    for (const mesh of active) {
+      parent.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    active = [];
+    current = undefined;
+    budget?.release(owner);
+    budget = undefined;
+  };
+  return {
+    update(meshes: readonly PlacementPreviewMesh[] | undefined, color: number, nextBudget: GpuMeshBudget): boolean {
+      if (current === meshes && budget === nextBudget) return active.length > 0;
+      dispose();
+      if (meshes === undefined || meshes.length === 0) return false;
+      const bytes = meshes.reduce((sum, mesh) => sum + mesh.positions.byteLength + mesh.indices.byteLength, 0);
+      if (!nextBudget.reserve(owner, bytes)) return false;
+      budget = nextBudget;
+      current = meshes;
+      try {
+        for (const source of meshes) {
+          const geometry = new THREE.BufferGeometry();
+          const material = new THREE.MeshBasicMaterial({ color, opacity: 0.43, transparent: true, depthWrite: false });
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.name = 'placement-ghost:surface';
+          active.push(mesh);
+          geometry.setAttribute('position', new THREE.BufferAttribute(source.positions, 3));
+          geometry.setIndex(new THREE.BufferAttribute(source.indices, 1));
+          mesh.position.set(...source.origin);
+          parent.add(mesh);
+        }
+      } catch {
+        dispose();
+        return false;
+      }
+      return active.length > 0;
+    },
+    bounds(): { center: Vec3; size: Vec3 } | null {
+      const bounds = new THREE.Box3();
+      const local = new THREE.Box3();
+      for (const mesh of active) {
+        if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox();
+        const meshBounds = mesh.geometry.boundingBox;
+        if (meshBounds !== null) bounds.union(local.copy(meshBounds).translate(mesh.position));
+      }
+      if (bounds.isEmpty()) return null;
+      const center = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      return { center: [center.x, center.y, center.z], size: [size.x, size.y, size.z] };
+    },
+    setColor(color: number): void {
+      for (const mesh of active) mesh.material.color.setHex(color);
+    },
+    dispose,
   };
 }

@@ -1,6 +1,7 @@
 import { executeToolbarCommand, type ToolbarCommandExecutionResult } from './toolbarCommandExecution.js';
 import type { MessageKey } from '../i18n/t.js';
-import { componentRotationTarget, openComponentRotation } from '../assembly/componentRotationOpen.js';
+import { componentRotationTarget, openComponentRotation, turnSelectedComponent } from '../assembly/componentRotationOpen.js';
+import { toggleDocumentMode } from '../assembly/documentModeSwitch.js';
 import { openPlacementAngleEntry } from '../assembly/placementAngle.js';
 import type { PlacementTurn } from '../assembly/placementRotation.js';
 import { commitDrawingDimension, deleteSelectedDrawingElements } from '../drawing/dimensionCommands.js';
@@ -9,7 +10,7 @@ import { contextualHelpTopic } from '../help/helpContext.js';
 import { createDefaultPartFileDeps, newPart, openPart, savePart } from '../file/partFile.js';
 import type { SelectionKind } from '../solid/subShapeSelection.js';
 import { canTurnPlacement } from '../store/componentPickActions.js';
-import { editingDocumentKind } from '../store/documentKind.js';
+import { activeDocumentKind, editingDocumentKind } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { currentShortcutAssignments } from '../settings/shortcutSettings.js';
 import { connectSelectedPoints, selectedPointsConnection } from '../sketch/connectSelectedPoints.js';
@@ -48,6 +49,8 @@ export interface CommandRuntimeState {
   readonly placing?: boolean;
   /** 組立で、回す欄を開ける部品を 1 つ選んでいる時(R-04)。省いた時は選んでいない時として扱う。 */
   readonly componentSelected?: boolean;
+  /** 組立を開いている時(組立の中で部品を直す間を含む。X-01 の切り替え)。省いた時は開いていない時として扱う。 */
+  readonly assemblyOpen?: boolean;
 }
 
 interface CommandActions {
@@ -63,6 +66,10 @@ interface CommandActions {
   readonly resetPlacementTurns?: () => boolean;
   /** 選んだ部品の「部品を回す」の欄を開く(R-04)。開ける部品が無い時は false。 */
   readonly openComponentRotation?: () => boolean;
+  /** 置いた後に、選んだ部品を世界の軸のまわりに回す(R-07。元に戻す 1 回で戻る)。断った時は理由を返す。 */
+  readonly turnComponent?: (turn: PlacementTurn) => ToolbarCommandExecutionResult;
+  /** 組立と、組立の中で直す部品を切り替える(X-01。ツールバーのタブと同じ道)。断った時は理由を返す。 */
+  readonly switchDocumentMode?: () => ToolbarCommandExecutionResult;
   /** Null starts a new command; a reason replaces its notice without touching input or computation. */
   readonly commandFeedback?: (reasonKey: MessageKey | null) => void;
   readonly newFile: () => void;
@@ -102,6 +109,7 @@ function browserRuntimeState(): CommandRuntimeState {
     pointAtReferenceReason: pointAtReferenceDecision(state).reasonKey,
     placing: canTurnPlacement(state),
     componentSelected: componentRotationTarget(state) !== null,
+    assemblyOpen: activeDocumentKind(state) === 'assembly',
   };
 }
 
@@ -113,6 +121,8 @@ const browserActions: CommandActions = {
   openPlacementAngle: openPlacementAngleEntry,
   resetPlacementTurns: () => useAppStore.getState().resetPlacementTurns(),
   openComponentRotation,
+  turnComponent: turnSelectedComponent,
+  switchDocumentMode: toggleDocumentMode,
   toolbarCommand: executeToolbarCommand,
   commandFeedback: (reasonKey) => {
     const state = useAppStore.getState();
@@ -143,6 +153,12 @@ export const browserCommandEnvironment: CommandEnvironment = {
   actions: browserActions,
 };
 
+/**
+ * 置く間の命令のうち、置いた後に部品を 1 つ選んでいる時も効く物(R-07): 90° の回しは選んだ部品を回し、角度の欄は「部品を回す」の
+ * 欄を開く。向きを戻すは置く前の回しだけを戻すので、置く間だけ。
+ */
+const turnsSelectedComponent = (id: string): boolean => placementTurnOf(id) !== null || id === 'placement.angleInput';
+
 function disabledReason(id: string, runtime: CommandRuntimeState): MessageKey | null {
   const definition = commandDefinition(id);
   if (definition === null) return 'command.unavailable.action';
@@ -160,25 +176,38 @@ function disabledReason(id: string, runtime: CommandRuntimeState): MessageKey | 
       : runtime.faceFromPointsReason ?? 'sketch.facePoints.selectThree';
     case 'pointAtReference': return runtime.pointAtReferenceReason === null ? null
       : runtime.pointAtReferenceReason ?? 'sketch.referencePoint.selectOne';
-    case 'placementTurn': return runtime.placing === true ? null : 'command.unavailable.placementTurn';
+    case 'placementTurn': return runtime.placing === true || (runtime.componentSelected === true && turnsSelectedComponent(id)) ? null
+      : 'command.unavailable.placementTurn';
     case 'componentRotation': return runtime.componentSelected === true ? null : 'command.unavailable.componentRotation';
+    case 'documentMode': return runtime.assemblyOpen === true ? null : 'command.unavailable.assembly';
   }
 }
 
 function run(id: CommandId, environment: CommandEnvironment, runtime: CommandRuntimeState): ToolbarCommandExecutionResult {
   const action = environment.actions;
   const turn = placementTurnOf(id);
+  // 置いている間は置く前の回し。置いた後に部品を選んでいる時は、その部品を回す(R-07。置く間を先にする)。
+  const turnsComponent = runtime.placing !== true && runtime.componentSelected === true;
+  if (turn !== null && turnsComponent) {
+    return action.turnComponent?.(turn) ?? { ready: false, reasonKey: 'command.unavailable.componentRotation' };
+  }
   if (turn !== null) {
     return action.turnPlacement?.(turn) === true ? { ready: true, reasonKey: null }
       : { ready: false, reasonKey: 'command.unavailable.placementTurn' };
   }
   switch (id) {
-    case 'placement.angleInput': return action.openPlacementAngle?.() === true ? { ready: true, reasonKey: null }
-      : { ready: false, reasonKey: 'command.unavailable.placementTurn' };
+    case 'placement.angleInput':
+      if (turnsComponent) {
+        return action.openComponentRotation?.() === true ? { ready: true, reasonKey: null }
+          : { ready: false, reasonKey: 'command.unavailable.componentRotation' };
+      }
+      return action.openPlacementAngle?.() === true ? { ready: true, reasonKey: null }
+        : { ready: false, reasonKey: 'command.unavailable.placementTurn' };
     case 'placement.resetTurns': return action.resetPlacementTurns?.() === true ? { ready: true, reasonKey: null }
       : { ready: false, reasonKey: 'command.unavailable.placementReset' };
     case 'assembly.rotateComponent': return action.openComponentRotation?.() === true ? { ready: true, reasonKey: null }
       : { ready: false, reasonKey: 'command.unavailable.componentRotation' };
+    case 'assembly.switchMode': return action.switchDocumentMode?.() ?? { ready: false, reasonKey: 'command.unavailable.assembly' };
     case 'sketch.connectPoints': return action.connectPoints?.() ?? { ready: false, reasonKey: 'command.unavailable.action' };
     case 'sketch.faceFromPoints': return action.faceFromPoints?.() ?? { ready: false, reasonKey: 'command.unavailable.action' };
     case 'sketch.pointAtReference': return action.pointAtReference?.() ?? { ready: false, reasonKey: 'command.unavailable.action' };
@@ -265,7 +294,9 @@ function keyContext(event: KeyboardEvent, phase: CommandPhase, runtime: CommandR
     activatedBySpace: isActivatedBySpace(event.target),
     insideMenu: isInsideMenu(event.target),
     insideDialog: isInsideDialog(event.target),
-    placing: runtime.placing === true,
+    // 置く間のキーは、置いた後に部品を 1 つ選んでいる時も当てる(R-07)。向きを戻すのように置く間だけの命令は、下の
+    // dispatchCommandKey の絞り(disabledReason)で外す。
+    placing: runtime.placing === true || runtime.componentSelected === true,
   };
 }
 
@@ -283,7 +314,7 @@ export function dispatchCommandKey(
   const runtime = environment.state();
   const resolved = resolveAssignedShortcut(keyInput(event), keyContext(event, phase, runtime),
     runtime.shortcutAssignments ?? EMPTY_SHORTCUT_ASSIGNMENTS, (definition) =>
-    definition.enabledBy !== 'strength' && definition.enabledBy !== 'measurement'
+    definition.enabledBy !== 'strength' && definition.enabledBy !== 'measurement' && definition.enabledBy !== 'placementTurn'
       ? true
       : disabledReason(definition.id, runtime) === null,
   );

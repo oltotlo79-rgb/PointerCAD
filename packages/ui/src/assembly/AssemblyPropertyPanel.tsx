@@ -6,10 +6,15 @@ import { currentJointSliderValue, jointSliderBounds, jointSliderReference } from
 import { ReferenceRepairSection } from '../solid/referenceRepairPanel.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { assemblyPartEditRefusal } from '../store/partEditActions.js';
 import { EmptyBoxIcon } from '../shell/icons.js';
 import { JointSliderControls } from './AssemblyMotionControls.js';
 import { SavedSideSeatControls } from './SavedSideSeatControls.js';
 import { ComponentRotationForm } from './ComponentRotationForm.js';
+import { ComponentPoseForm } from './ComponentPoseForm.js';
+import { ComponentLookForm } from './ComponentLookForm.js';
+import { SeparatePartEditButton } from './SeparatePartEditButton.js';
+import { SteelToPartButton } from './SteelToPartButton.js';
 import { CopyPlacePointButton } from './PlacePointButton.js';
 import { AssemblyStabilitySection } from './AssemblyStabilitySection.js';
 import { BomTable } from './BomTable.js';
@@ -24,6 +29,7 @@ import { AssemblyCrossLevelGearForm } from './AssemblyCrossLevelGearForm.js';
 import { AssemblyCrossLevelGearRepairs } from './AssemblyCrossLevelGearRepairs.js';
 import { AssemblyCrossLevelCamForm } from './AssemblyCrossLevelCamForm.js';
 import { SubAssemblyJointControls, subAssemblyOccurrencePathOf } from './SubAssemblyJointControls.js';
+import { partEditViewReady } from './documentModeSwitch.js';
 
 /** The actual form keeps authored expressions; all commits use the validated immutable store action. */
 export function AssemblyGearCouplingForm(props: {
@@ -248,10 +254,14 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
       </dl>
       {document !== null && view !== null ? <SavedSideSeatControls document={document} view={view} component={component} /> : null}
       {document !== null && view !== null ? <ComponentRotationForm document={document} view={view} component={component} /> : null}
+      {document !== null ? <ComponentPoseForm document={document} component={component} /> : null}
+      {document !== null ? <ComponentLookForm document={document} component={component} /> : null}
       {document !== null && view !== null ? <CopyPlacePointButton componentId={component.id} /> : null}
       {component.source.kind === 'part'
         ? <><BeginPartEditButton componentId={component.id} />
+          <SeparatePartEditButton componentId={component.id} partRef={component.source.partRef} />
           <AssemblyContextReferenceForm key={`context:${component.id}`} componentId={component.id} /></> : null}
+      {component.source.kind === 'standardPart' ? <SteelToPartButton componentId={component.id} source={component.source} /> : null}
       {component.source.kind === 'subAssembly'
         ? <SubAssemblyJointControls key={`subJoints:${component.id}`} path={[component.id]} /> : null}
     </section>
@@ -294,13 +304,13 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
 }
 
 function BeginPartEditButton({ componentId }: { readonly componentId: string }): React.JSX.Element {
-  const ready = useAppStore(state => {
-    const view = state.assemblyView;
-    return !state.isComputing && view !== null && view.sourceDocument === state.assembly
-      && view.resolved.placements.has(componentId) && view.meshOwnership?.publicationCurrent() !== false;
-  });
+  // ツールバーの「部品」のタブ(X-01)と同じ条件。
+  const ready = useAppStore(state => partEditViewReady(state, componentId));
   return <button type="button" className="pcad-button" disabled={!ready} title={t('assembly.guide.partEditBegin')} onClick={() => {
     const state = useAppStore.getState();
-    if (!state.beginAssemblyPartEdit(componentId)) state.setFileMessage({ key: 'assembly.partEdit.unavailable', failed: true });
+    // 断った時は理由の文を出す(W-01)。理由を決められない時(照らした後に状態が替わった)だけ、今までの文。
+    if (!state.beginAssemblyPartEdit(componentId)) {
+      state.setFileMessage({ key: assemblyPartEditRefusal(state, componentId) ?? 'assembly.partEdit.unavailable', failed: true });
+    }
   }}>{t('assembly.partEdit.begin')}</button>;
 }

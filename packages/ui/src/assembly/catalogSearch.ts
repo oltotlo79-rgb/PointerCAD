@@ -12,7 +12,8 @@ import {
 
 import { t, type MessageKey } from '../i18n/t.js';
 import {
-  catalogRowLabel, familyKindKey, familyMaterials, familyPickerCategory, listedRows, type FamilyPickerCategory,
+  ALUMINUM_FRAME_PICKER_CATEGORY, catalogRowLabel, familyKindKey, familyMaterials, familyPickerCategory, isFamilyPickerCategory, listedRows,
+  MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
 import type { DimensionDraft } from './catalogRowFilter.js';
 import {
@@ -20,7 +21,7 @@ import {
 } from './dimensionSearchTerms.js';
 import { standardPartDimensions } from './standardPartDimensions.js';
 import {
-  STANDARD_PART_CATEGORIES, standardPartChoices, standardPartUsesDimensionSeries, standardPartUsesThreadSeries,
+  PICKER_STANDARD_PART_CATEGORIES, standardPartChoices, standardPartUsesDimensionSeries, standardPartUsesThreadSeries,
   STEEL_CONDITION_LABELS, steelShapeLabelKey, STRUCTURAL_MATERIAL_CHOICES,
   structuralPartChoices, type StandardPartCategory, type StructuralMaterialChoice,
 } from './standardPartPicker.js';
@@ -32,6 +33,16 @@ export const STANDARD_PART_CATEGORY_LABELS: Readonly<Record<StandardPartCategory
   panHeadScrew: 'assembly.standardPart.panHeadScrew', deepGrooveBallBearing: 'assembly.standardPart.deepGrooveBallBearing',
   structuralSection: 'assembly.standardPart.structuralSection',
 };
+
+/**
+ * 族の 3 分類の名前の鍵と並び(分類の欄の最後の 3 行と、絵で選ぶ段の札で同じ名前と順を出す。X-03)。鍵は catalogFamilyChoices.ts の
+ * 分類の定数(正本)で書き、Record なので分類が増えて名前が無ければ型で分かる。並びはこの鍵の順から作る(手で写さない)。
+ */
+export const FAMILY_PICKER_CATEGORY_LABELS: Readonly<Record<FamilyPickerCategory, MessageKey>> = {
+  [PIPING_PICKER_CATEGORY]: 'catalog.piping.category', [ALUMINUM_FRAME_PICKER_CATEGORY]: 'catalog.frame.category',
+  [MECHANICAL_PICKER_CATEGORY]: 'catalog.mechanical.category',
+};
+export const FAMILY_PICKER_CATEGORIES: readonly FamilyPickerCategory[] = Object.keys(FAMILY_PICKER_CATEGORY_LABELS).filter(isFamilyPickerCategory);
 
 const SERIES_LABELS: Readonly<Record<FastenerDimensionSeries, MessageKey>> = {
   annexJA: 'assembly.standardPart.dimensionSeries.annexJA', main: 'assembly.standardPart.dimensionSeries.main',
@@ -97,7 +108,7 @@ PickerSearchEntry {
 }
 
 function standardEntries(): PickerSearchEntry[] {
-  return STANDARD_PART_CATEGORIES.filter((category) => category !== 'structuralSection').flatMap((category) => {
+  return PICKER_STANDARD_PART_CATEGORIES.filter((category) => category !== 'structuralSection').flatMap((category) => {
     const series: readonly (FastenerDimensionSeries | null)[] = standardPartUsesDimensionSeries(category) ? ['annexJA', 'main'] : [null];
     return series.flatMap((dimensionSeries) => standardPartChoices(category, dimensionSeries ?? undefined).map((choice) => {
       const found = entry(
@@ -111,13 +122,31 @@ function standardEntries(): PickerSearchEntry[] {
   });
 }
 
+/**
+ * 鋼材の断面の言い換え(X-01)。断面の名前の鍵ごとに、よく使う呼び方と記号(角パイプ・ガス管・SGP など)を照合の文字へ足す
+ * (行の名前と添え書きは変えない)。鋼管は鋼種で名前が違うので、名前の鍵で引く。
+ */
+const STEEL_SEARCH_WORDS: Readonly<Partial<Record<MessageKey, MessageKey>>> = {
+  'assembly.steel.flatBar': 'assembly.steel.searchWords.flatBar', 'assembly.steel.roundBar': 'assembly.steel.searchWords.roundBar',
+  'assembly.steel.steelPipe': 'assembly.steel.searchWords.gasPipe', 'assembly.steel.structuralPipe': 'assembly.steel.searchWords.structuralPipe',
+  'assembly.steel.stainlessPipe': 'assembly.steel.searchWords.stainlessPipe', 'assembly.steel.rectTube': 'assembly.steel.searchWords.rectTube',
+  'assembly.steel.equalAngle': 'assembly.steel.searchWords.angle', 'assembly.steel.unequalAngle': 'assembly.steel.searchWords.angle',
+  'assembly.steel.channel': 'assembly.steel.searchWords.channel', 'assembly.steel.hBeam': 'assembly.steel.searchWords.hBeam',
+  'assembly.steel.iBeam': 'assembly.steel.searchWords.iBeam', 'assembly.steel.ctSection': 'assembly.steel.searchWords.ctSection',
+  'assembly.steel.lightChannel': 'assembly.steel.searchWords.lightGauge', 'assembly.steel.lightZ': 'assembly.steel.searchWords.lightGauge',
+  'assembly.steel.lightAngle': 'assembly.steel.searchWords.lightGauge', 'assembly.steel.lipChannel': 'assembly.steel.searchWords.lipChannel',
+  'assembly.steel.lipZ': 'assembly.steel.searchWords.lightGauge', 'assembly.steel.hatSection': 'assembly.steel.searchWords.lightGauge',
+};
+
 function steelEntries(): PickerSearchEntry[] {
   const section = t(STANDARD_PART_CATEGORY_LABELS.structuralSection);
   const graded = ALL_STEEL_PRODUCTS.flatMap((row) => {
     const material = STRUCTURAL_MATERIAL_CHOICES.find((choice) => choice === row.materialGrade);
     if (material === undefined) return [];
-    return [entry(`steel:${row.key}`, `${t(steelShapeLabelKey(row.catalog, row.materialGrade))} ${row.size}`,
-      `${row.materialGrade} · ${row.productStandard} · ${t(STEEL_CONDITION_LABELS[row.condition])}`, row.size, [section, row.materialStandard],
+    const shapeKey = steelShapeLabelKey(row.catalog, row.materialGrade), words = STEEL_SEARCH_WORDS[shapeKey];
+    return [entry(`steel:${row.key}`, `${t(shapeKey)} ${row.size}`,
+      `${row.materialGrade} · ${row.productStandard} · ${t(STEEL_CONDITION_LABELS[row.condition])}`, row.size,
+      [section, row.materialStandard, words === undefined ? '' : t(words)],
       { kind: 'steel', material, shape: row.catalog, choiceKey: `steel:${row.key}`, lengthSource: null })];
   });
   const legacy = structuralPartChoices('unspecified').map((choice) => entry(`legacy:${choice.key}`, `${section} ${choice.size}`,
@@ -237,18 +266,28 @@ export function pickerJumpState(target: PickerJumpTarget, current: PickerJumpCur
     steel: null, family: null };
 }
 
+const legacyPlainWasherKeys = new Map(standardPartChoices('plainWasher').map((choice) => [
+  `${choice.key}|`, `plain-washer-normal|${choice.size.slice(1)}`,
+]));
+
+export function pickerPreferenceKey(key: string): string {
+  return legacyPlainWasherKeys.get(key) ?? key;
+}
+
 /** 選び直す先の、検索の並びの中の鍵(検索の行と同じ行なら同じ鍵。長さや指定の値には依らない)。 */
-function entryKeyOf(target: PickerJumpTarget): string {
+export function entryKeyOf(target: PickerJumpTarget): string {
   if (target.kind === 'family') return `${target.start.familyId}|${target.start.itemKey}`;
   if (target.kind === 'steel') return target.material === 'unspecified' ? `legacy:${target.choiceKey}` : target.choiceKey;
-  return `${target.choiceKey}|${target.dimensionSeries ?? ''}`;
+  return pickerPreferenceKey(`${target.choiceKey}|${target.dimensionSeries ?? ''}`);
 }
 
 /** 置けた物の最近使った物の 1 件(名前と添え書きは検索の行と同じ)。検索の並びに無い物(読み込んでいない族の行など)は null。 */
 export function recentPartOf(target: PickerJumpTarget): RecentPart | null {
   const key = entryKeyOf(target);
   const found = pickerSearchEntries().find((candidate) => candidate.key === key);
-  return found === undefined ? null : { key, label: found.label, detail: found.detail, target };
+  if (found === undefined) return null;
+  const selected = target.kind === 'standard' && target.category === 'plainWasher' ? found.target : target;
+  return { key, label: found.label, detail: found.detail, target: selected };
 }
 
 /**

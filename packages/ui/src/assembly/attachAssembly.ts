@@ -615,6 +615,49 @@ function createAssemblyPartCache(bridge: AssemblyKernelBridge, recompute: PartRe
   return { cache, standardDocuments, retained, acquire, recomputeOwned, release, releaseAll };
 }
 
+/** One-off previews never enter the cache pruned by normal assembly generations. */
+function createAssemblyPreviewRunner(bridge: AssemblyKernelBridge, recompute: PartRecomputer | undefined,
+  attachment: number, detached: () => boolean): AssemblyReplacementRunner {
+  const cache = createAssemblyPartCache(bridge, recompute);
+  const outstandingPreviewOwners = new Set<AssemblyPartResources>();
+  let queue: Promise<unknown> = Promise.resolve();
+  let previewGeneration = 0;
+  const run = (kind: 'placement-preview' | 'replacement', document: PartDocument, attachments: EmbeddedPartAttachments,
+    requestId: string, shouldCancel?: () => boolean): Promise<readonly SolidBody[]> => {
+    const partId = kind === 'replacement' ? `replacement:${requestId}`
+      : `placement-preview:${attachment}:${++previewGeneration}:${requestId}`;
+    const cancelled = () => detached() || shouldCancel?.() === true;
+    const next = queue.then(async () => {
+      if (cancelled()) return [];
+      const owner = await cache.acquire(partId);
+      try {
+        if (cancelled()) return [];
+        const result = await cache.recomputeOwned(document, { partId, ...importedPartAssets(attachments), shouldCancel: cancelled }, owner);
+        return result.cancelled || cancelled() ? [] : result.bodies;
+      } finally {
+        // A late reply can still attach a claim to this owner. Return the captured owner after the reply,
+        // including cancellation. The shared exact-return ledger retains any failed return for cleanup.
+        if (cache.retained.get(partId) === owner) cache.retained.delete(partId);
+        if (!(await retireAssemblyPart(owner)) && kind === 'placement-preview') outstandingPreviewOwners.add(owner);
+      }
+    });
+    queue = next.catch(() => undefined);
+    return next;
+  };
+  return {
+    settlePlacementPreviews: mode => queue.then(async () => {
+      for (const owner of outstandingPreviewOwners) {
+        if (!retiredAssemblyResources.has(owner)
+          || (mode === 'confirm-return' && await returnAssemblyPart(owner))) outstandingPreviewOwners.delete(owner);
+      }
+      return outstandingPreviewOwners.size === 0;
+    }),
+    resolvePlacementPreview: (document, attachments, requestId, shouldCancel) =>
+      run('placement-preview', document, attachments, requestId, shouldCancel),
+    resolve: (document, attachments, requestId) => run('replacement', document, attachments, requestId),
+  };
+}
+
 interface AssemblyRecomputeLifetime {
   detached: boolean;
   latest: Request | null;
@@ -819,6 +862,10 @@ function assemblyPartResolutionOptions(library: PartLibrary, resolvedParts: Read
     subAssemblies: library.assemblies };
 }
 
+function importedPartAssets(attachments: EmbeddedPartAttachments | undefined) {
+  return { importedShapes: attachments?.shapes, importedMeshes: attachments?.meshes };
+}
+
 async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTimingDraft,
   execution: AssemblyRecomputeExecution): Promise<void> {
   const { bridge, constraints, lifetime, partCache, obsolete, gate, refuse } = execution;
@@ -906,7 +953,7 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
       // 各部品の覚え書きは recomputePart 内で作る。他の部品へ共有しない。
       const result = await recomputeOwned(document, {
         partId: ref, generation: request.generation,
-        importedShapes: attachments?.shapes,
+        ...importedPartAssets(attachments),
         shouldCancel: () => obsolete(request),
         onResolved: (resolved) => { resolvedParts.set(ref, resolved); },
         onProgress: (progress) => {
@@ -1071,23 +1118,8 @@ export function attachAssembly(
   const lifetime: AssemblyRecomputeLifetime = { detached: false, latest: null, queued: null,
     documentId: null, constraintRun: null, lastGoodPlacements: new Map() };
   const partCache = createAssemblyPartCache(bridge, recompute);
-  const { retained, acquire, recomputeOwned, releaseAll } = partCache;
-  const replacementRunner: AssemblyReplacementRunner = {
-    resolve: async (document, attachments, requestId) => {
-      const partId = `replacement:${requestId}`;
-      const owner = await acquire(partId);
-      try {
-        const result = await recomputeOwned(document, {
-          partId,
-          importedShapes: attachments.shapes,
-          shouldCancel: () => lifetime.detached,
-        }, owner);
-        return result.bodies;
-      } finally {
-        retained.delete(partId); await retireAssemblyPart(owner);
-      }
-    },
-  };
+  const { releaseAll } = partCache;
+  const replacementRunner = createAssemblyPreviewRunner(bridge, recompute, attachment, () => lifetime.detached);
   useAppStore.getState().setAssemblyReplacementRunner(replacementRunner);
 
   function obsolete(request: Request): boolean {

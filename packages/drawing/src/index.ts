@@ -14,6 +14,7 @@ export type {
   DrawingLayoutFailureText,
   DrawingLineType,
   DrawingParameter,
+  DrawingProjectionMethod,
   DrawingSheet,
   DrawingSource,
   DrawingSheetFlatReference,
@@ -26,6 +27,8 @@ export type {
   Point2,
   Vector3,
 } from './types.js';
+export { DRAWING_FEATURE_SCHEMA, FIRST_ANGLE_DRAWING_SCHEMA } from './types.js';
+export { drawingUsesSchema32, isPriorDrawingSchemaVersion, withDrawingFeatureSchema } from './drawingFeatureSchema.js';
 export type { DrawingClipDefinition, DrawingPlaneDefinition, DrawingViewConstruction } from './view/construction.js';
 export type { DatumDefinition, DatumId, DatumReference, DatumReferenceMember, GdtFrameSegment, GdtFeature, GdtShapeTarget,
   GdtToleranceValue, GeometricToleranceFrame, MaterialRequirement, ToleranceCharacteristic, ToleranceZone } from './gdt/types.js';
@@ -50,7 +53,7 @@ export {
 } from './render/bezierArc.js';
 export { DRAWING_FONT_ASSET } from './text/fontAsset.js';
 export { createFontStore, type DrawingFont, type FontLoadStatus, type OutlinedText } from './text/fontStore.js';
-export { textOutline, type GlyphPathCommand } from './text/textOutline.js';
+export { outlineInkBounds, textOutline, type GlyphPathCommand } from './text/textOutline.js';
 export { outlineCurves } from './text/outlineCurves.js';
 export { toSvg } from './render/toSvg.js';
 export { FIT_SYMBOLS, fitTolerance } from './dimension/fitTable.js';
@@ -93,6 +96,7 @@ export {
 } from './layout/scale.js';
 export {
   THIRD_ANGLE_DIRECTIONS,
+  orthographicLayout,
   thirdAngleLayout,
 } from './layout/thirdAngle.js';
 export {

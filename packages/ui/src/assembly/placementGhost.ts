@@ -6,12 +6,12 @@
  * 部品のファイルは、取り込む前の形が分からないので、どちらも null(仮の姿は向きの印だけ)。
  * 形の計算(kernel)は呼ばない。部品の元・見積もりは頼みの置く物ごとに 1 回、箱は表示のボディの並びごとに 1 回だけ作って覚える。
  */
-import { partKeyOf, type PartBox, type SolidBody, type StandardPartSource } from '@pointercad/model';
+import { partKeyOf, type PartBox, type PartDocument, type SolidBody, type StandardPartSource } from '@pointercad/model';
 
 import type { ComponentPickSlice } from '../store/componentPickActions.js';
 import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
 import { partLocalBox } from './frameJointCheckView.js';
-import { estimatedPartBox } from './placementEstimate.js';
+import { estimatedDocumentBox, estimatedPartBox } from './placementEstimate.js';
 import { commitStandardPartChoice } from './standardPartPicker.js';
 
 type PickPlacement = NonNullable<ComponentPickSlice['assemblyComponentPick']>['placement'];
@@ -27,7 +27,7 @@ const estimates = new WeakMap<PickPart, PartBox | null>();
 const boxes = new WeakMap<readonly SolidBody[], PartBox | null>();
 
 /** 置く物の部品の元(置く時と同じ選び方で作る)。 */
-function sourceFor(placement: PickPart): StandardPartSource | null {
+export function placementSourceFor(placement: PickPart): StandardPartSource | null {
   const known = sources.get(placement);
   if (known !== undefined) return known;
   const selected = placement.kind === 'standardPart'
@@ -42,7 +42,7 @@ function sourceFor(placement: PickPart): StandardPartSource | null {
 function partKeyFor(placement: PickPart): string | null {
   const known = partKeys.get(placement);
   if (known !== undefined) return known;
-  const source = sourceFor(placement);
+  const source = placementSourceFor(placement);
   const key = source === null ? null : partKeyOf(source);
   partKeys.set(placement, key);
   return key;
@@ -59,8 +59,7 @@ export function placementGhostBox(placement: PickPlacement, bodies: ReadonlyMap<
   const key = placement.kind === 'copy' ? shownPartKeys?.get(placement.componentId) ?? null : partKeyFor(placement);
   const shown = key === null ? undefined : bodies.get(key);
   if (shown === undefined) return null;
-  if (!boxes.has(shown)) boxes.set(shown, partLocalBox(shown));
-  return boxes.get(shown) ?? null;
+  return placementBodiesBox(shown);
 }
 
 /**
@@ -71,8 +70,31 @@ export function placementEstimatedBox(placement: PickPlacement): PartBox | null 
   if (placement === null || placement.kind === 'partFile' || placement.kind === 'copy') return null;
   const known = estimates.get(placement);
   if (known !== undefined) return known;
-  const source = sourceFor(placement);
+  const source = placementSourceFor(placement);
   const box = source === null ? null : estimatedPartBox(source);
   estimates.set(placement, box);
   return box;
+}
+
+const fileEstimates = new WeakMap<PartDocument, PartBox | null>();
+
+export function placementFileBox(document: PartDocument): PartBox | null {
+  if (!fileEstimates.has(document)) {
+    try { fileEstimates.set(document, estimatedDocumentBox(document)); }
+    catch { fileEstimates.set(document, null); }
+  }
+  return fileEstimates.get(document) ?? null;
+}
+
+export function placementBodiesBox(bodies: readonly SolidBody[] | undefined): PartBox | null {
+  if (bodies === undefined) return null;
+  if (!boxes.has(bodies)) boxes.set(bodies, partLocalBox(bodies));
+  return boxes.get(bodies) ?? null;
+}
+
+export function placementShownBodies(placement: PickPlacement, bodies: ReadonlyMap<string, readonly SolidBody[]> | null,
+  shownPartKeys?: ReadonlyMap<string, string>): readonly SolidBody[] | undefined {
+  if (placement === null || placement.kind === 'partFile' || bodies === null) return undefined;
+  const key = placement.kind === 'copy' ? shownPartKeys?.get(placement.componentId) ?? null : partKeyFor(placement);
+  return key === null ? undefined : bodies.get(key);
 }

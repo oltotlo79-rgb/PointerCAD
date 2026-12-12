@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/t.js';
 import type { NumericInputToolId } from '../../sketch/numericInput.js';
 import type { WorkPlaneEntry } from '../../sketch/referenceCommands.js';
+import { useViewportFit } from '../../sketch/useViewportFit.js';
 import { ChevronRightIcon } from '../icons.js';
 import { PLANE_TOOLS, PLANES, REFERENCE_TOOLS, selectWorkPlane } from './sketchToolTables.js';
 import { LABEL_SEPARATOR } from './toolbarShared.js';
@@ -40,6 +41,9 @@ export function PlaneMenu({ workPlaneId, activeTool, customPlanes }: PlaneMenuPr
   const assignments = useAppStore(state => currentShortcutAssignments(state.displaySettings));
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // 開いた一覧を画面の中へ収める(端から寄せ、画面より大きい分は中で送る。X-11)。
+  useViewportFit(panelRef, open);
 
   useEffect(() => {
     if (!open) {
@@ -100,7 +104,7 @@ export function PlaneMenu({ workPlaneId, activeTool, customPlanes }: PlaneMenuPr
         <ChevronRightIcon className="pcad-menu__chevron" />
       </button>
       {open ? (
-        <div className="pcad-menu__panel" role="group" aria-label={t('toolbar.plane.groupLabel')}>
+        <div ref={panelRef} className="pcad-menu__panel" role="group" aria-label={t('toolbar.plane.groupLabel')}>
           {PLANES.map((plane) => (
             <button
               key={plane.id}

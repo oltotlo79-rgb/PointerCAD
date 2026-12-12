@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { choice, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { chooseToolMenuItem } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, showStandardPartFields } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome, statusText } from './boltedJointTestSupport.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
 import { chooseSteelFlatBar50x6 } from './steelPickerFlow.js';
@@ -62,6 +62,7 @@ export async function placeLFrames(page: Page): Promise<void> {
 /** 平鋼 50×6 を T 字に 2 本置き(線ごとに 1 回ずつ並べる)、選ぶ窓を閉じる。 */
 async function placeSteelT(page: Page): Promise<void> {
   await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+  await showStandardPartFields(page);
   const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByTitle(uiMessage('assembly', 'assembly.guide.standardCategory'), { exact: true }).selectOption('structuralSection');

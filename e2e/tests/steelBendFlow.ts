@@ -6,9 +6,10 @@ import { recomputePart } from '../../packages/model/src/part/recomputePart.js';
 import { createInspectableNativeKernelForNodeTests } from '../../packages/model/src/testing/createNativeKernelBridge.node.js';
 import { applyPlacementToPoint, IDENTITY_QUATERNION, type RigidPlacement } from '../../packages/model/src/index.js';
 import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
-import { chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway, showStandardPartFields } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows } from './boltedJointTestSupport.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
+import { placementPoseField } from './placementPoseFields.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { collectFailedRequests, recordRequestFailures } from './networkFailureEvidence.js';
 import { waitForStartupReady } from './startupHealth.js';
@@ -38,6 +39,7 @@ export function registerSteelBendTest(test: typeof base,
     await waitForRecompute(page, token);
     await expect(componentRows(page)).toHaveCount(0);
     await chooseToolMenuItem(page, '組む', '規格部品');
+    await showStandardPartFields(page);
     const picker = page.getByRole('dialog', { name: '規格部品を置く', exact: true });
     await picker.getByTitle('配置する規格部品の種類を選びます。種類に合わせて寸法の候補が切り替わります。', { exact: true }).selectOption('structuralSection');
     await chooseSteelFlatBar50x6(picker, { grade: 'SS400', size: 'FB 50×6', condition: '熱間圧延材・熱処理条件未指定' });
@@ -100,7 +102,7 @@ export function registerSteelBendTest(test: typeof base,
     await expect(picker).toHaveCount(0);
     const placement = page.getByRole('dialog', { name: '部品を置く位置', exact: true });
     await expect(placement).toBeVisible();
-    await placement.locator('input').first().fill('10*2');
+    await placementPoseField(placement, 'position', 'x').fill('10*2');
     token = await beginRecompute(page);
     await placement.getByRole('button', { name: '置く', exact: true }).click();
     await waitForRecompute(page, token);
@@ -217,6 +219,7 @@ function registerSteelBendLifecycleTests(test: typeof base,
           '第1脚の寸法 (mm)', '第2脚の寸法 (mm)'] as const;
         const openPicker = async (): Promise<Locator> => {
           await chooseToolMenuItem(page, '組む', '規格部品');
+          await showStandardPartFields(page);
           const picker = page.getByRole('dialog', { name: '規格部品を置く', exact: true });
           await picker.getByTitle('配置する規格部品の種類を選びます。種類に合わせて寸法の候補が切り替わります。', { exact: true }).selectOption('structuralSection');
           await chooseSteelFlatBar50x6(picker, { grade: 'SS400', size: 'FB 50×6', condition: '熱間圧延材・熱処理条件未指定' });
@@ -260,6 +263,7 @@ function registerSteelBendLifecycleTests(test: typeof base,
         const openEdit = async (): Promise<Locator> => {
           await componentRows(page).first().click();
           await chooseToolMenuItem(page, '組む', '規格部品');
+          await showStandardPartFields(page);
           await page.getByRole('dialog', { name: '規格部品を置く', exact: true })
             .getByRole('button', { name: '選択した曲げを再編集', exact: true }).click();
           const edit = page.getByRole('dialog', { name: '曲げの元入力を再編集', exact: true });
@@ -343,6 +347,7 @@ function registerSteelBendRecipeRejections(test: typeof base,
       let token = await beginRecompute(page);
       await chooseToolMenuItem(page, 'ファイルのほかの操作', '新しいアセンブリ'); await waitForRecompute(page, token);
       await chooseToolMenuItem(page, '組む', '規格部品');
+      await showStandardPartFields(page);
       const picker = page.getByRole('dialog', { name: '規格部品を置く', exact: true });
       await picker.getByTitle('配置する規格部品の種類を選びます。種類に合わせて寸法の候補が切り替わります。', { exact: true }).selectOption('structuralSection');
       await chooseSteelFlatBar50x6(picker, { grade: 'SS400', size: 'FB 50×6', condition: '熱間圧延材・熱処理条件未指定' });
@@ -386,6 +391,7 @@ function registerSteelBendRecipeRejections(test: typeof base,
       const before = await saved(`${reason}-before`);
       await componentRows(page).first().click();
       await chooseToolMenuItem(page, '組む', '規格部品');
+      await showStandardPartFields(page);
       await page.getByRole('dialog', { name: '規格部品を置く', exact: true })
         .getByRole('button', { name: '選択した曲げを再編集', exact: true }).click();
       const edit = page.getByRole('dialog', { name: '曲げの元入力を再編集', exact: true });

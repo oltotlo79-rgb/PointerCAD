@@ -1,0 +1,58 @@
+/* 規格品の窓の 1 段目「絵で選ぶ」(X-03)。窓の中だけで、固定区画は増やさない。色と間隔は今の窓の変数を使う。 */
+.pcad-part-gallery { display: grid; gap: var(--pcad-space-1); min-width: 0; }
+
+/* 今の選択と「欄で選ぶ」の行。名前が長い時は折り返す。 */
+.pcad-part-gallery__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pcad-space-1);
+}
+.pcad-part-gallery__current { min-width: 0; overflow-wrap: anywhere; font-size: var(--pcad-font-size-small); }
+
+/* 札の並びは窓の中で巻き取る(1280px の画面でも窓の高さを超えない)。 */
+.pcad-part-gallery__body {
+  display: grid;
+  gap: var(--pcad-space-2);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--pcad-space-1);
+  border: 1px solid var(--pcad-border);
+  border-radius: var(--pcad-radius-small);
+}
+.pcad-part-gallery__group { display: grid; gap: var(--pcad-space-1); min-width: 0; }
+.pcad-part-gallery__heading { color: var(--pcad-text-muted); font-size: var(--pcad-font-size-small); }
+.pcad-part-gallery__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: var(--pcad-space-1);
+}
+
+/*
+ * 札 1 枚: 絵と名前を縦に並べる。押せる面は 24px 以上(押せる面の下限)。4 状態は .pcad-button から受け継ぎ、
+ * .pcad-button の高さの決め打ちと折り返さない決まりだけを、2 つの class で上書きする(名前が長い札は折り返す)。
+ */
+.pcad-button.pcad-part-gallery__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  min-width: 0;
+  height: auto;
+  min-height: 56px;
+  padding: var(--pcad-space-1);
+  font-size: var(--pcad-font-size-small);
+  text-align: center;
+  white-space: normal;
+  position: relative;
+}
+
+/* 今の選択の札: 縁を 2px に太くし、右上にレ点の印を出す(色だけに頼らない)。 */
+.pcad-part-gallery__tile[aria-current='true'] { box-shadow: inset 0 0 0 2px var(--pcad-accent); }
+.pcad-part-gallery__check { position: absolute; top: 3px; right: 3px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+
+/* 絵の線は字の色で描き、塗らない(テーマの色に従う)。 */
+.pcad-part-gallery__figure { flex: none; fill: none; stroke: currentColor; stroke-width: 1; }
+.pcad-part-gallery__label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }

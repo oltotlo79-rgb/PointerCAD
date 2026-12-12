@@ -10,6 +10,7 @@ import {
 } from './solidCaptureSupport.js';
 import { readViewportRenderStats } from './viewportRenderStats.js';
 import { saveFlowFile } from './saveResponsivenessFlow.js';
+import { fillPlacementPosition, placementPoseField } from './placementPoseFields.js';
 
 /**
  * ボルト締結(追加要件6)の画面検査の補助。穴付きの板は部品の画面の実操作(長方形→面→押し出し→点→穴)で作り、
@@ -111,12 +112,9 @@ export async function placeQueuedPart(page: Page, sources: readonly string[]): P
   await chooseToolMenuItem(page, '組む', '部品を置く');
   const dialog = page.getByRole('dialog', { name: '部品を置く位置' });
   await expect(dialog).toBeVisible();
-  const fields = dialog.locator('input.pcad-field__input');
-  for (let index = 0; index < sources.length; index += 1) {
-    if (sources[index] !== '') await fields.nth(index).fill(sources[index]);
-  }
+  await fillPlacementPosition(dialog, sources);
   const token = await beginRecompute(page);
-  await fields.first().press('Enter');
+  await placementPoseField(dialog, 'position', 'x').press('Enter');
   await expect(dialog).toHaveCount(0);
   await waitForRecompute(page, token);
 }

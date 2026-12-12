@@ -1,5 +1,6 @@
 import { addComponent, createAssemblyDocument, createComponentFor, findComponent } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cancelWorkerPose, commitWorkerPose, removeWorkerPose, selectWorkerPose, updateWorkerPose } from '../../assembly/workerPoseActions.js';
 import { ASSEMBLY_MENU_ITEMS, assemblyMenuItems } from './assemblyMenuItems.js';
 import { assemblyBuildReadiness, chooseAssemblyBuild } from './assemblyToolActions.js';
 import { t } from '../../i18n/t.js';
@@ -85,4 +86,51 @@ describe('組むメニューの固定操作', () => {
     chooseAssemblyBuild('toggleFixed');
     expect(useAppStore.getState()).toBe(before);
   });
+});
+
+describe('作業員の配置と編集', () => {
+  it('組むメニューから開き、確定前の取消・再選択・編集・Undo・削除を使える', () => {
+    publishAssembly();
+    const state = useAppStore.getState;
+    chooseAssemblyBuild('placeWorker');
+    const first = state().workerPoseDraft;
+    if (first === null) throw new Error('Worker tool did not open');
+    updateWorkerPose({ ...first.input, heightMm: 1000, position: ['2', '3', '4'] });
+    expect(state().assembly?.workerPoses).toBeUndefined();
+    cancelWorkerPose();
+    expect(state().assembly?.workerPoses).toBeUndefined();
+
+    chooseAssemblyBuild('placeWorker');
+    const second = state().workerPoseDraft;
+    if (second === null) throw new Error('Worker tool did not reopen');
+    updateWorkerPose({ ...second.input, heightMm: 2000, upperBody: ['23', '-46'] });
+    expect(commitWorkerPose()).toBe(true);
+    const id = state().assembly?.workerPoses?.[0]?.id;
+    if (id === undefined) throw new Error('Worker was not added');
+    chooseAssemblyBuild('placeWorker');
+    selectWorkerPose(id);
+    expect(state().workerPoseDraft?.input.heightMm).toBe(2000);
+    expect(state().workerPoseDraft?.input.upperBody).toEqual(['23', '-46']);
+    removeWorkerPose();
+    expect(state().assembly?.workerPoses).toEqual([]);
+    state().undo();
+    expect(state().assembly?.workerPoses).toHaveLength(1);
+  });
+});
+
+it('作業員を編集中のストアUndoは下書きだけを閉じ、二回目は確定済みの組立を元に戻す', () => {
+  publishAssembly();
+  const state = useAppStore.getState;
+  const original = state().assembly;
+  if (original === null) throw new Error('Missing assembly');
+  state().applyAssembly({ ...original, name: '既存履歴' });
+  chooseAssemblyBuild('placeWorker');
+  const before = state();
+  expect(before.workerPoseDraft).not.toBeNull();
+  state().undo();
+  expect(state().workerPoseDraft).toBeNull();
+  expect(state().assembly).toBe(before.assembly);
+  expect(state().assemblyUndoStack).toBe(before.assemblyUndoStack);
+  state().undo();
+  expect(state().assembly).toBe(original);
 });

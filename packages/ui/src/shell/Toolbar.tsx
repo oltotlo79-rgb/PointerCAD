@@ -25,6 +25,7 @@ import { activeDocumentKind, activeFileName, editingDocumentKind } from '../stor
 import { useAppStore } from '../store/useAppStore.js';
 import { NamedViewsMenu } from '../viewport/NamedViewsMenu.js';
 import { CubeIcon, FileMenuIcon, RedoIcon, UndoIcon } from './icons.js';
+import { DocumentModeTabs } from './DocumentModeTabs.js';
 import {
   ExportPanelHost,
   FILE_ACTIONS,
@@ -38,6 +39,7 @@ import { AnalysisGroup } from './menus/AnalysisGroup.js';
 import { ImportFormatPanel } from '../file/ImportFormatPanel.js';
 import { AssemblyGroup } from './menus/AssemblyGroup.js';
 import { PartFileDialogs } from './menus/PartFileDialogs.js';
+import { StandardPartsButton } from './menus/StandardPartsButton.js';
 import { ToolMenu } from './menus/ToolMenu.js';
 import { fileMenuItems, type NamedMenuEntry } from './toolbarMenus.js';
 import { AppearanceTools, PartModelingTools } from './ModelingToolbarGroups.js';
@@ -46,7 +48,7 @@ import { DisplayStyleGroup, DrawingAidsGroup, ProjectionGroup, SnapGroup, Viewpo
 /**
  * 画面上端のツールバー(要件§7.1)。
  *
- * 左から「製品名 → ファイル → 元に戻す・やり直す → モードのタブ → スケッチ → ソリッド →
+ * 左から「製品名 → ファイル → 元に戻す・やり直す → モードのタブ → 規格品 → スケッチ → ソリッド →
  * 見た目 → 作図面」、右へ「投影 / 表示 / 補助 / 吸着 / 視点」の機能グループを並べる
  * (「加工」は「ソリッド」区画の中の畳んだ一覧に入れ、「外観」は
  * 「見た目」の区画に入れる)。
@@ -86,17 +88,14 @@ export function Toolbar(): React.JSX.Element {
         <HistoryGroup />
       </div>
 
-      {/* 現在の文書の種類を示す札。操作やキーボードの移動先にはしない。 */}
+      {/* 現在の文書の種類。部品だけの時は押せない札、組立を開いている時は「アセンブリ／部品」のタブ(X-01)。 */}
       <div className="pcad-toolbar__modes" role="group" aria-label={t('toolbar.mode.groupLabel')}>
-        <span className="pcad-toolbar__mode" role="img"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 24, whiteSpace: 'nowrap' }}
-          aria-label={t(documentKind === 'assembly' ? 'assembly.mode' : 'toolbar.mode.modeling')}
-          title={t(documentKind === 'assembly' ? 'assembly.mode' : 'toolbar.mode.modeling')}>
-          <CubeIcon className="pcad-toolbar__mode-icon" />
-          <span className="pcad-toolbar__mode-label" style={{ padding: '0 var(--pcad-space-2)' }}>{t(documentKind === 'assembly' ? 'assembly.mode' : 'toolbar.mode.modeling')}</span>
-        </span>
+        <DocumentModeTabs documentKind={documentKind} />
         <EndPartEditButton />
       </div>
+
+      {/* 規格品の入口(X-01)。部品・組立の両方で文字のまま常に出す。札の溝の外に置く(札は押せない表示のまま)。 */}
+      <StandardPartsButton />
 
       {documentKind === 'part' ? <PartModelingTools /> : (
         <>

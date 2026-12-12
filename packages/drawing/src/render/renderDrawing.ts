@@ -127,7 +127,7 @@ export function renderDrawing(input: {
   const append = (element: DrawingRenderElement): void => appendDrawingElement(element, drawing, options, primitives, issues);
   const frameLayerId = options.frameLayerId ?? 'layer-7';
   const frame = createPaperFrame(paper);
-  const title = createTitleBlock({ paper, fields: drawing.sheet.titleBlockFields });
+  const title = createTitleBlock({ paper, projectionMethod: drawing.sheet.projectionMethod, fields: drawing.sheet.titleBlockFields });
   const titleTextHeight = drawing.sheet.textHeight ?? 3.5;
   if (drawing.sheet.frame.visible) append({ ownerId: `${drawing.id}:frame`, layerId: frameLayerId,
     curves: [...frame.border, ...frame.centerMarks].map((line) => ({ kind: 'segment', from: line.from, to: line.to })) });
@@ -170,7 +170,7 @@ export function renderDrawing(input: {
     const projectionCell = title.fields.find((cell) => cell.field.key === 'projection');
     if (projectionCell !== undefined) {
       const size = 3.5 * Math.min(1, (projectionCell.right - projectionCell.left - 2) / 20);
-      const symbol = drawingSymbol('thirdAngle', size,
+      const symbol = drawingSymbol(drawing.sheet.projectionMethod === 'first' ? 'firstAngle' : 'thirdAngle', size,
         [(projectionCell.left + projectionCell.right) / 2, projectionCell.bottom + title.height * 0.25]);
       if (symbol !== null) {
         append({ ownerId: `${ownerId}:projection`, layerId: frameLayerId,

@@ -11,6 +11,7 @@ import {
   type PartDocument, PLAIN_WASHER_TABLE, SOCKET_HEAD_CAP_SCREW_TABLE, SPRING_WASHER_TABLE, type SteelProduct, type ThreadSeries,
 } from '@pointercad/model';
 
+import { familyOutlineDimensions } from './catalogDimensionFocus.js';
 import type { MessageKey } from '../i18n/t.js';
 import { defaultLengthSource } from './catalogSearch.js';
 import { commitStandardPartChoice, type StandardPartCategory, type StandardPartChoice } from './standardPartPicker.js';
@@ -35,6 +36,14 @@ type DimensionMark =
   | { readonly kind: 'unverified' | 'simplified'; readonly parts: readonly string[] }
   | { readonly kind: 'toolScreen'; readonly parts: readonly MessageKey[] };
 
+export type DimensionFigureAxis = 'width' | 'height';
+export interface DimensionFocus {
+  readonly key: string;
+  readonly unit: string;
+  readonly source: 'row' | 'option';
+  readonly rowKey?: string;
+}
+
 export interface DimensionFigurePart {
   /** 同じ鍵なら同じ部品文書になる鍵(線図を覚える鍵)。 */
   readonly key: string;
@@ -42,6 +51,8 @@ export interface DimensionFigurePart {
   readonly build: () => PartDocument | null;
   readonly rows: readonly DimensionRow[];
   readonly marks: readonly DimensionMark[];
+  readonly outlineDimensions?: readonly { readonly axis: DimensionFigureAxis; readonly key: string;
+    readonly source: DimensionFocus['source']; readonly valueMm: number }[];
 }
 
 const L = (label: MessageKey, unit: DimensionUnit = 'mm') => ({ label, unit });
@@ -136,7 +147,11 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
  * 種類をまたぐ共通の名前に表の名前を補う時に引く。
  */
 export function dimensionTableLabel(key: string): MessageKey | undefined {
-  return DIMENSION_LABELS.get(key)?.label;
+  return dimensionTableColumn(key)?.label;
+}
+
+export function dimensionTableColumn(key: string): { readonly label: MessageKey; readonly unit: DimensionUnit } | undefined {
+  return DIMENSION_LABELS.get(key);
 }
 
 /** 寸法の鍵と値から表の行(白の一覧の鍵で、有限の数の物だけ。並びは渡した順)。 */
@@ -223,10 +238,11 @@ export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: R
   if (source !== undefined) {
     marks.push({ kind: 'toolScreen', parts: source.fields.flatMap((key) => DIMENSION_LABELS.get(key)?.label ?? []) });
   }
+  const selected = createCatalogItemSource(family, row, values);
   return {
     key: `family:${family.id}:${family.catalogRevision}:${family.generatorRevision}:${row.key}:${JSON.stringify(values)}`,
-    build: () => buildStandardPartFromSource(createCatalogItemSource(family, row, values))
-      ?? buildStandardPartFromSource(createCatalogItemSource(family, row)),
+    build: () => buildStandardPartFromSource(selected) ?? buildStandardPartFromSource(createCatalogItemSource(family, row)),
+    outlineDimensions: familyOutlineDimensions(family, row, selected.options),
     rows: dimensionRows(row.dims),
     marks,
   };

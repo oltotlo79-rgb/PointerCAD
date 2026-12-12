@@ -10,6 +10,7 @@ import { useMemo, useRef } from 'react';
 import { isCompositionKey } from '../commands/compositionKey.js';
 import { t } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
+import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
   frameJointBracketReady, jointBracketChoiceKey, type FrameJointBracketData, type FrameJointBracketGroupRow, type FrameJointBracketRow,
@@ -102,7 +103,7 @@ export function FrameJointBracketPopover(): React.JSX.Element | null {
         if (event.key !== 'Escape' || isCompositionKey(event.nativeEvent)) return;
         event.preventDefault(); event.stopPropagation(); useAppStore.getState().cancelJointBracket();
       }}>
-      <strong className="pcad-popover__title">{title}</strong>
+      <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
       <p role="status">{t(swapping ? 'assembly.jointBracket.swapPrompt' : 'assembly.jointBracket.prompt')}</p>
       <div className="pcad-popover__fields">
         <label className="pcad-field">

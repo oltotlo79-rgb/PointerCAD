@@ -34,14 +34,14 @@ export function deferredShell<Props extends object>(
 
     override render(): ReactNode {
       // A help-loading notice must not become a sixth row in the editor's fixed layout.
-      const style = floating ? { position: 'fixed' as const, right: 24, bottom: 40, zIndex: 50 } : undefined;
-      if (this.state.failed) return <div className="pcad-card" style={style} role="alert">
+      const className = floating ? 'pcad-card pcad-deferred-notice' : 'pcad-card';
+      if (this.state.failed) return <div className={className} role="alert">
         <p>{t('bootstrap.failed')}</p>
         <button type="button" className="pcad-button" title={t('viewport.retry')}
           onClick={this.retry}>{t('viewport.retry')}</button>
       </div>;
       const View = this.state.View;
-      return <Suspense fallback={<div className="pcad-card" style={style} role="status">{t('bootstrap.loading')}</div>}>
+      return <Suspense fallback={<div className={className} role="status">{t('bootstrap.loading')}</div>}>
         <View {...this.props} />
       </Suspense>;
     }

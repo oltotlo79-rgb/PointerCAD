@@ -5,6 +5,7 @@
 import type { FormHTMLAttributes, MutableRefObject } from 'react';
 
 import { isCompositionKey } from '../commands/compositionKey.js';
+import { activeComponentPick } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
 
 /** 選ぶ窓の入力が変わったら、変更前の指定で置く頼みを閉じる。 */
@@ -21,15 +22,19 @@ export interface PickerComposition {
   readonly compositionKey: MutableRefObject<boolean>;
 }
 
-type PickerFormProps = Required<Pick<FormHTMLAttributes<HTMLFormElement>,
-  'onCompositionStart' | 'onCompositionEnd' | 'onPointerDownCapture' | 'onChangeCapture' | 'onSubmit' | 'onKeyDown'>>;
+type CompositionFormProps = Required<Pick<FormHTMLAttributes<HTMLFormElement>,
+  'onCompositionStart' | 'onCompositionEnd' | 'onPointerDownCapture' | 'onSubmit' | 'onKeyDown'>>;
+type PickerFormProps = CompositionFormProps & Required<Pick<FormHTMLAttributes<HTMLFormElement>, 'onChangeCapture'>>;
 
-export function pickerFormProps(refs: PickerComposition, submit: () => void): PickerFormProps {
+/** 数値を扱う配置の窓では、IME 確定時に文書の確定へ進めず、Esc も変換に渡す。 */
+export function compositionFormProps(refs: PickerComposition, submit: () => void, cancel: () => void): CompositionFormProps {
   return {
     onCompositionStart: () => { refs.composing.current = true; },
-    onCompositionEnd: () => { refs.composing.current = false; },
+    onCompositionEnd: () => {
+      refs.composing.current = false;
+      refs.compositionKey.current = true;
+    },
     onPointerDownCapture: () => { refs.compositionKey.current = false; },
-    onChangeCapture: cancelPickerPlacementPoint,
     onSubmit: (event) => {
       event.preventDefault();
       // The confirming Enter may submit after compositionend; only a new key/pointer clears it.
@@ -40,7 +45,22 @@ export function pickerFormProps(refs: PickerComposition, submit: () => void): Pi
       if (refs.compositionKey.current || event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      useAppStore.getState().closeStandardPartPicker();
+      cancel();
+    },
+  };
+}
+
+export function pickerFormProps(refs: PickerComposition, submit: () => void): PickerFormProps {
+  return {
+    ...compositionFormProps(refs, () => {
+      const state = useAppStore.getState();
+      if (activeComponentPick(state)?.placementAdjustment !== undefined) state.confirmAdjustedPlacement();
+      else submit();
+    }, () => useAppStore.getState().closeStandardPartPicker()),
+    onChangeCapture: (event) => {
+      const target = event?.target;
+      if (target !== undefined && target instanceof HTMLElement && target.closest('[data-placement-adjustment]')) return;
+      cancelPickerPlacementPoint();
     },
   };
 }

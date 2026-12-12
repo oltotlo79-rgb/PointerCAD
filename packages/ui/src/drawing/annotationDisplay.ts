@@ -1,5 +1,5 @@
-import { drawingDimensionContext } from '@pointercad/model';
-import { createArrowTriangle, drawingSymbol, surfaceFinish, type DimensionTarget, type DrawingDocument,
+import { createSubShapeReference, drawingDimensionContext, resolveSubShapeReference, withinMagnitude, type SolidBody } from '@pointercad/model';
+import { createArrowTriangle, drawingSymbol, surfaceFinish, type Annotation, type DimensionTarget, type DrawingDocument,
   type DrawingRenderCurve, type DrawingRenderElement, type OutlinedText, type Point2, type RenderSubpath } from '@pointercad/drawing';
 import { evaluateExpression } from '@pointercad/expression';
 import { analyzeParameters, machiningSymbols, reevaluatePartDocument, resolveDrawingAnnotationTarget,
@@ -8,19 +8,70 @@ import { analyzeParameters, machiningSymbols, reevaluatePartDocument, resolveDra
 import { displayDrawingNote } from './noteDisplay.js';
 import { drawingNoteFields } from './drawingNoteFields.js';
 
+function machiningTarget(target: Extract<DimensionTarget, { kind: 'subShape' }>, source: DrawingSourceResolution) {
+  const matches = drawingDimensionContext(source).instances.filter((item) => item.sourceRef === target.sourceRef
+    && item.componentId === target.componentId && item.body.featureId === target.ref.bodyFeatureId);
+  if (matches.length !== 1 || !matches[0].body.isValid) return null;
+  const { body } = matches[0];
+  const result = resolveSubShapeReference(body, target.ref);
+  if (result.status !== 'matched') return null;
+  const reference = result.match.reference;
+  const faces = reference.fingerprint.kind === 'face' ? [reference.index] : reference.fingerprint.kind === 'edge'
+    ? body.faces.filter((face) => face.boundaryEdgeIndices?.includes(reference.index)).map((face) => face.index) : [];
+  const machiningFaces = faces.flatMap((index) => {
+    const reference = createSubShapeReference(body, 'face', index);
+    const identity = reference?.origin?.shapeKind === 'face' ? reference.origin.identity : undefined;
+    return identity?.kind === 'hole-face' || (identity?.kind === 'blend-face' && identity.operation === 'chamfer')
+      ? [{ index, identity }] : [];
+  });
+  const ids = new Set(machiningFaces.map(({ identity }) => identity.featureId));
+  const id = ids.size === 1 ? machiningFaces[0].identity.featureId : undefined;
+  const bevels = machiningFaces.filter(({ identity }) => identity.kind === 'blend-face');
+  const chamferAngleDegrees = bevels.length === 1 && isRightAngleChamfer(body, bevels[0].index, faces) ? 45 : undefined;
+  return { id, ambiguous: ids.size > 1, chamferAngleDegrees, tracked: body.origins?.state === 'tracked' };
+}
+
+function isRightAngleChamfer(body: SolidBody, index: number, pickedFaces: readonly number[]): boolean {
+  const bevel = body.faces.find((face) => face.index === index);
+  if (bevel?.surfaceKind !== 'plane' || bevel.axis === null || bevel.boundaryEdgeIndices === undefined) return false;
+  const bevelAxis = bevel.axis;
+  const adjacencies = bevel.boundaryEdgeIndices;
+  const normals = body.faces.flatMap((face) => {
+    if (face.index === index || face.surfaceKind !== 'plane' || face.axis === null
+      || !face.boundaryEdgeIndices?.some((edge) => adjacencies.includes(edge))) return [];
+    const angleCosine = absoluteCosine(bevelAxis, face.axis);
+    return withinMagnitude(angleCosine - Math.SQRT1_2, 1e-9) ? [{ index: face.index, axis: face.axis }] : [];
+  });
+  return normals.length === 2 && (pickedFaces.length === 1 || normals.some((face) => pickedFaces.includes(face.index)))
+    && withinMagnitude(absoluteCosine(normals[0].axis, normals[1].axis), 1e-9);
+}
+
+function absoluteCosine(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  return Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b));
+}
+
 export function resolveMachiningAnnotation(document: DrawingDocument, library: DrawingSourceLibrary,
-  target: DimensionTarget, featureId?: string): MachiningNote | null {
+  target: DimensionTarget, source: DrawingSourceResolution, featureId?: string,
+  expectedKind?: Annotation['machiningNoteKind']): (MachiningNote & Pick<Annotation, 'machiningNoteKind'>) | null {
   if (target.kind !== 'subShape' || target.sourceRef !== document.source.sourceRef || target.componentId !== undefined) return null;
   const embedded = library.sources.find((entry) => entry.metadata.sourceRef === target.sourceRef
     && entry.metadata.contentHash === document.source.contentHash);
   if (embedded === undefined || !('sketches' in embedded.document)) return null;
-  const id = featureId ?? target.ref.bodyFeatureId;
+  const selected = machiningTarget(target, source);
+  if (selected === null || selected.ambiguous
+    || (featureId !== undefined && selected.id !== undefined && selected.id !== featureId)) return null;
+  const id = selected.id ?? featureId ?? target.ref.bodyFeatureId;
   const analysis = analyzeParameters(embedded.document.parameters, []);
   const evaluation = reevaluatePartDocument(embedded.document, analysis.variables, analysis);
   if (evaluation.failures.some((failure) => failure.ownerId === id)) return null;
   const feature = evaluation.document.solids.find((item) => item.id === id);
-  return feature?.kind === 'hole' || feature?.kind === 'threadHole' || feature?.kind === 'threadShaft' || feature?.kind === 'chamfer'
-    ? machiningSymbols(feature) : null;
+  if (feature?.kind !== 'hole' && feature?.kind !== 'threadHole' && feature?.kind !== 'threadShaft' && feature?.kind !== 'chamfer') return null;
+  if (selected.id === undefined && feature.kind !== 'threadShaft' && (featureId === undefined || selected.tracked)) return null;
+  const machiningNoteKind = feature.kind === 'chamfer' ? 'chamfer' : feature.kind === 'threadShaft' ? undefined : 'hole';
+  if (expectedKind !== undefined && (machiningNoteKind !== expectedKind || selected.id === undefined)) return null;
+  const note = machiningSymbols(feature, selected.chamferAngleDegrees === undefined ? {} : { chamferAngleDegrees: selected.chamferAngleDegrees });
+  if (note === null) return null;
+  return machiningNoteKind === undefined ? note : { ...note, machiningNoteKind };
 }
 
 function arrowFill(tip: Point2, from: Point2): { readonly subpaths: readonly RenderSubpath[]; readonly fillRule: 'nonzero' } {
@@ -55,7 +106,7 @@ export function displayDrawingAnnotations(document: DrawingDocument, source: Dra
         { ...common, curves: symbol.arcs.map((arc) => ({ kind: 'arc', ...arc })) }];
     }
     if (annotation.machiningFeatureId !== undefined) {
-      const note = resolveMachiningAnnotation(document, library, annotation.sourceTarget, annotation.machiningFeatureId);
+      const note = resolveMachiningAnnotation(document, library, annotation.sourceTarget, source, annotation.machiningFeatureId, annotation.machiningNoteKind);
       if (note === null) return unresolved();
       const curves: DrawingRenderCurve[] = [{ kind: 'segment', from: target, to: annotation.position }];
       const texts: NonNullable<DrawingRenderElement['texts']>[number][] = [];

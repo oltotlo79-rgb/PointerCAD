@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { choice, expectPreviewLengths, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { chooseToolMenuItem, readAssemblyStats } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, showStandardPartFields } from './assemblyTestSupport.js';
 import { componentRows } from './boltedJointTestSupport.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
 import { chooseSteelFlatBar50x6 } from './steelPickerFlow.js';
@@ -60,6 +60,7 @@ export function registerFrameScribeMarksTests(test: typeof base,
       page.on('pageerror', error => errors.push(error.message));
       await startAssembly(page, appForPage(page));
       await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+      await showStandardPartFields(page);
       const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
       await expect(dialog).toBeVisible();
       await dialog.getByTitle(uiMessage('assembly', 'assembly.guide.standardCategory'), { exact: true }).selectOption('structuralSection');

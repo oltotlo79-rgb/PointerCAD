@@ -7,6 +7,7 @@ import { pickSketchElement, sketchForSelection } from '../sketch/pickMath.js';
 import type { ProjectToScreen, SnapCandidate } from '../sketch/snapMath.js';
 import type { TrackResult } from '../sketch/trackMath.js';
 import type { SelectionKind } from '../solid/subShapeSelection.js';
+import { activePartDocument } from '../store/documentKind.js';
 import type { SnapIndicator } from '../store/sketchSlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { ResolvedSketch } from '@pointercad/model';
@@ -337,8 +338,8 @@ function createKeyHandler(context: InputContext): (event: KeyboardEvent) => void
   function onKeyDown(event: KeyboardEvent): void {
     if (lifetime.disposed) return;
     const state = useAppStore.getState();
-    // Assembly keys pass through to common shortcuts, never to the hidden part's sketch.
-    if (state.assembly !== null) return;
+    // Keep sketch keys in the working part, including in-place assembly editing.
+    if (activePartDocument(state) === null || state.partEdit?.contextPick != null) return;
     if (event.key === 'Shift') {
       /*
         拘束の自動推定の一時停止(FR-333)。押した瞬間に予告を消す

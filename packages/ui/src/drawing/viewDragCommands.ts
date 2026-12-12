@@ -13,7 +13,13 @@ const featureView = (feature: GdtFeature): string => feature.kind === 'medianPla
 
 export function beginDrawingViewDrag(viewId: string, start: Point2, normalByDimension: ReadonlyMap<string, Point2>): DrawingViewDrag | null {
   const state = useAppStore.getState(), document = state.drawing;
-  if (state.drawingBusy || document === null || !document.views.some((view) => view.id === viewId) || !start.every(Number.isFinite)) return null;
+  if (state.drawingBusy || document === null) return null;
+  return planDrawingViewDrag(document, viewId, start, normalByDimension);
+}
+
+export function planDrawingViewDrag(document: DrawingDocument, viewId: string, start: Point2,
+  normalByDimension: ReadonlyMap<string, Point2>): DrawingViewDrag | null {
+  if (!document.views.some((view) => view.id === viewId) || !start.every(Number.isFinite)) return null;
   const dimensions = document.dimensions.filter((item) => item.targets.length > 0 && item.targets.every((target) => target.viewId === viewId));
   if (dimensions.some((item) => normalByDimension.get(item.id)?.every(Number.isFinite) !== true)) return null;
   const relatedIds = new Set([

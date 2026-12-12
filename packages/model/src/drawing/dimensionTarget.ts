@@ -34,6 +34,7 @@ export interface DrawingDimensionInstance {
 /** HLRが由来を確定できた辺だけを保存参照へ変える。輪郭や曖昧な由来はnull。 */
 export function drawingTargetFromProjection(
   curve: DrawingProjectionCurve, viewId: string, sourceRef: string, instances: readonly DrawingDimensionInstance[],
+  annotation = false,
 ): DimensionTarget | null {
   const source = curve.provenance;
   if (source.kind !== 'edge' || source.dimensionTarget !== true || typeof source.bodyId !== 'string'
@@ -49,10 +50,17 @@ export function drawingTargetFromProjection(
   const edges = instance.body.edges.filter((item) => item.index === source.edgeIndex);
   if (edges.length !== 1) return null;
   const edge = edges[0];
-  const ref = instance.body.origins?.state === 'tracked' ? createSubShapeReference(instance.body, 'edge', edge.index)
+  const edgeRef = instance.body.origins?.state === 'tracked' ? createSubShapeReference(instance.body, 'edge', edge.index)
     : { bodyFeatureId: instance.body.featureId, index: edge.index, fingerprint: {
       kind: 'edge' as const, curveKind: edge.curveKind, length: edge.length, position: edge.midpoint, axis: edge.axis, radius: edge.radius,
     } };
+  const adjacentMachiningFaces = edgeRef === null && annotation ? instance.body.faces.flatMap((face) => {
+    if (!face.boundaryEdgeIndices?.includes(edge.index)) return [];
+    const ref = createSubShapeReference(instance.body, 'face', face.index);
+    const identity = ref?.origin?.shapeKind === 'face' ? ref.origin.identity : undefined;
+    return ref !== null && (identity?.kind === 'hole-face' || (identity?.kind === 'blend-face' && identity.operation === 'chamfer')) ? [ref] : [];
+  }) : [];
+  const ref = edgeRef ?? (adjacentMachiningFaces.length === 1 ? adjacentMachiningFaces[0] : null);
   if (ref === null) return null;
   return { kind: 'subShape', viewId, sourceRef, ...(instance.componentId === undefined ? {} : { componentId: instance.componentId }),
     ref };

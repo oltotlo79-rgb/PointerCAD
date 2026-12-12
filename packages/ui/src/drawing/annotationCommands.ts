@@ -105,12 +105,13 @@ export function addDrawingMachiningNote(target: DimensionTarget, position: Point
   const layerId = drawingCreationLayer(document, 'layer-5');
   if (layerId === null) return false;
   const point = resolveDrawingAnnotationTarget(target, document, drawingDimensionContext(source));
-  const note = resolveMachiningAnnotation(document, state.drawingSources, target);
+  const note = resolveMachiningAnnotation(document, state.drawingSources, target, source);
   if (point === null || note === null || !position.every(Number.isFinite)) {
     state.setDrawingMessage(t('drawing.error.machiningSourceMissing')); return false;
   }
   const annotation: Annotation = { id: nextDrawingAnnotationId(document), kind: 'leaderNote', text: '', height,
-    position, layerId, sourceTarget: target, machiningFeatureId: note.featureId };
+    position, layerId, sourceTarget: target, machiningFeatureId: note.featureId,
+    ...(note.machiningNoteKind === undefined ? {} : { machiningNoteKind: note.machiningNoteKind }) };
   state.applyDrawing({ ...document, annotations: [...document.annotations, annotation] });
   state.setDrawingTool('select'); state.selectDrawingIds([annotation.id]);
   return true;

@@ -17,6 +17,7 @@ import { CatalogFamilyPicker, type CatalogFamilyPickerProps } from './CatalogFam
 import { MECHANICAL_PICKER_CATEGORY } from './catalogFamilyChoices.js';
 import { pickerSearchEntries, searchPickerEntries, type PickerJumpTarget } from './catalogSearch.js';
 import { PickerSearch } from './PickerSearch.js';
+import { PartGallery } from './PartGallery.js';
 import { rememberPlacedPart } from './recentStandardParts.js';
 import { StandardPartPicker } from './StandardPartPickerPanel.js';
 import { standardPartChoices } from './standardPartPicker.js';
@@ -206,12 +207,14 @@ const jump = (nodes: Element[], target: PickerJumpTarget): Element[] => {
 };
 
 describe('選び直した窓の欄', () => {
-  it('今の 8 分類の行へ選び直すと、分類・寸法系・呼びの欄がその行になる', () => {
+  it('今の 8 分類の行へ選び直すと、分類・寸法系・呼びの欄がその行になる(開いた直後の絵の段からも 2 段目へ移る。X-03)', () => {
     let nodes = renderPicker();
+    expect(nodes.some((element) => element.type === PartGallery)).toBe(true);
     const [target] = expected('六角ナット M10');
     expect(target?.kind).toBe('standard');
     if (target?.kind !== 'standard') return;
     nodes = jump(nodes, target);
+    expect(nodes.some((element) => element.type === PartGallery)).toBe(false);
     expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe('hexNut');
     expect(select(nodes, 'assembly.guide.standardSize').props.value).toBe(target.choiceKey);
     expect(standardPartChoices('hexNut', target.dimensionSeries ?? undefined).some((choice) => choice.key === target.choiceKey)).toBe(true);

@@ -5,6 +5,7 @@ import { AngleConstraintIcon, ChainIcon, ChamferIcon, CoincidentConstraintIcon, 
 export type AssemblyMenuActionId =
   | 'placePart'
   | 'placeStandardPart'
+  | 'placeWorker'
   | 'placeSubAssembly'
   | 'replacePart'
   | 'toggleFixed'
@@ -40,6 +41,7 @@ export const ASSEMBLY_MENU_ITEMS: readonly ToolMenuItem<AssemblyMenuActionId>[] 
   { id: 'dimensionMove', labelKey: 'assembly.tool.dimensionMove', tooltipKey: 'assembly.dimensionMove.tooltip', Icon: MeasureIcon },
   { id: 'driveBelt', labelKey: 'assembly.tool.driveBelt', tooltipKey: 'assembly.drive.tooltip', Icon: ChainIcon },
   { id: 'createPart', labelKey: 'assembly.tool.createPart', tooltipKey: 'assembly.tool.createPartTooltip', Icon: CubeIcon },
+  { id: 'placeWorker', labelKey: 'assembly.worker.title', tooltipKey: 'assembly.worker.toolGuide', Icon: SphereIcon },
 ];
 
 /** 操作対象と同じ部品の固定状態から、次に行う操作の名前を決める。 */

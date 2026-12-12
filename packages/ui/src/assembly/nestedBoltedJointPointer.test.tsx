@@ -1,7 +1,7 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
   absoluteCoordinate, appendFeature, appendSolid, createAssemblyDocument, createEmptyPartDocument,
-  createPointFeature, DEFAULT_COMPONENT_PLACEMENT, embedPart, EMPTY_PART_LIBRARY,
+  createPointFeature, createSubShapeReference, DEFAULT_COMPONENT_PLACEMENT, embedPart, EMPTY_PART_LIBRARY,
   replaceSketch, resolveAssembly,
   type AssemblyComponent, type AssemblyDocument, type HoleFeature, type HoleFaceOrigin,
   type Placement, type PrimitiveFeature, type SolidBody, type SubShapeRef,
@@ -111,7 +111,12 @@ async function openFixture(rootFirst: boolean) {
     bodies: new Map([[partKey, [body]]]), appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
   const first: AssemblyOccurrencePath = rootFirst ? [A] : [A, 'plate'];
   const second: AssemblyOccurrencePath = [B, 'plate'];
-  return { opened, child, part, first, second, hitAt };
+  const ref = (index: number): SubShapeRef => {
+    const result = createSubShapeReference(body, 'face', index);
+    if (result === null) throw new Error('face reference');
+    return result;
+  };
+  return { opened, child, part, first, second, hitAt, partKey, ref };
 }
 
 function attach() {
@@ -183,6 +188,31 @@ describe('nested bolted joint through the real pointer handler', () => {
       useAppStore.getState().redo();
       expect(useAppStore.getState().assembly).toBe(after);
     } finally { interaction.detach(); }
+  });
+
+  it('W-09: after a nested leaf, a root leaf entered through the flat route joins the same nested draft as path [A] and plans M8 length 30', async () => {
+    const f = await openFixture(true);
+    const initialUndo = useAppStore.getState().assemblyUndoStack;
+    startM8();
+    for (const index of [1, 2]) {
+      expect(useAppStore.getState().pickNestedBoltedJointTarget({ kind: 'jointOccurrence', path: f.second, partKey: f.partKey,
+        ref: f.ref(index) })).toBe(true);
+    }
+    // 平らな道(3D の平らな当たり・ほかの入口)の根の葉の選択。前は平らな下書きへ入り、入れ子の計画にならなかった。
+    for (const index of [1, 2]) {
+      expect(useAppStore.getState().pickBoltedJointFace({ kind: 'subShape', componentId: A, ref: f.ref(index) })).toBe(true);
+    }
+    expect(useAppStore.getState().assemblyBoltedJointDraft?.picks).toEqual([]);
+    expect(useAppStore.getState().assemblyNestedBoltDraft?.picks.map((pick) => pick.path)).toEqual([f.second, f.second, f.first, f.first]);
+    const ready = useAppStore.getState().assemblyNestedBoltPreview;
+    if (ready?.kind !== 'plan' || !ready.result.ok) throw new Error(JSON.stringify(ready));
+    expect([ready.result.plan.nominal, ready.result.plan.boltLength, ready.result.plan.gripLength]).toEqual(['M8', 30, 20]);
+    // 基準ジオメトリ(原点・軸・平面)は経路の選択に移せないので、下書きを変えずに断る。
+    const before = useAppStore.getState().assemblyNestedBoltDraft;
+    expect(useAppStore.getState().pickBoltedJointFace({ kind: 'origin', componentId: A, element: 'origin' })).toBe(false);
+    expect(useAppStore.getState().assemblyNestedBoltDraft).toBe(before);
+    expect(useAppStore.getState().assembly).toBe(f.opened);
+    expect(useAppStore.getState().assemblyUndoStack).toBe(initialUndo);
   });
 
   it('refuses a damaged nested path by pointer and keeps the document, history and draft; cancel changes nothing', async () => {

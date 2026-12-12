@@ -18,8 +18,8 @@ function readRecent(): readonly RecentPart[] {
 }
 
 const steel: Parameters<typeof standardPlacedTarget>[3] = { material: 'SS400', shape: null };
-const washers = standardPartChoices('plainWasher');
-const placed = (index: number, length = '30') => standardPlacedTarget('plainWasher', washers[index]?.key ?? '', 'annexJA', steel, length);
+const bolts = standardPartChoices('hexBolt', 'main');
+const placed = (index: number, length = '30') => standardPlacedTarget('hexBolt', bolts[index]?.key ?? '', 'main', steel, length);
 
 describe('最近使った物', () => {
   it('初めは空。置けた物を新しい順に覚え、同じ行は前の物を消して新しい長さにする', () => {
@@ -29,14 +29,14 @@ describe('最近使った物', () => {
     rememberPlacedPart(placed(0, '45'));
     const recent = readRecent();
     expect(recent.map((part) => part.target)).toEqual([placed(0, '45'), placed(1)]);
-    expect(recent[0]?.label).toContain(washers[0]?.size);
+    expect(recent[0]?.label).toContain(bolts[0]?.size);
   });
 
   it('検索の並びに無い物は覚えず、9 件目からは古い物を落として 8 件にする', () => {
     const before = readRecent();
-    rememberPlacedPart({ kind: 'standard', category: 'plainWasher', choiceKey: 'plainWasher:無い行', dimensionSeries: null, lengthSource: null });
+    rememberPlacedPart({ kind: 'standard', category: 'hexBolt', choiceKey: 'hexBolt:無い行', dimensionSeries: null, lengthSource: null });
     expect(readRecent()).toBe(before);
-    expect(washers.length).toBeGreaterThanOrEqual(10);
+    expect(bolts.length).toBeGreaterThanOrEqual(10);
     for (let index = 2; index < 10; index += 1) rememberPlacedPart(placed(index));
     const recent = readRecent();
     expect(recent).toHaveLength(8);

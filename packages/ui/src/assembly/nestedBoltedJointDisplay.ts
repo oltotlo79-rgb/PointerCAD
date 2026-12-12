@@ -33,7 +33,8 @@ export function nestedBoltedJointHoleSlotActive(draft: NestedBoltedJointDraft): 
  * 変化・選ぶ順・文書の食い違い、理由だけの命令の断りは、まだ専用の文言が無いので「形が古い」として見せる。
  */
 /**
- * 入れ子の締結だけの断り(選ぶ順・文書の食い違い・部品の版の変化・経路の解決・理由の無い命令の断り)の文言の鍵。
+ * 入れ子の締結だけの断り(選ぶ順・文書の食い違い・部品の版の変化・経路の解決・計画の断りの一覧が空の命令の断り)の文言の鍵。
+ * 経路の解決は抑制だけを分けて言う。命令の断りは理由ごとの文(W-01。溶接の assembly.filletWeld.occurrence と同じ並び)。
  * 今の締結の課題と計画の断りは今の窓・状態欄の文言で出すので null。
  */
 export function nestedBoltedJointRefusalKey(preview: NestedBoltedJointPreview | null): MessageKey | null {
@@ -43,11 +44,12 @@ export function nestedBoltedJointRefusalKey(preview: NestedBoltedJointPreview | 
       case 'invalidPicks': return 'assembly.boltedJoint.nested.order';
       case 'documentMismatch': return 'assembly.boltedJoint.nested.document';
       case 'partKeyChanged': return 'assembly.boltedJoint.nested.partKey';
-      case 'occurrence': return 'assembly.boltedJoint.nested.occurrence';
+      case 'occurrence': return preview.issue.failure.code === 'suppressed-component'
+        ? 'assembly.boltedJoint.nested.suppressed' : 'assembly.boltedJoint.nested.occurrence';
       default: return null;
     }
   }
-  return !preview.result.ok && preview.result.rejections.length === 0 ? 'assembly.boltedJoint.nested.command' : null;
+  return !preview.result.ok && preview.result.rejections.length === 0 ? `assembly.boltedJoint.occurrence.${preview.result.reason}` : null;
 }
 
 export function nestedBoltedJointDisplayPreview(preview: NestedBoltedJointPreview | null): BoltedJointDraftPreview | null {

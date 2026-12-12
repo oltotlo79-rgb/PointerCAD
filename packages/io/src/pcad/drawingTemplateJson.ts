@@ -1,6 +1,6 @@
 import { pcadWriteErrorFromDiagnostic } from './writeDiagnostic.js';
-import { createDrawingTemplate, validateDrawingTemplate, type DrawingTemplate } from '@pointercad/model';
-import { cleanSheet, isLayer, isSheet, parseDrawing } from './drawingJson.js';
+import { createDrawingTemplate, FIRST_ANGLE_DRAWING_SCHEMA, validateDrawingTemplate, type DrawingTemplate } from '@pointercad/model';
+import { cleanSheet, drawingTemplateSchemaMatches, isLayer, isSheet, parseDrawing } from './drawingJson.js';
 import { hasOnlyFiniteJsonNumbers, preserveDrawingJsonFields } from './drawingJsonCompatibility.js';
 import { isRecord, isUnknownArray } from './guards.js';
 import { PCAD_APP_NAME, PCAD_DRAWING_TEMPLATE_KIND, PCAD_SCHEMA_VERSION } from './schema.js';
@@ -23,7 +23,7 @@ export function serializeDrawingTemplate(template: DrawingTemplate, savedAt: str
   if (!checked.ok) throw pcadWriteErrorFromDiagnostic({ code: 'drawingTemplateInvalid' }, message);
   const clean: DrawingTemplate = { name: template.name, sheet: preserveDrawingJsonFields(template.sheet, cleanSheet(template.sheet)),
     layers: template.layers.map((layer) => ({ ...layer })) };
-  return `${JSON.stringify({ schema: PCAD_SCHEMA_VERSION, kind: PCAD_DRAWING_TEMPLATE_KIND, app: PCAD_APP_NAME, savedAt, template: clean }, null, 2)}\n`;
+  return `${JSON.stringify({ schema: clean.sheet.projectionMethod === 'first' ? FIRST_ANGLE_DRAWING_SCHEMA : PCAD_SCHEMA_VERSION, kind: PCAD_DRAWING_TEMPLATE_KIND, app: PCAD_APP_NAME, savedAt, template: clean }, null, 2)}\n`;
 }
 
 export function parseDrawingTemplate(text: string): ParseDrawingTemplateResult {
@@ -31,7 +31,7 @@ export function parseDrawingTemplate(text: string): ParseDrawingTemplateResult {
   try { raw = JSON.parse(text) as unknown; } catch { return failure('invalidJson'); }
   if (!isRecord(raw) || raw['app'] !== PCAD_APP_NAME) return failure('invalidTemplate');
   if (raw['kind'] !== PCAD_DRAWING_TEMPLATE_KIND) return failure('unsupportedKind');
-  if (typeof raw['schema'] !== 'number' || !Number.isInteger(raw['schema']) || raw['schema'] < 2 || raw['schema'] > PCAD_SCHEMA_VERSION) return failure('unsupportedVersion');
+  if (typeof raw['schema'] !== 'number' || !Number.isInteger(raw['schema']) || raw['schema'] < 2 || (raw['schema'] > PCAD_SCHEMA_VERSION && raw['schema'] !== FIRST_ANGLE_DRAWING_SCHEMA)) return failure('unsupportedVersion');
   if (!hasOnlyFiniteJsonNumbers(raw) || typeof raw['savedAt'] !== 'string') return failure('invalidTemplate');
   if (raw['template'] === undefined && isRecord(raw['document'])) {
     // 旧drawingTemplateは図面文書全体を持つ。設定だけを取り出し、元モデルや図を引き継がない。
@@ -44,6 +44,7 @@ export function parseDrawingTemplate(text: string): ParseDrawingTemplateResult {
   const value = raw['template'];
   if (!isRecord(value) || typeof value['name'] !== 'string' || !isSheet(value['sheet'])
     || !isUnknownArray(value['layers']) || !value['layers'].every(isLayer)) return failure('invalidTemplate');
+  if (!drawingTemplateSchemaMatches(value['sheet'], raw['schema'])) return failure('invalidTemplate');
   const template: DrawingTemplate = { name: value['name'], sheet: preserveDrawingJsonFields(value['sheet'], cleanSheet(value['sheet'])),
     layers: value['layers'].map((layer) => ({ ...layer })) };
   const checked = validateDrawingTemplate(template);

@@ -129,12 +129,21 @@ function assemblyBounds(assembly: AssemblyGeometryBundle, selection: readonly st
 /** 描画の一式。組立の画面では組立だけ、部品の画面では立体とスケッチを使う(呼ぶ側が今の画面で選ぶ)。 */
 export type ViewFitSource =
   | { readonly kind: 'part'; readonly solid: SolidGeometryBundle; readonly sketch: SketchGeometryBundle | null }
-  | { readonly kind: 'assembly'; readonly assembly: AssemblyGeometryBundle };
+  | { readonly kind: 'assembly'; readonly assembly: AssemblyGeometryBundle; readonly workers?: ViewBounds | null };
 
 /** 収める外接箱。scope が 'selection' の時は選んだ物だけ。収める物が無ければ null。 */
 export function viewFitBounds(source: ViewFitSource, scope: 'all' | 'selection', selection: readonly string[]): ViewBounds | null {
   const chosen = scope === 'all' ? null : selection;
-  return source.kind === 'part' ? partBounds(source.solid, source.sketch, chosen) : assemblyBounds(source.assembly, chosen);
+  if (source.kind === 'part') return partBounds(source.solid, source.sketch, chosen);
+  const assembly = assemblyBounds(source.assembly, chosen);
+  if (chosen !== null || (source.workers === undefined || source.workers === null)) return assembly;
+  if (assembly === null) return source.workers;
+  const bounds = createBoundsBuilder();
+  bounds.add(...assembly.min);
+  bounds.add(...assembly.max);
+  bounds.add(...source.workers.min);
+  bounds.add(...source.workers.max);
+  return bounds.result();
 }
 
 /**

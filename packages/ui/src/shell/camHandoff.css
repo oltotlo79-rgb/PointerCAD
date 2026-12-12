@@ -1,10 +1,11 @@
 .pcad-card.pcad-cam-handoff {
+  --pcad-cam-top: min(calc(82px * var(--pcad-scale)), 25dvh);
   position: absolute;
   z-index: 35;
-  top: calc(82px * var(--pcad-scale));
+  top: var(--pcad-cam-top);
   right: calc(16px * var(--pcad-scale));
   width: min(calc(390px * var(--pcad-scale)), calc(100vw - 32px));
-  max-height: calc(100vh - 120px);
+  max-height: calc(100dvh - var(--pcad-cam-top) - 16px);
   overflow: auto;
   display: flex;
   flex-direction: column;

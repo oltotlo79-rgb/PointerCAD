@@ -26,6 +26,7 @@ import { failureMessage } from '../i18n/failureMessage.js';
 import { t } from '../i18n/t.js';
 import { applyNumericTransition, commitSketchStep, drawingPlane } from '../sketch/commitToStore.js';
 import {
+  CATALOG_COMMAND_WORDS,
   parseCommandLine,
   SOLID_COMMAND_WORDS,
   suggestCommands,
@@ -353,7 +354,7 @@ function submitSolidCommand(commandId: ToolbarCommandId, input: string): Command
     if (result.feedback === 'handled') {
       return failed(reason);
     }
-    const entry = SOLID_COMMAND_WORDS.find(word => word.commandId === commandId);
+    const entry = [...SOLID_COMMAND_WORDS, ...CATALOG_COMMAND_WORDS].find(word => word.commandId === commandId);
     const name = entry === undefined ? input.trim() : t(entry.labelKey);
     return failed(t('commandLine.error.commandUnavailable').replace('{tool}', name).replace('{reason}', reason));
   }

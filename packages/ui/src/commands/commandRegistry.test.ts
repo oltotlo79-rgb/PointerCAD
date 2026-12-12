@@ -491,3 +491,137 @@ describe('置いた後の回しを開く命令(R-04)', () => {
     expect(withKey.openComponentRotation).toHaveBeenCalledOnce();
   });
 });
+
+describe('置いた後も X・Y・Z で選んだ部品を 90° 回す(R-07)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('Element', FocusedElement);
+    vi.stubGlobal('HTMLElement', FocusedElement);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** 組立で置いた部品を 1 つ選んでいる(既定。置いてはいない)環境。部品の回しは通った(ready)として返す。 */
+  function selectedEnvironment(overrides: Partial<CommandRuntimeState> = {}) {
+    const target = environment({ documentKind: 'assembly', componentSelected: true, ...overrides });
+    const turnComponent = vi.fn<NonNullable<CommandActions['turnComponent']>>(() => ({ ready: true, reasonKey: null }));
+    const turnPlacement = vi.fn<NonNullable<CommandActions['turnPlacement']>>(() => true);
+    const openComponentRotation = vi.fn(() => true);
+    const resetPlacementTurns = vi.fn(() => true);
+    const toolbarCommand = vi.fn(() => ({ ready: true as const, reasonKey: null }));
+    return { value: { ...target.value, actions: { ...target.actions, turnComponent, turnPlacement, openComponentRotation,
+      resetPlacementTurns, toolbarCommand } }, actions: target.actions, turnComponent, turnPlacement, openComponentRotation,
+    resetPlacementTurns, toolbarCommand };
+  }
+
+  it('部品を 1 つ選んでいる時は、X で世界の X 軸のまわりに +90°、Shift+Y で Y 軸のまわりに −90° 回し、既定の動きを止める', () => {
+    const selected = selectedEnvironment();
+    const forward = new HomeKeyEvent('x', new FocusedElement('CANVAS'));
+    expect(dispatchCommandKey(forward, 'bubble', selected.value)).toEqual({ status: 'executed', commandId: 'placement.turnXPlus',
+      ready: true, reasonKey: null });
+    expect(forward.defaultPrevented).toBe(true);
+    const reverse = new HomeKeyEvent('Y', new FocusedElement('BUTTON', ['button']), false, 'KeyY', true);
+    expect(dispatchCommandKey(reverse, 'bubble', selected.value)).toMatchObject({ status: 'executed', commandId: 'placement.turnYMinus' });
+    expect(selected.turnComponent.mock.calls).toEqual([[{ axis: 0, angleDeg: 90 }], [{ axis: 1, angleDeg: -90 }]]);
+    expect(selected.turnPlacement).not.toHaveBeenCalled();
+  });
+
+  it('置いている間は、部品を選んでいても置く前の回しを先にする', () => {
+    const both = selectedEnvironment({ placing: true });
+    expect(dispatchCommandKey(new HomeKeyEvent('z', new FocusedElement('CANVAS')), 'bubble', both.value))
+      .toMatchObject({ status: 'executed', commandId: 'placement.turnZPlus' });
+    expect(both.turnPlacement).toHaveBeenCalledExactlyOnceWith({ axis: 2, angleDeg: 90 });
+    expect(both.turnComponent).not.toHaveBeenCalled();
+  });
+
+  it('部品を選んでいない時・部品の画面・ヘルプ・文字の欄・メニューでは X を取らず、既定の動きも止めない', () => {
+    const cases: readonly { readonly overrides: Partial<CommandRuntimeState>; readonly focused: FocusedElement }[] = [
+      { overrides: { componentSelected: false }, focused: new FocusedElement('CANVAS') },
+      { overrides: { documentKind: 'part' }, focused: new FocusedElement('CANVAS') },
+      { overrides: { helpOpen: true }, focused: new FocusedElement('CANVAS') },
+      { overrides: {}, focused: new FocusedElement('INPUT') },
+      { overrides: {}, focused: new FocusedElement('BUTTON', ['button', '.pcad-menu']) },
+    ];
+    for (const { overrides, focused } of cases) {
+      const selected = selectedEnvironment(overrides);
+      const event = new HomeKeyEvent('x', focused);
+      expect(dispatchCommandKey(event, 'bubble', selected.value)).toEqual({ status: 'unmatched' });
+      expect(event.defaultPrevented).toBe(false);
+      expect(selected.turnComponent).not.toHaveBeenCalled();
+    }
+  });
+
+  it('回しが断った理由を返し、文をまだ出していない時は命令の入口が出し、出し終えた時(合致の数つき)は重ねて出さない', () => {
+    const busy = selectedEnvironment();
+    busy.turnComponent.mockReturnValue({ ready: false, reasonKey: 'command.unavailable.finishInput' });
+    expect(executeCommand('placement.turnXPlus', busy.value)).toEqual({ status: 'disabled', commandId: 'placement.turnXPlus',
+      ready: false, reasonKey: 'command.unavailable.finishInput' });
+    expect(busy.actions.commandFeedback).toHaveBeenLastCalledWith('command.unavailable.finishInput');
+    const referenced = selectedEnvironment();
+    referenced.turnComponent.mockReturnValue({ ready: false, reasonKey: 'propertyPanel.assemblyRotate.reason.referenced', feedback: 'handled' });
+    expect(executeCommand('placement.turnXPlus', referenced.value)).toMatchObject({ status: 'disabled',
+      reasonKey: 'propertyPanel.assemblyRotate.reason.referenced' });
+    expect(referenced.actions.commandFeedback).toHaveBeenLastCalledWith(null);
+  });
+
+  it('「角度を数で」は選んだ部品の「部品を回す」の欄を開き、「向きを戻す」は置く間だけ(割り当てたキーも部品を選んだだけでは取らない)', () => {
+    const selected = selectedEnvironment();
+    expect(executeCommand('placement.angleInput', selected.value)).toMatchObject({ status: 'executed', commandId: 'placement.angleInput' });
+    expect(selected.openComponentRotation).toHaveBeenCalledOnce();
+    expect(executeCommand('placement.resetTurns', selected.value)).toEqual({ status: 'disabled', commandId: 'placement.resetTurns',
+      ready: false, reasonKey: 'command.unavailable.placementTurn' });
+    expect(selected.resetPlacementTurns).not.toHaveBeenCalled();
+    const reset = validateShortcutAssignments({ 'placement.resetTurns': { key: 'b', primary: false, shift: false, alt: false } });
+    if (!reset.ok) throw new Error('assigning the reset key must be accepted');
+    const withKey = selectedEnvironment({ shortcutAssignments: reset.assignments });
+    const event = new HomeKeyEvent('b', new FocusedElement('CANVAS'));
+    expect(dispatchCommandKey(event, 'bubble', withKey.value)).toEqual({ status: 'unmatched' });
+    expect(event.defaultPrevented).toBe(false);
+    expect(withKey.resetPlacementTurns).not.toHaveBeenCalled();
+  });
+
+  it('保存済みの素の X が組立の命令にあれば、部品を選んでいる時も X はその命令を動かし、Shift+X は部品を回す', () => {
+    const stored = validateShortcutAssignments({ 'toolbar.view.grid': { key: 'x', primary: false, shift: false, alt: false } }, {
+      'toolbar.view.grid': [{ key: 'x', primary: false, shift: false, alt: false }] });
+    if (!stored.ok) throw new Error('a stored assignment must stay accepted');
+    const selected = selectedEnvironment({ shortcutAssignments: stored.assignments });
+    expect(dispatchCommandKey(new HomeKeyEvent('x', new FocusedElement('CANVAS')), 'bubble', selected.value)).toMatchObject({
+      status: 'executed', commandId: 'toolbar.view.grid' });
+    expect(dispatchCommandKey(new HomeKeyEvent('X', new FocusedElement('CANVAS'), false, 'KeyX', true), 'bubble', selected.value))
+      .toMatchObject({ status: 'executed', commandId: 'placement.turnXMinus' });
+    expect(selected.turnComponent).toHaveBeenCalledExactlyOnceWith({ axis: 0, angleDeg: -90 });
+  });
+});
+
+describe('アセンブリと部品を切り替える命令(X-01)', () => {
+  /** 組立を開いている(既定)環境。切り替えの動きは移れた時の結果を返す。 */
+  function modeEnvironment(overrides: Partial<CommandRuntimeState> = {}) {
+    const target = environment({ documentKind: 'assembly', assemblyOpen: true, ...overrides });
+    const switchDocumentMode = vi.fn<NonNullable<CommandActions['switchDocumentMode']>>(() => ({ ready: true, reasonKey: null }));
+    return { value: { ...target.value, actions: { ...target.actions, switchDocumentMode } }, actions: target.actions, switchDocumentMode };
+  }
+
+  it('組立を開いている時は組立の画面からも組立の中で部品を直す間(部品の画面)からも切り替え、開いていない時は理由を出す', () => {
+    for (const documentKind of ['assembly', 'part'] as const) {
+      const ready = modeEnvironment({ documentKind });
+      expect(executeCommand('assembly.switchMode', ready.value)).toEqual({ status: 'executed',
+        commandId: 'assembly.switchMode', ready: true, reasonKey: null });
+      expect(ready.switchDocumentMode).toHaveBeenCalledOnce();
+    }
+    const closed = modeEnvironment({ documentKind: 'part', assemblyOpen: false });
+    expect(executeCommand('assembly.switchMode', closed.value)).toEqual({ status: 'disabled',
+      commandId: 'assembly.switchMode', ready: false, reasonKey: 'command.unavailable.assembly' });
+    expect(closed.actions.commandFeedback).toHaveBeenLastCalledWith('command.unavailable.assembly');
+    expect(closed.switchDocumentMode).not.toHaveBeenCalled();
+    const drawing = modeEnvironment({ documentKind: 'drawing' });
+    expect(executeCommand('assembly.switchMode', drawing.value)).toMatchObject({ status: 'disabled',
+      reasonKey: 'command.unavailable.document' });
+    expect(drawing.switchDocumentMode).not.toHaveBeenCalled();
+  });
+
+  it('切り替えが断った時は、その理由の文を出す', () => {
+    const refused = modeEnvironment();
+    refused.switchDocumentMode.mockReturnValue({ ready: false, reasonKey: 'assembly.modeTabs.refusal.noPart' });
+    expect(executeCommand('assembly.switchMode', refused.value)).toEqual({ status: 'disabled',
+      commandId: 'assembly.switchMode', ready: false, reasonKey: 'assembly.modeTabs.refusal.noPart' });
+    expect(refused.actions.commandFeedback).toHaveBeenLastCalledWith('assembly.modeTabs.refusal.noPart');
+  });
+});

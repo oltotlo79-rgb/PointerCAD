@@ -17,10 +17,10 @@
  *   回しは頼みと一緒に消える(Esc・置いた・道具を閉じた)ので、文書と履歴は変えない。
  * - 頼んだ道具が閉じた後・別の文書へ移った後に残った頼みは、無いものとして扱う(activeComponentPick)。頼み自体は文書にも履歴にも書かない。
  */
-import { expressionValueFromNumber } from '@pointercad/expression';
+import { exactExpressionValueFromNumber, expressionValueFromNumber } from '@pointercad/expression';
 import {
   findComponent, multiplyQuaternion, resolveMateTarget, withinMagnitude, type AccessoryChoices, type AccessorySetId, type AssemblyDocument,
-  type MateTarget, type Quaternion, type Vec3,
+  type MateTarget, type Placement, type Quaternion, type Vec3,
 } from '@pointercad/model';
 
 import type { PickerJumpTarget } from '../assembly/catalogSearch.js';
@@ -31,12 +31,13 @@ import {
   currentSideSeatFace, mountedSideSeatDocument, sideSeatGeometryForChoice, supportsSideSeat, type SideSeatRequest,
 } from '../assembly/sideSeatMount.js';
 import { resolveCurrentMateTarget } from '../assembly/mateCommands.js';
-import { duplicateComponent, placementAtPoint } from '../assembly/placeComponent.js';
+import { duplicateComponent, placementAtPoint, placementFromSources, placementNumbers, ZERO_PLACEMENT_SOURCES, type PlacementSources } from '../assembly/placeComponent.js';
 import {
   addPlacementTurn, clearedPlacementRotation, commitPendingPlacementTurn, NO_PLACEMENT_ROTATION, placementRotationQuaternion,
   setPendingPlacementTurn, settledPlacementRotation, withoutLastPlacementTurn, type PlacementRotation, type PlacementRotationUpdate,
-  type PlacementTurn,
+  placementRotationWithAngles, type PlacementTurn,
 } from '../assembly/placementRotation.js';
+import type { PlacementPreviewGeometry } from '../assembly/placementPreviewGeometry.js';
 import type { StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
 import { editingDocumentKind } from './documentKind.js';
@@ -74,6 +75,8 @@ export interface ComponentPickSlice {
     readonly mountDocument?: AssemblyDocument;
     /** 置く前の回し(R-01。点で置く頼みの時。置く物の種類によらない〔R-05〕)。無ければ回さない。 */
     readonly placementRotation?: PlacementRotation;
+    readonly previewGeometry?: PlacementPreviewGeometry;
+    readonly placementAdjustment?: { readonly position: PlacementSources; readonly angles: PlacementSources };
     readonly notice: 'notCandidate' | 'notDirection' | 'notPlaced' | null;
   } | null;
   /**
@@ -81,7 +84,9 @@ export interface ComponentPickSlice {
    * 頼む道具が開いていない時は頼まない。
    */
   readonly toggleComponentPick: (purpose: NonNullable<ComponentPickSlice['assemblyComponentPick']>['purpose'],
-    candidates: readonly string[], placement?: NonNullable<ComponentPickSlice['assemblyComponentPick']>['placement']) => void;
+    candidates: readonly string[], placement?: NonNullable<ComponentPickSlice['assemblyComponentPick']>['placement'], adjustable?: boolean) => void;
+  readonly updatePlacementAdjustment: (field: 'position' | 'angles', index: 0 | 1 | 2, source: string) => void;
+  readonly confirmAdjustedPlacement: () => boolean;
   /** 3D の画面で押した部品を渡す(部品を受ける頼み)。候補なら欄へ入れて true。候補でない時は印を立てて false。頼みが無い時は false。 */
   readonly answerComponentPick: (componentId: string) => boolean;
   /** 3D の画面で押した面・辺を渡す(面・辺を受ける頼み)。向きが取れれば欄へ入れて true。取れない時は印を立てて false。 */
@@ -132,7 +137,7 @@ type Requester =
   | { readonly accepts: 'faceOrEdge'; readonly open: (state: AppState, pick: Omit<ComponentPick, 'notice'>) => boolean;
     readonly deliver: (state: AppState, direction: Vec3) => void }
   | { readonly accepts: 'point'; readonly open: (state: AppState, pick: Omit<ComponentPick, 'notice'>) => boolean;
-    readonly deliver: (state: AppState, point: Vec3, pick: ComponentPick, set: SetState) => boolean };
+    readonly deliver: (state: AppState, point: Vec3, pick: ComponentPick, set: SetState, get: () => AppState) => boolean };
 
 /** 向き・座標の成分の文字(式の欄が読み戻せる、指数表記の無い書き方。0 とみなす小ささは 0)。 */
 const componentText = (value: number): string => (withinMagnitude(value, 1e-12) ? '0' : expressionValueFromNumber(value).source);
@@ -156,33 +161,48 @@ export function placementTurnedRotation(state: AppState, pick: ComponentPick): Q
 function placeFileAt(state: AppState, point: Vec3, pick: ComponentPick, set: SetState): boolean {
   const current = state.assemblyPlacement;
   if (current === null || current.kind !== 'ready') return false;
-  set({ assemblyPlacement: { ...current, sources: [componentText(point[0]), componentText(point[1]), componentText(point[2])],
+  set({ assemblyComponentPick: null, assemblyPlacement: { ...current, sources: [componentText(point[0]), componentText(point[1]), componentText(point[2])],
     ...(pick.placementRotation === undefined ? {} : { placementRotation: settledPlacementRotation(pick.placementRotation) }) } });
   return true;
 }
 
 /** 複写(R-05): 元の部品と同じ部品を、押した点に部品の原点が来るように置く向きで足し(Undo 1 回で戻る)、選択を新しい部品へ移す。 */
-function placeCopyAt(state: AppState, point: Vec3, pick: ComponentPick, componentId: string): boolean {
+function placeCopyAt(state: AppState, point: Vec3, pick: ComponentPick, componentId: string, get: () => AppState): boolean {
   if (state.assembly === null) return false;
   const copied = duplicateComponent(state.assembly, componentId, placementAtPoint(point, placementTurnedRotation(state, pick)));
   if (copied.component === null) return false;
   state.applyAssembly(copied.document);
-  state.setSelection([copied.component.id]);
+  const current = get();
+  if (current.activeDocumentId === pick.documentId && current.assemblyUndoStack?.past.at(-1) === state.assemblyUndoStack?.present) {
+    current.setSelection([copied.component.id]);
+  }
   return true;
 }
 
 /** 点を受ける頼み(G1): 置く物の種類ごとに、押した点へ置く(部品のファイルは欄へ入れる。複写は同じ部品を足す)。 */
-function placeAt(state: AppState, point: Vec3, pick: ComponentPick, set: SetState): boolean {
+export function adjustedPlacementPose(state: AppState, pick: ComponentPick): Placement | null {
+  if (state.assembly === null || pick.placementAdjustment === undefined) return null;
+  const position = placementFromSources(state.assembly, pick.placementAdjustment.position);
+  const angles = placementFromSources(state.assembly, pick.placementAdjustment.angles);
+  if (!position.ok || !angles.ok) return null;
+  return {
+    position: position.placement.position,
+    rotation: placementRotationWithAngles(pick.placementRotation ?? NO_PLACEMENT_ROTATION, placementNumbers(angles.placement)),
+  };
+}
+
+function placeAt(state: AppState, point: Vec3, pick: ComponentPick, set: SetState, get: () => AppState, adjusted?: Placement): boolean {
   const placement = pick.placement;
   if (placement === null) return false;
   if (placement.kind === 'partFile') return placeFileAt(state, point, pick, set);
-  if (placement.kind === 'copy') return placeCopyAt(state, point, pick, placement.componentId);
+  if (placement.kind === 'copy') return placeCopyAt(state, point, pick, placement.componentId, get);
   // 置く前の回し(R-01)があればその向きで置く(無ければ今までどおり回さない)。
   const rotation = pick.placementRotation === undefined ? undefined : placementRotationQuaternion(pick.placementRotation);
+  const target = adjusted ?? point;
   const placed = placement.kind === 'standardPart'
     ? state.placeStandardPart(placement.category, placement.choiceKey, placement.lengthSource, placement.dimensionSeries,
-      placement.threadSeries, { accessory: placement.accessory, at: point, rotation })
-    : state.placeCatalogItem(placement.familyId, placement.itemKey, placement.values, placement.accessory, point, rotation);
+      placement.threadSeries, { accessory: placement.accessory, at: target, rotation })
+    : state.placeCatalogItem(placement.familyId, placement.itemKey, placement.values, placement.accessory, target, rotation);
   // 置けた物を最近使った物に覚える(選ぶ窓の「置く」と同じ。K-07b)。
   if (placed) rememberPlacedPart(placement.recent);
   return placed;
@@ -338,6 +358,38 @@ function placementRotationActions(set: SetState, get: () => AppState): Placement
   };
 }
 
+function placementAdjustmentActions(set: SetState, get: () => AppState):
+  Pick<ComponentPickSlice, 'updatePlacementAdjustment' | 'confirmAdjustedPlacement'> {
+  return {
+    updatePlacementAdjustment: (field, index, source) => {
+      const pick = turnablePick(get());
+      const adjustment = pick?.placementAdjustment;
+      if (pick === null || adjustment === undefined) return;
+      const fields: [string, string, string] = [...adjustment[field]];
+      fields[index] = source;
+      set({ assemblyComponentPick: { ...pick, placementAdjustment: { ...adjustment, [field]: fields }, notice: null } });
+    },
+    confirmAdjustedPlacement: () => {
+      const state = get();
+      const pick = turnablePick(state);
+      if (pick === null || pick.placementAdjustment === undefined) return false;
+      const pose = adjustedPlacementPose(state, pick);
+      if (pose === null) return false;
+      // Commit from this snapshot without notifying subscribers between validation and placement.
+      if (placeAt(state, placementNumbers(pose), pick, set, get, pose)) return true;
+      return refuseCurrentPlacement(state, pick, set, get);
+    },
+  };
+}
+
+function refuseCurrentPlacement(state: AppState, pick: ComponentPick, set: SetState, get: () => AppState): false {
+  const current = get();
+  if (current.assemblyComponentPick === pick && current.assembly === state.assembly) {
+    set({ assemblyComponentPick: { ...pick, notice: 'notPlaced' } });
+  }
+  return false;
+}
+
 export function createComponentPickActions(set: SetState, get: () => AppState): Omit<ComponentPickSlice, 'assemblyComponentPick'> {
   /** 断った印を立てる(頼みは開いたまま)。 */
   const refuse = (pick: ComponentPick, notice: NonNullable<ComponentPick['notice']>): false => {
@@ -345,7 +397,8 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
     return false;
   };
   return { ...placementRotationActions(set, get),
-    toggleComponentPick: (purpose, candidates, placement = null) => {
+    ...placementAdjustmentActions(set, get),
+    toggleComponentPick: (purpose, candidates, placement = null, adjustable = false) => {
       const state = get();
       const requester = REQUESTERS[purpose];
       const mountingBatch = purpose === 'placementMount' && isPickPart(placement) && placement.mountMultiple === true;
@@ -354,12 +407,14 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
         ...(mountingBatch ? { mountBatch: [] } : {}), ...seededPlacementRotation(state, purpose, placement),
         ...((mountingBatch || mountingSide || (purpose === 'placementMount' && reviewsMechanicalSeat(placement))) && state.assembly !== null ? { mountDocument: state.assembly } : {}) };
       const active = activeComponentPick(state);
-      const closing = active?.purpose === purpose && (purpose !== 'placementMount' || ((active.mountBatch !== undefined) === mountingBatch
+      const placementAdjustment = adjustable && purpose === 'placementPoint' && isPickPart(placement)
+        ? { position: ZERO_PLACEMENT_SOURCES, angles: ZERO_PLACEMENT_SOURCES } : undefined;
+      const closing = active?.purpose === purpose && (active.placementAdjustment !== undefined) === (placementAdjustment !== undefined) && (purpose !== 'placementMount' || ((active.mountBatch !== undefined) === mountingBatch
           && (active.placement?.kind === 'catalogItem' && active.placement.mountSideDistance !== undefined) === mountingSide));
       const refused = (requester.accepts === 'component' && candidates.length === 0)
         || (requester.accepts === 'point' && placement === null) || !requester.open(state, next);
       const frameStroke = state.frameStroke;
-      set({ assemblyComponentPick: closing || refused ? null : { ...next, notice: null },
+      set({ assemblyComponentPick: closing || refused ? null : { ...next, notice: null, ...(placementAdjustment === undefined ? {} : { placementAdjustment }) },
         ...(!closing && !refused && (requester.accepts === 'point' || purpose === 'placementMount') && frameStroke?.active === true
           ? { frameStroke: { ...frameStroke, active: false } } : {}) });
     },
@@ -450,13 +505,20 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
       return true;
     },
     answerComponentPickPoint: (point) => {
-      const pick = activeComponentPick(get());
+      const state = get();
+      const pick = activeComponentPick(state);
       if (pick === null) return false;
       const requester = REQUESTERS[pick.purpose];
       if (requester.accepts !== 'point') return refuse(pick, 'notPlaced');
-      // 置く(文書を 1 回で変える)前に頼みを閉じ、置けなかった時だけ印を立てて開き直す。
-      set({ assemblyComponentPick: null });
-      return requester.deliver(get(), point, pick, set) || refuse(pick, 'notPlaced');
+      if (pick.placementAdjustment !== undefined) {
+        set({ assemblyComponentPick: { ...pick, notice: null, placementAdjustment: {
+          ...pick.placementAdjustment, position: [exactExpressionValueFromNumber(point[0]).source,
+            exactExpressionValueFromNumber(point[1]).source, exactExpressionValueFromNumber(point[2]).source],
+        } } });
+        return true;
+      }
+      // 置く操作、または部品ファイルの座標転記で頼みも一緒に閉じる。
+      return requester.deliver(state, point, pick, set, get) || refuseCurrentPlacement(state, pick, set, get);
     },
     resetMechanicalMountAxis: () => {
       const pick = activeComponentPick(get());

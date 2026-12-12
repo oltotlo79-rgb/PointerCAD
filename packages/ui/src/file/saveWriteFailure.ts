@@ -47,6 +47,7 @@ const DOCUMENT_INPUT_KEYS = {
   mathValue: 'file.saveInvalid.mathValue',
   functionPoint: 'file.saveInvalid.functionPoint',
   mathGeometry: 'file.saveInvalid.mathGeometry',
+  workerPoses: 'file.saveInvalid.workerPoses',
 } as const satisfies Record<Extract<PcadWriteDiagnostic, { code: 'invalidInput' }>['field'], MessageKey>;
 
 function writeCause(error: unknown): unknown {

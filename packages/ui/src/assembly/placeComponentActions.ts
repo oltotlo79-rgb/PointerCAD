@@ -21,9 +21,10 @@ import type { AssemblyPlacementState } from '../store/assemblySlice.js';
 import { activeComponentPick, endCopyPick } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { duplicateComponent as duplicateComponentDocument, placePart, placementFromSources, removeComponents,
-  type PlacementInputOutcome } from './placeComponent.js';
-import { placementRotationQuaternion, settledPlacementRotation, type PlacementRotation } from './placementRotation.js';
+  placementNumbers, ZERO_PLACEMENT_SOURCES, type PlacementInputOutcome } from './placeComponent.js';
+import { NO_PLACEMENT_ROTATION, placementRotationWithAngles, settledPlacementRotation, type PlacementRotation } from './placementRotation.js';
 import { steelStockMaterialId } from './standardPartPicker.js';
+import { placementPreviewSettlementIsCurrent, settleIssuedPlacementPreviews } from './placementPreviewSettlement.js';
 
 interface PlaceComponentDeps {
   readonly choose: (gateway: FileGateway) => Promise<PickedTypedFile | null>;
@@ -174,6 +175,14 @@ export function updatePlaceComponentSource(index: 0 | 1 | 2, source: string): vo
   useAppStore.setState({ assemblyPlacement: { ...placement, sources } });
 }
 
+export function updatePlaceComponentAngle(index: 0 | 1 | 2, source: string): void {
+  const placement = useAppStore.getState().assemblyPlacement;
+  if (placement?.kind !== 'ready') return;
+  const angleSources: [string, string, string] = [...(placement.angleSources ?? ZERO_PLACEMENT_SOURCES)];
+  angleSources[index] = source;
+  useAppStore.setState({ assemblyPlacement: { ...placement, angleSources } });
+}
+
 /** 配置欄を確定する。不正入力なら文書も履歴も変えず、欄の理由だけを返す。 */
 export async function commitPlaceComponent(
   deps: PlaceComponentDeps = DEFAULT_DEPS,
@@ -185,6 +194,8 @@ export async function commitPlaceComponent(
   }
   const placement = placementFromSources(before.assembly, pending.sources);
   if (!placement.ok) return placement;
+  const angles = placementFromSources(before.assembly, pending.angleSources ?? ZERO_PLACEMENT_SOURCES);
+  if (!angles.ok) return angles;
   const assembly = before.assembly;
   const library = before.assemblyLibrary;
   const ownsPlacement = () => {
@@ -197,14 +208,14 @@ export async function commitPlaceComponent(
   const rotation = placementRotationAtCommit(before);
   useAppStore.setState({ assemblyPlacement: { ...pending, kind: 'committing', ...(rotation === undefined ? {} : { placementRotation: rotation }) },
     ...endPartFilePick(before) });
+  if (!ownsPlacement()) return placement;
   try {
-    const embedded = await deps.embed(
-      library, pending.document, pending.fileName, '', { attachments: pending.attachments },
-    );
+    const embedded = await deps.embed(library, pending.document, pending.fileName, '', { attachments: pending.attachments });
     if (!ownsPlacement()) return placement;
     // 鋼材の部品文書(編集できる鋼材)は、元の鋼材の鋼種の材質を部品に付ける(K-06)。部品文書の形は変えない。
     // 置く向きがあれば、その向きで置く(無ければ今までどおり回さない)。
-    const pose = rotation === undefined ? placement.placement : { ...placement.placement, rotation: placementRotationQuaternion(rotation) };
+    const pose = { ...placement.placement,
+      rotation: placementRotationWithAngles(rotation ?? NO_PLACEMENT_ROTATION, placementNumbers(angles.placement)) };
     const placed = placePart(assembly, embedded.partRef, pending.document.name, pose,
       steelStockMaterialId(pending.document.steelStockSource));
     const metadata = embedded.library.partFiles.find(file => file.ref === embedded.partRef);
@@ -216,11 +227,26 @@ export async function commitPlaceComponent(
         await reselectOrigin(before.fileGateway, reference, selectedOrigin, ownsPlacement);
         if (!ownsPlacement()) return placement;
       }
-      if (!embedded.reused) rememberOrigin(before.fileGateway, reference, selectedOrigin);
     }
+    // Settle every actual issuer after the last async preparation. A new preview between
+    // the settlement promise and this continuation invalidates its generation.
+    const previewGeneration = await settleIssuedPlacementPreviews();
+    if (!ownsPlacement()) return placement;
     const current = useAppStore.getState();
+    if (!placementPreviewSettlementIsCurrent(previewGeneration)) {
+      useAppStore.setState({ assemblyPlacement: null });
+      current.setFileMessage({ key: 'assembly.recomputeFailed', failed: true });
+      return placement;
+    }
+    if (metadata !== undefined && selectedOrigin !== undefined && !embedded.reused) {
+      rememberOrigin(before.fileGateway, { kind: 'part', documentId: pending.document.id, metadata }, selectedOrigin);
+    }
     current.applyAssembly(placed.document, embedded.library);
-    current.setSelection([placed.component.id]);
+    const applied = useAppStore.getState();
+    if (applied.activeDocumentId === pending.documentId
+      && applied.assemblyUndoStack?.past.at(-1) === current.assemblyUndoStack?.present) {
+      applied.setSelection([placed.component.id]);
+    }
   } catch {
     const current = useAppStore.getState();
     if (isCurrentPlacement(current.assemblyPlacement, pending.requestId, pending.documentId) &&

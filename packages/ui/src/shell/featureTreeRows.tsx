@@ -20,6 +20,7 @@ import { addsToSelection, LOCAL_SELECTION_MODIFIERS } from '../settings/selectio
 import { useAppStore } from '../store/useAppStore.js';
 import { t } from '../i18n/t.js';
 import type { SketchTreeKind } from '../sketch/featureSummary.js';
+import { elementAnchor, pointerAnchor } from '../sketch/useViewportFit.js';
 import type { SketchTreeGroup, TreeRow, TreeSection, TreeSectionKey } from '../solid/solidSummary.js';
 import { noteTargetForRow, removeTreeRow, selectRowForMenu, selectTreeRow, switchSketch,
   type RowMenuSection } from './featureTreeCommands.js';
@@ -132,36 +133,6 @@ const KIND_ICONS: Readonly<
   importedMesh: ImportedMeshIcon,
 };
 
-/**
- * 一覧の高さの見込み(画素)。下端からはみ出すときに上へ出すかを決めるのに使う。
- * いちばん項目が多いのは基準点の行で、表示の切替・1 つ上へ・1 つ下へ・原点にする・改名・
- * 設計メモ・フォルダ移動・削除の 8 つ。
- */
-const ROW_MENU_HEIGHT = 256;
-/** 一覧の幅の見込み(画素)。css の .pcad-menu__item の min-width と左右の余白から。 */
-const ROW_MENU_WIDTH = 132;
-/** ボタンやカーソルと一覧の間の隙間、および画面の端との余白(画素)。 */
-const ROW_MENU_GAP = 4;
-const ROW_MENU_MARGIN = 8;
-
-/** 画面の下からはみ出すなら上へ出す。上下どちらでも収まらないときは端に寄せる。 */
-function menuTop(bottom: number, top: number): number {
-  const below = bottom + ROW_MENU_GAP;
-  const above = top - ROW_MENU_GAP - ROW_MENU_HEIGHT;
-  const fits = below + ROW_MENU_HEIGHT <= window.innerHeight - ROW_MENU_MARGIN;
-  return Math.max(ROW_MENU_MARGIN, fits ? below : above);
-}
-
-/**
- * 一覧の右端の位置。指定した場所へ右端をそろえるが、左右の端からははみ出させない。
- * モデルブラウザは画面のいちばん左にあるので、そのままでは左へはみ出すことがある。
- */
-function menuRight(right: number): number {
-  const smallest = ROW_MENU_WIDTH + ROW_MENU_MARGIN;
-  const largest = window.innerWidth - ROW_MENU_MARGIN;
-  return Math.min(Math.max(right, smallest), Math.max(smallest, largest));
-}
-
 /** 行を描くのに要るもの。1 回の描画のあいだ変わらない。 */
 interface FeatureTreeRowContext {
   readonly part: PartDocument;
@@ -181,8 +152,8 @@ interface FeatureTreeRowContext {
   readonly commitRename: (featureId: string, sectionKey: RowMenuSection, name: string) => void;
 }
 
-/** 一覧を開く相手(位置は開く場所で決める)。 */
-type RowMenuTarget = Omit<RowMenuState, 'x' | 'y'>;
+/** 一覧を開く相手(置き場所は開いた元の矩形 anchor から、開いた後に実物の大きさで決める。X-11)。 */
+type RowMenuTarget = Omit<RowMenuState, 'anchor'>;
 
 /** 名前の欄。Enter と欄を離れることで確定し、Esc で取り消す。IME の変換中のキーは見ない。 */
 function renderRenameInput(context: FeatureTreeRowContext, featureId: string, sectionKey: RowMenuSection,
@@ -235,8 +206,7 @@ function renderMenuButton(context: FeatureTreeRowContext, target: RowMenuTarget)
       aria-expanded={input.menu !== null && input.menu.featureId === target.featureId}
       onClick={(event) => {
         input.menuTriggerRef.current = event.currentTarget;
-        const rect = event.currentTarget.getBoundingClientRect();
-        input.openMenu({ ...target, x: menuRight(rect.right), y: menuTop(rect.bottom, rect.top) });
+        input.openMenu({ ...target, anchor: elementAnchor(event.currentTarget) });
       }}
     >
       {t('featureTree.menuMark')}
@@ -273,7 +243,7 @@ export function renderFeatureTreeSketchGroup(context: FeatureTreeRowContext, gro
         onContextMenu={(event) => {
           event.preventDefault();
           input.menuTriggerRef.current = event.currentTarget.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
-          input.openMenu({ ...target, x: menuRight(event.clientX), y: menuTop(event.clientY, event.clientY) });
+          input.openMenu({ ...target, anchor: pointerAnchor(event) });
         }}
       >
         {input.renamingId === group.sketchId ? renderRenameInput(context, group.sketchId, 'sketchDocument', group.name) : (
@@ -417,8 +387,7 @@ export function renderFeatureTreeRow(
             name: row.name,
             sketchId,
             sectionKey,
-            x: menuRight(event.clientX),
-            y: menuTop(event.clientY, event.clientY),
+            anchor: pointerAnchor(event),
           });
         }}
       >

@@ -43,6 +43,39 @@ function withSort(document: AssemblyDocument, sortBy: BomSortKey): AssemblyDocum
 }
 
 describe('buildBom', () => {
+  it('実登録の規格番号から仕様の表し方の付記を分ける', async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(['compression-spring']);
+    const spring = createStandardPartSource('catalogItem', '寸法指定', {
+      family: 'compression-spring', item: 'specified', wireDiameter: '2', meanDiameter: '16', freeLength: '50', totalCoils: '8',
+    });
+    const rows = buildBom(assembly(component('spring', 'Spring', spring)), resolved());
+    expect(rows[0]?.standardDetails).toEqual({ number: 'JIS B 2704-2:2018', confirmation: 'final-standard' });
+  });
+
+  it('番号は保存された寸法行から読み、利用者名や未確認行では確認済みとしない', () => {
+    const bolt = createStandardPartSource('hexBolt', 'M8', { dimensionSeries: 'main' });
+    const secondChoice = createStandardPartSource('hexBolt', 'M14', { dimensionSeries: 'main' });
+    const bearing = createStandardPartSource('deepGrooveBallBearing', '6203');
+    const rows = buildBom(assembly(
+      component('user', 'JIS B 1180:2014'),
+      component('bolt', 'Custom bolt', bolt),
+      component('unverified', 'Second choice', secondChoice),
+      component('bearing', 'Bearing', bearing),
+      component('bad', 'Old unsupported row', { ...bolt, catalogRevision: 'unknown' }),
+      component('badLength', 'Invalid length', { ...bolt, options: { ...bolt.options, length: '-1' } }),
+      component('badThread', 'Invalid thread', { ...bolt, options: { ...bolt.options, threadSeries: 'invalid' } }),
+    ), resolved());
+    expect(rows.map((row) => row.standardDetails)).toEqual([
+      undefined,
+      { number: 'JIS B 1180:2014', confirmation: 'table' },
+      { number: 'JIS B 1180:2014', confirmation: 'unverified' },
+      { number: 'JIS B 1521:2012', confirmation: 'manufacturer-catalog' },
+      { number: '', confirmation: 'unverified' },
+      { number: '', confirmation: 'unverified' },
+      { number: '', confirmation: 'unverified' },
+    ]);
+  });
+
   it('同じ部品3個と別部品2個を2行へ集計する', () => {
     const document = assembly(
       component('a1', 'A:1'), component('a2', 'A:2'), component('a3', 'A:3'),
@@ -205,6 +238,7 @@ describe('部品表の材質の欄に出す族の行の材質の表示(統括の
   it('材質の無い部品で、行が密度の材質を持たない時だけ、行の材質の表示を持つ(材質の id・行の鍵・質量は今までどおり)', async () => {
     const ldpe = await rowOf(LDPE);
     const [row] = buildBom(assembly(component('c', 'キャップ', source('pipe-frame-cap', LDPE, ldpe.size))), resolved({}));
+    expect(row?.standardDetails).toEqual({ number: '', confirmation: 'manufacturer-catalog' });
     expect([row?.materialId, row?.materialName, row?.catalogMaterialLabel, row?.massEach]).toEqual(['steel', 'steel', '樹脂(LDPE)', ldpe.massG]);
   });
 

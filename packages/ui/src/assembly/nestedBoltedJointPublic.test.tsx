@@ -154,6 +154,40 @@ describe('public nested bolted joint: real store, real popover submit', () => {
     expect(useAppStore.getState().assembly).toBe(after);
   });
 
+  // W-05(利用者の指示 2026-12-07「アセンブリ内の部品で溶接できないなどの制限を私は許容してない」で「断る」から「通る」へ替えた)。
+  it('W-05: writes solved owner poses that differ from the saved ones together with the bolt; one Undo restores both', async () => {
+    const f = await openFixture();
+    const view = useAppStore.getState().assemblyView;
+    const subAssemblies = view?.source?.subAssemblies;
+    if (view === null || subAssemblies === undefined) throw new Error('view');
+    // 両方の持ち主を +5 mm(x)動かした解(子の組の解も合わせる)。保存した文書は動かす前のまま。
+    const shift = (placement: Placement): Placement => ({ ...placement,
+      position: [value(placement.position[0].value + 5), placement.position[1], placement.position[2]] });
+    const solved = { ...f.opened, components: f.opened.components.map((component) => ({ ...component, placement: shift(component.placement) })) };
+    useAppStore.setState({ assemblyView: { ...view, resolved: resolveAssembly(solved, { library: f.library, subAssemblies }) } });
+    expect(useAppStore.getState().beginBoltedJoint()).toBe(true);
+    useAppStore.getState().updateBoltedJointDraft({ dimensionSeries: 'annexJA', nominal: 'M8',
+      engagementSource: '12', bottomClearanceSource: '2', protrusionSource: '2' });
+    for (const selected of f.picks) expect(useAppStore.getState().pickNestedBoltedJointTarget(selected)).toBe(true);
+    const ready = useAppStore.getState().assemblyNestedBoltPreview;
+    if (ready?.kind !== 'plan' || !ready.result.ok) throw new Error(JSON.stringify(ready));
+    expect([ready.result.plan.nominal, ready.result.plan.boltLength, ready.result.plan.gripLength]).toEqual(['M8', 30, 20]);
+    popover().submit({ preventDefault: vi.fn() });
+    const after = useAppStore.getState().assembly;
+    if (after === null || after === f.opened) throw new Error('commit did not change the assembly');
+    expect(after.components.slice(0, 2).map((component) => component.placement.position.map((entry) => entry.value)))
+      .toEqual([[5, 0, 0], [5, 20, 0]]);
+    expect(after.components.slice(0, 2).map((component) => component.placement.rotation))
+      .toEqual(f.opened.components.map((component) => component.placement.rotation));
+    const added = after.components.filter((component) => !f.opened.components.some((old) => old.id === component.id));
+    expect(added.map((component) => component.placement.position.map((entry) => entry.value))).toEqual([[25, 10, -10], [25, 10, 10]]);
+    expect(useAppStore.getState().assemblyUndoStack?.past).toHaveLength(1);
+    useAppStore.getState().undo();
+    expect(useAppStore.getState().assembly).toBe(f.opened);
+    useAppStore.getState().redo();
+    expect(useAppStore.getState().assembly).toBe(after);
+  });
+
   it('refuses a stale view at confirm without changing the document or history, and explains it', async () => {
     const f = await openFixture();
     expect(useAppStore.getState().beginBoltedJoint()).toBe(true);

@@ -8,6 +8,9 @@
 .pcad-dimension-figure__dimension { fill: none; stroke: var(--pcad-text-muted); stroke-width: 1; }
 .pcad-dimension-figure__value { fill: var(--pcad-text-muted); font-size: var(--pcad-font-size-small); font-variant-numeric: tabular-nums; }
 
+.pcad-dimension-figure__dimension[data-highlighted="true"] { stroke: var(--pcad-accent); stroke-width: 2.5; }
+.pcad-dimension-figure__value[data-highlighted="true"] { fill: var(--pcad-text); font-weight: 700; }
+
 .pcad-dimension-figure__table { border-collapse: collapse; font-size: var(--pcad-font-size-small); }
 .pcad-dimension-figure__table caption { text-align: left; color: var(--pcad-text-muted); }
 .pcad-dimension-figure__table th,

@@ -2598,3 +2598,37 @@ describe('initial Assembly observation takes released-only ledger changes again 
     } finally { readBuffers.mockRestore(); readRevision.mockRestore(); }
   });
 });
+
+it.each(['replace document', 'detach'] as const)('late placement preview delivers its exact owner after %s', async (mode) => {
+  const f = await fixture(), fake = fakeBridge();
+  const actual = fake.recomputeSolids.getMockImplementation();
+  if (actual === undefined) throw new Error('Missing issued fixture');
+  const state = useAppStore.getState;
+  state().openAssembly(f.document, f.library);
+  const detach = attachAssembly(fake.bridge);
+  const pending = { partId: '', resolve: (): void => undefined };
+  let cancelled = false;
+  try {
+    await settle();
+    fake.recomputeSolids.mockImplementationOnce((steps, options) => new Promise((resolve, reject) => {
+      pending.partId = options?.partId ?? '';
+      pending.resolve = () => { void actual(steps, options).then(resolve, reject); };
+    }));
+    const runner = state().assemblyReplacementRunner?.resolvePlacementPreview;
+    if (runner === undefined) throw new Error('Missing placement preview runner');
+    const preview = runner(importedPart(), {
+      ...emptyEmbeddedPartAttachments(), shapes: new Map([['shape-1', Uint8Array.of(8)]]),
+    }, 'pending-cancelled', () => cancelled);
+    await vi.waitFor(() => expect(pending.partId).toMatch(/^placement-preview:/u));
+    if (mode === 'detach') detach();
+    else {
+      cancelled = true;
+      state().openAssembly(createAssemblyDocument('切替後'));
+      await settle();
+    }
+    expect(fake.releasePart).not.toHaveBeenCalledWith(pending.partId);
+    pending.resolve();
+    await expect(preview).resolves.toEqual([]);
+    expect(fake.releasePart.mock.calls.filter(([id]) => id === pending.partId)).toHaveLength(1);
+  } finally { detach(); }
+});

@@ -20,6 +20,7 @@ import { InputBindingsWindow } from './InputBindingsWindow.js';
 import { SettingsDraftPrompt, type DraftPromptTexts } from './SettingsDraftPrompt.js';
 import { openTutorial } from '../tutorial/tutorialActions.js';
 import { OfflineSettings } from './OfflineSettings.js';
+import { useViewportFit } from '../sketch/useViewportFit.js';
 import './settingsPanel.css';
 
 /**
@@ -211,6 +212,7 @@ export function SettingsPanel(): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const gearRef = useRef<HTMLButtonElement>(null);
+  useViewportFit(panelRef, open);
   // 開いた時は一覧の中へ焦点を入れ、閉じた時は歯車へ戻す(C-03。外を押して焦点を移した時は奪わない)。
   useDialogFocus(() => panelRef.current, open, { fallback: () => gearRef.current });
   /** 確かめの後に続ける操作(チュートリアルを始めるなど)。 */

@@ -52,7 +52,7 @@ function rowsOf(rows: readonly (readonly [string, number, number, number])[]): r
     size,
     standardLabel: 'JIS B 1256:2008',
     densityMaterialId: 'steel',
-    dims: { innerDiameter: d1, outerDiameter: d2, thickness: h },
+    dims: { nominalDiameter: Number(size), innerDiameter: d1, outerDiameter: d2, thickness: h },
     evidence: PLAIN_WASHER_EVIDENCE,
     verification: 'manufacturer-catalog',
     verified: true,
@@ -78,6 +78,7 @@ function familyOf(form: WasherForm, rows: readonly (readonly [string, number, nu
     diagram: 'washer',
     rows: rowsOf(rows),
     filterFields: [
+      ...(form === 'normal' ? [{ key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' } as const] : []),
       { key: 'innerDiameter', labelKey: 'catalog.dimension.innerDiameter', unit: 'mm', kind: 'range' },
       { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
     ],

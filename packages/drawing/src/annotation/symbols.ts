@@ -1,7 +1,7 @@
 import type { Point2 } from '../types.js';
 import type { ArcGeometry, DimensionLineSegment } from '../dimension/geometry.js';
 
-export type DrawingSymbolKind = 'thirdAngle' | 'depth' | 'counterbore' | 'countersink' | 'square' | 'arcLength' | 'sphere';
+export type DrawingSymbolKind = 'firstAngle' | 'thirdAngle' | 'depth' | 'counterbore' | 'countersink' | 'square' | 'arcLength' | 'sphere';
 export interface SymbolText {
   readonly text: string;
   readonly position: Point2;
@@ -33,14 +33,18 @@ export function drawingSymbol(kind: DrawingSymbolKind, sizeMm = 3.5, origin: Poi
     from: p(x0, y0, referenceSize), to: p(x1, y1, referenceSize),
   });
   switch (kind) {
+    case 'firstAngle':
     case 'thirdAngle': {
       // mmの座標へ拡大率を一度だけ掛ける。1/3.5の往復で基準寸法を丸めない。
-      lines.push(line(0, -2, 0, 2, 3.5), line(0, 2, 10, 4, 3.5),
-        line(10, 4, 10, -4, 3.5), line(10, -4, 0, -2, 3.5));
+      const smallEnd = kind === 'firstAngle' ? -10 : 0;
+      const largeEnd = smallEnd + 10;
+      const centerX = kind === 'firstAngle' ? 6 : -6;
+      lines.push(line(smallEnd, -2, smallEnd, 2, 3.5), line(smallEnd, 2, largeEnd, 4, 3.5),
+        line(largeEnd, 4, largeEnd, -4, 3.5), line(largeEnd, -4, smallEnd, -2, 3.5));
       for (const radius of [2, 4]) {
-        for (const start of [0, Math.PI]) arcs.push({ center: p(-6, 0, 3.5), radius: radius * (sizeMm / 3.5), startAngle: start, endAngle: start + Math.PI });
+        for (const start of [0, Math.PI]) arcs.push({ center: p(centerX, 0, 3.5), radius: radius * (sizeMm / 3.5), startAngle: start, endAngle: start + Math.PI });
       }
-      centerLines.push(line(-10, 0, 10, 0, 3.5), line(-6, -4, -6, 4, 3.5));
+      centerLines.push(line(-10, 0, 10, 0, 3.5), line(centerX, -4, centerX, 4, 3.5));
       break;
     }
     case 'depth':

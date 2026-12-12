@@ -9,7 +9,7 @@ import {
 } from '@pointercad/model';
 import { describe, expect, it, vi } from 'vitest';
 
-import { cachedPartOutline } from './partOutline.js';
+import { cachedPartOutline, profileOutlinePaths } from './partOutline.js';
 
 const line = (id: string, from: readonly [number, number], to: readonly [number, number]): SketchFeature => ({
   id, name: id, planeId: 'xy', kind: 'line', construction: false,
@@ -94,5 +94,36 @@ describe('線図(cachedPartOutline)', () => {
     const first = cachedPartOutline('test:cache', build);
     expect(cachedPartOutline('test:cache', build)).toBe(first);
     expect(build).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** path の M・L・A の終点の座標(A は最後の 2 つ)。 */
+function pathPoints(path: string): (readonly [number, number])[] {
+  const tokens = path.split(' ');
+  return tokens.flatMap((token, index): (readonly [number, number])[] => {
+    if (token === 'M' || token === 'L') return [[Number(tokens[index + 1]), Number(tokens[index + 2])]];
+    return token === 'A' ? [[Number(tokens[index + 6]), Number(tokens[index + 7])]] : [];
+  });
+}
+
+describe('規格品の窓の札の絵(profileOutlinePaths。X-03)', () => {
+  it('L 字と穴: 線図と同じ輪を、幅 48・高さ 32 の枠に縦横同じ縮尺で収めて中央に置く(寸法線は付けない)', () => {
+    const paths = profileOutlinePaths(extruded(L_WITH_HOLE), 48, 32);
+    expect(paths).toHaveLength(2);
+    if (paths === null) return;
+    expect(commandCount(paths[0], 'L')).toBe(6);
+    expect(commandCount(paths[1], 'A')).toBe(2);
+    // 縮尺は min(48/40, 32/30) = 32/30。外形の幅 40×32/30 ≈ 42.67 を横の中央に置くので、左の端は (48 − 42.67)/2 ≈ 2.67。
+    const xs = pathPoints(paths[0]).map((point) => point[0]);
+    const ys = pathPoints(paths[0]).map((point) => point[1]);
+    expect(Math.min(...xs)).toBeCloseTo((48 - 40 * 32 / 30) / 2, 2);
+    expect(Math.max(...xs)).toBeCloseTo(48 - (48 - 40 * 32 / 30) / 2, 2);
+    expect(Math.min(...ys)).toBeCloseTo(0, 2);
+    expect(Math.max(...ys)).toBeCloseTo(32, 2);
+  });
+
+  it('線図を描かない部品(基本の形・xy でない作図面)は null', () => {
+    expect(profileOutlinePaths(buildStandardPart('deepGrooveBallBearing', '6000') ?? createEmptyPartDocument(), 48, 32)).toBeNull();
+    expect(profileOutlinePaths(extruded(L_WITH_HOLE.map((feature): SketchFeature => ({ ...feature, planeId: 'xz' }))), 48, 32)).toBeNull();
   });
 });

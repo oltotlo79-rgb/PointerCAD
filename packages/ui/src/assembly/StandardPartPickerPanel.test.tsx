@@ -11,7 +11,11 @@ import { t } from '../i18n/t.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { StandardPartPicker } from './StandardPartPickerPanel.js';
-import { standardPartChoices } from './standardPartPicker.js';
+import { PartGallery, PartGalleryButton } from './PartGallery.js';
+import { PlacePointButton } from './PlacePointButton.js';
+import { CatalogFamilyPicker, type CatalogFamilyPickerProps } from './CatalogFamilyPicker.js';
+import type { PartTile } from './partGalleryTiles.js';
+import { DEFAULT_STANDARD_PART_PICKER, standardPartChoices, structuralPartChoices } from './standardPartPicker.js';
 import { SteelBendFields } from './SteelBendFields.js';
 import type { SteelBendSources } from './steelBendPicker.js';
 import { readPcadFile, writePcadFile } from '@pointercad/io';
@@ -103,8 +107,7 @@ describe('actual two-stage steel picker', () => {
   });
 
   it('keeps same-width S45C bright and hot products distinct in the second stage', () => {
-    let nodes = change(select(structuralPanel(), 'assembly.steel.materialGuide'), 'S45C');
-    nodes = change(select(nodes, 'assembly.steel.shapeGuide'), 'flatBar');
+    let nodes = chooseSteel(structuralPanel(), 'flatBar', 'S45C');
     nodes = change(select(nodes, 'assembly.steel.selectThicknessGuide'), '6');
     const width = select(nodes, 'assembly.steel.selectWidthGuide');
     expect(optionValues(width)).toContain('steel:S45C:flatBar:FB 50×6');
@@ -173,6 +176,19 @@ function submit(nodes: Element[]): StandardPartSource {
   if (source?.kind !== 'standardPart') throw new Error('Actual panel/store failed to place a standard part');
   return source;
 }
+/** 断面の欄の値(X-01。鋼管は名前で分けた行「断面:鋼種」、ほかは断面)。 */
+function sectionValue(catalog: string, grade: string): string {
+  return catalog === 'steelPipe' ? `steelPipe:${grade}` : catalog;
+}
+/** 断面を先に選び、後の欄でその断面の鋼種を選ぶ(X-01)。どちらも実際の欄の受け口を通す。 */
+function chooseSteel(nodes: Element[], catalog: string, grade: string): Element[] {
+  const next = change(select(nodes, 'assembly.steel.shapeGuide'), sectionValue(catalog, grade));
+  return change(select(next, 'assembly.steel.materialGuide'), grade);
+}
+/** 鋼種を指定しない従来の形鋼の行(断面の欄の最後の選択肢)。 */
+function chooseLegacySteel(nodes: Element[]): Element[] {
+  return change(select(nodes, 'assembly.steel.shapeGuide'), 'unspecified');
+}
 function structuralPanel(): Element[] {
   const nodes = change(select(render(), 'assembly.guide.standardCategory'), 'structuralSection');
   // Tests that inspect an existing stock report open it through the same toggle as the user.
@@ -191,12 +207,16 @@ beforeEach(() => {
   vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
   useAppStore.getState().openAssembly(createAssemblyDocument('Steel selection'));
   expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
+  // 開いた直後は 1 段目「絵で選ぶ」(X-03)。「欄で選ぶ」と同じ受け口で 2 段目(欄)へ移る。
+  (one(render(), (item) => item.type === PartGallery).props.onFields as () => void)();
 });
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
 
 describe('actual structural picker selection and store commits', () => {
   it('selects black and white SGP separately and displays the selected condition through real handlers', () => {
-    let nodes = change(select(structuralPanel(), 'assembly.steel.materialGuide'), 'SGP');
+    let nodes = chooseSteel(structuralPanel(), 'steelPipe', 'SGP');
+    // 配管用炭素鋼鋼管（ガス管）の行は SGP だけなので、鋼種の欄は 1 つに決まっている。
+    expect(optionValues(select(nodes, 'assembly.steel.materialGuide'))).toEqual(['SGP']);
     const values = optionValues(select(nodes, 'assembly.guide.standardSize'));
     expect(values).toHaveLength(48);
     expect(values).toContain('steel:SGP:steelPipe:100A');
@@ -216,26 +236,37 @@ describe('actual structural picker selection and store commits', () => {
     expect(submit(nodes).options).toMatchObject({ steelProduct: 'SGP:steelPipe:100A:whitePipe-zincCoated',
       condition: 'whitePipe-zincCoated' });
   });
-  it('defaults to material-aware SS400 and offers the explicit unassigned legacy path', () => {
+  it('chooses the section first (flat bar, SS400 by default), lists only that section\'s grades, and keeps the unassigned legacy path last', () => {
     const nodes = structuralPanel();
+    const shape = select(nodes, 'assembly.steel.shapeGuide');
+    expect(shape.props.value).toBe('flatBar');
+    // X-01: 断面は鋼種の並び（r1 → r2）で初めて出る順。鋼管は名前ごとの行（配管用〔ガス管〕・一般構造用・ステンレス）、
+    // 鋼種を指定しない従来の形鋼は最後の行。
+    expect(optionValues(shape)).toEqual(['flatBar', 'roundBar', 'equalAngle', 'channel', 'hBeam', 'unequalAngle', 'iBeam', 'ctSection',
+      'steelPipe:SGP', 'steelPipe:STK400', 'steelPipe:SUS304TP', 'rectTube',
+      'lightChannel', 'lightZ', 'lightAngle', 'lipChannel', 'lipZ', 'hatSection', 'unspecified']);
+    const shapeLabels = elements(shape.props.children as ReactNode).filter((item) => item.type === 'option').map(optionText);
+    expect(shapeLabels.slice(8, 11)).toEqual(['配管用炭素鋼鋼管（ガス管）', '一般構造用炭素鋼鋼管', '配管用ステンレス鋼鋼管']);
+    expect(shapeLabels.at(-1)).toBe(t('assembly.steel.unspecified'));
     const material = select(nodes, 'assembly.steel.materialGuide');
     expect(material.props.value).toBe('SS400');
-    // r2（2026-11-14）の STKR400・STK400 が r1 の鋼種の後、指定なしの前に加わった。
-    // 2026-11-15 に SSC400・SUS304TP が r2 の鋼種の後に加わった。
-    expect(optionValues(material)).toEqual(['SS400', 'S45C', 'SGP', 'STKR400', 'STK400', 'SSC400', 'SUS304TP', 'unspecified']);
-    expect(elements(material.props.children as ReactNode).find((item) => item.props.value === 'unspecified')?.props.children)
-      .toBe(t('assembly.steel.unspecified'));
+    expect(optionValues(material)).toEqual(['SS400', 'S45C']);
     expect(optionValues(select(nodes, 'assembly.guide.standardSize')))
       .toEqual(steelProducts('SS400', 'flatBar').map((row) => `steel:${row.key}`));
+    // 鋼種を保てない断面へ移ると、その断面の最初の鋼種に決まる（角形鋼管は STKR400 だけ）。
+    const tube = change(shape, 'rectTube');
+    expect(optionValues(select(tube, 'assembly.steel.materialGuide'))).toEqual(['STKR400']);
+    expect(select(tube, 'assembly.steel.materialGuide').props.value).toBe('STKR400');
+    expect(select(tube, 'assembly.guide.standardSize').props.value).toBe(`steel:${steelProducts('STKR400', 'rectTube')[0].key}`);
   });
 
   it('reaches and commits every 109 unassigned sizes through real select and submit handlers without assigning a grade', () => {
-    let nodes = structuralPanel();
-    nodes = change(select(nodes, 'assembly.steel.materialGuide'), 'unspecified');
+    let nodes = chooseLegacySteel(structuralPanel());
     const old = standardPartChoices('structuralSection');
     expect(old).toHaveLength(109);
     expect(optionValues(select(nodes, 'assembly.guide.standardSize'))).toEqual(old.map((row) => row.key));
-    expect(nodes.some((item) => item.type === 'select' && item.props.title === t('assembly.steel.shapeGuide'))).toBe(false);
+    expect(select(nodes, 'assembly.steel.shapeGuide').props.value).toBe('unspecified');
+    expect(nodes.some((item) => item.type === 'select' && item.props.title === t('assembly.steel.materialGuide'))).toBe(false);
     expect(nodes.some((item) => item.props.children === t('assembly.steel.unspecifiedHint'))).toBe(true);
     nodes = change(one(nodes, (item) => item.type === 'input' && item.props.title === t('assembly.guide.standardLength')), '0.5');
     for (const choice of old) {
@@ -252,22 +283,19 @@ describe('actual structural picker selection and store commits', () => {
   });
 
   it('switches away from legacy rows and reaches exactly the 459 compatible material rows through real handlers', () => {
-    let nodes = structuralPanel();
-    nodes = change(select(nodes, 'assembly.steel.materialGuide'), 'unspecified');
+    let nodes = chooseLegacySteel(structuralPanel());
     const legacy = standardPartChoices('structuralSection').at(-1);
     if (legacy === undefined) throw new Error('Missing legacy fixture');
     nodes = change(select(nodes, 'assembly.guide.standardSize'), legacy.key);
+    // X-01: 断面を先に選ぶと、鋼種の欄はその断面の行を持つ鋼種だけ（鋼管は名前ごとの行なので鋼種は 1 つ）。
+    const gradesOf: Readonly<Record<string, readonly string[]>> = {
+      flatBar: ['SS400', 'S45C'], roundBar: ['SS400', 'S45C'], equalAngle: ['SS400'], channel: ['SS400'], hBeam: ['SS400'],
+    };
     for (const row of STEEL_PRODUCTS) {
+      nodes = change(select(nodes, 'assembly.steel.shapeGuide'), sectionValue(row.catalog, row.materialGrade));
+      expect(optionValues(select(nodes, 'assembly.steel.materialGuide')))
+        .toEqual(row.catalog === 'steelPipe' ? [row.materialGrade] : gradesOf[row.catalog]);
       nodes = change(select(nodes, 'assembly.steel.materialGuide'), row.materialGrade);
-      expect(optionValues(select(nodes, 'assembly.steel.shapeGuide'))).toEqual({
-        // r2（2026-11-14）で SS400 の不等辺山形鋼・I 形鋼が末尾に加わった。r2 の鋼種は型の網羅のために置く
-        // （この繰り返しは r1 の STEEL_PRODUCTS だけを回す）。
-        // 2026-11-15 に SS400 の CT 形鋼が末尾に加わった。SSC400・SUS304TP の鍵も型の網羅のために置く。
-        SS400: ['flatBar', 'roundBar', 'equalAngle', 'channel', 'hBeam', 'unequalAngle', 'iBeam', 'ctSection'],
-        S45C: ['roundBar', 'flatBar'], SGP: ['steelPipe'], STKR400: ['rectTube'], STK400: ['steelPipe'],
-        SSC400: [], SUS304TP: [],
-      }[row.materialGrade]);
-      nodes = change(select(nodes, 'assembly.steel.shapeGuide'), row.catalog);
       const sizes = select(nodes, 'assembly.guide.standardSize');
       expect(optionValues(sizes)).toEqual(steelProducts(row.materialGrade, row.catalog).map((item) => `steel:${item.key}`));
       expect(optionValues(sizes)).not.toContain(legacy.key);
@@ -289,7 +317,7 @@ describe('actual structural picker selection and store commits', () => {
       nodes = render();
     }
     expect(useAppStore.getState().assembly?.components).toHaveLength(459);
-    nodes = change(select(nodes, 'assembly.steel.materialGuide'), 'unspecified');
+    nodes = chooseLegacySteel(nodes);
     expect(optionValues(select(nodes, 'assembly.guide.standardSize'))).toHaveLength(109);
     expect(select(nodes, 'assembly.guide.standardSize').props.value).toBe(standardPartChoices('structuralSection')[0].key);
   });
@@ -299,19 +327,16 @@ describe('actual structural picker selection and store commits', () => {
     // 2026-11-14 の 273 行（r2 の行の先頭）。2026-11-15 の行は下の別の件で回す。
     const r2 = ALL_STEEL_PRODUCTS.filter((row) => row.catalogRevision !== undefined).slice(0, 273);
     expect(r2).toHaveLength(273);
-    const expectedShapes: Readonly<Record<string, readonly string[]>> = {
-      SS400: ['flatBar', 'roundBar', 'equalAngle', 'channel', 'hBeam', 'unequalAngle', 'iBeam', 'ctSection'],
-      STKR400: ['rectTube'], STK400: ['steelPipe'],
-    };
+    // X-01: 断面が先。r2 の 4 断面はどれも鋼種が 1 つ（角形鋼管 STKR400・一般構造用炭素鋼鋼管 STK400・不等辺山形鋼と I 形鋼 SS400）。
     for (const row of r2) {
-      nodes = change(select(nodes, 'assembly.steel.materialGuide'), row.materialGrade);
       const shapes = select(nodes, 'assembly.steel.shapeGuide');
-      expect(optionValues(shapes)).toEqual(expectedShapes[row.materialGrade]);
-      const label = elements(shapes.props.children as ReactNode).find((item) => item.props.value === row.catalog);
+      const label = elements(shapes.props.children as ReactNode).find((item) => item.props.value === sectionValue(row.catalog, row.materialGrade));
       expect(label?.props.children).toBe(t(row.materialGrade === 'STK400' ? 'assembly.steel.structuralPipe'
         : row.catalog === 'rectTube' ? 'assembly.steel.rectTube'
           : row.catalog === 'unequalAngle' ? 'assembly.steel.unequalAngle' : 'assembly.steel.iBeam'));
-      nodes = change(shapes, row.catalog);
+      nodes = change(shapes, sectionValue(row.catalog, row.materialGrade));
+      expect(optionValues(select(nodes, 'assembly.steel.materialGuide'))).toEqual([row.materialGrade]);
+      nodes = change(select(nodes, 'assembly.steel.materialGuide'), row.materialGrade);
       nodes = change(select(nodes, 'assembly.guide.standardSize'), `steel:${row.key}`);
       const source = submit(nodes);
       expect(source).toMatchObject({ catalog: row.catalog, size: row.size,
@@ -327,21 +352,18 @@ describe('actual structural picker selection and store commits', () => {
     let nodes = structuralPanel();
     const added = ALL_STEEL_PRODUCTS.filter((row) => row.catalogRevision !== undefined).slice(273);
     expect(added).toHaveLength(334);
-    const expectedShapes: Readonly<Record<string, readonly string[]>> = {
-      SS400: ['flatBar', 'roundBar', 'equalAngle', 'channel', 'hBeam', 'unequalAngle', 'iBeam', 'ctSection'],
-      SSC400: ['lightChannel', 'lightZ', 'lightAngle', 'lipChannel', 'lipZ', 'hatSection'], SUS304TP: ['steelPipe'],
-    };
     const labels: Readonly<Record<string, string>> = {
       ctSection: 'CT形鋼', lightChannel: '軽溝形鋼', lightZ: '軽Z形鋼', lightAngle: '軽山形鋼', lipChannel: 'リップ溝形鋼',
       lipZ: 'リップZ形鋼', hatSection: 'ハット形鋼', steelPipe: '配管用ステンレス鋼鋼管',
     };
+    // X-01: 断面が先。この 3 種の断面はどれも鋼種が 1 つ（軽量形鋼 SSC400・CT 形鋼 SS400・配管用ステンレス鋼鋼管 SUS304TP）。
     for (const row of added) {
-      nodes = change(select(nodes, 'assembly.steel.materialGuide'), row.materialGrade);
       const shapes = select(nodes, 'assembly.steel.shapeGuide');
-      expect(optionValues(shapes)).toEqual(expectedShapes[row.materialGrade]);
-      const label = elements(shapes.props.children as ReactNode).find((item) => item.props.value === row.catalog);
+      const label = elements(shapes.props.children as ReactNode).find((item) => item.props.value === sectionValue(row.catalog, row.materialGrade));
       expect(label?.props.children).toBe(labels[row.catalog]);
-      nodes = change(shapes, row.catalog);
+      nodes = change(shapes, sectionValue(row.catalog, row.materialGrade));
+      expect(optionValues(select(nodes, 'assembly.steel.materialGuide'))).toEqual([row.materialGrade]);
+      nodes = change(select(nodes, 'assembly.steel.materialGuide'), row.materialGrade);
       nodes = change(select(nodes, 'assembly.guide.standardSize'), `steel:${row.key}`);
       const source = submit(nodes);
       expect(source).toMatchObject({ catalog: row.catalog, size: row.size,
@@ -937,7 +959,7 @@ describe('W11 rejected steel selections and Escape preserve past and future hist
   ])('Escape cancels the unconfirmed %s draft without consuming or clearing history', choice => {
     let nodes = retainedHistoryPicker();
     const before = snapshotHistory();
-    nodes = change(select(nodes, 'assembly.steel.materialGuide'), 'SGP');
+    nodes = chooseSteel(nodes, 'steelPipe', 'SGP');
     nodes = change(select(nodes, 'assembly.guide.standardSize'), choice);
     expect(select(nodes, 'assembly.guide.standardSize').props.value).toBe(choice);
     nodes = change(one(nodes, node => node.type === 'input'
@@ -954,5 +976,97 @@ describe('W11 rejected steel selections and Escape preserve past and future hist
     expectHistoryUnchanged(before);
     useAppStore.getState().redo();
     expect(useAppStore.getState().assembly?.name).toBe('W11 retained future');
+  });
+});
+
+describe('X-03 絵で選ぶ段(1 段目)と欄の段(2 段目)', () => {
+  /** 1 段目の札の釦(PartGallery の中身)を、本物の受け口のまま取り出す。 */
+  function galleryTiles(nodes: Element[]): Element[] {
+    const gallery = one(nodes, (item) => item.type === PartGallery);
+    let tree: ReactNode = null;
+    function Probe(): null { tree = PartGallery(gallery.props as unknown as Parameters<typeof PartGallery>[0]); return null; }
+    renderToStaticMarkup(<Probe />);
+    return elements(tree).filter((item) => item.props.tile !== undefined);
+  }
+  const tileKeys = (tiles: Element[]): string[] => tiles.map((item) => (item.props.tile as PartTile).key);
+  function pickTile(nodes: Element[], key: string): Element[] {
+    const found = galleryTiles(nodes).find((item) => (item.props.tile as PartTile).key === key);
+    if (found === undefined) throw new Error(`札 ${key} がありません。`);
+    (found.props.onPick as (tile: PartTile) => void)(found.props.tile as PartTile);
+    return render();
+  }
+  function showGallery(nodes: Element[]): Element[] {
+    (one(nodes, (item) => item.type === PartGalleryButton).props.onClick as () => void)();
+    return render();
+  }
+
+  it('「絵で選ぶ」で 1 段目へ戻ると欄は隠れ、置く・閉じるは残り、今の札だけが印と Tab の止まりを持つ', () => {
+    const nodes = showGallery(render());
+    expect(nodes.some((item) => item.type === 'select')).toBe(false);
+    expect(nodes.filter((item) => item.type === 'button' && item.props.type === 'submit')).toHaveLength(1);
+    expect(nodes.some((item) => item.type === 'button' && item.props.title === t('assembly.guide.standardCancel'))).toBe(true);
+    expect(String(one(nodes, (item) => item.type === PartGallery).props.current)).toContain(t('assembly.standardPart.hexBolt'));
+    const tiles = galleryTiles(nodes);
+    expect(tileKeys(tiles.filter((item) => item.props.tabbable === true))).toEqual(['hexBolt']);
+    expect(tileKeys(tiles.filter((item) => item.props.current === true))).toEqual(['hexBolt']);
+  });
+
+  it('今の札は選択のまま、分類の札は分類を、鋼材の札は断面と最初の呼びを選び直して 2 段目へ移り、族の札は族の窓を欄の段で開く', () => {
+    let nodes = pickTile(showGallery(render()), 'hexBolt');
+    expect(select(nodes, 'assembly.guide.standardSize').props.value).toBe(DEFAULT_STANDARD_PART_PICKER.choiceKey);
+    nodes = pickTile(showGallery(nodes), 'hexNut');
+    expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe('hexNut');
+    nodes = pickTile(showGallery(nodes), 'steel:equalAngle');
+    expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe('structuralSection');
+    expect(select(nodes, 'assembly.steel.shapeGuide').props.value).toBe('equalAngle');
+    expect(select(nodes, 'assembly.guide.standardSize').props.value).toBe(structuralPartChoices('SS400', 'equalAngle')[0].key);
+    expect(submit(nodes).options).toMatchObject({ materialGrade: 'SS400' });
+    nodes = pickTile(showGallery(render()), 'aluminumFrame');
+    expect(nodes[0]?.type).toBe(CatalogFamilyPicker);
+    expect((nodes[0]?.props as unknown as CatalogFamilyPickerProps).gallery).toBeNull();
+  });
+
+  it('分類の札(締結部品・族)は、変える前の指定で「押した所に置く」頼みを閉じてから分類を替える', () => {
+    const requestPlacement = (nodes: Element[]): void => {
+      const build = one(nodes, (item) => item.type === PlacePointButton).props.placement as
+        NonNullable<React.ComponentProps<typeof PlacePointButton>['placement']>;
+      const placement = build();
+      if (!placement.ok) throw new Error(placement.reason);
+      useAppStore.getState().toggleComponentPick('placementPoint', [], placement.value);
+      expect(useAppStore.getState().assemblyComponentPick?.purpose).toBe('placementPoint');
+    };
+    let nodes = render();
+    requestPlacement(nodes);
+    nodes = pickTile(showGallery(nodes), 'hexNut');
+    expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe('hexNut');
+    expect(useAppStore.getState().assemblyComponentPick?.purpose).toBeUndefined();
+    requestPlacement(nodes);
+    pickTile(showGallery(nodes), 'aluminumFrame');
+    expect(useAppStore.getState().assemblyComponentPick?.purpose).toBeUndefined();
+  });
+
+  it('絵の段で「置く」・Enter が失敗した時も、失敗の知らせを画面と読み上げ(role=alert)に出す', () => {
+    let nodes = change(one(render(), (item) => item.type === 'input' && item.props.title === t('assembly.guide.standardLength')), '0');
+    nodes = showGallery(nodes);
+    expect(nodes.some((item) => item.props.role === 'alert')).toBe(false);
+    const before = useAppStore.getState().assembly?.components.length ?? 0;
+    const preventDefault = vi.fn();
+    (one(nodes, (item) => item.type === 'form').props.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    nodes = render();
+    expect(nodes.some((item) => item.type === PartGallery)).toBe(true);
+    expect(one(nodes, (item) => item.props.role === 'alert').props.children).toBe(t('assembly.standardPart.invalidLength'));
+    expect(useAppStore.getState().assembly?.components.length ?? 0).toBe(before);
+  });
+
+  it('段は同じ回の中で覚え、窓を閉じて開き直しても前の段で開く', () => {
+    const reopen = (): Element[] => {
+      useAppStore.getState().closeStandardPartPicker();
+      expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
+      return render();
+    };
+    expect(reopen().some((item) => item.type === PartGallery)).toBe(false);
+    showGallery(render());
+    expect(reopen().some((item) => item.type === PartGallery)).toBe(true);
   });
 });

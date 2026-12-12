@@ -82,6 +82,7 @@ export interface DisplaySettings {
   readonly autoSaveIntervalMs?: number;
   /** 切断の一覧の定尺・切断代(J-01)。端末に覚え、文書には保存しない。無い時は 定尺 なし・切断代 0。 */
   readonly stockCutting?: StockCuttingSettings;
+  readonly favoriteStandardPartKeys?: readonly string[];
   /** 選択に足す・外す修飾キー。欄の無い旧設定は場所ごとの動き。 */
   readonly selectionModifier?: SelectionModifier;
   /** 作図で、押している間だけ吸着と推定を止める修飾キー(B-09 3-2)。既定は 'none'(止めない)。 */
@@ -145,6 +146,11 @@ export interface DisplaySettings {
 export type PersistedDisplaySettings = Omit<DisplaySettings, 'viewControlsRecovered' | 'shortcutAssignmentsRecovered'
   | 'mouseButtonCommandsRecovered' | 'radialCommandsRecovered'>;
 
+function readFavoriteStandardPartKeys(value: unknown): readonly string[] {
+  const entries: readonly unknown[] = Array.isArray(value) ? value : [];
+  return [...new Set(entries.filter((key): key is string => typeof key === 'string' && key.trim() !== ''))];
+}
+
 export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   cameraControls: DEFAULT_CAMERA_CONTROLS,
   viewControls: DEFAULT_VIEW_CONTROLS,
@@ -157,6 +163,7 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   numericToolDefaults: {},
   autoSaveIntervalMs: readAutoSaveIntervalMs({}),
   stockCutting: DEFAULT_STOCK_CUTTING,
+  favoriteStandardPartKeys: [],
   selectionModifier: DEFAULT_SELECTION_MODIFIER,
   snapPauseModifier: DEFAULT_SNAP_PAUSE_MODIFIER,
   snapRadius: DEFAULT_SNAP_RADIUS,
@@ -479,6 +486,8 @@ export function loadSettings(storage: SettingsStorage | null = browserStorage())
       numericToolDefaults: readNumericToolDefaults('numericToolDefaults' in parsed ? parsed.numericToolDefaults : undefined),
       autoSaveIntervalMs: readAutoSaveIntervalMs('autoSaveIntervalMs' in parsed ? { autoSaveIntervalMs: parsed.autoSaveIntervalMs } : {}),
       stockCutting: readStockCuttingSettings('stockCutting' in parsed ? parsed.stockCutting : undefined),
+      favoriteStandardPartKeys: readFavoriteStandardPartKeys(
+        'favoriteStandardPartKeys' in parsed ? parsed.favoriteStandardPartKeys : undefined),
       selectionModifier: selectionModifierOf('selectionModifier' in parsed ? parsed.selectionModifier : undefined) ?? DEFAULT_SELECTION_MODIFIER,
       // 知らない値は既定へ戻す(止めない側へ倒す。今までと同じ動き)。
       snapPauseModifier: snapPauseModifierOf('snapPauseModifier' in parsed ? parsed.snapPauseModifier : undefined) ?? DEFAULT_SNAP_PAUSE_MODIFIER,

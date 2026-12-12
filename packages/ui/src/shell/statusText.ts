@@ -456,6 +456,7 @@ export type SpringNumericInputStep = 'springShape' | 'springLength';
 export const ASSEMBLY_TOOL_GUIDE_KEYS = {
   placePart: 'assembly.status.placePart',
   placeStandardPart: 'assembly.status.placeStandardPart',
+  placeWorker: 'assembly.worker.toolGuide',
   placeSubAssembly: 'assembly.status.placeSubAssembly',
   replacePart: 'assembly.status.replacePart',
   toggleFixed: 'assembly.status.toggleFixed',
@@ -491,6 +492,7 @@ export type AssemblyToolGuideId = keyof typeof ASSEMBLY_TOOL_GUIDE_KEYS;
 export const ASSEMBLY_TOOL_GUIDE_IDS = [
   'placePart',
   'placeStandardPart',
+  'placeWorker',
   'placeSubAssembly',
   'replacePart',
   'toggleFixed',
@@ -1263,6 +1265,10 @@ function resolveLine(input: StatusInput): StatusLineWithoutSelectionKind {
   switch (input.assemblyDragNotice) {
     case 'fixed': return failureLine(null, t('assemblyError.fixedComponentDrag'));
     case 'waiting': return failureLine(null, t('assembly.drag.waiting'));
+    // 始められなかった理由ごとの文(W-01・R-12)。
+    case 'operation': return failureLine(null, t('assembly.drag.operation'));
+    case 'selectionKind': return failureLine(null, t('assembly.drag.selectionKind'));
+    case 'tool': return failureLine(null, t('assembly.drag.tool'));
     case 'unavailable': return failureLine(null, t('assembly.drag.unavailable'));
     case 'failed': return failureLine(null, t('assembly.drag.failed'));
     // 利用者がこのドラッグで行っていない変化で取り消した時は、保存の文に隠さない(A-26)。

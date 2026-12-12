@@ -15,7 +15,7 @@
  */
 import {
   addVec3, arcPointAt, buildStandardPartFromSource, crossVec3, curveStart, distanceVec3, dotVec3, ellipsePointAt, resolvePart,
-  scaleVec3, splineCurveData, subVec3, type PartBox, type ResolvedCurve, type SolidStepPlan, type StandardPartSource, type Vec3,
+  scaleVec3, splineCurveData, subVec3, type PartBox, type PartDocument, type ResolvedCurve, type SolidStepPlan, type StandardPartSource, type Vec3,
 } from '@pointercad/model';
 
 type Axis = 0 | 1 | 2;
@@ -253,7 +253,10 @@ const quietFailure = (): undefined => undefined;
 /** 部品の元から、部品の座標の外接箱を見積もる(見積もれない時は null)。 */
 export function estimatedPartBox(source: StandardPartSource): PartBox | null {
   const document = buildStandardPartFromSource(source, quietFailure);
-  if (document === null) return null;
+  return document === null ? null : estimatedDocumentBox(document);
+}
+
+export function estimatedDocumentBox(document: PartDocument): PartBox | null {
   const resolved = resolvePart(document);
   if (resolved.errors.length > 0 || resolved.meshBodies.length > 0) return null;
   const boxes = new Map<string, PartBox | null>();

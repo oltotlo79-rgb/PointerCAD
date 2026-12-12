@@ -3,9 +3,10 @@
  * 線図の無い部品は知らせと表だけ、表も線図も印も無い部品は何も出さない事。開いた・閉じたを覚える事(窓を開き直しても同じ)。
  * Node の検査なので、塊の中身は描いた文字と、返した要素の木で見る(PickerSearch.test.tsx と同じ考え)。
  */
-import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it } from 'vitest';
+import type * as ImportedJsxRuntimeTypes from 'react/jsx-runtime';
+import type * as ImportedJsxDevRuntimeTypes from 'react/jsx-dev-runtime';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCT_CATALOG_REGISTRY } from '@pointercad/model';
 
 import { t } from '../i18n/t.js';
@@ -15,16 +16,37 @@ import { familyFigurePart, standardFigurePart, type DimensionFigurePart } from '
 import { cachedPartOutline } from './partOutline.js';
 import { standardPartChoices } from './standardPartPicker.js';
 
-type Element = ReactElement<Record<string, unknown>>;
-function elements(node: ReactNode): Element[] {
-  const found: Element[] = [];
-  Children.forEach(node, (child) => {
-    if (!isValidElement<Record<string, unknown>>(child)) return;
-    found.push(child);
-    found.push(...elements(child.props.children as ReactNode));
-  });
-  return found;
+type ToggleHandler = (event: { readonly currentTarget: { readonly open: boolean } }) => void;
+
+const details = vi.hoisted(() => vi.fn<(handler: ToggleHandler) => void>());
+
+function observeToggle(type: unknown, props: unknown): void {
+  if (type === 'details' && typeof props === 'object' && props !== null
+    && 'onToggle' in props && typeof props.onToggle === 'function') details(props.onToggle as ToggleHandler);
 }
+vi.mock('react/jsx-runtime', async (importOriginal) => {
+  const runtime = await importOriginal<typeof ImportedJsxRuntimeTypes>();
+  return {
+    ...runtime,
+    jsx: (...args: Parameters<typeof runtime.jsx>) => {
+      observeToggle(args[0], args[1]);
+      return runtime.jsx(...args);
+    },
+    jsxs: (...args: Parameters<typeof runtime.jsxs>) => {
+      observeToggle(args[0], args[1]);
+      return runtime.jsxs(...args);
+    },
+  };
+});
+
+vi.mock('react/jsx-dev-runtime', async (importOriginal) => {
+  const runtime = await importOriginal<typeof ImportedJsxDevRuntimeTypes>();
+  const jsxDEV: typeof runtime.jsxDEV = (type, props, key, isStatic, source, self) => {
+    observeToggle(type, props);
+    return runtime.jsxDEV(type, props, key, isStatic, source, self);
+  };
+  return { ...runtime, jsxDEV };
+});
 
 function boltPart(): DimensionFigurePart {
   const choice = standardPartChoices('hexBolt', 'annexJA').find((candidate) => candidate.size === 'M8');
@@ -36,8 +58,11 @@ function bearingPart(): DimensionFigurePart {
 }
 /** 返した塊(details)の開閉の受け口を呼ぶ。 */
 function toggle(part: DimensionFigurePart, open: boolean): void {
-  const details = elements(DimensionFigure({ part })).find((element) => element.type === 'details');
-  (details?.props.onToggle as (event: { currentTarget: { open: boolean } }) => void)({ currentTarget: { open } });
+  details.mockClear();
+  renderToStaticMarkup(<DimensionFigure part={part} />);
+  expect(details).toHaveBeenCalledOnce();
+  const handler = details.mock.calls[0][0];
+  handler({ currentTarget: { open } });
 }
 
 afterEach(() => { toggle(boltPart(), false); });

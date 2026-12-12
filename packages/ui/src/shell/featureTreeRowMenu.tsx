@@ -155,7 +155,6 @@ export function renderFeatureTreeRowMenu(context: FeatureTreeRowMenuContext): Re
       ref={input.menuRef}
       className="pcad-menu__panel pcad-tree__menu"
       role="menu"
-      style={{ left: menu.x, top: menu.y }}
       onKeyDown={(event) => { onRowMenuKeyDown(input, event); }}
     >
       {menu.sectionKey === 'solid' && menuFeature !== undefined ? (

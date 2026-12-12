@@ -27,6 +27,7 @@ import type { MemberStretchMarkers } from '../assembly/memberStretchDraft.js';
 import type { BoltedJointHoleHint } from '../assembly/boltedJointHoleHints.js';
 import type { FrameStroke } from '../assembly/frameStroke.js';
 import type { FrameStrokeView } from './createFrameStrokeLayer.js';
+import type { WorkerFigureView } from './createWorkerLayer.js';
 import type { PlacementGhost, PlacementGhostView } from './createPlacementGhostLayer.js';
 import { HOME_ORBIT, type OrbitState } from './cameraMath.js';
 import type { ConstraintMark } from '../sketch/constraintPicking.js';
@@ -219,6 +220,7 @@ export interface ViewportScene {
   setPlacementGhost(ghost: PlacementGhost | null): void;
   /** 検査専用の口が読む、今描いている仮の姿(箱が実線か見積もりの破線か、部品の座標の箱の中心と大きさ)。 */
   placementGhostView(): PlacementGhostView;
+  setWorkerFigures?(figures: readonly WorkerFigureView[]): void;
   /**
    * 外観の割り当てを差し替える(FR-1106〜1109)。文書の割り当てと、
    * カーネルが選び直した面の対応から `createSolidLayer.ts` の `buildAppearanceInput` が
@@ -482,7 +484,12 @@ export function createViewportScene(canvas: HTMLCanvasElement, options: Viewport
     setReferenceRepairPreview: repairPreviews.setReferenceRepairPreview,
 
     viewFitSource(kind): ViewFitSource {
-      return kind === 'assembly' ? { kind, assembly: assembly.bundle() } : { kind, solid: solid.bundle(), sketch: sketch.bundle() };
+      return kind === 'assembly' ? { kind, assembly: assembly.bundle(), workers: layers.workerLayer.bounds() }
+        : { kind, solid: solid.bundle(), sketch: sketch.bundle() };
+    },
+
+    setWorkerFigures(figures): void {
+      if (!isDisposed()) layers.workerLayer.update(figures, options.gpuMeshBudget);
     },
 
     setThemeColors(next): void {

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readDocumentBundle } from '../../packages/io/src/index.js';
 import type { PartDocument } from '../../packages/model/src/index.js';
-import { chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway, showStandardPartFields } from './assemblyTestSupport.js';
 import { componentRows, disableFilePickers } from './boltedJointTestSupport.js';
 import { diskFile, openTarget, saveTarget } from './electronAppFlow.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
@@ -40,6 +40,7 @@ function stockDetails(dialog: Locator): Locator {
 
 async function openSteelPicker(page: Page): Promise<Locator> {
   await chooseToolMenuItem(page, '組む', '規格部品');
+  await showStandardPartFields(page);
   const dialog = picker(page);
   await expect(dialog).toBeVisible();
   await choice(dialog, '種類').selectOption('structuralSection');

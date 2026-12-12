@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { t } from '../i18n/t.js';
+import { useViewportFit } from '../sketch/useViewportFit.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
   acceptedWordOf,
@@ -75,6 +76,8 @@ export function CommandLine({ onFailureChange }: CommandLineProps): React.JSX.El
   }, [focusRequest]);
 
   const suggestions = commandSuggestions(text);
+  const suggestionsRef = useRef<HTMLDivElement>(null);
+  useViewportFit(suggestionsRef, suggestions.length > 0);
   const fieldLabels = nextFieldLabels(numericInput);
 
   const changeText = (next: string): void => {
@@ -187,6 +190,7 @@ export function CommandLine({ onFailureChange }: CommandLineProps): React.JSX.El
       {suggestions.length === 0 ? null : (
         /* 候補は欄の**上**へ出す(下はステータスバーの外)。 */
         <div
+          ref={suggestionsRef}
           className="pcad-commandline__suggestions"
           role="listbox"
           aria-label={t('commandLine.suggestionsLabel')}

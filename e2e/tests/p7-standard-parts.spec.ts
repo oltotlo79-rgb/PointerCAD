@@ -5,6 +5,7 @@ import {
   readAssemblyStats,
   resetAssemblyFileGateway,
   twoBoxAssemblyFile,
+  showStandardPartFields,
 } from './assemblyTestSupport.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
 
@@ -60,12 +61,17 @@ test.describe('P7 規格部品とジョイント', () => {
     await page.goto('/');
     await startEmptyAssembly(page);
     await chooseToolMenuItem(page, '組む', '規格部品');
+    await showStandardPartFields(page);
     const picker = page.getByRole('dialog', { name: '規格部品を置く' });
     await expect(picker).toBeVisible();
     // 17.93gは§2.8で検算した本体規格(k=5.3mm)の値。既定の附属書JA(k=5.5mm)から明示的に切り替える。
-    await picker.locator('select').nth(1).selectOption('main');
-    await expect(picker.locator('select').nth(1)).toHaveValue('main');
-    const size = picker.locator('select').nth(3);
+    const variant = picker.locator('select[data-standard-part-variant]');
+    await variant.selectOption('');
+    await expect(variant).toHaveValue('');
+    const series = picker.locator('select[data-standard-part-field="dimension-series"]');
+    await series.selectOption('main');
+    await expect(series).toHaveValue('main');
+    const size = picker.locator('select[data-standard-part-field="size"]');
     await size.selectOption({ label: 'M8' });
     await expect(size.locator('option:checked')).toHaveText('M8');
     const token = await beginRecompute(page);

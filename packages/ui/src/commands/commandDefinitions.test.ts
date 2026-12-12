@@ -193,4 +193,11 @@ describe('command definitions', () => {
     expect(placementTurnOf('assembly.rotateComponent')).toBeNull();
     expect(currentShortcutList().some(entry => entry.commandId === 'assembly.rotateComponent')).toBe(false);
   });
+
+  it('アセンブリと部品を切り替える命令(X-01)は部品と組立の両方に置き(組立の中で部品を直す間は部品の画面)、既定のキーを持たない', () => {
+    const definition = COMMAND_DEFINITIONS.find(item => item.id === 'assembly.switchMode');
+    expect(definition).toMatchObject({ documentKinds: ['part', 'assembly'], labelKey: 'command.assembly.switchMode',
+      helpTopic: 'assembly', enabledBy: 'documentMode', shortcuts: [] });
+    expect(currentShortcutList().some(entry => entry.commandId === 'assembly.switchMode')).toBe(false);
+  });
 });

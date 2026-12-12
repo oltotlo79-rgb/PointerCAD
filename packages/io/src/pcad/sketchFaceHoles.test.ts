@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { absoluteCoordinate, appendFeature, createAssemblyDocument, createDrawingDocument,
-  createEmptyPartDocument, replaceSketch, type SketchElementRef, type SketchFeature } from '@pointercad/model';
+  createEmptyPartDocument, DRAWING_FEATURE_SCHEMA, replaceSketch, WORKER_POSES_SCHEMA, type SketchElementRef, type SketchFeature } from '@pointercad/model';
 import { readAssemblyDocument, writeAssemblyDocument } from './assemblyJson.js';
 import { parseDocument, serializeDocument } from './documentJson.js';
 import { parseDrawing, serializeDrawing } from './drawingJson.js';
-import { PCAD_MAX_SCHEMA_VERSION, SCHEMA_MIGRATIONS } from './schema.js';
+import { PCAD_MAX_ASSEMBLY_SCHEMA_VERSION, PCAD_MAX_SCHEMA_VERSION, SCHEMA_MIGRATIONS } from './schema.js';
 
 const savedAt = '2026-09-03T01:23:45.678Z';
 const holes: readonly (readonly SketchElementRef[])[] = [[{ featureId: 'inner' }]];
@@ -79,15 +79,28 @@ describe('穴つきの面の保存形式23', () => {
     const assembly = createAssemblyDocument('assembly');
     const drawing = createDrawingDocument('drawing', { sourceRef: 'source', sourceKind: 'part',
       fileName: 'part.pcad', path: '', contentHash: '', importedAt: '' });
-    for (const schemaVersion of [23, 24, 25, 26, 27, PCAD_MAX_SCHEMA_VERSION + 1]) {
+    for (const schemaVersion of [23, 24, 25, 26, 27]) {
       const results = [
         readAssemblyDocument(writeAssemblyDocument({ ...assembly, schemaVersion }, { savedAt })),
         parseDrawing(serializeDrawing({ ...drawing, schemaVersion }, { savedAt })),
       ];
       for (const result of results) {
-        if (schemaVersion <= 27) expect(result).toMatchObject({ ok: true, document: { schemaVersion } });
-        else expect(result).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
+        expect(result).toMatchObject({ ok: true, document: { schemaVersion } });
       }
     }
+
+    const futureAssembly = writeAssemblyDocument({ ...assembly, schemaVersion: PCAD_MAX_ASSEMBLY_SCHEMA_VERSION + 1 }, { savedAt });
+    expect(readAssemblyDocument(futureAssembly)).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
+
+    const futureDrawing = serializeDrawing(drawing, { savedAt })
+      .replace(`"schema": ${String(drawing.schemaVersion)}`, `"schema": ${String(DRAWING_FEATURE_SCHEMA + 1)}`);
+    expect(parseDrawing(futureDrawing)).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
+
+    const reservedDrawing = serializeDrawing(drawing, { savedAt })
+      .replace(`"schema": ${String(drawing.schemaVersion)}`, `"schema": ${String(WORKER_POSES_SCHEMA)}`);
+    expect(parseDrawing(reservedDrawing)).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
+
+    const missingWorkerBase = writeAssemblyDocument({ ...assembly, schemaVersion: WORKER_POSES_SCHEMA }, { savedAt });
+    expect(readAssemblyDocument(missingWorkerBase)).toMatchObject({ ok: false, error: { code: 'missingField' } });
   });
 });

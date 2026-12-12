@@ -20,6 +20,7 @@ import {
 
 import { t, type MessageKey } from '../i18n/t.js';
 import { useIgesSupport } from './useIgesSupport.js';
+import { useMountedPanelFit } from '../sketch/useViewportFit.js';
 import { featureIdOf } from '../sketch/featureSummary.js';
 import { resolveWorkPlaneOf } from '../sketch/referenceCommands.js';
 import { workPlaneOfSketch } from '../store/documentDerived.js';
@@ -560,6 +561,34 @@ function useExportCommands(
   return submit;
 }
 
+function renderExportFormats(igesAvailable: boolean, {
+  format, invalidateSettings, setFormat,
+}: Pick<ReturnType<typeof useExportPanelState>, 'format' | 'invalidateSettings' | 'setFormat'>): React.JSX.Element {
+  return (
+    <div className="pcad-exchange__group">
+      <span className="pcad-exchange__label">{t('exchange.format')}</span>
+      <div className="pcad-exchange__choices" role="radiogroup" aria-label={t('exchange.format')}>
+        {EXPORT_PANEL_FORMAT_ORDER.filter(candidate => candidate !== 'iges' || igesAvailable).map((candidate) => (
+          <button title={t('controlGuide.exchange.format')}
+            key={`format-${candidate}`}
+            type="button"
+            className="pcad-exchange__choice"
+            role="radio"
+            aria-checked={candidate === format}
+            tabIndex={candidate === format ? 0 : -1}
+            onClick={() => {
+              invalidateSettings({ format: candidate });
+              setFormat(candidate);
+            }}
+          >
+            {FORMAT_LABELS[candidate]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ExchangePanel({
   onClose,
   deps,
@@ -569,9 +598,10 @@ export function ExchangePanel({
 }: ExchangePanelProps): React.JSX.Element {
   const state = useExportPanelState(onClose);
   const igesAvailable = useIgesSupport() === 'supported';
+  const formRef = useMountedPanelFit<HTMLFormElement>(); // 画面の中へ収める(X-11)
   const exportRequest = exportPanelRequest(state, igesAvailable);
   const submit = useExportCommands({ deps, onFinished, onFailed, abortAttemptRef }, state, exportRequest);
-  const { format, setFormat, scope, setScope, quality, setQuality, customQuality, setCustomQuality,
+  const { scope, setScope, quality, setQuality, customQuality, setCustomQuality,
     customDeviationSource, setCustomDeviationSource, withColors, setWithColors, ascii, setAscii,
     invalidateSettings, closePanel, displayLengthUnit, previewCount, running } = state;
   const { shape, precisionError, refusal, isPrintFormat, targetBodies, checkedReport, showsPrintCheckHint,
@@ -579,6 +609,7 @@ export function ExchangePanel({
 
   return (
     <form
+      ref={formRef}
       className="pcad-menu__panel pcad-exchange"
       /*
         押す前に断る形にしてあるので、`form` の submit をそのまま実行の合図にできる。
@@ -598,27 +629,7 @@ export function ExchangePanel({
     >
       <span className="pcad-exchange__title">{t('exchange.exportTitle')}</span>
 
-      <div className="pcad-exchange__group">
-        <span className="pcad-exchange__label">{t('exchange.format')}</span>
-        <div className="pcad-exchange__choices" role="radiogroup" aria-label={t('exchange.format')}>
-          {EXPORT_PANEL_FORMAT_ORDER.filter(candidate => candidate !== 'iges' || igesAvailable).map((candidate) => (
-            <button title={t('controlGuide.exchange.format')}
-              key={`format-${candidate}`}
-              type="button"
-              className="pcad-exchange__choice"
-              role="radio"
-              aria-checked={candidate === format}
-              tabIndex={candidate === format ? 0 : -1}
-              onClick={() => {
-                invalidateSettings({ format: candidate });
-                setFormat(candidate);
-              }}
-            >
-              {FORMAT_LABELS[candidate]}
-            </button>
-          ))}
-        </div>
-      </div>
+      {renderExportFormats(igesAvailable, state)}
 
       {/*
         「対象」の欄は必ず 1 つ出る。立体の形式では 2 択、DXF では「いま編集している

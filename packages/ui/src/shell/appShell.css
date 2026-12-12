@@ -857,7 +857,7 @@
 }
 
 /*
- * 1520 画素より狭い窓では製品名の文字を省き、印(立方体)だけを残す。
+ * 1520 画素より狭い窓では製品名の文字を省く(図面の道具の欄は印〔立方体〕だけを残し、モデルの道具の欄は下の段落のとおり印も省く)。
  * 道具の並びを保つほうが、名前を出し続けるより役に立つため。
  *
  * 境目は以前の 1280 から引き上げた(2026-09-04 実測)。「スケッチ」区画へ
@@ -870,14 +870,18 @@
  * 出しても 1232.7 画素で 1440 画素の窓に収まる。境目を下げれば 1440 画素でも製品名を
  * 出し続けられるが、見た目が変わりヘルプのスクリーンショットの撮り直しを伴うので、
  * ここは 1519 のまま据え置く。
+ *
+ * 規格品の釦(X-01)を足した時に、同じ境目からモデルの道具の欄の飾りの印(18px)も省く。CI の実測(2026-12 の run 47681600531、
+ * 同梱書体)で 1440px の余りは 40px、1280px の余りは 15px しかなく、文字の釦 1 つ(約 47px)の場所をここで空ける。
+ * 図面の道具の欄(.pcad-toolbar--drawing)には規格品の釦が無いので、印は今までどおり残す。
  */
 @media (max-width: 1519px) {
   .pcad-toolbar__wordmark {
     display: none;
   }
 
-  .pcad-toolbar__brand {
-    padding-right: 0;
+  .pcad-toolbar:not(.pcad-toolbar--drawing) .pcad-toolbar__brand {
+    display: none;
   }
 }
 
@@ -887,15 +891,38 @@
 @media (max-width: 1519px) {
   .pcad-toolbar { --pcad-toolbar-gap: calc(4px * var(--pcad-scale, 1)); }
   .pcad-toolbar .pcad-toolbar__mode { width: 26px; min-width: 26px; height: 26px; padding: 0; justify-content: center; }
-  /* 畳んだ札は押せないので、枠と地を外してボタンに見せない(UI/UX の点検の小の指摘 17)。 */
-  .pcad-toolbar .pcad-toolbar__modes { border-color: transparent; background: transparent; }
+  /* 畳んだ札は押せないので、枠と地を外してボタンに見せない(UI/UX の点検の小の指摘 17)。
+   * 見えない枠と左右の余白も幅に数えない(6px。規格品の釦の場所。上下の 3px は溝の中の釦と高さをそろえるため残す)。 */
+  .pcad-toolbar .pcad-toolbar__modes { padding: 3px 0; border-width: 0; background: transparent; }
   .pcad-toolbar__mode-icon { display: block; }
   .pcad-toolbar__mode-label { display: none; }
+  .pcad-toolbar .pcad-toolbar__catalog { padding: 0 calc(4px * var(--pcad-scale, 1)); }
 }
 
-/* 1280pxではF1も同じ段へ置く。26pxの押下領域を保ち、区画間の余白だけを詰める。 */
+.pcad-toolbar__mode-choices { display: flex; gap: 2px; }
+.pcad-toolbar .pcad-toolbar__mode-toggle { display: none; }
+
+/* 1280pxの一段を保つ。現在のモードの図柄と切替を一つのボタンにまとめる（54pxから26px）。
+ * 溝の左右内余白を省く（溝あたり4px）。枠、図柄、押下領域、操作の並びは保つ。 */
 @media (min-width: 1200px) and (max-width: 1299px) {
   .pcad-toolbar { --pcad-toolbar-gap: calc(1px * var(--pcad-scale, 1)); }
+  .pcad-toolbar:not(.pcad-toolbar--drawing) .pcad-segmented { padding-inline: 0; }
+  .pcad-toolbar .pcad-toolbar__catalog { font-size: var(--pcad-font-size-small); }
+}
+
+@media (max-width: 1299px) {
+  .pcad-toolbar__mode-choices { display: none; }
+  .pcad-toolbar .pcad-toolbar__mode-toggle { display: inline-flex; }
+}
+
+/*
+ * 規格品の入口(X-01)。区画名を持たない文字の釦 1 つ。ツールバーの文字の釦は囲まない決まりだが、押せない札(モード)と
+ * 見分けるため、大きさの変わらない inset の縁で囲み、文字を通常の色にする。上下の 3px は溝(高さ 32px)の中の釦と高さをそろえる。
+ */
+.pcad-toolbar .pcad-toolbar__catalog {
+  margin-block: 3px;
+  color: var(--pcad-text);
+  box-shadow: inset 0 0 0 1px var(--pcad-control-border);
 }
 
 /*
@@ -983,6 +1010,7 @@
  * ツリーの中のボタンと図柄だけのボタンは、置き場所と図柄で押せると分かるので囲まない(ツールバーから開く設定・
  * 書き出しのパネル〔.pcad-menu__panel〕の中の文字ボタンは囲む)。主のボタン(--action・--primary)と
  * 押した状態(aria-pressed)は、後に書いた決まりの面と縁がこの縁に勝つ。inset の影なので大きさは変わらない。
+ * 例外: ツールバーの規格品の釦(.pcad-toolbar__catalog。X-01)は、押せない札(モード)と見分けるため、上の別の決まりで囲む。
  */
 .pcad-button:where(:not(.pcad-button--icon, .pcad-menu__item, .pcad-drawing-tree-sheet, .pcad-toolbar :not(.pcad-menu__panel *), .pcad-segmented *, .pcad-statusbar *, .pcad-tree *)) {
   box-shadow: inset 0 0 0 1px var(--pcad-control-border);
@@ -1659,6 +1687,11 @@
   font-size: var(--pcad-font-size-small);
 }
 
+/* 部品表の知らせの行は、設定の欄と同じ左右の余白にそろえる。 */
+.pcad-bom__status {
+  padding: 0 var(--pcad-space-3);
+}
+
 /* 何も無いときの案内(NFR-UX-6)。 */
 .pcad-panel__empty {
   display: flex;
@@ -2162,13 +2195,22 @@ button.pcad-tree__row:focus-visible {
 
 /*
  * 行から開く一覧(FR-503)。モデルブラウザは縦に流れる区画なので、中に置くと縁で
- * 切り取られる。画面に対して固定して出し、右端をボタン(またはカーソル)にそろえる。
+ * 切り取られる。画面に対して固定して出す。置き場所(ボタンかカーソルの下か上へ、右端をそろえる)と
+ * 画面の端からの寄せは、開いた後に実物の大きさを測って useViewportFit が translate で決める(X-11)。
+ * 見込みの幅で置いて自分の幅だけ左へずらす形は、長い文の段落で一覧が広がると左の画面外へ出ていた。
  */
 .pcad-tree__menu {
   position: fixed;
+  top: 0;
   right: auto;
+  left: 0;
   z-index: 6;
-  transform: translateX(-100%);
+}
+
+/* 一覧の中の理由の文は、項目の幅を大きく超えて一覧を広げないよう、中で折り返す。 */
+.pcad-tree__menu > p {
+  max-width: 280px;
+  overflow-wrap: anywhere;
 }
 
 /* 消す項目だけは、押した先が戻せない操作に見えるよう文字色を変える。 */
@@ -2697,11 +2739,14 @@ button.pcad-tree__row:focus-visible {
 .pcad-card.pcad-viewport__failure {
   pointer-events: auto;
   max-width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  box-sizing: border-box;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--pcad-space-2);
+  overflow: auto;
 }
-.pcad-viewport__failure p { margin: 0; }
+.pcad-viewport__failure p { margin: 0; overflow-wrap: anywhere; }
 
 .pcad-card {
   display: flex;
@@ -2774,6 +2819,8 @@ button.pcad-tree__row:focus-visible {
 .pcad-discard-confirm {
   box-sizing: border-box;
   width: min(calc(420px * var(--pcad-scale)), calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
   color: var(--pcad-text);
   background: var(--pcad-bg);
   border: 1px solid var(--pcad-border);
@@ -2793,6 +2840,18 @@ button.pcad-tree__row:focus-visible {
 
 .pcad-discard-confirm p {
   margin: 0 0 var(--pcad-space-2);
+  overflow-wrap: anywhere;
+}
+
+.pcad-card.pcad-deferred-notice {
+  position: fixed;
+  right: 24px;
+  bottom: min(40px, 20dvh);
+  z-index: 50;
+  box-sizing: border-box;
+  max-width: calc(100dvw - 32px);
+  max-height: calc(100dvh - min(40px, 20dvh) - 8px);
+  overflow: auto;
   overflow-wrap: anywhere;
 }
 
@@ -2836,7 +2895,11 @@ button.pcad-tree__row:focus-visible {
   position: absolute;
   bottom: var(--pcad-space-4);
   left: 50%;
+  box-sizing: border-box;
   display: flex;
+
+  /* 真ん中に寄せた案内が、狭いビューポートで左右の外へ出ないよう、幅を区画の中に収めて中で折り返す(X-11)。 */
+  max-width: calc(100% - 2 * var(--pcad-space-4));
   gap: var(--pcad-space-2);
   align-items: center;
   padding: var(--pcad-space-2) var(--pcad-space-3);
@@ -2889,7 +2952,19 @@ button.pcad-tree__row:focus-visible {
 .pcad-drawing-tools > summary { cursor: pointer; white-space: nowrap; padding: 6px; }
 .pcad-drawing-tools > .pcad-menu__panel { position: absolute; left: 0; right: auto; z-index: 30; display: grid; min-width: 150px; }
 .pcad-drawing-svg > svg { display: block; width: 100%; height: auto; }
-.pcad-drawing-notice { position: absolute; bottom: 8px; left: 16px; color: var(--pcad-text); background: var(--pcad-surface); padding: 8px; }
+.pcad-drawing-notices {
+  position: absolute;
+  bottom: 8px;
+  left: 16px;
+  display: grid;
+  gap: 4px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 16px);
+  overflow: auto;
+}
+.pcad-drawing-notices:empty { display: none; }
+.pcad-drawing-notice { margin: 0; color: var(--pcad-text); background: var(--pcad-surface); padding: 8px; overflow-wrap: anywhere; }
+.pcad-drawing-notice button { white-space: normal; overflow-wrap: anywhere; }
 .pcad-drawing-input { position: absolute; z-index: 20; right: 16px; top: 16px; display: grid; gap: 8px; width: 240px; padding: 12px; color: var(--pcad-text); background: var(--pcad-surface); border: 1px solid var(--pcad-border); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 18%); }
 .pcad-drawing-input label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pcad-drawing-input input:not([type="checkbox"]), .pcad-drawing-input select { max-width: 140px; min-width: 0; }
@@ -3007,10 +3082,15 @@ button.pcad-tree__row:focus-visible {
   left: 50%;
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--pcad-space-2);
   align-items: center;
   box-sizing: border-box;
   width: min(680px, calc(100% - 32px));
+
+  /* 狭い・低いビューポートでは中身を折り返し、ビューポートより高くなる分は中で送る(X-11)。 */
+  max-height: calc(100% - 32px);
+  overflow: auto;
   padding: var(--pcad-space-2);
   color: var(--pcad-text);
   background: var(--pcad-surface);
@@ -3416,6 +3496,16 @@ button.pcad-tree__row:focus-visible {
   color: var(--pcad-text-muted);
 }
 
+/* 計算や読み込みの途中を知らせる行。空の時も文がある時も 1 行の高さで、長い文は 1 行に切り詰めて全文を title に出す。
+   知らせの出入りや折り返しで下の釦の位置が変わると、押す途中の釦を外す(Firefox の steel-bend の失敗)。 */
+.pcad-status-line {
+  margin: 0;
+  min-height: 1lh;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pcad-popover__actions {
   display: flex;
   gap: var(--pcad-space-2);
@@ -3744,7 +3834,7 @@ button.pcad-tree__row:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 180px;
+  width: max-content;
   padding: var(--pcad-space-1);
   background: var(--pcad-surface-raised);
   border: 1px solid var(--pcad-border-strong);

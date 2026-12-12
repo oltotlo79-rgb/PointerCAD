@@ -68,7 +68,7 @@ const EXPECTED = {
   'cross-recessed-pan-head-screw': SCREW,
   'cross-recessed-countersunk-screw': SCREW,
   'cross-recessed-cheese-head-screw': SCREW,
-  'plain-washer-normal': WASHER,
+  'plain-washer-normal': [exact('nominalDiameter', 'nominalDiameter'), ...WASHER],
   'plain-washer-small': WASHER,
   'plain-washer-large': WASHER,
   'spring-washer-number2': WASHER,

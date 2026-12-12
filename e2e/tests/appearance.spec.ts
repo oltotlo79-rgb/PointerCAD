@@ -176,13 +176,51 @@ function appearanceChoiceValue(page: Page, label: string): Locator {
 }
 
 /** 選択肢を開いて 1 つ選ぶ。 */
-async function chooseAppearance(page: Page, label: string, option: string): Promise<void> {
+async function chooseAppearance(page: Page, label: string, option: string, atScrollportEnd = false): Promise<void> {
   const choice = appearanceChoice(page, label);
   const trigger = choice.locator('.pcad-menu__trigger');
+  if (atScrollportEnd) {
+    // Move the real trigger to the lower edge using the owning panel's native scroll position.
+    await expect.poll(() => trigger.evaluate((button) => {
+      const owner = button.closest('.pcad-panel__body');
+      if (!(owner instanceof HTMLElement)) return false;
+      const top = owner.getBoundingClientRect().top + owner.clientTop;
+      const end = top + owner.clientHeight;
+      owner.scrollTop += button.getBoundingClientRect().bottom - end + 4;
+      const moved = button.getBoundingClientRect();
+      const remaining = end - moved.bottom;
+      return moved.top >= top && remaining >= 1 && remaining <= 8;
+    })).toBe(true);
+  }
   const expanded = await trigger.getAttribute('aria-expanded');
   if (expanded === 'false') await trigger.click();
   else expect(expanded).toBe('true');
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const menu = choice.locator('.pcad-menu__panel');
+  if (atScrollportEnd) {
+    // offsetTop excludes the fit translation. Even the fitted menu's height would cross the old clipping edge.
+    await expect.poll(() => menu.evaluate((element) => {
+      const owner = element.closest('.pcad-panel__body');
+      if (!(element instanceof HTMLElement)) return false;
+      const anchor = element.offsetParent;
+      if (!(owner instanceof HTMLElement) || !(anchor instanceof HTMLElement) || !owner.contains(anchor)) return false;
+      const end = owner.getBoundingClientRect().top + owner.clientTop + owner.clientHeight;
+      const cssTop = anchor.getBoundingClientRect().top + anchor.clientTop + element.offsetTop;
+      return cssTop + element.getBoundingClientRect().height > end + 1;
+    })).toBe(true);
+  }
+  await expect.poll(() => menu.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const scrollport = element.closest('.pcad-panel__body');
+    const panel = element.closest('.pcad-panel');
+    if (!(scrollport instanceof HTMLElement) || !(panel instanceof HTMLElement)) return false;
+    return [scrollport, panel, document.documentElement].every((clip) => {
+      const rect = clip.getBoundingClientRect();
+      return bounds.left >= rect.left + clip.clientLeft - 1 && bounds.top >= rect.top + clip.clientTop - 1
+        && bounds.right <= rect.left + clip.clientLeft + clip.clientWidth + 1
+        && bounds.bottom <= rect.top + clip.clientTop + clip.clientHeight + 1;
+    });
+  })).toBe(true);
   await choice.getByRole('menuitem', { name: option, exact: true }).click();
   await expect(appearanceChoiceValue(page, label)).toHaveText(option);
 }
@@ -286,7 +324,9 @@ test.describe('P5 外観', () => {
 
     // 1) 立体を選んだままの状態で「材質」を「アルミ」にする(外観の節は選んだだけで出る)。
     await expect(appearanceChoiceValue(page, '材質')).toHaveText('既定');
-    await chooseAppearance(page, '材質', 'アルミ');
+    await page.setViewportSize({ width: 1440, height: 480 });
+    await chooseAppearance(page, '材質', 'アルミ', true);
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     /*
      * 2) 上面 1 枚を選ぶ。この時点で欄に出るのは**立体に付けたアルミ**(§2.2.2 の

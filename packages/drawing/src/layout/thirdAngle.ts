@@ -1,4 +1,4 @@
-import type { Point2, Vector3 } from '../types.js';
+import type { DrawingProjectionMethod, Point2, Vector3 } from '../types.js';
 
 export type OrthographicViewName = 'front' | 'top' | 'right' | 'left' | 'rear' | 'bottom';
 
@@ -56,17 +56,22 @@ function translationToFit(minimum: number, maximum: number, low: number, high: n
 
 /** 正面図を基準に平面図を上、右側面図を右へ並べる(FR-702)。 */
 export function thirdAngleLayout(input: ThirdAngleLayoutInput): ThirdAngleLayout {
+  return orthographicLayout(input, 'third');
+}
+
+export function orthographicLayout(input: ThirdAngleLayoutInput, method: DrawingProjectionMethod): ThirdAngleLayout {
   const [width, depth, height] = input.extents;
   const scaledWidth = width * input.scale;
   const scaledDepth = depth * input.scale;
   const scaledHeight = height * input.scale;
-  const topOffset: Point2 = [0, scaledHeight / 2 + input.gap + scaledDepth / 2];
-  const rightOffset: Point2 = [scaledWidth / 2 + input.gap + scaledDepth / 2, 0];
+  const sign = method === 'first' ? -1 : 1;
+  const topOffset: Point2 = [0, sign * (scaledHeight / 2 + input.gap + scaledDepth / 2)];
+  const rightOffset: Point2 = [sign * (scaledWidth / 2 + input.gap + scaledDepth / 2), 0];
 
-  const groupMinX = -scaledWidth / 2;
-  const groupMaxX = rightOffset[0] + scaledDepth / 2;
-  const groupMinY = -scaledHeight / 2;
-  const groupMaxY = topOffset[1] + scaledDepth / 2;
+  const groupMinX = Math.min(-scaledWidth / 2, rightOffset[0] - scaledDepth / 2);
+  const groupMaxX = Math.max(scaledWidth / 2, rightOffset[0] + scaledDepth / 2);
+  const groupMinY = Math.min(-scaledHeight / 2, topOffset[1] - scaledDepth / 2);
+  const groupMaxY = Math.max(scaledHeight / 2, topOffset[1] + scaledDepth / 2);
   const requestedFront: Point2 = input.sheet.frontCenter ?? [
     (input.sheet.left + input.sheet.right - groupMinX - groupMaxX) / 2,
     (input.sheet.bottom + input.sheet.top - groupMinY - groupMaxY) / 2,

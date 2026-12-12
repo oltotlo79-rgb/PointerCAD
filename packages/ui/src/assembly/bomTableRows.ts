@@ -2,6 +2,16 @@ import { magnitudeAtLeast } from '@pointercad/model';
 import type { BomColumnId, BomRow } from '@pointercad/model';
 
 import { displayNumber } from '../sketch/numericInputPresentation.js';
+import { t, type MessageKey } from '../i18n/t.js';
+
+const STANDARD_DETAIL_LABELS: Readonly<Record<NonNullable<BomRow['standardDetails']>['confirmation'], MessageKey>> = {
+  table: 'assembly.bom.source.table',
+  'final-standard': 'assembly.bom.source.standard',
+  'manufacturer-catalog': 'assembly.bom.source.manufacturer',
+  draft: 'assembly.bom.source.draft',
+  'tool-screen': 'assembly.bom.source.tool',
+  unverified: 'assembly.bom.source.unverified',
+};
 
 /** 表が描く 1 行。model の数値を画面用の文字列へ変えたもの。 */
 export interface BomTableRow {
@@ -10,6 +20,7 @@ export interface BomTableRow {
   readonly componentIds: readonly string[];
   readonly cells: Readonly<Record<BomColumnId, string>>;
   readonly massTitle: string | undefined;
+  readonly standardCells?: readonly [number: string, confirmation: string];
 }
 
 const GRAMS_PER_KILOGRAM = 1000;
@@ -52,6 +63,9 @@ export function bomTableRows(
       active: componentIds.some((id) => selected.has(id)),
       componentIds,
       massTitle: mass.full,
+      ...(row.standardDetails === undefined ? {} : {
+        standardCells: [row.standardDetails.number, t(STANDARD_DETAIL_LABELS[row.standardDetails.confirmation])] as const,
+      }),
       cells: {
         number: String(row.number),
         name: row.name,

@@ -14,11 +14,13 @@ import {
   spherePartFile,
   twoBoxAssemblyFile,
 } from './assemblyTestSupport.js';
-import { beginRecompute, waitForRecompute, waitForRecomputeOutcome } from './recompute.js';
+import { beginRecompute, waitForRecompute, waitForRecomputeOutcome, waitForSettledRecompute } from './recompute.js';
 import { commitPlacePartDialog, startNewAssemblyCapture } from './assemblyCaptureSupport.js';
 import { disableFilePickers } from './filePickers.js';
 import { watchPreviewLoadFailure } from './networkFailureEvidence.js';
 import { uiMessage } from './uiMessages.js';
+import { expectPlacementPoseLabels, fillPlacementPosition, placementPoseField } from './placementPoseFields.js';
+import { drawRectangle, makeFace, treeRow } from './solidCaptureSupport.js';
 
 
 function fileAction(page: Page, name: string): Locator {
@@ -69,12 +71,9 @@ async function placeQueuedPart(page: Page, sources: readonly string[]): Promise<
   await chooseToolMenuItem(page, '組む', '部品を置く');
   const dialog = page.getByRole('dialog', { name: '部品を置く位置' });
   await expect(dialog).toBeVisible();
-  const fields = dialog.locator('input.pcad-field__input');
-  for (let index = 0; index < sources.length; index += 1) {
-    if (sources[index] !== '') await fields.nth(index).fill(sources[index]);
-  }
+  await fillPlacementPosition(dialog, sources);
   const token = await beginRecompute(page);
-  await fields.first().press('Enter');
+  await placementPoseField(dialog, 'position', 'x').press('Enter');
   await expect(dialog).toHaveCount(0);
   await waitForRecompute(page, token);
 }
@@ -139,6 +138,49 @@ function collectBrowserErrors(page: Page): string[] {
   return errors;
 }
 
+async function expectFixedPartMenuInView(page: Page, menu: Locator): Promise<void> {
+  const reason = menu.locator('#assembly-refresh-source-reason');
+  await expect(menu.getByRole('menuitem', { name: '固定を外す' })).toBeVisible();
+  await expect(reason).not.toHaveText('');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => reason.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await expect.poll(() => menu.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+}
+
+test('固定部品の一覧と理由が1280×720の四隅に収まり、低い画面でも項目へ移動できる', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await disableFilePickers(page);
+  await page.goto('/');
+  await openAssemblyFixture(page, await twoBoxAssemblyFile());
+  const row = page.locator('.pcad-tree__row[data-name-search-key^="component:"]').first();
+  const more = row.locator('.pcad-tree__more');
+  const menu = page.locator('.pcad-tree__menu[role="menu"]');
+  await row.locator('.pcad-tree__select').click({ button: 'right' });
+  await expectFixedPartMenuInView(page, menu);
+  await more.click();
+  await expectFixedPartMenuInView(page, menu);
+  await expect(more).toBeFocused();
+  for (const [clientX, clientY] of [[2, 2], [1278, 2], [2, 718], [1278, 718]] as const) {
+    await row.dispatchEvent('contextmenu', { button: 2, clientX, clientY, bubbles: true, cancelable: true });
+    await expectFixedPartMenuInView(page, menu);
+  }
+  await page.setViewportSize({ width: 1280, height: 160 });
+  await row.dispatchEvent('contextmenu', { button: 2, clientX: 1278, clientY: 158, bubbles: true, cancelable: true });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => menu.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await page.keyboard.press('End');
+  await expect(menu.getByRole('menuitem').last()).toBeFocused();
+  await expect.poll(() => menu.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 async function undoAndWait(page: Page): Promise<void> {
   const token = await beginRecompute(page);
   await page.getByRole('button', { name: '元に戻す', exact: true }).click();
@@ -168,7 +210,8 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     await chooseComponentAction(page, '部品を作る');
     const dialog = page.getByRole('dialog', { name: '部品を置く位置' });
     await expect(dialog).toBeVisible();
-    const x = dialog.getByRole('textbox', { name: /^X/u });
+    await expectPlacementPoseLabels(dialog);
+    const x = placementPoseField(dialog, 'position', 'x');
     await expect(x).toHaveValue('0');
     await x.press('Escape');
     await expect(dialog).toHaveCount(0);
@@ -468,6 +511,70 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     const validMate = treeSectionRows(page, '合致').first();
     await validMate.locator('.pcad-tree__select').click();
     await expect(page.locator('.pcad-property-list')).toContainText('解決済み');
+    expect(errors).toEqual([]);
+  });
+
+  // X-05: ツールバーの「アセンブリ／部品」のタブ。Firefox の組でも 1 回流す(焦点・押下の検査)。
+  test('(g) タブ 1 回で選んだ部品を組立の中で直して押し出しを開き、もう 1 回で組立へ戻ってすみ肉溶接を開く', async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await disableFilePickers(page);
+    await page.goto('/');
+    const token = await beginRecompute(page);
+    await chooseFileMenu(page, '新しいアセンブリ');
+    await waitForRecompute(page, token);
+    // すみ肉溶接は抑制していない部品が 2 つ要る(assemblyToolActions.ts の filletWeld の準備)。2 つ目は別の中身の球にする
+    // (同じ箱を 2 つ置くと部品を共有し、組立の中で直すのを断られる: partEditActions.ts の targetPartShared)。
+    await installAssemblyFileGateway(page, { parts: [
+      { fileName: '箱.pcad', bytes: boxPartFile() }, { fileName: '球.pcad', bytes: spherePartFile() },
+    ] });
+    await placeQueuedPart(page, ['', '', '']);
+    await placeQueuedPart(page, ['40', '', '']);
+    await expect(componentRows(page)).toHaveCount(2);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const toggle = page.getByTestId('document-mode-toggle');
+    const endButton = page.getByRole('button', { name: uiMessage('assembly', 'assembly.partEdit.end'), exact: true });
+    await expect(toggle).toHaveAttribute('data-current-mode', 'assembly');
+    await expect(toggle).toHaveAccessibleName(new RegExp(uiMessage('assembly', 'assembly.mode'), 'u'));
+    const box = await toggle.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+    expect((box?.x ?? 1280) + (box?.width ?? 1)).toBeLessThanOrEqual(1280);
+
+    // 「部品」の 1 回で、選んだ箱を組立の中で直し始める(形の計算が終わるまでは aria-disabled で、押すのを待つ)。
+    await selectComponent(page, 0);
+    await waitForSettledRecompute(page);
+    await expect(toggle).toBeEnabled();
+    await toggle.press('Enter');
+    await expect(toggle).toHaveAttribute('data-current-mode', 'part');
+    await expect(toggle).toHaveAccessibleName(new RegExp(uiMessage('assemblyRefusal', 'assembly.modeTabs.part'), 'u'));
+    await expect(endButton).toBeVisible();
+    await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'part');
+    // The imported primitive has no sketch face. Prepare the ordinary extrusion input in the active part.
+    await drawRectangle(page, ['0', '0'], ['10', '10']);
+    const faceToken = await beginRecompute(page);
+    await makeFace(page, ['線分1', '線分2', '線分3', '線分4']);
+    await waitForRecompute(page, faceToken);
+    const face = treeRow(page, '面1');
+    await expect(face).toBeVisible();
+    await face.click();
+    await chooseToolMenuItem(page, '作る', '押し出し');
+    await expect(page.locator('.pcad-popover__title')).toHaveText('押し出す');
+    await page.locator('.pcad-popover input.pcad-field__input').first().press('Escape');
+    await expect(page.locator('.pcad-popover')).toHaveCount(0);
+
+    // 「アセンブリ」の 1 回で組立へ戻り(直した部品を選んだまま)、組立の道具のすみ肉溶接を開く。
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('data-current-mode', 'assembly');
+    await expect(endButton).toHaveCount(0);
+    await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
+    await expect(componentRows(page).first()).toHaveAttribute('aria-pressed', 'true');
+    await waitForSettledRecompute(page);
+    const weldTitle = uiMessage('assembly', 'assembly.filletWeld.title');
+    await chooseComponentAction(page, weldTitle);
+    const weld = page.getByRole('dialog', { name: weldTitle, exact: true });
+    await expect(weld).toBeVisible();
+    await weld.getByTestId('fillet-weld-leg-second').press('Escape');
+    await expect(weld).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

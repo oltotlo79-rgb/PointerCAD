@@ -6,12 +6,15 @@ interface FlatBar50x6 {
   readonly condition: string;
 }
 
-/** Visible two-step picker for the existing FB 50×6 cases; expectations come from each flow's product/CSV columns. */
+/**
+ * Visible two-step picker for the existing FB 50×6 cases; expectations come from each flow's product/CSV columns.
+ * X-01: the section (断面形状) is chosen first, then the grade (鋼種) among the grades that have that section.
+ */
 export async function chooseSteelFlatBar50x6(dialog: Locator, product: FlatBar50x6): Promise<void> {
   const grade = dialog.getByRole('combobox', { name: '鋼種', exact: true });
   const shape = dialog.getByRole('combobox', { name: '断面形状', exact: true });
-  await grade.selectOption(product.grade);
   await shape.selectOption('flatBar');
+  await grade.selectOption(product.grade);
 
   const thickness = dialog.getByRole('combobox', { name: '厚さ', exact: true });
   await expect(thickness).toBeVisible();

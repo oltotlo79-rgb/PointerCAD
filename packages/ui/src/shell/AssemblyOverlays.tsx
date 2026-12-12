@@ -1,3 +1,4 @@
+import { WorkerPosePopover } from '../assembly/WorkerPosePopover.js';
 import { PlaceComponentPopover } from '../assembly/PlaceComponentPopover.js';
 import { AssemblyMotionControls } from '../assembly/AssemblyMotionControls.js';
 import { AssemblyInterferencePanel } from '../assembly/AssemblyInterferencePanel.js';
@@ -28,6 +29,7 @@ function CircularWeldOverlay(): React.JSX.Element {
 export function AssemblyOverlays(): React.JSX.Element {
   return <>
     <PlaceComponentPopover />
+    <WorkerPosePopover />
     <StandardPartPicker />
     <PlacementAngleEntry />
     <ExplodePopover />

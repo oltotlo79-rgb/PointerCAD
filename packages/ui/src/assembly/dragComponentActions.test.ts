@@ -4,6 +4,7 @@ import { createAssemblyDocument, createEmptyPartDocument, resolveAssembly, resol
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as actions from './dragComponentActions.js';
+import { createMateDraft } from './mateCommands.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 
@@ -162,6 +163,21 @@ describe('P7-18 B03/B04/B07/B10/B13/B14: 実dragと一時store', () => {
     }
     expect(f.begin()).toBe(false);
     expect(useAppStore.getState().assemblyDrag).toBeNull();
+  });
+  it.each([
+    ['computing', { isComputing: true }, 'waiting'],
+    ['face', { selectionKind: 'face' }, 'selectionKind'],
+    ['edge', { selectionKind: 'edge' }, 'selectionKind'],
+    ['tool', { activeTool: 'line' }, 'tool'],
+    // 合致を作り始めると選ぶ種類が面になる(mateActions.ts)。その時も途中の操作として言う。
+    ['mate', { selectionKind: 'face', assemblyMateDraft: createMateDraft('drag', 'coincident') }, 'operation'],
+  ] as const)('始められない理由を分けて知らせる(W-01・R-12): %s → %s', (_name, patch, notice) => {
+    const f = storeFixture();
+    useAppStore.setState(patch);
+    expect(f.begin()).toBe(false);
+    expect(useAppStore.getState().assemblyDragNotice).toBe(notice);
+    expect(useAppStore.getState().assemblyDrag).toBeNull();
+    expect(useAppStore.getState().assembly).toBe(f.document);
   });
   it.each(['time', 'iterations'] as const)('releaseの%s切れをhard成立だけで確定しない', (reason) => {
     const f = storeFixture(); expect(f.begin()).toBe(true);

@@ -1,6 +1,6 @@
 import {
   addComponent, applyAccessorySet, createComponentFor, DEFAULT_APPEARANCE,
-  type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Quaternion, type Vec3,
+  type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Placement, type Quaternion, type Vec3,
 } from '@pointercad/model';
 import { commitCatalogItemChoice } from '../assembly/catalogFamilyChoices.js';
 import { placementAtPoint } from '../assembly/placeComponent.js';
@@ -23,7 +23,7 @@ export interface StandardPartPlacementSlice {
      * 付属の組と、置く点(部品の原点が来る所。G1 の 3D の画面で押した点。無ければ今までどおり原点)と、置く向き(R-01 の置く前の回し。
      * 置く点がある時だけ使う。無ければ回さない)。引数は 6 つまで(max-params)。
      */
-    options?: { readonly accessory?: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices }; readonly at?: Vec3;
+    options?: { readonly accessory?: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices }; readonly at?: PlacementTarget;
       readonly rotation?: Quaternion },
   ) => boolean;
   /**
@@ -31,7 +31,7 @@ export interface StandardPartPlacementSlice {
    * 置く向き `rotation`(R-01)は置く点 `at` がある時だけ使う。
    */
   readonly placeCatalogItem: (familyId: string, itemKey: string, values?: Readonly<Record<string, string>>,
-    accessory?: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices }, at?: Vec3, rotation?: Quaternion) => boolean;
+    accessory?: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices }, at?: PlacementTarget, rotation?: Quaternion) => boolean;
   /** 長さを持つ族の行を、線の列に沿って 1 本ずつ並べる(J-01)。全部を 1 回で入れる(Undo 1 回)。作れない時は何も置かずに理由。 */
   readonly placeFrameMembers: (request: FrameMembersRequest) => FrameMembersPlacement;
 }
@@ -46,14 +46,12 @@ function accessoryExtender(accessory: { readonly setId: AccessorySetId; readonly
 }
 
 /** 置く点と向き(G1 の押した点と、R-01 の置く前の回し。向きが無ければ回さない)。 */
-interface PlacementPose {
-  readonly at: Vec3;
-  readonly rotation?: Quaternion;
-}
+type PlacementTarget = Vec3 | Placement;
 
-/** 置く点があれば点と向き、無ければ無し(今までどおり原点に回さずに置く)。 */
-const poseOf = (at: Vec3 | undefined, rotation: Quaternion | undefined): PlacementPose | undefined =>
-  (at === undefined ? undefined : { at, rotation });
+/** 点指定は従来の形式に変換し、数値欄の確定は評価した式と向きをそのまま使う。 */
+function poseOf(at: PlacementTarget | undefined, rotation: Quaternion | undefined): Placement | undefined {
+  return at === undefined || 'position' in at ? at : placementAtPoint(at, rotation);
+}
 
 /**
  * 選ぶ画面で選んだ部品(規格部品・族の部品)を 1 つ置く。窓が閉じている・アセンブリが無い時は置かない。
@@ -62,11 +60,11 @@ const poseOf = (at: Vec3 | undefined, rotation: Quaternion | undefined): Placeme
  */
 function placePickedPart(get: () => AppState, set: (partial: Pick<AppState, 'standardPartPickerOpen'>) => void,
   picked: { readonly source: ComponentSource; readonly name: string; readonly materialId?: string; readonly placementColor?: string },
-  extend: (document: AssemblyDocument, componentId: string) => AssemblyDocument | null = (document) => document, pose?: PlacementPose): boolean {
+  extend: (document: AssemblyDocument, componentId: string) => AssemblyDocument | null = (document) => document, pose?: Placement): boolean {
   const state = get();
   if (!state.standardPartPickerOpen || state.assembly === null) return false;
   const component = createComponentFor(state.assembly, picked.source,
-    pose === undefined ? { partName: picked.name } : { partName: picked.name, placement: placementAtPoint(pose.at, pose.rotation) });
+    pose === undefined ? { partName: picked.name } : { partName: picked.name, placement: pose });
   // 付属の組(A2)は、置いた部品と同じ 1 つの文書で足す(元に戻す 1 回で両方戻る)。付けられない時は置かない。
   const next = extend(addComponent(state.assembly, {
     ...component,
@@ -74,15 +72,19 @@ function placePickedPart(get: () => AppState, set: (partial: Pick<AppState, 'sta
     ...(picked.placementColor === undefined ? {} : { appearance: { ...DEFAULT_APPEARANCE, color: picked.placementColor } }),
   }), component.id);
   if (next === null) return false;
-  get().applyAssembly(next);
-  set({ standardPartPickerOpen: true });
+  state.applyAssembly(next);
+  const current = get();
+  if (current.activeDocumentId === state.activeDocumentId
+    && current.assemblyUndoStack?.past.at(-1) === state.assemblyUndoStack?.present) {
+    set({ standardPartPickerOpen: true });
+  }
   return true;
 }
 
 /** 選ぶ画面の族の行を、長さなどの指定の値で置く(`placeCatalogItem`)。 */
 function placeCatalogItemFor(get: () => AppState, set: (partial: Pick<AppState, 'standardPartPickerOpen'>) => void,
   familyId: string, itemKey: string, values: Readonly<Record<string, string>> | undefined,
-  extra: { readonly accessory: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices } | undefined; readonly at?: Vec3;
+  extra: { readonly accessory: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices } | undefined; readonly at?: PlacementTarget;
     readonly rotation?: Quaternion }): boolean {
   const selected = commitCatalogItemChoice(familyId, itemKey, values);
   const accessory = extra.accessory;

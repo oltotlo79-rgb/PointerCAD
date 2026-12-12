@@ -13,11 +13,13 @@ import { CatalogLoadStatus } from './CatalogLoadStatus.js';
 import { loadRegisteredCatalogFamilies, type CatalogLoadState } from './catalogFamilyLoading.js';
 import { pickerSearchEntries, searchPickerEntries, type PickerJumpTarget, type RecentPart } from './catalogSearch.js';
 import { useRecentParts } from './recentStandardParts.js';
+import { FavoriteStandardPartButton, FavoriteStandardParts } from './FavoriteStandardParts.js';
 import './pickerSearch.css';
 
 interface PickerSearchProps {
   /** 行を選んだ時。窓がその行へ選び直す。 */
-  readonly onPick: (target: PickerJumpTarget) => void;
+  readonly onPick: (target: PickerJumpTarget, origin?: 'favorite') => void;
+  readonly favoriteKey?: string | undefined;
 }
 
 /** 読み込みの状態の 1 行(読み込み中と失敗だけ。済みは結果そのものが示す)。 */
@@ -38,7 +40,7 @@ function recentButtons(recent: readonly RecentPart[], onPick: (target: PickerJum
   </div>;
 }
 
-export function PickerSearch({ onPick }: PickerSearchProps): React.JSX.Element {
+export function PickerSearch({ onPick, favoriteKey }: PickerSearchProps): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [load, setLoad] = useState<CatalogLoadState>('none');
@@ -77,10 +79,12 @@ export function PickerSearch({ onPick }: PickerSearchProps): React.JSX.Element {
     }
   };
   return <div className="pcad-picker-search">
+    <FavoriteStandardParts onPick={(target) => { setQuery(''); setActive(0); onPick(target, 'favorite'); }} />
     <input type="search" className="pcad-picker-search__input" value={query} aria-label={t('assembly.standardPart.search.label')}
       placeholder={t('assembly.standardPart.search.placeholder')} title={t('assembly.standardPart.search.guide')}
       aria-controls={searching && found.entries.length > 0 ? listId : undefined} autoComplete="off" spellCheck={false}
       onChange={(event) => { setQuery(event.currentTarget.value); setActive(0); }} onKeyDown={onKeyDown} />
+    {favoriteKey === undefined ? null : <FavoriteStandardPartButton entryKey={favoriteKey} />}
     {searching ? loadMessage(load) : recentButtons(recent, onPick)}
     {!searching ? null : found.entries.length === 0
       ? <p className="pcad-popover__hint" role="status">{t('assembly.standardPart.search.none')}</p>

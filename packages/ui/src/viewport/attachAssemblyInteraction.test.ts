@@ -1,6 +1,7 @@
 import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createStandardPartSource, embedPart, EMPTY_PART_LIBRARY,
   emptyEmbeddedPartAttachments, PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, steelProductOptions, steelProducts, type PartBox, type PartDocument, type SolidBody, type SolidEdgeEntry } from '@pointercad/model';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { openWorkerPose } from '../assembly/workerPoseActions.js';
 import { attachAssemblyInteraction, mateTargetFromFaceHit, pickAssemblyMateTarget } from './attachAssemblyInteraction.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -1897,6 +1898,35 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
     } finally { interaction.detach(); }
   });
 
+  it('規格部品を確定する前に吸着した点と数値を調整し、仮の姿と同じ配置で置く', () => {
+    const { f, ghosts, interaction, pointer } = ghostOnlyFixture();
+    try {
+      useAppStore.setState({ standardPartPickerOpen: true });
+      const { choiceKey, lengthSource, dimensionSeries, threadSeries } = DEFAULT_STANDARD_PART_PICKER;
+      const state = useAppStore.getState;
+      state().toggleComponentPick('placementPoint', [], { kind: 'standardPart', category: 'hexBolt',
+        choiceKey, lengthSource, dimensionSeries, threadSeries, accessory: undefined,
+        recent: standardPlacedTarget('hexBolt', choiceKey, dimensionSeries, { material: 'SS400', shape: null }, lengthSource) }, true);
+      f.send('pointermove', pointer);
+      f.send('pointerdown', pointer);
+      expect(state().assembly).toBe(f.document);
+      expect(state().assemblyComponentPick?.placementAdjustment?.position).toEqual(['20', '-40', '0']);
+      state().updatePlacementAdjustment('position', 0, '20+1/3');
+      state().updatePlacementAdjustment('angles', 0, '90');
+      state().updatePlacementAdjustment('angles', 2, '90');
+      const ghost = ghosts.at(-1);
+      expect(ghost).toMatchObject({ origin: [20 + 1 / 3, -40, 0] });
+      expectGhostRotation(ghost?.rotation, [0.5, 0.5, 0.5, 0.5]);
+      expect(state().confirmAdjustedPlacement()).toBe(true);
+      const placed = state().assembly?.components[2];
+      expect(placed?.placement.position.map(value => value.value)).toEqual(ghost?.origin);
+      expect(placed?.placement.position[0].source).toBe('20+1/3');
+      expectGhostRotation(placed?.placement.rotation, ghost?.rotation ?? []);
+      expect(state().standardPartPickerOpen).toBe(true);
+      expect(ghosts.at(-1)).toBeNull();
+    } finally { interaction.detach(); }
+  });
+
   it('部品のファイルの仮の姿(R-05): 取り込む前の形は表示に無いので向きの印だけ。押すと欄と回しを置く窓へ移し、部品はまだ足さない', () => {
     const { f, ghosts, interaction, pointer } = ghostOnlyFixture();
     const half = Math.SQRT1_2;
@@ -1906,7 +1936,8 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
       useAppStore.getState().toggleComponentPick('placementPoint', [], { kind: 'partFile' });
       expect(useAppStore.getState().turnPlacement({ axis: 2, angleDeg: 90 })).toBe(true);
       f.send('pointermove', pointer);
-      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: null });
+      expect(ghosts.at(-1)).toMatchObject({ origin: [0, 0, 0], box: null });
+      expect(useAppStore.getState().snapIndicator).toMatchObject({ kind: 'grid', screen: [20, -40] });
       // 見積もりも作らない(R-06。部品のファイルは向きの印だけ)。
       expect(ghosts.at(-1)?.estimated).toBeUndefined();
       expectGhostRotation(ghosts.at(-1)?.rotation, [0, 0, half, half]);
@@ -1915,7 +1946,8 @@ describe('部品を押して欄へ入れる頼み(寸法で動かすの基準。
         placementRotation: { turns: [{ axis: 2, angleDeg: 90 }], pending: null } });
       expect(useAppStore.getState().assembly).toBe(f.document);
       expect(useAppStore.getState().assemblyComponentPick).toBeNull();
-      expect(ghosts.at(-1)).toBeNull();
+      expect(ghosts.at(-1)).toMatchObject({ origin: [20, -40, 0], box: null });
+      expectGhostRotation(ghosts.at(-1)?.rotation, [0, 0, half, half]);
     } finally { interaction.detach(); }
   });
 
@@ -2184,4 +2216,23 @@ describe('frame stroke axis lock at the real assembly listener', () => {
       expect(useAppStore.getState().frameStroke?.points).toEqual([[0, 0, 0], [0, 0, 300], [25, 25, 100]]);
     } finally { f.interaction.detach(); }
   });
+});
+
+it.each([{ key: 'Escape' }, { key: 'z', ctrlKey: true }] as const)('作業員の作業中、3Dのキー%jは既存履歴を動かさない', (keys) => {
+  const f = interactionFixture(), state = useAppStore.getState;
+  try {
+    state().applyAssembly({ ...f.document, name: '以前の確定操作' });
+    openWorkerPose();
+    const before = state();
+    expect(before.workerPoseDraft).not.toBeNull();
+    expect(before.assemblyUndoStack?.past).toHaveLength(1);
+    expect(f.send('keydown', { ...keys, keyCode: 229 }).defaultPrevented).toBe(false);
+    expect(state().workerPoseDraft).toBe(before.workerPoseDraft);
+    expect(f.send('keydown', keys).defaultPrevented).toBe(true);
+    expect(state().workerPoseDraft).toBeNull();
+    expect(state().assembly).toBe(before.assembly);
+    expect(state().assemblyUndoStack).toBe(before.assemblyUndoStack);
+    state().undo();
+    expect(state().assembly).toBe(f.document);
+  } finally { f.interaction.detach(); }
 });

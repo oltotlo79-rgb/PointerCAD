@@ -8,7 +8,7 @@ import { t, type MessageKey } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { messageKeyOr } from './catalogFamilyChoices.js';
 import { dimensionValues, type CatalogFilterField, type DimensionDraft, type DimensionFilterResult } from './catalogRowFilter.js';
-import { dimensionTableLabel } from './dimensionTable.js';
+import { dimensionTableLabel, type DimensionFocus } from './dimensionTable.js';
 
 type EmptyState = NonNullable<DimensionFilterResult['empty']>;
 type ChangeDraft = (key: string, draft: DimensionDraft) => void;
@@ -31,6 +31,7 @@ interface CatalogDimensionFieldsProps {
   readonly drafts: Readonly<Partial<Record<string, DimensionDraft>>>;
   readonly result: DimensionFilterResult;
   readonly onChange: ChangeDraft;
+  readonly onDimensionFocus?: (focus: DimensionFocus | null) => void;
 }
 
 /**
@@ -49,11 +50,13 @@ function fieldLabel(field: CatalogFilterField | undefined): string {
 }
 
 /** 範囲の欄: 名前・最小と最大の 2 つの式の欄・単位。読めない文字の時は誤りの印。 */
-function rangeField(field: CatalogFilterField, draft: DimensionDraft, invalid: boolean, onChange: ChangeDraft): React.JSX.Element {
+function rangeField(field: CatalogFilterField, draft: DimensionDraft, invalid: boolean, onChange: ChangeDraft, onDimensionFocus?: CatalogDimensionFieldsProps['onDimensionFocus']): React.JSX.Element {
   const label = fieldLabel(field);
   const side = (bound: keyof DimensionDraft): React.JSX.Element => <input className="pcad-field__input"
     title={t('catalog.filter.rangeGuide')} value={draft[bound]} aria-invalid={invalid ? true : undefined}
     aria-label={t(bound === 'min' ? 'catalog.filter.min' : 'catalog.filter.max').replace('{field}', label)}
+    onFocus={() => { onDimensionFocus?.({ key: field.key, unit: field.unit, source: 'row' }); }}
+    onBlur={() => { onDimensionFocus?.(null); }}
     placeholder={t(bound === 'min' ? 'catalog.filter.minPlaceholder' : 'catalog.filter.maxPlaceholder')}
     onChange={(event) => { onChange(field.key, { ...draft, [bound]: event.currentTarget.value }); }} />;
   return <div key={field.key} className={'pcad-field' + (invalid ? ' pcad-field--error' : '')} role="group" aria-label={label}>
@@ -65,11 +68,13 @@ function rangeField(field: CatalogFilterField, draft: DimensionDraft, invalid: b
 
 /** 一致の欄: 行にある値の選択肢(先頭は「指定なし」)。選んだ値を最小と最大の両方に入れる。 */
 function exactField(field: CatalogFilterField, draft: DimensionDraft, rows: CatalogDimensionFieldsProps['rows'],
-  onChange: ChangeDraft): React.JSX.Element {
+  onChange: ChangeDraft, onDimensionFocus?: CatalogDimensionFieldsProps['onDimensionFocus']): React.JSX.Element {
   const label = fieldLabel(field);
   return <label key={field.key} className="pcad-field">
     <span className="pcad-field__label">{label}</span>
     <select title={t('catalog.filter.exactGuide')} aria-label={label} className="pcad-field__input" value={draft.min}
+      onFocus={() => { onDimensionFocus?.({ key: field.key, unit: field.unit, source: 'row' }); }}
+      onBlur={() => { onDimensionFocus?.(null); }}
       onChange={(event) => { onChange(field.key, { min: event.currentTarget.value, max: event.currentTarget.value }); }}>
       <option value="">{t('catalog.filter.any')}</option>
       {dimensionValues(rows, field.key).map((value) => <option key={value} value={String(value)}>{displayNumber(value).text}</option>)}
@@ -86,13 +91,13 @@ function emptyText(fields: readonly CatalogFilterField[], empty: EmptyState): st
     .replace('{max}', displayNumber(empty.reason.highest).text).replace('{unit}', field?.unit ?? '');
 }
 
-export function CatalogDimensionFields({ fields, rows, drafts, result, onChange }: CatalogDimensionFieldsProps): React.JSX.Element {
+export function CatalogDimensionFields({ fields, rows, drafts, result, onChange, onDimensionFocus }: CatalogDimensionFieldsProps): React.JSX.Element {
   const status = result.empty !== null ? emptyText(fields, result.empty) : result.active === 0 ? null
     : t('catalog.filter.count').replace('{count}', String(result.rows.length)).replace('{total}', String(rows.length));
   return <>
     {fields.map((field) => field.kind === 'range'
-      ? rangeField(field, drafts[field.key] ?? NO_DRAFT, result.unreadable.includes(field.key), onChange)
-      : exactField(field, drafts[field.key] ?? NO_DRAFT, rows, onChange))}
+      ? rangeField(field, drafts[field.key] ?? NO_DRAFT, result.unreadable.includes(field.key), onChange, onDimensionFocus)
+      : exactField(field, drafts[field.key] ?? NO_DRAFT, rows, onChange, onDimensionFocus))}
     {result.unreadable.length === 0 ? null : <p className="pcad-field__message" role="alert">{t('catalog.filter.unreadable')}</p>}
     {status === null ? null : <p className={result.empty === null ? 'pcad-popover__hint' : 'pcad-field__message'} role="status">
       {status}</p>}

@@ -1,12 +1,13 @@
 import { expressionValueFromNumber as num } from '@pointercad/expression';
-import type { DimensionTarget, DrawingView, OutlinedText, Point2 } from '@pointercad/drawing';
-import { createDrawingDocument, createEmptyPartDocument, IDENTITY_PLACEMENT,
+import { DRAWING_FEATURE_SCHEMA, type DimensionTarget, type DrawingView, type OutlinedText, type Point2 } from '@pointercad/drawing';
+import { createDrawingDocument, createEmptyPartDocument, createSubShapeReference, IDENTITY_PLACEMENT,
   type DrawingSourceLibrary, type SolidBody, type SolidFaceEntry, type ThreadHoleFeature } from '@pointercad/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createInitialDocumentState } from '../store/initialDocumentState.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { addDrawingMachiningNote, addDrawingSurfaceFinish, editDrawingSourceAnnotation, startDrawingAnnotation } from './annotationCommands.js';
 import { displayDrawingAnnotations } from './annotationDisplay.js';
+import { deleteSelectedDrawingElements } from './dimensionCommands.js';
 import { pickDrawingFace } from './drawingPick.js';
 
 const source = { sourceRef: 'source-1', sourceKind: 'part' as const, fileName: 'plate.pcad', path: '', contentHash: 'hash', importedAt: '' };
@@ -16,10 +17,13 @@ const face: SolidFaceEntry = { index: 0, surfaceKind: 'cylinder', area: 100, cen
   triangleOffset: 0, triangleCount: 1 };
 const body: SolidBody = { featureId: 'thread-1', mesh: { positions: new Float32Array([0, 0, 0, 20, 0, 0, 0, 0, 20]),
   normals: new Float32Array(), indices: new Uint32Array([0, 1, 2]), edgePositions: new Float32Array(), triangleCount: 1 },
-  volume: 100, isValid: true, bodyKind: 'solid', faces: [face], edges: [], vertices: [], threadMarks: [] };
-const target: DimensionTarget = { kind: 'subShape', viewId: view.id, sourceRef: source.sourceRef,
-  ref: { bodyFeatureId: body.featureId, index: face.index, fingerprint: { kind: 'face', surfaceKind: face.surfaceKind,
-    area: face.area, position: face.centroid, axis: face.axis, radius: face.radius } } };
+  volume: 100, isValid: true, bodyKind: 'solid', faces: [face], edges: [], vertices: [], threadMarks: [],
+  origins: { version: 1, state: 'tracked', bindings: [{ state: 'unique', current: { kind: 'face', index: 0 },
+    origin: { version: 1, shapeKind: 'face', identity: { kind: 'hole-face', featureId: 'thread-1',
+      center: { sketchId: 'sketch', producer: { kind: 'point', featureId: 'point' } }, placement: { kind: 'original' }, stage: 'bore', role: 'wall' } } }] } };
+const faceRef = createSubShapeReference(body, 'face', face.index);
+if (faceRef === null) throw new Error('Missing fixture face');
+const target: DimensionTarget = { kind: 'subShape', viewId: view.id, sourceRef: source.sourceRef, ref: faceRef };
 const thread: ThreadHoleFeature = { id: body.featureId, name: 'ねじ穴', suppressed: false, kind: 'threadHole', targetFeatureId: 'box',
   face: target.ref, centers: [{ sketchId: 'sketch', pointFeatureId: 'point' }], designation: 'M8', series: 'coarse',
   pitch: num(1.25), drillDiameter: num(6.647), depth: { kind: 'through' }, threadLength: num(10), representation: 'simplified',
@@ -44,6 +48,16 @@ describe('表面性状と加工注記の操作・再評価(P8-36)', () => {
     state().openDrawing({ ...createDrawingDocument('部品図', source), views: [view] }, { sources: library });
     useAppStore.setState({ drawingSourceResolution: { bodyIds: ['key'], center: [0, 0, 0],
       dimensionInstances: [{ sourceRef: source.sourceRef, bodyId: 'key', body, placement: IDENTITY_PLACEMENT }] } });
+  });
+  it('rejects geometry without a verified machining origin even when the current body id matches', () => {
+    const resolution = state().drawingSourceResolution;
+    const instance = resolution?.dimensionInstances?.[0];
+    if (resolution == null || instance === undefined) throw new Error('Missing fixture instance');
+    useAppStore.setState({ drawingSourceResolution: { ...resolution,
+      dimensionInstances: [{ ...instance, body: { ...body, origins: { version: 1, state: 'tracked', bindings: [] } } }] } });
+    const legacy = { bodyFeatureId: faceRef.bodyFeatureId, index: faceRef.index, fingerprint: faceRef.fingerprint };
+    expect(addDrawingMachiningNote({ ...target, ref: legacy }, input.position)).toBe(false);
+    expect(state().drawing?.annotations).toHaveLength(0);
   });
   it('円筒面にRa3.2の記号と引出線・黒矢印を置く', () => {
     expect(addDrawingSurfaceFinish(input)).toBe(true);
@@ -152,6 +166,16 @@ describe('表面性状と加工注記の操作・再評価(P8-36)', () => {
   it('選んだねじ穴の加工情報からM8×1.25を入れる', () => {
     expect(addDrawingMachiningNote(target, input.position)).toBe(true); expect(text()).toBe('M8×1.25');
     expect(state().drawing?.annotations[0].machiningFeatureId).toBe(thread.id);
+    expect(state().drawing?.annotations[0].machiningNoteKind).toBe('hole');
+    expect(state().drawing?.schemaVersion).toBe(DRAWING_FEATURE_SCHEMA);
+    const priorVersion = state().drawing?.priorDrawingSchemaVersion;
+    expect(priorVersion).toBeLessThan(DRAWING_FEATURE_SCHEMA);
+    expect(deleteSelectedDrawingElements()).toBe(true);
+    expect(state().drawing?.schemaVersion).toBe(priorVersion);
+    expect(state().drawing?.priorDrawingSchemaVersion).toBeUndefined();
+    state().undoDrawing();
+    expect(state().drawing?.schemaVersion).toBe(DRAWING_FEATURE_SCHEMA);
+    expect(text()).toContain('M8');
   });
   it('元部品のピッチの式を再評価して表示する', () => {
     addDrawingMachiningNote(target, input.position);

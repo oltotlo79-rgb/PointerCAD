@@ -1,7 +1,7 @@
 import { drawingViewBasis, type DrawingDocument, type DrawingSource, type Vector3 } from '@pointercad/drawing';
-import { createDrawingResolveKernel, drawingSourceInputOf, IDENTITY_PLACEMENT, refreshDrawing, resolveHoleSchedule, buildSheetFlatHoleSchedule,
+import { createDrawingResolveKernel, drawingSourceInputOf, IDENTITY_PLACEMENT, refreshDrawing, resolveDrawing, resolveHoleSchedule, buildSheetFlatHoleSchedule,
   type AssemblyKernelBridge, type DrawingKernelBridge, type DrawingSourceLibrary, type DrawingSourceResolution,
-  type EmbeddedDrawingSource, type HoleScheduleResult, type ImportedShapeBytes, type PartDocument, type PartRecomputeOptions, type PartRecomputeResult, type ResolvedPart,
+  type ResolvedDrawing, type EmbeddedDrawingSource, type HoleScheduleResult, type ImportedShapeBytes, type PartDocument, type PartRecomputeOptions, type PartRecomputeResult, type ResolvedPart,
 } from '@pointercad/model';
 
 import { t } from '../i18n/t.js';
@@ -66,6 +66,13 @@ function sourceCenter(result: PartRecomputeResult): Vector3 {
 }
 
 /** 図面の元部品・投影・寸法を直列に更新し、最新文書だけを画面へ渡す(P8-28/39/40)。 */
+type CandidateProjection = (document: DrawingDocument, stillCurrent: () => boolean) => Promise<ResolvedDrawing | null>;
+let projectCandidate: CandidateProjection | null = null;
+
+export function projectDrawingSheetCandidate(document: DrawingDocument, stillCurrent: () => boolean): Promise<ResolvedDrawing | null> {
+  return projectCandidate?.(document, stillCurrent) ?? Promise.resolve(null);
+}
+
 export function attachDrawing(
   bridge: AssemblyKernelBridge & DrawingKernelBridge,
   recompute: DrawingPartRecomputer = (document, options) => recomputePart(document, bridge, options),
@@ -153,7 +160,8 @@ export function attachDrawing(
     prepared = { partId, shapePartId, entry, document: entry.document, importedShapes, result: output, resolved: part, holes: new Map() };
     return output;
   };
-  const options = { shouldCancel: () => current === null || obsolete(current) };
+  let candidateCurrent: (() => boolean) | null = null;
+  const options = { shouldCancel: () => current === null || obsolete(current) || candidateCurrent?.() === false };
   const kernel = createDrawingResolveKernel({
     hiddenLineViews: (request) => bridge.hiddenLineViews(request, options),
     sectionViews: (request) => bridge.sectionViews(request, options),
@@ -233,6 +241,30 @@ export function attachDrawing(
     useAppStore.setState({ drawingBusy: true, drawingMessage: null, drawingTargets: [] });
     if (!running) void drain().catch((error: unknown) => { console.error('PointerCAD drawing refresh cleanup', error); });
   }
+  const resolveCandidate: CandidateProjection = async (document, stillCurrent) => {
+    const request = latest;
+    if (detached || running || request === null || !stillCurrent()) return null;
+    running = true;
+    current = request;
+    candidateCurrent = stillCurrent;
+    try {
+      const result = await resolveDrawing(document, kernel);
+      return obsolete(request) || !stillCurrent() ? null : result;
+    } catch (error) {
+      if (!obsolete(request) && stillCurrent()) console.error('PointerCAD candidate drawing projection', error);
+      return null;
+    } finally {
+      candidateCurrent = null;
+      running = false;
+      current = null;
+      if (queued !== null && !detached) {
+        void drain().catch((error: unknown) => { console.error('PointerCAD drawing refresh cleanup', error); });
+      } else if (detached || latest === null) {
+        void release().catch(() => { /* Worker shutdown disposes its ownership. */ });
+      }
+    }
+  };
+  projectCandidate = resolveCandidate;
   const unsubscribe = useAppStore.subscribe((next, previous) => {
     if (next.drawing !== previous.drawing || next.drawingSources !== previous.drawingSources
       || next.drawingImportedShapes !== previous.drawingImportedShapes || next.activeDocumentId !== previous.activeDocumentId) enqueue();
@@ -240,6 +272,7 @@ export function attachDrawing(
   enqueue();
   return () => {
     detached = true; latest = null; queued = null; unsubscribe();
+    if (projectCandidate === resolveCandidate) projectCandidate = null;
     if (!running) void release().catch(() => { /* Worker終了時は所有先も破棄される。 */ });
   };
 }

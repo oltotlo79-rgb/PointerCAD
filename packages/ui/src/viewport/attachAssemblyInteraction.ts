@@ -24,6 +24,7 @@ import { pickSolidSubShape } from '../solid/pickSubShape.js';
 import { subShapeElementId, subShapeRefOf, type SelectionKind } from '../solid/subShapeSelection.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { cancelWorkerPoseOnCanvasKey } from '../assembly/workerPoseActions.js';
 import { flattenAssemblyGeometry } from './createAssemblyLayer.js';
 import type { AssemblyComponentPickObservation, AssemblyFacePickObservation, ViewportScene } from './createViewportScene.js';
 import { componentDragPlane } from './dragComponent.js';
@@ -971,6 +972,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
   const onPointerLeave = (event: PointerEvent): void => {
     hoverRepick.cancel(); clearSnapIndicator();
     const state = useAppStore.getState();
+    if (state.assemblyPlacement?.kind === 'ready' || activeComponentPick(state)?.placementAdjustment !== undefined) placementPreview.refresh(state);
     if (state.assembly === null || state.partEdit !== null) return;
     event.stopImmediatePropagation();
     state.setHovered(null);
@@ -1002,6 +1004,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     const state = useAppStore.getState();
+    if (cancelWorkerPoseOnCanvasKey(state, event)) return;
     if (isCompositionKey(event)) return;
     if (event.key === 'Escape' && state.partEdit?.contextPick != null) {
       event.preventDefault(); event.stopImmediatePropagation(); cancelMate('escape'); state.setPartEditContextPick(null); return;
@@ -1013,6 +1016,9 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     }
     if (event.key === 'Escape' && (componentPickAccepts(state) === 'point' || activeComponentPick(state)?.purpose === 'placementMount')) {
       event.preventDefault(); event.stopImmediatePropagation(); state.cancelComponentPick(); return;
+    }
+    if (!event.isComposing && event.key === 'Enter' && activeComponentPick(state)?.placementAdjustment !== undefined) {
+      event.preventDefault(); event.stopImmediatePropagation(); state.confirmAdjustedPlacement(); return;
     }
     // 一筆書きの点を打っている間の Backspace・Esc も、ここで受ける(frameStrokeKey)。
     if (handleDimensionDraftKey(event.key) || handleMateKey(event.key, event.isComposing) || frameStrokeKey(state, event.key)) {
@@ -1062,6 +1068,10 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     const previewChange = placementPreviewChange(state, previous);
     if (previewChange === 'clear') clearPlacementPreview();
     else if (previewChange === 'turn') placementPreview.turn(state);
+    else if (previewChange === 'refresh') {
+      clearSnapIndicator();
+      placementPreview.refresh(state);
+    }
     const staleField = gesture.pendingMate?.stale() ?? null;
     if (gesture.pendingMate !== null && staleField !== null) cancelMate(`store:${staleField}`);
     if (gesture.captured !== null && (state.assemblyDrag === null || !currentComponentDrag(state.assemblyDrag))) cancelDrag();

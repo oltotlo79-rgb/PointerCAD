@@ -1,4 +1,4 @@
-import { autoScale, createPaperFrame, DEFAULT_TITLE_BLOCK_HEIGHT_MM, paperSizeOf, thirdAngleLayout, THIRD_ANGLE_DIRECTIONS, type DrawingView, type Vector3 } from '@pointercad/drawing';
+import { autoScale, createPaperFrame, DEFAULT_TITLE_BLOCK_HEIGHT_MM, paperSizeOf, orthographicLayout, THIRD_ANGLE_DIRECTIONS, type DrawingView, type Vector3 } from '@pointercad/drawing';
 import { applyPlacementToPoint, createDrawingDocument, drawingFromTemplate, embedDrawingSource, emptyDrawingSourceLibrary,
   IDENTITY_PLACEMENT, type DrawingTemplate, type DrawingSourceInput, type RigidPlacement, type SolidBody } from '@pointercad/model';
 import { openedOrigin, rememberOrigin } from '../file/selectedOrigin.js';
@@ -95,7 +95,8 @@ export async function createDrawingFromCurrentPart(template?: DrawingTemplate, f
       retainParameterGuideOnDrawingOpen(state.document, state.documentVersion);
       return true;
     }
-    const layout = thirdAngleLayout({ extents, scale, gap: 30, sheet: { ...frame.inner, bottom: frame.inner.bottom + DEFAULT_TITLE_BLOCK_HEIGHT_MM } });
+    const layout = orthographicLayout({ extents, scale, gap: 30,
+      sheet: { ...frame.inner, bottom: frame.inner.bottom + DEFAULT_TITLE_BLOCK_HEIGHT_MM } }, drawing.sheet.projectionMethod);
     const views = (['front', 'top', 'right'] as const).map((kind, index): DrawingView => ({
       id: `view-${index + 1}`, name: t(`drawing.view.${kind}`), kind, position: layout[kind], scale: null,
       direction: THIRD_ANGLE_DIRECTIONS[kind].normal, xDir: THIRD_ANGLE_DIRECTIONS[kind].xDir,

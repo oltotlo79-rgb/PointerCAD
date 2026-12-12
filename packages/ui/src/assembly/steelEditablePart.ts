@@ -68,7 +68,8 @@ export async function placeEditableSteelBend(bend: Extract<SteelBendResult, { re
   return saveThenPlace({ ok: true, document: { ...bend.document, id }, fileName: editableFileName(bend.document) });
 }
 
-function editableFileName(document: PartDocument): string {
+/** 編集できる鋼材の部品のファイル名(部品名の、パスの区切りや制御文字を _ に替える)。組立の中で部品に替える時も同じ名(W-08)。 */
+export function editableFileName(document: PartDocument): string {
   return withPcadExtension(document.name.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_'));
 }
 

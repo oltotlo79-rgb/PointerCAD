@@ -164,14 +164,26 @@ describe('部品を回す(N-30 の F22)', () => {
     expect(preview.center?.errorMm).toBeCloseTo(DISPLAY_MESH_DEVIATION_MM, 9);
   });
 
-  it('断る: 固定・組の中の固定・合致に指されている・360° の倍・有限でない位置・部品が無い', () => {
+  it('W-02(利用者の指示 2026-12-07「アセンブリ内の部品で…制限を私は許容してない」で「断る」から「通る」へ替えた): 固定した部品と、組の中に固定がある組も回し、固定は残す',
+    () => {
+      const alone = documentOf([component('a', PART, [0, 0, 0], { fixed: true })]);
+      const plan = okPlan(previewComponentRotation(alone, viewOf(alone), 'a', draftOf({ pivot: 'origin' })));
+      expectRotation(plan.document.components[0], [0, 0, HALF, HALF]);
+      expect(plan.document.components[0]?.fixed).toBe(true);
+      expect(sources(plan.document.components[0])).toEqual(['0', '0', '0']);
+      const group = documentOf([component('a', BOLT, [0, 0, 0], { rigidGroupId: 'g1' }),
+        component('n', NUT, [0, 0, 30], { rigidGroupId: 'g1', fixed: true })]);
+      const grouped = okPlan(previewComponentRotation(group, viewOf(group), 'a', draftOf({ axis: 1, pivot: 'origin' })));
+      expect(grouped.movedIds).toEqual(['a', 'n']);
+      expect(sources(grouped.document.components[1])).toEqual(['30', '0', '0']);
+      expect(grouped.document.components.map((item) => item.fixed)).toEqual([false, true]);
+    });
+
+  it('断る: 合致に指されている・360° の倍・有限でない位置・部品が無い', () => {
     const mate: Mate = { id: 'mate-1', name: '一致', kind: 'coincident', flipped: false, suppressed: false,
       a: { kind: 'origin', componentId: 'a', element: 'origin' }, b: { kind: 'origin', componentId: 'b', element: 'origin' } };
     const reason = (document: AssemblyDocument, id: string, patch: Partial<ComponentRotationDraft> = {}) =>
       previewComponentRotation(document, viewOf(document), id, draftOf({ pivot: 'origin', ...patch })).plan;
-    expect(reason(documentOf([component('a', PART, [0, 0, 0], { fixed: true })]), 'a')).toEqual({ ok: false, reason: 'fixed', count: 0 });
-    expect(reason(documentOf([component('a', BOLT, [0, 0, 0], { rigidGroupId: 'g1' }),
-      component('n', NUT, [0, 0, 30], { rigidGroupId: 'g1', fixed: true })]), 'a')).toEqual({ ok: false, reason: 'fixed', count: 0 });
     expect(reason(documentOf([component('a', PART, [0, 0, 0]), component('b', PART, [9, 0, 0])], [mate]), 'a'))
       .toEqual({ ok: false, reason: 'referenced', count: 1 });
     for (const angle of ['0', '360', '-720']) {

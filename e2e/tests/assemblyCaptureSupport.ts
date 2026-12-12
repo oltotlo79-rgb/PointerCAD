@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { boxPartFile, chooseToolMenuItem, installAssemblyFileGateway } from './assemblyTestSupport.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
 import { waitForStartupReady } from './startupHealth.js';
+import { fillPlacementPosition, placementPoseField } from './placementPoseFields.js';
 
 /**
  * 説明書アセンブリ組(G4-a: assembly-place・standard-parts・mate・joint、G4-b:
@@ -66,7 +67,7 @@ export async function openPlacePartDialog(page: Page): Promise<Locator> {
 /** 開いた「部品を置く」ダイアログをEnterで確定する。 */
 export async function commitPlacePartDialog(page: Page, dialog: Locator): Promise<void> {
   const token = await beginRecompute(page);
-  await dialog.locator('input.pcad-field__input').first().press('Enter');
+  await placementPoseField(dialog, 'position', 'x').press('Enter');
   await expect(dialog).toHaveCount(0);
   await waitForRecompute(page, token);
 }
@@ -74,10 +75,7 @@ export async function commitPlacePartDialog(page: Page, dialog: Locator): Promis
 /** X・Y・Zを入力して部品を1個置き切る(空欄は既定値のまま)。 */
 export async function placeQueuedPartCapture(page: Page, sources: readonly string[]): Promise<void> {
   const dialog = await openPlacePartDialog(page);
-  const fields = dialog.locator('input.pcad-field__input');
-  for (let index = 0; index < sources.length; index += 1) {
-    if (sources[index] !== '') await fields.nth(index).fill(sources[index]);
-  }
+  await fillPlacementPosition(dialog, sources);
   await commitPlacePartDialog(page, dialog);
 }
 

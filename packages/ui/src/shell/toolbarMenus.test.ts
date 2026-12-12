@@ -311,7 +311,7 @@ describe('アセンブリのツールバー(P7 タスク45)', () => {
     expect(ASSEMBLY_MENU_ITEMS.map((item) => item.id)).toEqual([
       'placePart', 'placeStandardPart', 'placeSubAssembly', 'replacePart', 'toggleFixed',
       'boltedJoint', 'frameSlotFastening', 'releaseFastening', 'filletWeld', 'circularFilletWeld', 'jointCheck', 'jointSwap',
-      'memberStretch', 'dimensionMove', 'driveBelt', 'createPart',
+      'memberStretch', 'dimensionMove', 'driveBelt', 'createPart', 'placeWorker',
     ]);
     // ベルト・チェーン(Q-04)は「寸法で動かす」と「部品を作る」の間の 1 項目。
     expect(ASSEMBLY_MENU_ITEMS[14]).toMatchObject({ id: 'driveBelt', labelKey: 'assembly.tool.driveBelt', tooltipKey: 'assembly.drive.tooltip' });
@@ -1158,7 +1158,7 @@ describe('explicit source refresh row item keeps the canonical toolbar', () => {
       expect(ASSEMBLY_MENU_ITEMS.map(item => item.id)).toEqual([
         'placePart', 'placeStandardPart', 'placeSubAssembly', 'replacePart', 'toggleFixed',
         'boltedJoint', 'frameSlotFastening', 'releaseFastening', 'filletWeld', 'circularFilletWeld', 'jointCheck', 'jointSwap',
-        'memberStretch', 'dimensionMove', 'driveBelt', 'createPart',
+        'memberStretch', 'dimensionMove', 'driveBelt', 'createPart', 'placeWorker',
       ]);
     } finally { snapshot.mockRestore(); }
     // SSR markup proves focusable semantics and actual visible text; keyboard/hover

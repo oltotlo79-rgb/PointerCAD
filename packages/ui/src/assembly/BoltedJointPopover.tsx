@@ -15,6 +15,7 @@ import {
 } from './boltedJointDraft.js';
 import { pendingBoltedJointRebuilds } from './boltedJointRebuild.js';
 import { nestedBoltedJointRefusalKey } from './nestedBoltedJointDisplay.js';
+import { SuppressedJointActions } from './SuppressedJointActions.js';
 
 const WASHER_CHOICES = ['none', 'plainWasher', 'springWasher'] as const;
 type WasherChoice = typeof WASHER_CHOICES[number];
@@ -282,6 +283,7 @@ export function BoltedJointPopover(): React.JSX.Element | null {
       </div>
       {nestedRefusal === null ? <PreviewView preview={preview} />
         : <p role="alert" data-testid="bolted-joint-nested-refusal">{t(nestedRefusal)}</p>}
+      <SuppressedJointActions joint="boltedJoint" />
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button" disabled={!ready} title={t('assembly.boltedJoint.commitTooltip')}
           data-testid="bolted-joint-commit">{t('assembly.boltedJoint.commit')}</button>

@@ -4,10 +4,12 @@ import { useEffect, useRef } from 'react';
 import { t } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { useFilePlacementShape } from './usePlacementPreviewGeometry.js';
+import { PLACEMENT_POSE_AXES, PlacementPoseFields } from './PlacementPoseFields.js';
 import { placementRotationText } from './PlacementAngleEntry.js';
 import { partFilePlacement, PlacePointButton } from './PlacePointButton.js';
-import { cancelPlaceComponent, commitPlaceComponent, placementRotationAtCommit, updatePlaceComponentSource } from './placeComponentActions.js';
-import { placementFromSources } from './placeComponent.js';
+import { cancelPlaceComponent, commitPlaceComponent, placementRotationAtCommit, updatePlaceComponentAngle, updatePlaceComponentSource } from './placeComponentActions.js';
+import { placementFromSources, ZERO_PLACEMENT_SOURCES } from './placeComponent.js';
 
 const FIELDS = [
   ['assembly.place.x', 0],
@@ -17,6 +19,7 @@ const FIELDS = [
 
 /** 部品を選んだ後、ビューポート内でXYZを式として受け取る非モーダル入力。 */
 export function PlaceComponentPopover(): React.JSX.Element | null {
+  useFilePlacementShape();
   const placement = useAppStore((state) => state.assemblyPlacement);
   const assembly = useAppStore((state) => state.assembly);
   // 「置く」が使う置く向きの文(R-05。「3D で押して入れる」の頼みの間は今の回し、ほかは押した時に移した回し)。回していなければ出さない。
@@ -46,10 +49,13 @@ export function PlaceComponentPopover(): React.JSX.Element | null {
   }
   const sources = placement.sources;
   const evaluation = placementFromSources(assembly, sources);
+  const angles = placement.angleSources ?? ZERO_PLACEMENT_SOURCES;
+  const canCommit = evaluation.ok && placementFromSources(assembly, angles).ok;
   const committing = placement.kind === 'committing';
+  const previewLoading = placement.previewGeometry?.phase === 'loading' ? t('assembly.place.previewLoading') : undefined;
 
   const submit = (): void => {
-    if (evaluation.ok && !committing) void commitPlaceComponent();
+    if (canCommit && !committing) void commitPlaceComponent();
   };
 
   return (
@@ -83,6 +89,7 @@ export function PlaceComponentPopover(): React.JSX.Element | null {
               <input
                 title={t('assembly.guide.placeCoordinate')} ref={index === 0 ? firstField : null}
                 className="pcad-field__input"
+                data-placement-pose-field={`position-${PLACEMENT_POSE_AXES[index]}`}
                 value={sources[index]}
                 disabled={committing}
                 aria-invalid={error === null ? undefined : true}
@@ -98,14 +105,16 @@ export function PlaceComponentPopover(): React.JSX.Element | null {
           );
         })}
       </div>
+      <PlacementPoseFields assembly={assembly} sources={angles} angles disabled={committing} onChange={updatePlaceComponentAngle} />
       <p className="pcad-popover__hint">{t('assembly.place.hint')}</p>
+      <p role="status" className="pcad-status-line" title={previewLoading}>{previewLoading}</p>
       {rotation === null ? null : <p className="pcad-popover__hint" aria-live="polite">{rotation}</p>}
       <PlacePointButton file placement={committing ? null : partFilePlacement} />
       <div className="pcad-popover__actions">
         <button
           type="button"
           className="pcad-button pcad-button--action"
-          aria-disabled={!evaluation.ok || committing}
+          aria-disabled={!canCommit || committing}
           title={t('assembly.place.commitTooltip')}
           onMouseDown={(event) => event.preventDefault()}
           onClick={submit}

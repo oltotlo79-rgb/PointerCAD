@@ -19,13 +19,16 @@ import type { PartDocument } from '@pointercad/model';
 
 import type { FeatureFolderDraft } from '../history/FeatureFolderDialog.js';
 import type { FeatureNoteDraft } from '../history/FeatureNoteDialog.js';
+import type { WindowBounds } from '../sketch/draggableWindow.js';
+import { useViewportFit } from '../sketch/useViewportFit.js';
 import { createTreeHoverOwner, moveTreeRow, type RowMenuSection } from './featureTreeCommands.js';
 import { currentSessionValue, watchRowMenu, watchTimelineDrag, type DocumentSession, type SessionBound } from './featureTreeLifetime.js';
 import type { TimelineDrag } from './timelineMove.js';
 
 /**
- * 行から開く小さな一覧(画面座標、画素)。一覧はモデルブラウザの中に置くと区画の縁で
- * 切り取られるので、画面に対して固定して出す(位置は開いた瞬間のボタンかカーソルの場所)。
+ * 行から開く小さな一覧。一覧はモデルブラウザの中に置くと区画の縁で切り取られるので、画面に対して固定して出す。
+ * anchor は開いた瞬間の「⋮」の釦の矩形か、右クリックした点(大きさ 0)の画面座標(画素)。置き場所は開いた後に
+ * 実物の大きさで共通の補助(useViewportFit)が決める(元の下か上へ右端をそろえ、画面の端から寄せる。X-11)。
  */
 export interface RowMenuState {
   readonly name: string;
@@ -33,8 +36,7 @@ export interface RowMenuState {
   readonly featureId: string;
   /** どの節の行から開いたか。ソリッドだけ抑制、スケッチの親行は追加・改名・削除を持つ。 */
   readonly sectionKey: RowMenuSection;
-  readonly x: number;
-  readonly y: number;
+  readonly anchor: WindowBounds;
 }
 
 export interface FeatureTreeInput {
@@ -88,6 +90,9 @@ export function useFeatureTreeInput(part: PartDocument, documentVersion: number)
     if (menu === null) return undefined;
     return watchRowMenu(() => menuRef.current, () => setMenuEntry(null), () => menuTriggerRef.current?.focus());
   }, [menu]);
+
+  // 開いた一覧は実物の大きさで画面の中へ置く(X-11)。
+  useViewportFit(menuRef, menu !== null, menu?.anchor);
 
   // 開いた直後は先頭の項目へ焦点を移し、キーボードだけでも選べるようにする(NFR-UX-7)。
   useEffect(() => {

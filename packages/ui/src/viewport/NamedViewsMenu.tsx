@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { MatchViewIcon, ChevronRightIcon } from '../shell/icons.js';
 import { runNamedViewAction, type NamedViewAction, type NamedViewActionResult } from './namedViewActions.js';
+import { useViewportFit } from '../sketch/useViewportFit.js';
 
 const errors: Readonly<Record<Extract<NamedViewActionResult, { readonly ok: false }>['reason'], MessageKey>> = {
   emptyName: 'view.named.emptyName', duplicateName: 'view.named.duplicateName', invalidCamera: 'view.named.invalidCamera',
@@ -21,6 +22,9 @@ function NamedViewsForm(): React.JSX.Element {
   const [name, setName] = useState('');
   const [selected, setSelected] = useState('');
   const [message, setMessage] = useState<MessageKey | null>(null);
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useViewportFit(panelRef, open);
   const selectedView = views.find((view) => view.id === selected);
   const selectionUnavailable = selectedView === undefined;
   const restoreUnavailable = !ready || selectionUnavailable;
@@ -33,11 +37,11 @@ function NamedViewsForm(): React.JSX.Element {
     setMessage(result.ok ? null : errors[result.reason]);
     if (result.ok && action.kind === 'save') setName('');
   };
-  return <details className="pcad-drawing-tools pcad-named-views">
+  return <details className="pcad-drawing-tools pcad-named-views" onToggle={(event) => { setOpen(event.currentTarget.open); }}>
     <summary title={t('view.named.tooltip')} aria-label={t('view.named.title')}>
       <MatchViewIcon /><span className="pcad-named-views__label">{t('view.named.title')}</span><ChevronRightIcon size={10} />
     </summary>
-    <div className="pcad-menu__panel" role="group" aria-label={t('view.named.title')}>
+    <div ref={panelRef} className="pcad-menu__panel" role="group" aria-label={t('view.named.title')}>
       <button type="button" className="pcad-button" data-command-id="toolbar.namedView.quad" aria-pressed={quadEnabled} aria-disabled={!ready}
         title={unavailableTitle(quadEnabled ? 'view.quad.single' : 'view.quad.enable', readyReason)}
         onClick={() => { if (ready) useAppStore.getState().setQuadViewEnabled(!quadEnabled); }}>

@@ -8,8 +8,9 @@
  * - 動かすのは選んだ部品と、締結で 1 つの組になった部品(rigidGroupId が同じ物。組ごと同じ中心・軸・角度で回る)。
  *   向きは q' = q回す · q、位置は p' = c + R回す (p − c)(c は回す中心)。位置は値が変わる座標だけを数に置き換える(変わらない座標の
  *   式はそのまま。式が消える座標は予告に出す)。
- * - 断る(何も変えずに理由を返す): 部品が無い・角度か中心が有限でない・角度が 360° の倍(向きが変わらない)・固定した部品・動く部品が
+ * - 断る(何も変えずに理由を返す): 部品が無い・角度か中心が有限でない・角度が 360° の倍(向きが変わらない)・動く部品が
  *   合致・ジョイントなどに指されている(数。組の中の締結の記録は組ごと回るので数えない。寸法で動かすと同じ数え方)。
+ *   固定した部品は断らずに回し、固定はそのまま残す(固定はドラッグと拘束の解で動かさない印。打った数で回すのは利用者の操作)。
  * - 付属(端のキャップ・座金とナットなど)は、店が文書を入れる時に本体の今の端へ付け直す(assemblyDocumentActions.ts の withSyncedAccessories)。
  * - 1 回だけ回し、拘束は残さない(残す時は角度の合致)。保存の形は変えない(配置の向きは前から四元数で持つ)。
  */
@@ -27,7 +28,7 @@ export type ComponentRotationPivot = 'center' | 'origin';
 export const COMPONENT_ROTATION_AXES: readonly ComponentRotationAxis[] = [0, 1, 2];
 export const COMPONENT_ROTATION_PIVOTS: readonly ComponentRotationPivot[] = ['center', 'origin'];
 
-export type ComponentRotationRejection = 'unknownComponent' | 'nonFinite' | 'noChange' | 'fixed' | 'referenced';
+export type ComponentRotationRejection = 'unknownComponent' | 'nonFinite' | 'noChange' | 'referenced';
 
 export type ComponentRotationPlan =
   | { readonly ok: true; readonly document: AssemblyDocument; readonly movedIds: readonly string[];
@@ -101,7 +102,6 @@ function planComponentRotation(document: AssemblyDocument, request: ComponentRot
   if (isWholeTurn(request.angleDeg)) return refused('noChange');
   const movedIds = rigidGroupMemberIds(document, component.id);
   const moved = document.components.filter((candidate) => movedIds.includes(candidate.id));
-  if (moved.some((candidate) => candidate.fixed)) return refused('fixed');
   // 組の中の締結の記録は組ごと回るので指し先として数えない(組の外の合致・ジョイントなどは数える)。
   const referenced = componentReferenceCount({ ...document, boltedJoints: undefined }, movedIds);
   if (referenced > 0) return refused('referenced', referenced);

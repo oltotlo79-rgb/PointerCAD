@@ -8,26 +8,99 @@ import { DrawingToolbar } from '../drawing/DrawingToolbar.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Toolbar } from './Toolbar.js';
 import { t } from '../i18n/t.js';
+import { activeDocumentKind } from '../store/documentKind.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { openStandardPartsEntry, standardPartsEntryReadiness } from './menus/standardPartsEntryAction.js';
 
 beforeEach(resetTestStore);
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
 
 describe('document mode indicator', () => {
-  it.each(['part', 'assembly'] as const)('names %s accessibly without adding an action or a tab stop', kind => {
-    if (kind === 'assembly') useAppStore.getState().openAssembly(createAssemblyDocument('Assembly'));
+  it('names a part accessibly without adding an action or a tab stop', () => {
     const before = useAppStore.getState();
     vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
     const html = renderToStaticMarkup(createElement(Toolbar));
     const mode = html.match(/<div class="pcad-toolbar__modes"[^>]*>(.*?)<\/div>/u)?.[0];
     expect(mode).toBeDefined();
     expect(mode).toContain(`aria-label="${t('toolbar.mode.groupLabel')}"`);
-    expect(mode).toContain(`aria-label="${t(kind === 'assembly' ? 'assembly.mode' : 'toolbar.mode.modeling')}"`);
+    expect(mode).toContain(`aria-label="${t('toolbar.mode.modeling')}"`);
     expect(mode).toContain('role="img"');
     expect(mode).toContain('pcad-toolbar__mode-label');
-    expect(mode).not.toMatch(/<button|<a |tabindex|aria-pressed|pcad-tab/u);
+    expect(mode).not.toMatch(/<button|<a |tabindex|aria-pressed|pcad-tab|role="tab/u);
     expect(useAppStore.getState()).toBe(before);
+  });
+
+  // X-05: 組立を開いている時は「アセンブリ／部品」のタブ。選んだ部品が無い間の「部品」は、押せない理由をツールチップに持つ。
+  it('shows the assembly and part tabs for an assembly, explains a refused part tab, and changes nothing by rendering', () => {
+    useAppStore.getState().openAssembly(createAssemblyDocument('Assembly'));
+    const before = useAppStore.getState();
+    vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
+    const html = renderToStaticMarkup(createElement(Toolbar));
+    const tabs = html.match(/<div class="pcad-toolbar__mode-choices"[^>]*><button.*?<\/div>/u)?.[0];
+    expect(html).toContain(`aria-label="${t('toolbar.mode.groupLabel')}"`);
+    expect(tabs).toContain(`aria-label="${t('assembly.modeTabs.label')}"`);
+    expect(html).not.toMatch(/class="pcad-toolbar__mode" role="img"/u);
+    const tab = (mode: 'assembly' | 'part') => tabs?.match(new RegExp(`<button[^>]*data-testid="document-mode-${mode}"[^>]*>`, 'u'))?.[0];
+    expect(tabs?.match(/<button /gu)).toHaveLength(2);
+    expect(tabs).not.toMatch(/aria-selected|role="tab/u);
+    expect(tab('assembly')).toContain('aria-pressed="true"');
+    expect(tab('assembly')).toContain(`aria-label="${t('assembly.mode')}"`);
+    expect(tab('assembly')).toContain(`title="${t('assembly.modeTabs.assemblyTooltip')}"`);
+    expect(tab('part')).toContain('aria-pressed="false"');
+    expect(tab('part')).toContain(`aria-label="${t('assembly.modeTabs.part')}"`);
+    expect(tab('part')).toContain('aria-disabled="true"');
+    expect(tab('part')).toContain(`title="${t('assembly.modeTabs.partTooltip')} ${t('assembly.modeTabs.refusal.noPart')}"`);
+    expect(tab('part')).not.toMatch(/ disabled=""|tabindex="-1"/u);
+    expect(useAppStore.getState()).toBe(before);
+  });
+});
+
+describe('規格品の入口(X-01・X-02)', () => {
+  const id = toolbarCommandId('catalog', 'standardParts');
+  const entries = (html: string) => html.match(/<button[^>]*>[^<]*<\/button>/gu)?.filter(button => button.includes(`data-command-id="${id}"`)) ?? [];
+  const deps = { captureThumbnail: () => null, confirmDiscard: () => Promise.resolve(true) };
+
+  it.each(['part', 'assembly'] as const)('%s のモードで文字の釦を 1 つ、モードの札の外に、説明つきで出す', kind => {
+    if (kind === 'assembly') useAppStore.getState().openAssembly(createAssemblyDocument('Assembly'));
+    vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
+    const before = useAppStore.getState(), html = renderToStaticMarkup(createElement(Toolbar));
+    const found = entries(html);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(`>${t('toolbar.catalog.standardParts')}</button>`);
+    expect(found[0]?.match(/title="([^"]*)"/u)?.[1]).toContain(t('toolbar.catalog.standardPartsTooltip'));
+    expect(found[0]).not.toMatch(/aria-disabled|disabled=""|tabindex="-1"/u);
+    expect(html.match(/<div class="pcad-toolbar__modes"[^>]*>(.*?)<\/div>/u)?.[0]).not.toContain(id);
+    expect(useAppStore.getState()).toBe(before);
+  });
+
+  it('組立のモードで押すと、その場で規格品の窓を開く(文書は変えない)', () => {
+    useAppStore.getState().openAssembly(createAssemblyDocument('Assembly'));
+    const before = useAppStore.getState().assembly;
+    expect(executeCommand(id)).toMatchObject({ status: 'executed' });
+    expect(useAppStore.getState().standardPartPickerOpen).toBe(true);
+    expect(useAppStore.getState().assembly).toBe(before);
+  });
+
+  it('部品のモードでは新しいアセンブリを作ってから窓を開き、未保存の部品の確かめで取り消すと部品のまま何も開かない', async () => {
+    expect(await openStandardPartsEntry(deps)).toBe(true);
+    expect(activeDocumentKind(useAppStore.getState())).toBe('assembly');
+    expect(useAppStore.getState().assembly?.components).toEqual([]);
+    expect(useAppStore.getState().standardPartPickerOpen).toBe(true);
+    resetTestStore();
+    const part = useAppStore.getState().document;
+    useAppStore.getState().applyDocument({ ...part, name: '未保存の部品' });
+    expect(await openStandardPartsEntry({ ...deps, confirmDiscard: () => Promise.resolve(false) })).toBe(false);
+    expect(useAppStore.getState().assembly).toBeNull();
+    expect(useAppStore.getState().document.name).toBe('未保存の部品');
+    expect(useAppStore.getState().standardPartPickerOpen).toBe(false);
+  });
+
+  it('組立の中の部品を編集している間は、編集を閉じずに理由つきで断る', () => {
+    const state = useAppStore.getState();
+    const editing = { ...state, partEdit: {} as NonNullable<typeof state.partEdit> };
+    expect(standardPartsEntryReadiness(editing)).toEqual({ ready: false, reasonKey: 'command.unavailable.partEditCatalog' });
+    expect(standardPartsEntryReadiness(state)).toEqual({ ready: true, reasonKey: null });
   });
 });
 

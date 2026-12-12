@@ -11,6 +11,7 @@ import { useRef, useState, type RefObject } from 'react';
 import { isCompositionKey } from '../commands/compositionKey.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
+import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { placementRotationOf } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -70,7 +71,7 @@ function AngleForm({ pending, root, field }: AngleFormProps): React.JSX.Element 
         event.stopPropagation();
         closePlacementAngleEntry();
       }}>
-      <strong className="pcad-popover__title">{title}</strong>
+      <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
       <label className="pcad-field">
         <span className="pcad-field__label">{t('propertyPanel.assemblyRotate.axis')}</span>
         <select className="pcad-field__input" title={t('assembly.placeAngle.axisGuide')} value={String(axis)}

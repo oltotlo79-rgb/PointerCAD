@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { chooseToolMenuItem, readAssemblyStats } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, showStandardPartFields } from './assemblyTestSupport.js';
 import { componentRows } from './boltedJointTestSupport.js';
 import { choice, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -78,6 +78,7 @@ export function registerFrameEndCapsTests(test: typeof base): void {
       page.on('pageerror', error => errors.push(error.message));
       await startAssembly(page, undefined);
       await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+      await showStandardPartFields(page);
       const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
       await expect(dialog).toBeVisible();
       await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('hexBolt');
@@ -131,6 +132,7 @@ export function registerFrameEndCapsTests(test: typeof base): void {
       page.on('pageerror', error => errors.push(error.message));
       await startAssembly(page, undefined);
       await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+      await showStandardPartFields(page);
       const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
       await expect(dialog).toBeVisible();
       await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('deepGrooveBallBearing');
@@ -180,11 +182,13 @@ export function registerFrameEndCapsTests(test: typeof base): void {
       page.on('pageerror', error => errors.push(error.message));
       await startAssembly(page, undefined);
       await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+      await showStandardPartFields(page);
       const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
       await expect(dialog).toBeVisible();
       await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('structuralSection');
-      await choice(dialog, 'assembly', 'assembly.steel.material').selectOption('SGP');
-      await choice(dialog, 'assembly', 'assembly.steel.shape').selectOption('steelPipe');
+      // 断面が先(X-01)。配管用炭素鋼鋼管(ガス管)の行は鋼種が SGP だけなので、鋼種の欄は SGP に決まる。
+      await choice(dialog, 'assembly', 'assembly.steel.shape').selectOption('steelPipe:SGP');
+      await expect(choice(dialog, 'assembly', 'assembly.steel.material')).toHaveValue('SGP');
       // 鋼管では呼び寸法の欄に外径と肉厚の注記が入り、選択の欄の名前が「呼び寸法」と一致しないので、欄の見出しで探す(steelStockCsvFlow.ts と同じ)。
       await dialog.locator('label.pcad-field').filter({ has: page.locator('.pcad-field__label', { hasText: /^呼び寸法$/u }) })
         .locator('select').selectOption('steel:SGP:steelPipe:25A');

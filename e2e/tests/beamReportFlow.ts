@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { choice } from './aluminumFrameCatalogFlow.js';
-import { chooseToolMenuItem } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, showStandardPartFields } from './assemblyTestSupport.js';
 import { componentRows } from './boltedJointTestSupport.js';
 import { cantileverStaticInputs, REPORT_EVIDENCE, savedStaticResultVersion } from './frictionFlow.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
@@ -66,6 +66,7 @@ async function reopenStaticPanel(page: Page): Promise<void> {
 /** 選ぶ窓の「選んだ部材を書き換える」で、木で選んだ棒の長さを替える(形を変える確定。合致は無いのでそのまま入る)。 */
 async function changeBarLength(page: Page, length: string): Promise<void> {
   await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+  await showStandardPartFields(page);
   const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
   await expect(dialog).toBeVisible();
   await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('structuralSection');

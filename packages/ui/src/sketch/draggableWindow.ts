@@ -13,10 +13,29 @@ export function containWindow(point: WindowPoint, size: Pick<WindowBounds, 'widt
   };
 }
 
-/** Account for the original CSS anchor moving (including native dialog centering) after a resize. */
-export function fitWindowPlacement(placement: WindowPlacement, measured: WindowBounds, bounds: WindowBounds): WindowPlacement {
+/**
+ * A menu opened from a button or a pointer position: below the anchor, or above it when only that side has room; the right edges
+ * line up (the model browser's row menus open to the left of the ⋮ button). The result is the preferred point before containment.
+ */
+function placeBesideAnchor(anchor: WindowBounds, size: Pick<WindowBounds, 'width' | 'height'>, bounds: WindowBounds,
+  gap = 4): WindowPoint {
+  const below = anchor.top + anchor.height + gap;
+  const above = anchor.top - gap - size.height;
+  const roomBelow = bounds.top + bounds.height - below;
+  const roomAbove = anchor.top - gap - bounds.top;
+  const top = size.height <= roomBelow || roomBelow >= roomAbove ? below : above;
+  return { left: anchor.left + anchor.width - size.width, top };
+}
+
+/**
+ * Account for the original CSS anchor moving (including native dialog centering) after a resize. With an anchor rectangle (and
+ * no drag yet), the window is placed beside the anchor first and then contained.
+ */
+export function fitWindowPlacement(placement: WindowPlacement, measured: WindowBounds, bounds: WindowBounds,
+  anchor?: WindowBounds): WindowPlacement {
   const base = { left: measured.left - placement.translation.left, top: measured.top - placement.translation.top };
-  const next = containWindow(placement.draggedPosition ?? base, measured, bounds);
+  const preferred = placement.draggedPosition ?? (anchor === undefined ? base : placeBesideAnchor(anchor, measured, bounds));
+  const next = containWindow(preferred, measured, bounds);
   return { translation: { left: next.left - base.left, top: next.top - base.top },
     draggedPosition: placement.draggedPosition === null ? null : next };
 }

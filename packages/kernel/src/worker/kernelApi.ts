@@ -1039,7 +1039,8 @@ function createWorkerSolidRecompute(geometry: WorkerRecomputeGeometry): Pick<Ana
           phases.record(computed.cancelled ? 'native-build-cancelled' : 'native-build-return', owner);
         } catch (error) { phases.record('native-build-throw', owner); throw error; }
         // 取消・旧job・削除済み部品の結果で現行の最終形を置き換えない。
-        if (!computed.cancelled && parts.get(partId) === part && part.job === job) {
+        const currentJob = parts.get(partId) === part && part.job === job;
+        if (!computed.cancelled && currentJob) {
           const meshes = displayMeshesOf(request, computed, part.revision + 1);
           const token = meshes.size === 0 ? undefined : cache.acquire(meshes.keys());
           const previous = part.token;
@@ -1051,6 +1052,11 @@ function createWorkerSolidRecompute(geometry: WorkerRecomputeGeometry): Pick<Ana
           if (previous !== undefined) {
             cache.release(previous);
           }
+        } else if (computed.cancelled && currentJob && part.revision === 0
+            && part.owner === undefined && part.token === undefined && part.meshes.size === 0) {
+          // This job published no owner. Leave no empty slot that would turn its exact release into stale-owner.
+          parts.delete(partId);
+          changedOwner();
         }
         // 計算ごとの返信に計算部のメモリの量を添える(NFR-PF-6)。取り消した計算でも添える。
         const memoryInstance = oc ?? loadedOcct();

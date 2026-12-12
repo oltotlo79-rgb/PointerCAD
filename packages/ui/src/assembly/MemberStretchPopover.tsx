@@ -9,6 +9,7 @@ import type { MemberStretchPlan } from '@pointercad/model';
 import { isCompositionKey } from '../commands/compositionKey.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
+import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { MEMBER_STRETCH_DIRECTIONS, memberStretchReady, memberStretchTargeting, type MemberStretchPreview } from './memberStretchDraft.js';
@@ -98,7 +99,7 @@ export function MemberStretchPopover(): React.JSX.Element | null {
         if (event.key !== 'Escape' || isCompositionKey(event.nativeEvent)) return;
         event.preventDefault(); event.stopPropagation(); useAppStore.getState().cancelMemberStretch();
       }}>
-      <strong className="pcad-popover__title">{title}</strong>
+      <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
       <p role="status">{t('assembly.memberStretch.prompt')}</p>
       <div className="pcad-popover__fields">
         <label className="pcad-field">

@@ -6,10 +6,12 @@ import {
   type BomColumnId,
   type BomSortKey,
 } from '@pointercad/model';
+import { useState } from 'react';
 
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { bomTableRows } from './bomTableRows.js';
+import { BomCsvButton, BOM_SOURCE_LABELS } from './BomCsvButton.js';
 
 const EMPTY_PART_KEYS: ReadonlyMap<string, string> = new Map();
 const EMPTY_BODIES: ReadonlyMap<string, readonly BomBody[]> = new Map();
@@ -67,6 +69,7 @@ export function BomTable(): React.JSX.Element {
   const view = useAppStore((state) => state.assemblyView);
   const selection = useAppStore((state) => state.selection);
   const library = useAppStore((state) => state.assemblyLibrary);
+  const [showStandard, setShowStandard] = useState(false);
 
   if (document === null) return <></>;
   const currentView = view?.sourceDocument === document ? view : null;
@@ -76,6 +79,11 @@ export function BomTable(): React.JSX.Element {
     documents: library.parts,
   }, document.bom);
   const tableRows = bomTableRows(rows, selection, materialLabel);
+  const hasVisibleColumns = document.bom.columns.length > 0 || showStandard;
+  const requiresCatalog = document.components.some(({ source, suppressed }) =>
+    !suppressed && source.kind === 'standardPart' && source.catalog === 'catalogItem');
+  const catalogPending = requiresCatalog && currentView === null;
+  const catalogWaiting = catalogPending ? t('assembly.bom.csv.waitingForCatalog') : undefined;
 
   const applySettings = (next: typeof document.bom): void => {
     useAppStore.getState().applyAssembly({ ...document, bom: next });
@@ -117,6 +125,11 @@ export function BomTable(): React.JSX.Element {
               <span>{t(COLUMN_LABEL_KEYS[column])}</span>
             </label>
           ))}
+          <label>
+            <input type="checkbox" checked={showStandard} title={t('assembly.bom.showStandardGuide')}
+              onChange={(event) => { setShowStandard(event.currentTarget.checked); }} />
+            <span>{t('assembly.bom.showStandard')}</span>
+          </label>
         </fieldset>
         <label className="pcad-bom__expand">
           <input
@@ -130,9 +143,14 @@ export function BomTable(): React.JSX.Element {
         </label>
       </div>
 
+      {requiresCatalog ? <p role="status" className="pcad-status-line pcad-bom__status" title={catalogWaiting}>
+        {catalogWaiting}</p> : null}
+      {tableRows.length === 0 ? null : <BomCsvButton document={document} rows={tableRows} columns={document.bom.columns}
+        labels={COLUMN_LABEL_KEYS} requiresCatalog={requiresCatalog} disabled={catalogPending} />}
+
       {tableRows.length === 0 ? (
         <p className="pcad-bom__empty">{t('assembly.bom.empty')}</p>
-      ) : document.bom.columns.length === 0 ? (
+      ) : !hasVisibleColumns ? (
         <p className="pcad-bom__empty">{t('assembly.bom.noColumns')}</p>
       ) : (
         <div className="pcad-bom__scroll">
@@ -142,6 +160,7 @@ export function BomTable(): React.JSX.Element {
                 {document.bom.columns.map((column) => (
                   <th key={column} scope="col">{t(COLUMN_LABEL_KEYS[column])}</th>
                 ))}
+                {showStandard ? BOM_SOURCE_LABELS.map((key) => <th key={key} scope="col">{t(key)}</th>) : null}
               </tr>
             </thead>
             <tbody>
@@ -164,6 +183,10 @@ export function BomTable(): React.JSX.Element {
                   {document.bom.columns.map((column) => (
                     <td key={column} title={column === 'mass' ? row.massTitle : undefined}>{row.cells[column]}</td>
                   ))}
+                  {showStandard ? <>
+                    <td>{row.standardCells?.[0] ?? ''}</td>
+                    <td>{row.standardCells?.[1] ?? ''}</td>
+                  </> : null}
                 </tr>
               ))}
             </tbody>

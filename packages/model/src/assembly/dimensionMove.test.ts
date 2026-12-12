@@ -1,7 +1,7 @@
 /**
  * 配置の補助 P-A 寸法で動かすの検査: 選んだ部品を向き(世界の軸か、成分で決めた斜めの向き)に、基準(原点の面・ほかの部品)からの
  * 内側・芯・外側の寸法が打った数になるように平行に動かし、締結の組は一緒に動き、向きの成分が 0 の座標の式はそのまま。
- * 断る理由(固定・自分が基準・量 0・合致に指されている・範囲が無い・向きの長さが 0)。
+ * 断る理由(自分が基準・量 0・合致に指されている・範囲が無い・向きの長さが 0)。固定した部品は動かし、固定は残す(W-02)。
  * 部品の範囲は呼ぶ側が向きに沿って測って渡す(ここでは手で解いた値を渡す)。
  * 世界の軸の検査の期待は手で解いた値で、範囲の渡し方を変えた後も同じ(箱は 20 mm 角。部品 A は x 0〜20、部品 B は x 100〜120)。
  */
@@ -78,10 +78,18 @@ describe('寸法で動かす(世界の軸)', () => {
       .toBeNull();
   });
 
-  it('断る: 固定・自分(か同じ組)が基準・量 0・合致に指されている・範囲が無い・知らない部品・有限でない数', () => {
+  it('W-02(利用者の指示 2026-12-07「アセンブリ内の部品で…制限を私は許容してない」で「断る」から「通る」へ替えた): 固定した部品も動かし、固定は残す',
+    () => {
+      const plan = planDimensionMove(assembly(component(A, 0), component(B, 100, { fixed: true })), request({}), EXTENTS);
+      expect(plan.ok ? [plan.delta, xOf(plan.document, B), plan.document.components.find((item) => item.id === B)?.fixed] : plan)
+        .toEqual([-30, 70, true]);
+      const grouped = planDimensionMove(assembly(component(A, 0), component(B, 100, { rigidGroupId: 'g1' }),
+        component(C, 100, { rigidGroupId: 'g1', fixed: true })), request({ target: 60 }), EXTENTS);
+      expect(grouped.ok ? [grouped.movedIds, xOf(grouped.document, C)] : grouped).toEqual([[B, C], 80]);
+    });
+
+  it('断る: 自分(か同じ組)が基準・量 0・合致に指されている・範囲が無い・知らない部品・有限でない数', () => {
     const document = assembly(component(A, 0), component(B, 100));
-    expect(planDimensionMove(assembly(component(A, 0), component(B, 100, { fixed: true })), request({}), EXTENTS))
-      .toEqual({ ok: false, reason: 'fixed', count: 0 });
     expect(planDimensionMove(document, request({ reference: { kind: 'component', componentId: B } }), EXTENTS))
       .toEqual({ ok: false, reason: 'sameComponent', count: 0 });
     expect(planDimensionMove(document, request({ target: 80 }), EXTENTS)).toEqual({ ok: false, reason: 'noChange', count: 0 });

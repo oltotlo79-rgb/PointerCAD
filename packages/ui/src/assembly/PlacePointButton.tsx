@@ -16,6 +16,8 @@ import { activeComponentPick, canTurnPlacement, type ComponentPickSlice } from '
 import { useAppStore } from '../store/useAppStore.js';
 import { pickedAccessory, standardAccessoryOptionsFor } from './accessoryChoice.js';
 import { standardPlacedTarget, type PickerJumpTarget } from './catalogSearch.js';
+import { useCatalogPlacementShape } from './usePlacementPreviewGeometry.js';
+import { PlacementPoseFields } from './PlacementPoseFields.js';
 import { openPlacementAngleEntry } from './placementAngle.js';
 import { commitStandardPartChoice, type StandardPartCategory, type StructuralMaterialChoice } from './standardPartPicker.js';
 
@@ -69,22 +71,36 @@ const BUTTON_TEXT: Readonly<Record<'file' | 'copy' | 'part', { readonly label: M
 };
 
 export function PlacePointButton({ placement, file = false, copy = false, onError }: PlacePointButtonProps): React.JSX.Element | null {
+  useCatalogPlacementShape(placement !== null && !file && !copy);
   const pick = useAppStore((state) => activeComponentPick(state));
+  const assembly = useAppStore((state) => state.assembly);
   const turnable = useAppStore((state) => canTurnPlacement(state));
   const assignments = useAppStore((state) => currentShortcutAssignments(state.displaySettings));
   if (placement === null) return null;
   const picking = pick?.purpose === 'placementPoint';
+  const adjustment = picking ? pick.placementAdjustment : undefined;
+  const adjustable = !file && !copy;
+  const previewLoading = picking && pick.previewGeometry?.phase === 'loading' ? t('assembly.place.previewLoading') : undefined;
   const text = BUTTON_TEXT[file ? 'file' : copy ? 'copy' : 'part'];
-  const toggle = (): void => {
-    const built = picking ? null : placement();
+  const toggle = (adjust = false): void => {
+    const built = picking && adjust === (adjustment !== undefined) ? null : placement();
     if (built !== null && !built.ok) { onError?.(built.reason); return; }
-    useAppStore.getState().toggleComponentPick('placementPoint', [], built?.value);
+    useAppStore.getState().toggleComponentPick('placementPoint', [], built?.value, adjust);
   };
   return <>
-    <button type="button" className="pcad-button" aria-pressed={picking} title={t(text.guide)} onClick={toggle}>
+    <button type="button" className="pcad-button" aria-pressed={picking && adjustment === undefined} title={t(text.guide)} onClick={() => toggle() }>
       {t(text.label)}</button>
+    {adjustable ? <button type="button" className="pcad-button" aria-pressed={adjustment !== undefined} title={t('assembly.place.adjustGuide')}
+      onClick={() => toggle(true)}>{t('assembly.place.adjust')}</button> : null}
+    {adjustment === undefined || assembly === null ? null : <>
+      <PlacementPoseFields assembly={assembly} sources={adjustment.position}
+        onChange={(index, source) => useAppStore.getState().updatePlacementAdjustment('position', index, source)} />
+      <PlacementPoseFields assembly={assembly} sources={adjustment.angles} angles
+        onChange={(index, source) => useAppStore.getState().updatePlacementAdjustment('angles', index, source)} />
+    </>}
     {picking ? <p className="pcad-popover__hint" aria-live="polite">
-      {t(pick?.notice === 'notPlaced' ? 'assembly.placePoint.refused' : 'assembly.placePoint.hint')}</p> : null}
+      {t(pick?.notice === 'notPlaced' ? 'assembly.placePoint.refused' : adjustment === undefined ? 'assembly.placePoint.hint' : 'assembly.place.adjustHint')}</p> : null}
+    {picking && !file && !copy ? <p role="status" className="pcad-status-line" title={previewLoading}>{previewLoading}</p> : null}
     {picking && turnable ? <p className="pcad-popover__hint">{placementTurnHint(assignments)}</p> : null}
     {picking && turnable ? <button type="button" className="pcad-button" title={t('assembly.placeAngle.openGuide')}
       onClick={() => { openPlacementAngleEntry(); }}>{t('assembly.placeAngle.open')}</button> : null}

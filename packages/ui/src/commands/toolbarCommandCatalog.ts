@@ -11,6 +11,7 @@ import { CREATE_MENU_ITEMS, COMBINE_MENU_ITEMS, MACHINING_MENU_ITEMS } from '../
 import { PROJECTION_MENU_ITEMS, LOOK_MENU_ITEMS } from '../shell/menus/lookMenuItems.js';
 import { ANALYSIS_MENU_ITEMS } from '../shell/menus/analysisMenuItems.js';
 import { ASSEMBLY_MENU_ITEMS, MATE_MENU_ITEMS } from '../shell/menus/assemblyMenuItems.js';
+import { STANDARD_PARTS_ENTRY } from '../shell/menus/standardPartsEntry.js';
 
 export type ToolbarCommandGroup =
   | 'file'
@@ -25,6 +26,7 @@ export type ToolbarCommandGroup =
   | 'projection'
   | 'look'
   | 'analysis'
+  | 'catalog'
   | 'assembly'
   | 'mate'
   | 'sheetMetal'
@@ -69,6 +71,8 @@ export function toolbarCommandId(group: ToolbarCommandGroup, sourceId: string): 
 function toolbarDocumentKinds(group: ToolbarCommandGroup, id: string): readonly ('part' | 'assembly' | 'drawing')[] {
   if (group === 'file' || (group === 'fileMenu' && (id === 'saveAs' || id === 'savePoints'))) return ['part', 'assembly', 'drawing'];
   if (group === 'drawing') return ['drawing'];
+  // 規格品の入口(X-01)は部品でも押せる(新しいアセンブリを作ってから窓を開く)。
+  if (group === 'catalog') return ['part', 'assembly'];
   if (group === 'analysis') return ANALYSIS_MENU_ITEMS.find(item => item.id === id)?.documentKinds ?? [];
   if (group === 'view') return ['section', 'chaining', 'matchWorkPlane'].includes(id) ? ['part'] : ['part', 'assembly'];
   // 組立の中点は部材の分割点の吸着(置く点の全部)。切れるように組立でも出し、呼び名は SnapKindsMenu が替える。
@@ -149,7 +153,7 @@ function toolbarHelpTopic(group: ToolbarCommandGroup, id: string): string {
   const fallback: Readonly<Record<ToolbarCommandGroup, string>> = {
     file: 'save-and-open', fileMenu: 'save-and-open', sketch: 'sketch-tools', shape: 'shapes', edit: 'edit-curves',
     constraint: 'constraints', solidCreate: 'solid-basics', solidCombine: 'solid-combine', solidMachining: 'shape-edit',
-    projection: 'viewport', look: 'appearance-color', analysis: 'strength', assembly: 'assembly-place', mate: 'mate',
+    projection: 'viewport', look: 'appearance-color', analysis: 'strength', catalog: 'standard-parts', assembly: 'assembly-place', mate: 'mate',
     sheetMetal: 'sheet-metal', script: 'scripts', drawing: 'drawing',
     view: 'viewport', plane: 'work-plane', reference: 'reference-geometry', snap: 'snap', assemblyUtility: 'assembly',
   };
@@ -185,6 +189,7 @@ function createToolbarCommandCatalog(): readonly ToolbarCommandCatalogEntry[] {
     ...entries('projection', PROJECTION_MENU_ITEMS),
     ...entries('look', LOOK_MENU_ITEMS),
     ...entries('analysis', ANALYSIS_MENU_ITEMS),
+    ...entries('catalog', [STANDARD_PARTS_ENTRY]),
     ...entries('assembly', ASSEMBLY_MENU_ITEMS),
     ...entries('mate', MATE_MENU_ITEMS),
     ...entries('sheetMetal', SHEET_METAL_MENU_ITEMS),

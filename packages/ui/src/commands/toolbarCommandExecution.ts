@@ -26,6 +26,8 @@ import { TOOLS } from '../shell/menus/sketchToolDescriptors.js';
 import { CONSTRAINT_MENU_ITEMS, EDIT_MENU_ITEMS, SHAPE_MENU_ITEMS } from '../shell/menus/sketchMenuItems.js';
 import { COMBINE_MENU_ITEMS, CREATE_MENU_ITEMS, MACHINING_MENU_ITEMS } from '../shell/menus/solidMenuItems.js';
 import { runCombineTool, runPushPull, runSolidTool } from '../shell/menus/solidToolActions.js';
+import { STANDARD_PARTS_ENTRY } from '../shell/menus/standardPartsEntry.js';
+import { openStandardPartsEntry, standardPartsEntryReadiness } from '../shell/menus/standardPartsEntryAction.js';
 import { toolbarCommand } from './toolbarCommandCatalog.js';
 
 export interface ToolbarCommandExecutionResult extends EditToolReadiness {
@@ -127,6 +129,13 @@ export function executeToolbarCommand(id: string): ToolbarCommandExecutionResult
       if (!readiness.ready) return state.isComputing
         ? { ready: false, reasonKey: 'command.unavailable.computing' } : readiness;
       chooseAssemblyBuild(item.id); return ready;
+    }
+    case 'catalog': {
+      if (source !== STANDARD_PARTS_ENTRY.id) return unavailable;
+      const readiness = standardPartsEntryReadiness(state);
+      // 部品では新しいアセンブリを作ってから開く(未保存の変更の確かめを待つので、結果を待たない)。
+      if (readiness.ready) void openStandardPartsEntry();
+      return readiness;
     }
     case 'sheetMetal': {
       const item = SHEET_METAL_MENU_ITEMS.find(entry => entry.id === source);

@@ -84,3 +84,11 @@ export function placementRotationQuaternion(rotation: PlacementRotation): Quater
   const turns = rotation.pending === null ? rotation.turns : [...rotation.turns, rotation.pending];
   return turns.reduce<Quaternion>((current, turn) => multiplyQuaternion(axisTurn(turn.axis, turn.angleDeg), current), IDENTITY_QUATERNION);
 }
+
+/** 世界軸 X、Y、Z の順の数値指定を、既存の回しの後に適用する。 */
+export function placementRotationWithAngles(rotation: PlacementRotation, angles: readonly [number, number, number]): Quaternion {
+  const [x, y, z] = angles;
+  const turned = placementRotationQuaternion(rotation);
+  if (x === 0 && y === 0 && z === 0) return turned;
+  return multiplyQuaternion(axisTurn(2, z % 360), multiplyQuaternion(axisTurn(1, y % 360), multiplyQuaternion(axisTurn(0, x % 360), turned)));
+}

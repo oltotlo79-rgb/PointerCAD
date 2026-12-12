@@ -2,7 +2,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { choice, expectPreviewLengths, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { chooseToolMenuItem, readAssemblyStats, twoBoxAssemblyFile } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, twoBoxAssemblyFile, showStandardPartFields } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome } from './boltedJointTestSupport.js';
 import { fieldByMessageKey } from './fieldByLabel.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -45,6 +45,7 @@ export async function topCorners(layout: Locator): Promise<{ readonly a: Point; 
 /** 組む → 規格部品の窓を開き、種類を鋼材にする(窓と欄の名前はリソースの文。aluminumFrameCatalogFlow.ts の openFramePicker と同じ開き方)。 */
 async function openSteelPicker(page: Page): Promise<Locator> {
   await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+  await showStandardPartFields(page);
   const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
   await expect(dialog).toBeVisible();
   await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('structuralSection');
@@ -150,8 +151,8 @@ export function registerFrameStrokeTests(test: typeof base,
         await startAssembly(page, app);
         const angle = 'L 50×50×6';
         const dialog = await openSteelPicker(page);
-        await choice(dialog, 'assembly', 'assembly.steel.material').selectOption('SS400');
         await choice(dialog, 'assembly', 'assembly.steel.shape').selectOption('equalAngle');
+        await choice(dialog, 'assembly', 'assembly.steel.material').selectOption('SS400');
         await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption(`steel:SS400:equalAngle:${angle}`);
         await fieldByMessageKey(page, dialog, 'assembly', 'assembly.standardPart.length',
           { fieldSelector: 'label.pcad-field', controlSelector: 'input' }).fill('120');
@@ -204,8 +205,8 @@ export function registerFrameStrokeTests(test: typeof base,
       const dialog = await openSteelPicker(page);
       const size = 'H 200×100×5.5×8';
       const round = 'φ19';
-      await choice(dialog, 'assembly', 'assembly.steel.material').selectOption('SS400');
       await choice(dialog, 'assembly', 'assembly.steel.shape').selectOption('hBeam');
+      await choice(dialog, 'assembly', 'assembly.steel.material').selectOption('SS400');
       await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption('steel:SS400:hBeam:' + size);
       await fieldByMessageKey(page, dialog, 'assembly', 'assembly.standardPart.length',
         { fieldSelector: 'label.pcad-field', controlSelector: 'input' }).fill('120');

@@ -365,3 +365,43 @@ test('M-09 組立内で穴と輪郭を取り込み、保存した作図面を同
   await update.click();
   expect(await undo.isEnabled()).toBe(false);
 });
+
+/** 板A を 2 か所に置き(板A の部品は 2 つの配置が共有する)、球B を 1 か所に置いた組立。ref は part-1(板A)・part-2(球B)。 */
+async function sharedAssemblyFile(): Promise<Uint8Array> {
+  const first = await embedPart(EMPTY_PART_LIBRARY, bracketPart(), '板A.pcad', '', { importedAt: SAVED_AT });
+  const second = await embedPart(first.library, spherePart(), '球B.pcad', '', { importedAt: SAVED_AT });
+  const placed = [[first.partRef, '板A', placement(0, 0, 0)], [first.partRef, '板A', placement(60, 0, 0)],
+    [second.partRef, '球B', placement(...B_AT)]] as const;
+  let document = createAssemblyDocument('複写の直し');
+  for (const [partRef, partName, at] of placed) {
+    document = addComponent(document, createComponentFor(document, { kind: 'part', partRef }, { partName, placement: at }));
+  }
+  return writeDocumentBundle(createAssemblyDocumentBundle(document, second.library), { savedAt: SAVED_AT });
+}
+
+// W-07: 共有の部品の配置は「組立内で編集」を断るので、この配置だけを部品の写しに替えて直し始める。
+test('W-07 複写の一方だけを別の部品にして組立内で編集に入り、終えて保存すると、その配置だけが新しい ref を指す', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await installGateway(page);
+  await openBytes(page, '複写の直し.pcada', await sharedAssemblyFile());
+  await selectComponent(page, 0);
+  const separate = page.getByTestId('assembly-separate-part-edit');
+  await expect(separate).toHaveText(uiMessage('propertyPanel', 'propertyPanel.separatePart.label'));
+  await expect(separate).toBeEnabled();
+  await separate.click();
+  await expect(assemblyButton(page, 'end')).toBeVisible();
+  await assemblyButton(page, 'end').click();
+  await waitForSettledRecompute(page);
+  const read = await readDocumentBundle(await saveBytes(page), 'assembly');
+  if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('保存した組立を読めません。');
+  expect(read.bundle.document.components.map(component => component.source.kind === 'part' ? component.source.partRef : null))
+    .toEqual(['part-3', 'part-1', 'part-2']);
+  expect(read.bundle.embeddedDocuments.get('part-3')?.document).toEqual(read.bundle.embeddedDocuments.get('part-1')?.document);
+  // 2 つ目の板A は共有でなくなったので、釦は出ない。
+  await selectComponent(page, 1);
+  await expect(page.getByTestId('assembly-separate-part-edit')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

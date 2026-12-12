@@ -16,6 +16,7 @@ import { catalogItemFallbackMaterialLabel, catalogItemNominalMass, catalogItemRo
 import { materialOf } from './massProperties.js';
 import { partKeyOf, type StandardPartSource } from './resolveAssembly.js';
 import type { AssemblyComponent, AssemblyDocument, BomSettings } from './types.js';
+import { bomStandardDetails } from './bomStandardDetails.js';
 
 /** 部品表の質量計算に必要な、カーネルから得たボディの最小の形。 */
 export interface BomBody {
@@ -58,6 +59,7 @@ export interface BomRow {
   readonly catalogMaterialLabel?: string;
   readonly massEach: number | null;
   readonly massTotal: number | null;
+  readonly standardDetails?: NonNullable<ReturnType<typeof bomStandardDetails>>;
   readonly componentIds: readonly string[];
   /** この行を最初に作った出現の階層経路。 */
   readonly occurrencePath: readonly string[];
@@ -66,6 +68,7 @@ export interface BomRow {
 }
 
 interface MutableBomRow {
+  readonly standardDetails?: NonNullable<ReturnType<typeof bomStandardDetails>>;
   readonly rowKey: string;
   readonly number: number;
   readonly name: string;
@@ -219,6 +222,7 @@ export function buildBom(
     }
     const massEach = nominalMassOf(component) ?? massOf(partKey, materialId, currentResolved);
     const catalogLabel = catalogMaterialLabelOf(component, partDocument);
+    const standardDetails = component.source.kind === 'standardPart' ? bomStandardDetails(component.source) : undefined;
     grouped.set(identity, {
       rowKey: rowKeyOf(scope, identityKey, materialId),
       number: nextNumber,
@@ -228,6 +232,7 @@ export function buildBom(
       materialId,
       materialName: materialId,
       ...(catalogLabel === null ? {} : { catalogMaterialLabel: catalogLabel }),
+      ...(standardDetails === undefined ? {} : { standardDetails }),
       massEach,
       componentIds: [component.id],
       occurrencePath: path,

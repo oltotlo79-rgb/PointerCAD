@@ -42,7 +42,8 @@ describe('寸法で動かすの打ちかけ', () => {
   it('確定を押せるのは、予告の計画が通る時だけ', () => {
     expect(dimensionMoveReady(null)).toBe(false);
     expect(dimensionMoveReady({ current: 80, issue: null, plan: null, unit: [1, 0, 0], meshErrorMm: 0 })).toBe(false);
-    expect(dimensionMoveReady({ current: 80, issue: null, plan: { ok: false, reason: 'fixed', count: 0 }, unit: [1, 0, 0], meshErrorMm: 0 }))
+    // 断る計画の例(W-02 で固定した部品は断らなくなったので、動かない寸法の断りで確かめる)。
+    expect(dimensionMoveReady({ current: 80, issue: null, plan: { ok: false, reason: 'noChange', count: 0 }, unit: [1, 0, 0], meshErrorMm: 0 }))
       .toBe(false);
     expect(dimensionMoveReady({ current: 80, issue: null, unit: [1, 0, 0], meshErrorMm: 0,
       plan: { ok: true, document: createAssemblyDocument('組立'), current: 80, delta: -30, movedIds: ['comp-b'], rewrittenAxes: [0], formulaAxes: [],

@@ -142,22 +142,48 @@ function dimensionLines(box: { readonly x0: number; readonly y0: number; readonl
   };
 }
 
+/** 輪の外形を幅 width・高さ height(px)の枠に収める縮尺(縦横同じ)と外形の大きさ(mm)。収められない時は null。 */
+function fitScale(bounds: Bounds, width: number, height: number):
+{ readonly scale: number; readonly widthMm: number; readonly heightMm: number } | null {
+  const widthMm = bounds.maxX - bounds.minX;
+  const heightMm = bounds.maxY - bounds.minY;
+  const scale = Math.min(widthMm > 0 ? width / widthMm : Infinity, heightMm > 0 ? height / heightMm : Infinity);
+  return Number.isFinite(scale) ? { scale, widthMm, heightMm } : null;
+}
+
+/** 外形の左上を (left, top) px に置く点の書き方(y は下向きへ直す)。 */
+function placer(bounds: Bounds, scale: number, left: number, top: number): (point: Vec3) => string {
+  return (point) => `${px(left + (point[0] - bounds.minX) * scale)} ${px(top + (bounds.maxY - point[1]) * scale)}`;
+}
+
 /** 部品文書の線図。描けない時は null。 */
 function partOutline(document: PartDocument): PartOutline | null {
   const loops = profileLoops(document);
   if (loops === null) return null;
   const bounds = loopBounds(loops);
-  const widthMm = bounds.maxX - bounds.minX;
-  const heightMm = bounds.maxY - bounds.minY;
-  const scale = Math.min(widthMm > 0 ? FIGURE_BOX.width / widthMm : Infinity, heightMm > 0 ? FIGURE_BOX.height / heightMm : Infinity);
-  if (!Number.isFinite(scale)) return null;
-  const place = (point: Vec3): string =>
-    `${px(MARGIN.left + (point[0] - bounds.minX) * scale)} ${px(MARGIN.top + (bounds.maxY - point[1]) * scale)}`;
+  const fit = fitScale(bounds, FIGURE_BOX.width, FIGURE_BOX.height);
+  if (fit === null) return null;
+  const { scale, widthMm, heightMm } = fit;
+  const place = placer(bounds, scale, MARGIN.left, MARGIN.top);
   const box = { x0: MARGIN.left, y0: MARGIN.top, x1: MARGIN.left + widthMm * scale, y1: MARGIN.top + heightMm * scale };
   return {
     viewWidth: Math.ceil(box.x1 + MARGIN.right), viewHeight: Math.ceil(box.y1 + MARGIN.bottom),
     paths: loops.map((loop) => loopPath(loop, place, scale)), ...dimensionLines(box, widthMm, heightMm),
   };
+}
+
+/**
+ * 規格品の窓の札の絵(X-03): 線図と同じ輪(最初の押し出しの面のスケッチ)を、幅 width・高さ height(px)の枠の中央に収めた path。
+ * 寸法線は付けない。描けない部品(線図と同じ条件)は null。
+ */
+export function profileOutlinePaths(document: PartDocument, width: number, height: number): readonly string[] | null {
+  const loops = profileLoops(document);
+  if (loops === null) return null;
+  const bounds = loopBounds(loops);
+  const fit = fitScale(bounds, width, height);
+  if (fit === null) return null;
+  const place = placer(bounds, fit.scale, (width - fit.widthMm * fit.scale) / 2, (height - fit.heightMm * fit.scale) / 2);
+  return loops.map((loop) => loopPath(loop, place, fit.scale));
 }
 
 const outlines = new Map<string, PartOutline | null>();

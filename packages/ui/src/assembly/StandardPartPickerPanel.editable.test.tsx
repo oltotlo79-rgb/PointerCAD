@@ -9,6 +9,7 @@ import { t } from '../i18n/t.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { StandardPartPicker } from './StandardPartPickerPanel.js';
+import { PartGallery } from './PartGallery.js';
 import type * as ImportedReactTypes from 'react';
 
 // Same boundary harness as StandardPartPickerPanel.test.tsx: real handlers, real store, Node rendering only.
@@ -82,6 +83,8 @@ beforeEach(() => {
   useAppStore.getState().openAssembly(createAssemblyDocument('Steel'));
   useAppStore.setState({ fileGateway: { ...useAppStore.getState().fileGateway, saveFileAs: save } });
   expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
+  // 開いた直後は 1 段目「絵で選ぶ」(X-03)。「欄で選ぶ」と同じ受け口で 2 段目(欄)へ移る。
+  (one(render(), (element) => element.type === PartGallery).props.onFields as () => void)();
 });
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
 
@@ -95,8 +98,9 @@ describe('picker ' + t('assembly.steel.editable.enable'), () => {
     nodes = check(one(byTitle(nodes, 'input', 'assembly.steel.bend.enableGuide'), () => true), true);
     expect(editableBox(nodes)).toHaveLength(1);
     nodes = check(one(byTitle(nodes, 'input', 'assembly.steel.bend.enableGuide'), () => true), false);
+    // 鋼種を指定しない従来の形鋼は、断面の欄の最後の行（X-01。断面が先）。
     nodes = change(one(nodes, (element) => element.type === 'select'
-      && element.props.title === t('assembly.steel.materialGuide')), 'unspecified');
+      && element.props.title === t('assembly.steel.shapeGuide')), 'unspecified');
     expect(editableBox(nodes)).toHaveLength(0);
   });
 

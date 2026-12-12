@@ -31,6 +31,26 @@ function fixture() {
 
 describe('floating input window bounds', () => {
   it.each([
+    [{ left: 2, top: 2 }, { left: 8, top: 8 }],
+    [{ left: 1278, top: 2 }, { left: 992, top: 8 }],
+    [{ left: 2, top: 718 }, { left: 8, top: 444 }],
+    [{ left: 1278, top: 718 }, { left: 992, top: 444 }],
+  ])('keeps a measured menu inside the 1280×720 viewport from corner %j', (anchor, expected) => {
+    const initial = { translation: { left: 0, top: 0 }, draggedPosition: null };
+    const box = { left: 0, top: 0, width: 280, height: 268 };
+    const viewport = { left: 8, top: 8, width: 1264, height: 704 };
+    const point = { ...anchor, width: 0, height: 0 };
+    const placed = fitWindowPlacement(initial, box, viewport, point);
+    expect(placed.translation).toEqual(expected);
+    expect(fitWindowPlacement(placed, { ...box, ...expected }, viewport, point)).toEqual(placed);
+  });
+  it('keeps the scroll origin reachable when a menu is larger than its owner', () => {
+    const initial = { translation: { left: 0, top: 0 }, draggedPosition: null };
+    const viewport = { left: 8, top: 8, width: 344, height: 164 };
+    expect(fitWindowPlacement(initial, { left: 0, top: 0, width: 400, height: 320 }, viewport,
+      { left: 358, top: 178, width: 0, height: 0 }).translation).toEqual({ left: 8, top: 8 });
+  });
+  it.each([
     [{ left: 200, top: 150 }, { left: 200, top: 150 }],
     [{ left: -500, top: -100 }, { left: 108, top: 58 }],
     [{ left: 2000, top: 3000 }, { left: 632, top: 422 }],

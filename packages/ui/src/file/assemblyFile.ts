@@ -1,7 +1,7 @@
 import { checkOpenedOrigins } from './checkExternalOrigins.js';
 import { openedOrigin, rememberOpenedOrigin } from './selectedOrigin.js';
 import { awaitThumbnailCapture } from './thumbnail.js';
-import { captureDocumentIdentity, compareDocumentIdentity } from '../store/documentRequest.js';
+import { beginDocumentRequest, captureDocumentIdentity, compareDocumentIdentity } from '../store/documentRequest.js';
 /** アセンブリの文書・添付・保存先を一緒に開閉する。 */
 import { writeAssemblyDocument } from '@pointercad/io';
 import { createAssemblyDocument, createAssemblyDocumentBundle, partLibraryOfBundle,
@@ -62,8 +62,16 @@ export function activeHasUnsavedChanges(state: AppState): boolean {
   return content({ document: active.document, library: active.library }) !== content(active.saved);
 }
 
-export async function newAssembly(deps: PartFileDeps): Promise<void> {
-  if (activeHasUnsavedChanges(useAppStore.getState()) && !(await deps.confirmDiscard('file.discardConfirm'))) return;
+export interface NewAssemblyOptions {
+  readonly openStandardPartPicker?: boolean;
+  readonly onCreated?: () => void;
+}
+
+export async function newAssembly(deps: PartFileDeps, options?: NewAssemblyOptions): Promise<void> {
+  const before = useAppStore.getState();
+  const request = beginDocumentRequest('new-assembly', before);
+  if (activeHasUnsavedChanges(before) && !(await deps.confirmDiscard('file.discardConfirm'))) return;
+  if (!request.isCurrent()) return;
   const store = useAppStore.getState();
   let preparedSession: PreparedDocumentSession;
   try { preparedSession = prepareDocumentSession(); }
@@ -72,7 +80,9 @@ export async function newAssembly(deps: PartFileDeps): Promise<void> {
     store.setFileMessage({ key: 'command.unavailable.action', failed: true });
     return;
   }
-  store.openAssembly(createAssemblyDocument(t('assembly.untitled')), undefined, { preparedSession });
+  const created = createAssemblyDocument(t('assembly.untitled'));
+  store.openAssembly(created, undefined, { preparedSession, openStandardPartPicker: options?.openStandardPartPicker === true });
+  if (useAppStore.getState().assembly === created) options?.onCreated?.();
 }
 
 /**

@@ -11,7 +11,7 @@ import {
 } from '@pointercad/model';
 import { choice, registerAluminumFrameCatalogTests } from './aluminumFrameCatalogFlow.js';
 import { createElectronAppFixture } from './electronAppFixture.js';
-import { chooseToolMenuItem, readAssemblyStats, twoBoxAssemblyFile } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, standardPartFamilyField, twoBoxAssemblyFile, showStandardPartFields } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome, homeViewPagePoint } from './boltedJointTestSupport.js';
 import { launchDesktop } from './electronAppFlow.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -142,9 +142,10 @@ test('N-20 型番変更で旧点配置を取り消し、新しい型番を方眼
     await expect(division).toHaveAttribute('aria-pressed', 'true');
     await kinds.click();
     await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+    await showStandardPartFields(page);
     const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
     await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('mechanical');
-    await choice(dialog, 'catalog', 'catalog.mechanical.kind').selectOption(FAMILY);
+    await standardPartFamilyField(dialog).selectOption(FAMILY);
     const size = choice(dialog, 'assembly', 'assembly.standardPart.size');
     await size.selectOption('D16');
     const point = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.placePoint.label'), exact: true });
@@ -185,8 +186,9 @@ test('N-20 型番変更で旧点配置を取り消し、新しい型番を方眼
     await expect(componentRows(page)).toHaveCount(2);
 
     await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+    await showStandardPartFields(page);
     await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('mechanical');
-    await choice(dialog, 'catalog', 'catalog.mechanical.kind').selectOption(FAMILY);
+    await standardPartFamilyField(dialog).selectOption(FAMILY);
     await size.selectOption('D19');
     await point.click();
     await page.mouse.move(...await homeViewPagePoint(page, DIVISION_POS));
@@ -357,9 +359,10 @@ test('N-20 逆向きのブシュは支持軸の半回転に追従して冷再開
     await expect(componentRows(page)).toHaveCount(2);
     await goHome(page);
     await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+    await showStandardPartFields(page);
     const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
     await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('mechanical');
-    await choice(dialog, 'catalog', 'catalog.mechanical.kind').selectOption(MOUNT_BUSH);
+    await standardPartFamilyField(dialog).selectOption(MOUNT_BUSH);
     await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption(MOUNT_BUSH_SIZE);
     await dialog.getByRole('checkbox', { name: uiMessage('assembly', 'assembly.mechanicalMount.reverse'), exact: true }).check();
     const mount = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.mechanicalMount.label'), exact: true });
@@ -449,9 +452,10 @@ test('N-20 D19の当たり面を選び直して確定し、2拘束を冷再開�
     await goHome(page);
     await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'),
       uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+    await showStandardPartFields(page);
     const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
     await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('mechanical');
-    await choice(dialog, 'catalog', 'catalog.mechanical.kind').selectOption(FAMILY);
+    await standardPartFamilyField(dialog).selectOption(FAMILY);
     await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption('D19');
     const review = dialog.getByRole('checkbox', { name: uiMessage('assembly', 'assembly.mechanicalMount.reviewSeat'), exact: true });
     await expect(review).not.toBeChecked();
@@ -469,8 +473,9 @@ test('N-20 D19の当たり面を選び直して確定し、2拘束を冷再開�
     await expect(componentRows(page)).toHaveCount(2);
     await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'),
       uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+    await showStandardPartFields(page);
     await choice(dialog, 'assembly', 'assembly.standardPart.category').selectOption('mechanical');
-    await choice(dialog, 'catalog', 'catalog.mechanical.kind').selectOption(FAMILY);
+    await standardPartFamilyField(dialog).selectOption(FAMILY);
     await choice(dialog, 'assembly', 'assembly.standardPart.size').selectOption('D19');
     await review.check();
     const again = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.mechanicalMount.axisAgain'), exact: true });

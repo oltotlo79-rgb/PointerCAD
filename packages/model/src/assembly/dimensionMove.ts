@@ -12,8 +12,9 @@
  *   その側で測る(同じなら + の側)。
  * - 動かすのは選んだ部品と、締結で 1 つの組になった部品(rigidGroupId が同じ物。一緒に動く)。位置は、向きの成分が 0 でない座標だけを
  *   数に置き換える(成分が 0 の座標の式はそのまま。世界の軸の時は 1 つだけ)。式を入れた座標が数になる事は、計画に載せて予告で見せる。
- * - 断る(何も変えずに理由を返す): 部品が無い・範囲が無い・基準が自分(か同じ組)・固定した部品・数が有限でない・向きの長さが 0 か
+ * - 断る(何も変えずに理由を返す): 部品が無い・範囲が無い・基準が自分(か同じ組)・数が有限でない・向きの長さが 0 か
  *   有限でない・動かす量が 0・動く部品が合致・ジョイントなどに指されている(数。組の中の締結の記録は、組ごと動くので数えない)。
+ *   固定した部品は断らずに動かし、固定はそのまま残す(固定はドラッグと拘束の解で動かさない印。打った数で動かすのは利用者の操作)。
  */
 import { expressionValueFromNumber, isNumericLiteral } from '@pointercad/expression';
 
@@ -51,7 +52,7 @@ interface DimensionMoveRequest {
   readonly target: number;
 }
 
-type DimensionMoveRejection = 'unknownComponent' | 'noBox' | 'sameComponent' | 'fixed' | 'nonFinite' | 'badDirection' | 'noChange'
+type DimensionMoveRejection = 'unknownComponent' | 'noBox' | 'sameComponent' | 'nonFinite' | 'badDirection' | 'noChange'
   | 'referenced';
 
 export type DimensionMovePlan =
@@ -164,7 +165,6 @@ export function planDimensionMove(document: AssemblyDocument, request: Dimension
   const reference = referenceExtent(request.reference, extents);
   if (moving === undefined || reference === null) return refused('noBox');
   const moved = document.components.filter((candidate) => movedIds.includes(candidate.id));
-  if (moved.some((candidate) => candidate.fixed)) return refused('fixed');
   const current = measureDimension(moving, reference, request.basis);
   const delta = round(current.sign * (request.target - current.value));
   if (withinMagnitude(delta, MOVE_TOLERANCE_MM)) return refused('noChange');

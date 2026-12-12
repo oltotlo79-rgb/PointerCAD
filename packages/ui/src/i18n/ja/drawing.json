@@ -368,6 +368,10 @@
   "drawing.template.invalidUtf8": "図面ひな形の文字が壊れていて読めず、いまの文書はそのままです。以前の控えか、別の図面用の .pcadt を選んでください。",
   "drawing.template.invalidFile": "図面用のひな形を読み取れませんでした。図面用の .pcadt を選んでください。",
   "drawing.template.saveFailed": "図面ひな形を保存できませんでした。",
+  "drawing.sheet.projection": "投影法",
+  "drawing.sheet.projectionFirst": "第一角法",
+  "drawing.sheet.projectionThird": "第三角法",
+  "drawing.sheet.projectionBlocked": "投影図と寸法参照を保ったまま配置を変更できません。投影図の配置と参照を確かめてください。",
   "drawing.sheet.paper": "用紙と向き",
   "drawing.sheet.scale": "縮尺（0.5 = 1:2）",
   "drawing.sheet.scales": "縮尺の候補（カンマ区切り）",
@@ -719,5 +723,6 @@
   "drawing.controlHint.construct.choice.axis": "破断図で省略する区間の方向を横または縦から選びます。",
   "drawing.controlHint.reverseSection": "断面を見る方向を反転します。",
   "drawing.controlHint.applyConstructedView": "指定した範囲・位置・尺度で追加ビューを作成または更新します。",
-  "drawing.controlHint.closeConstructedView": "入力画面を閉じ、未確定の追加ビューの変更を取り消します。"
+  "drawing.controlHint.closeConstructedView": "入力画面を閉じ、未確定の追加ビューの変更を取り消します。",
+  "drawing.sheet.projectionGuide": "図面の投影法を第一角法または第三角法から選びます。"
 }

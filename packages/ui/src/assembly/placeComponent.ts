@@ -15,6 +15,13 @@ import {
 
 export type PlacementSources = readonly [string, string, string];
 
+export const ZERO_PLACEMENT_SOURCES: PlacementSources = ['0', '0', '0'];
+
+export function placementNumbers(placement: Placement): Vec3 {
+  const [x, y, z] = placement.position;
+  return [x.value, y.value, z.value];
+}
+
 export type PlacementInputOutcome =
   | { readonly ok: true; readonly placement: Placement }
   | { readonly ok: false; readonly errors: readonly [ExpressionError | null, ExpressionError | null, ExpressionError | null] };

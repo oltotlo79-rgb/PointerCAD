@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createDrawingDocument,
+  DRAWING_FEATURE_SCHEMA,
+  WORKER_POSES_SCHEMA,
+  withDrawingFeatureSchema,
   type DrawingDocument,
   type DrawingSource,
   type DimensionTarget,
@@ -237,7 +240,7 @@ describe('図面 document.json', () => {
 
   it('未来版を投げずに断る', () => {
     const text = serializeDrawing(populatedDrawing(), { savedAt: SAVED_AT })
-      .replace(`"schema": ${String(PCAD_SCHEMA_VERSION)}`, '"schema": 99');
+      .replace(`"schema": ${String(PCAD_SCHEMA_VERSION)}`, `"schema": ${String(DRAWING_FEATURE_SCHEMA + 1)}`);
     expect(parseDrawing(text)).toMatchObject({
       ok: false, error: { code: 'unsupportedNewVersion' },
     });
@@ -339,4 +342,40 @@ describe('steel stock drawing schema ownership', () => {
     raw['schema'] = 19; raw['document']['schemaVersion'] = 19; raw['document']['tables'][0]['options']['stockList'] = 'true';
     expect(parseDrawing(JSON.stringify(raw)).ok).toBe(false);
   });
+});
+
+describe('schema32 drawing feature combinations', () => {
+  const base = populatedDrawing();
+  const standard = base.schemaVersion;
+  for (const machiningNoteKind of ['hole', 'chamfer'] as const) {
+    it('roundtrips a typed machining note and restores the prior version after deletion', () => {
+      const target = { kind: 'subShape' as const, sourceRef: source.sourceRef, viewId: base.views[0].id,
+        ref: { bodyFeatureId: 'feature', index: 0, fingerprint: { kind: 'face' as const, surfaceKind: 'plane' as const, area: 1, position: [0, 0, 0] as const, axis: [0, 0, 1] as const, radius: null } } };
+      const annotations = [{ ...base.annotations[0], kind: 'leaderNote' as const,
+        sourceTarget: target, machiningFeatureId: 'feature', machiningNoteKind }];
+      const stale = { ...base, annotations };
+      expect(() => serializeDrawing(stale)).toThrow();
+      const typed = withDrawingFeatureSchema(stale, standard);
+      expect(typed.schemaVersion).toBe(DRAWING_FEATURE_SCHEMA);
+      const first = withDrawingFeatureSchema({ ...typed, sheet: { ...typed.sheet, projectionMethod: 'first' } }, standard);
+      const data = serializeDrawing(first);
+      const reopened = parseDrawing(data);
+      expect(reopened).toMatchObject({ ok: true, document: first });
+      const typedData = serializeDrawing(typed);
+      expect(parseDrawing(typedData)).toMatchObject({ ok: true, document: typed });
+      const assemblyOnlyVersion = WORKER_POSES_SCHEMA;
+      expect(() => serializeDrawing({ ...typed, priorDrawingSchemaVersion: assemblyOnlyVersion })).toThrow();
+      expect(parseDrawing(typedData.replace(/("priorDrawingSchemaVersion": )\d+/, (_match, key: string) => key + assemblyOnlyVersion)).ok).toBe(false);
+      const downgraded = typedData.replace(/("(?:schema|schemaVersion)": )\d+/g, (_match, key: string) => `${key}${standard}`);
+      expect(parseDrawing(downgraded).ok).toBe(false);
+      expect(parseDrawing(typedData.replace(/,\s*"machiningNoteKind": "(?:hole|chamfer)"/, '')).ok).toBe(false);
+      if (!reopened.ok) throw new Error('Roundtrip failed');
+      const stillTyped = withDrawingFeatureSchema({ ...reopened.document, sheet: base.sheet }, standard);
+      expect(stillTyped.schemaVersion).toBe(DRAWING_FEATURE_SCHEMA);
+      const stillFirst = withDrawingFeatureSchema({ ...reopened.document, annotations: base.annotations }, standard);
+      expect(stillFirst.schemaVersion).toBe(DRAWING_FEATURE_SCHEMA);
+      const restored = withDrawingFeatureSchema({ ...stillTyped, annotations: base.annotations }, standard);
+      expect(restored).toEqual(base);
+    });
+  }
 });

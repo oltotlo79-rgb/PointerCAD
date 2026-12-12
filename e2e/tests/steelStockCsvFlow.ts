@@ -2,7 +2,7 @@
 /// <reference lib="dom" />
 import { readFile } from 'node:fs/promises';
 import { expect, test as baseTest, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { chooseToolMenuItem, readAssemblyStats } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, showStandardPartFields } from './assemblyTestSupport.js';
 import { disableFilePickers } from './boltedJointTestSupport.js';
 import { diskFile, saveTarget } from './electronAppFlow.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -115,6 +115,7 @@ function stockDetails(dialog: Locator): Locator {
 
 async function openPicker(page: Page): Promise<Locator> {
   await chooseToolMenuItem(page, '組む', '規格部品');
+  await showStandardPartFields(page);
   const dialog = picker(page);
   await expect(dialog).toBeVisible();
   await choice(dialog, '種類').selectOption('structuralSection');
@@ -130,8 +131,9 @@ async function placeBar(page: Page, dialog: Locator, product: Product, lengthMm:
     if (condition === undefined) throw new Error('Steel flat bar fixture is missing its condition column');
     await chooseSteelFlatBar50x6(dialog, { grade: product.grade, size: product.size, condition });
   } else {
-    await choice(dialog, '鋼種').selectOption(product.grade);
+    // X-01: 断面を先に選び、その断面の鋼種を後で選ぶ。
     await choice(dialog, '断面形状').selectOption(product.shape);
+    await choice(dialog, '鋼種').selectOption(product.grade);
     // SS400 round bars stay under 100 choices: one 呼び寸法 list whose option values are standardPartPicker.ts
     // steelChoice keys `steel:${grade}:${catalog}:${size}`.
     await choice(dialog, '呼び寸法').selectOption(`steel:${product.grade}:${product.shape}:${product.size}`);
@@ -389,9 +391,11 @@ const R2_ADDED_EXPECTED_ROWS: readonly (readonly string[])[] = [
 ];
 
 async function placeR2Section(page: Page, dialog: Locator, product: R2Product, lengthMm: number): Promise<void> {
+  // X-01: 断面を先に選ぶ。鋼管は名前で分けた行（値は「断面:鋼種」）で、鋼種の欄はその鋼種 1 つになる。
+  const section = product.shape === 'steelPipe' ? `steelPipe:${product.grade}` : product.shape;
+  await expect(choice(dialog, '断面形状').locator(`option[value="${section}"]`)).toHaveText(product.shapeLabel);
+  await choice(dialog, '断面形状').selectOption(section);
   await choice(dialog, '鋼種').selectOption(product.grade);
-  await expect(choice(dialog, '断面形状').locator(`option[value="${product.shape}"]`)).toHaveText(product.shapeLabel);
-  await choice(dialog, '断面形状').selectOption(product.shape);
   // 鋼管では欄の中に外径と肉厚の注記が出て、選択肢の欄の名前が「呼び寸法 外径 … mm」になるので、欄の見出しで探す。
   await field(dialog, '呼び寸法').locator('select').selectOption(`steel:${product.grade}:${product.shape}:${product.size}`);
   await field(dialog, '長さ').locator('input').fill(String(lengthMm));

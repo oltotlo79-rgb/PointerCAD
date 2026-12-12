@@ -16,7 +16,7 @@ import { planSteelBend, steelBendSection } from './steelBendGeometry.js';
 import {
   ALL_STEEL_PRODUCTS, STEEL_CATALOG_REVISION, STEEL_CATALOG_REVISION_R2, STEEL_GENERATOR_REVISION, STEEL_MATERIAL_GRADES,
   STEEL_PRODUCTS, STEEL_R2_MATERIAL_GRADES, steelProductFromSource, steelProductOptions, steelProducts,
-  steelSectionCatalogs, type SteelProduct,
+  steelSectionCatalogs, steelSectionGrades, type SteelProduct,
 } from './steelCatalog.js';
 import { steelFinishedLength } from './steelFinishedLength.js';
 import { STEEL_R2_GRADE_RULES, STEEL_R2_SECTION_CATALOGS, steelGradeRule } from './steelGradeRules.js';
@@ -56,6 +56,20 @@ describe('r2 の表は r1 の表を変えずに足す', () => {
     // 2026-11-14 の 273 行は同じ並びのまま先頭に残る（鍵・6 項目・版は変えない）。
     expect(r2.slice(0, 273).map((row) => row.materialGrade + ':' + row.catalog).filter((pair, index, all) =>
       all.indexOf(pair) === index)).toEqual(['STKR400:rectTube', 'STK400:steelPipe', 'SS400:unequalAngle', 'SS400:iBeam']);
+  });
+
+  it('断面から鋼種を引く向き（steelSectionGrades）は、鋼種から断面を引く向きと同じ組を、鋼種の並びの順で返す', () => {
+    expect(steelSectionGrades('steelPipe')).toEqual(['SGP', 'STK400', 'SUS304TP']);
+    expect(steelSectionGrades('flatBar')).toEqual(['SS400', 'S45C']);
+    expect(steelSectionGrades('roundBar')).toEqual(['SS400', 'S45C']);
+    expect(steelSectionGrades('rectTube')).toEqual(['STKR400']);
+    expect(steelSectionGrades('lipChannel')).toEqual(['SSC400']);
+    const grades = [...STEEL_MATERIAL_GRADES, ...STEEL_R2_MATERIAL_GRADES];
+    const pairs = grades.flatMap((grade) => steelSectionCatalogs(grade).map((catalog) => `${grade}:${catalog}`));
+    const reverse = [...new Set(ALL_STEEL_PRODUCTS.map((row) => row.catalog))]
+      .flatMap((catalog) => steelSectionGrades(catalog).map((grade) => `${grade}:${catalog}`));
+    expect(reverse).toHaveLength(pairs.length);
+    expect(new Set(reverse)).toEqual(new Set(pairs));
   });
 });
 

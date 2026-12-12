@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { t } from '../i18n/t.js';
 import { familyPickerCategory, listedRows } from './catalogFamilyChoices.js';
 import {
-  defaultLengthSource, pickerJumpState, pickerSearchEntries, recentPartOf, searchPickerEntries, STANDARD_PART_CATEGORY_LABELS, standardPlacedTarget,
+  defaultLengthSource, pickerJumpState, pickerPreferenceKey, pickerSearchEntries, recentPartOf, searchPickerEntries, STANDARD_PART_CATEGORY_LABELS, standardPlacedTarget,
 } from './catalogSearch.js';
 import { standardPartDimensions } from './standardPartDimensions.js';
 import {
@@ -111,6 +111,31 @@ it('distinguishes steel conditions for the same nominal pipe size in search', ()
   expect(targets[1]?.detail).toContain(t('assembly.steel.whitePipe'));
 });
 
+it('鋼材の断面はよく使う呼び方でも見つかり、選ぶとその鋼種と断面へ移る(X-01: 角パイプ・ガス管・ステンレス管)', () => {
+  const steelTargets = (query: string) => search(query, 100000).entries.flatMap(({ target }) => target.kind === 'steel' ? [target] : []);
+  for (const query of ['角鋼管', '角パイプ', '角形鋼管', 'STKR']) {
+    const found = steelTargets(query);
+    expect(found, query).toHaveLength(structuralPartChoices('STKR400', 'rectTube').length);
+    expect(found.every((target) => target.material === 'STKR400' && target.shape === 'rectTube'), query).toBe(true);
+  }
+  for (const query of ['ガス管', 'SGP', '配管用鋼管', '配管用炭素鋼鋼管', '黒管']) {
+    const found = steelTargets(query);
+    expect(found, query).toHaveLength(48);
+    expect(found.every((target) => target.material === 'SGP' && target.shape === 'steelPipe'), query).toBe(true);
+  }
+  expect(steelTargets('ステンレス管').every((target) => target.material === 'SUS304TP')).toBe(true);
+  expect(new Set(steelTargets('パイプ').map((target) => target.material))).toEqual(new Set(['SGP', 'STK400', 'SUS304TP', 'STKR400']));
+  const gasPipes = steelTargets('ガス管 25A');
+  expect(gasPipes.every((target) => target.material === 'SGP' && target.shape === 'steelPipe')).toBe(true);
+  expect(gasPipes[0]?.choiceKey).toBe('steel:SGP:steelPipe:25A');
+  const gas = search('ガス管 25A', 100000).entries.filter(({ target }) => target.kind === 'steel'
+    && target.choiceKey.startsWith('steel:SGP:steelPipe:25A'));
+  expect(gas.map(({ target }) => target.kind === 'steel' ? target.choiceKey : ''))
+    .toEqual(['steel:SGP:steelPipe:25A', 'steel:SGP:steelPipe:25A:whitePipe-zincCoated']);
+  expect(gas[0]?.label).toBe('配管用炭素鋼鋼管（ガス管） 25A');
+  expect(steelTargets('フラットバー 100x28 ss400').map((target) => target.choiceKey)).toContain('steel:SS400:flatBar:FB 100×28');
+});
+
 describe('選び直した後の窓の値', () => {
   const current: Parameters<typeof pickerJumpState>[1] = { category: 'hexNut', choiceKey: 'hexNut:x', lengthSource: '45', dimensionSeries: 'annexJA' };
 
@@ -145,6 +170,8 @@ describe('最近使った物の 1 件(K-07b)', () => {
     const steel: Parameters<typeof standardPlacedTarget>[3] = { material: 'SS400', shape: 'flatBar' };
     expect(standardPlacedTarget('hexBolt', 'hexBolt:k', 'main', steel, '30'))
       .toEqual({ kind: 'standard', category: 'hexBolt', choiceKey: 'hexBolt:k', dimensionSeries: 'main', lengthSource: '30' });
+    expect(pickerPreferenceKey('plainWasher:JIS-B-1256:2008:M8|')).toBe('plain-washer-normal|8');
+    expect(pickerPreferenceKey('plainWasher:JIS-B-1256:2008:M999|')).toBe('plainWasher:JIS-B-1256:2008:M999|');
     expect(standardPlacedTarget('plainWasher', 'plainWasher:k', 'main', steel, '30'))
       .toEqual({ kind: 'standard', category: 'plainWasher', choiceKey: 'plainWasher:k', dimensionSeries: null, lengthSource: '30' });
     expect(standardPlacedTarget('structuralSection', 'steel:k', 'annexJA', steel, '1500'))
@@ -190,7 +217,7 @@ describe('寸法の語で種類をまたいで探す(P-02)', () => {
       value !== undefined && Number.isFinite(value) && (min === null || value >= min) && (max === null || value <= max);
     const seriesOf = (category: StandardPartCategory): readonly (FastenerDimensionSeries | undefined)[] =>
       standardPartUsesDimensionSeries(category) ? ['annexJA', 'main'] : [undefined];
-    const standard = STANDARD_PART_CATEGORIES.filter((category) => category !== 'structuralSection').flatMap((category) =>
+    const standard = STANDARD_PART_CATEGORIES.filter((category) => category !== 'structuralSection' && category !== 'plainWasher').flatMap((category) =>
       seriesOf(category).flatMap((series) => standardPartChoices(category, series).flatMap((choice) => {
         const dimensions = standardPartDimensions(choice.key);
         const field = dimensions?.fields.find((candidate) => candidate.labelKey === labelKey);
@@ -248,9 +275,11 @@ describe('寸法の語で種類をまたいで探す(P-02)', () => {
     expect(nominal.filter((candidate) => candidate.target.kind === 'standard').map((candidate) => candidate.key)).toEqual([
       'hexBolt:JIS-B-1180:2014:M8:P1.25:annexJA|annexJA', 'hexBolt:JIS-B-1180:2014:M8:P1.25:main|main',
       'hexNut:JIS-B-1181:2014:M8:P1.25:annexJA|annexJA', 'hexNut:JIS-B-1181:2014:M8:P1.25:main|main',
-      'plainWasher:JIS-B-1256:2008:M8|', 'springWasher:JIS-B-1251:2018:M8|', 'socketHeadCapScrew:JIS-B-1176:2014:M8:P1.25|',
+      'springWasher:JIS-B-1251:2018:M8|', 'socketHeadCapScrew:JIS-B-1176:2014:M8:P1.25|',
       'panHeadScrew:JIS-B-1111:2017:M8|',
     ]);
+    expect(nominal.filter(({ key }) => key.includes('plain-washer-normal') || key.startsWith('plainWasher:'))
+      .map(({ key }) => key)).toEqual(['plain-washer-normal|8']);
     // socketHeadCapScrew.ts:31 の M8 だけが呼び径 8。
     expect(keysOf(`${t(NOMINAL)} 8`, SOCKET_HEAD)).toEqual(rowKeys(SOCKET_HEAD, ['M8']));
     const m8 = nominal.find((candidate) => candidate.key === `${SOCKET_HEAD}|M8`)?.target;

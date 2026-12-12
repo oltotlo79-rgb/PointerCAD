@@ -76,7 +76,7 @@ export function createAssemblyDocumentActions(
       selection: [],
       connectionSelection: null,
       hoveredElementId: null,
-      assemblyPlacement: null,
+      assemblyPlacement: null, workerPoseDraft: null,
       assemblyMateDraft: null,
       assemblyDrag: null, assemblyDragOverlay: null, assemblyDragNotice: null,
       assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: null,
@@ -111,6 +111,7 @@ export function createAssemblyDocumentActions(
         ...finishAssemblyPartEdit(state), ...initial, assembly, drawing: null, savedDrawing: null, drawingFileName: null, strengthSession: null,
         exportHandoff: null, exportHandoffAttempt: null, ...emptySheetMetalTool(),
         drawingInitialName: null, assemblyLibrary: library, assemblyInitialName: assembly.name,
+        standardPartPickerOpen: options?.openStandardPartPicker === true,
         assemblyUndoStack: createUndoStack({ document: assembly, library }),
         documentVersion: state.documentVersion + 1,
         canUndo: false, canRedo: false, selection: [], connectionSelection: null, hoveredElementId: null,
@@ -145,7 +146,7 @@ export function createAssemblyDocumentActions(
         const working = syncAssemblyPartEdit(current, stack, false);
         return { ...working, ...(adopt?.patch?.(current, working) ?? {}), assembly, assemblyLibrary: library, assemblyUndoStack: stack,
           canUndo: stack.past.length > 0, canRedo: false, fileMessage: null,
-          assemblyPlacement: null, assemblyMateDraft: null, assemblyDrag: null,
+          assemblyPlacement: null, workerPoseDraft: null, assemblyMateDraft: null, assemblyDrag: null,
           assemblyDragOverlay: keepOverlay ? overlay : null,
           assemblyDragNotice: keepOverlay ? current.assemblyDragNotice : null,
           assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: null,
@@ -173,13 +174,18 @@ export function createAssemblyDocumentActions(
         canUndo: history.past.length > 0, canRedo: history.future.length > 0 });
     },
     undoAssembly: () => {
-      const stack = get().assemblyUndoStack;
+      const state = get();
+      if (state.workerPoseDraft !== null) {
+        set({ workerPoseDraft: null });
+        return;
+      }
+      const stack = state.assemblyUndoStack;
       if (stack !== null && stack.past.length > 0) applyHistory(undo(stack));
       else if (get().assemblyPlacement !== null || get().assemblyMateDraft !== null || get().assemblyDrag !== null
         || get().assemblyExplodeDraft !== null || get().standardPartPickerOpen
         || get().assemblyReplacementPreview !== null || get().assemblyReplacementBusy
         || get().assemblyBoltedJointDraft !== null || get().assemblyFilletWeldDraft !== null || get().assemblyCircularWeldDraft !== null) {
-        set({ assemblyPlacement: null, assemblyMateDraft: null, assemblyDrag: null, assemblyDragOverlay: null,
+        set({ assemblyPlacement: null, workerPoseDraft: null, assemblyMateDraft: null, assemblyDrag: null, assemblyDragOverlay: null,
           assemblyDragNotice: null, assemblyExplodeDraft: null, assemblyExplodeError: null,
           standardPartPickerOpen: false, assemblyReplacementPreview: null, assemblyReplacementBusy: false,
           assemblyReplacementRequestId: null, assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
@@ -187,13 +193,18 @@ export function createAssemblyDocumentActions(
       }
     },
     redoAssembly: () => {
-      const stack = get().assemblyUndoStack;
+      const state = get();
+      if (state.workerPoseDraft !== null) {
+        set({ workerPoseDraft: null });
+        return;
+      }
+      const stack = state.assemblyUndoStack;
       if (stack !== null && stack.future.length > 0) applyHistory(redo(stack));
       else if (get().assemblyPlacement !== null || get().assemblyMateDraft !== null || get().assemblyDrag !== null
         || get().assemblyExplodeDraft !== null || get().standardPartPickerOpen
         || get().assemblyReplacementPreview !== null || get().assemblyReplacementBusy
         || get().assemblyBoltedJointDraft !== null || get().assemblyFilletWeldDraft !== null || get().assemblyCircularWeldDraft !== null) {
-        set({ assemblyPlacement: null, assemblyMateDraft: null, assemblyDrag: null, assemblyDragOverlay: null,
+        set({ assemblyPlacement: null, workerPoseDraft: null, assemblyMateDraft: null, assemblyDrag: null, assemblyDragOverlay: null,
           assemblyDragNotice: null, assemblyExplodeDraft: null, assemblyExplodeError: null,
           standardPartPickerOpen: false, assemblyReplacementPreview: null, assemblyReplacementBusy: false,
           assemblyReplacementRequestId: null, assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,

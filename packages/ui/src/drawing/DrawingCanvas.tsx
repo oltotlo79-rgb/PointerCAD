@@ -322,7 +322,7 @@ export function DrawingCanvas(): React.JSX.Element {
             event.currentTarget.setPointerCapture(event.pointerId);
           }
         } else {
-          const picked = source === null ? null : pickDrawingGeometry(drawing, source, shown.views, hit.point, hit.tolerance);
+          const picked = source === null ? null : pickDrawingGeometry(drawing, source, shown.views, hit.point, hit.tolerance, tool === 'annotation');
           if (picked !== null && tool === 'select' && selectedIds.includes(picked.viewId) && !additive) {
             const svg = container.current?.querySelector('svg');
             viewDrag.current = beginDrawingViewDrag(picked.viewId, hit.point,
@@ -379,16 +379,18 @@ export function DrawingCanvas(): React.JSX.Element {
         : fontStatus === 'ready' ? 'drawing.viewport.empty' : 'drawing.status.computing')}</p>
         : <div className="pcad-drawing-svg" dangerouslySetInnerHTML={{ __html: shown.svg }} />}
     </div>
-    {supportedPaper && fontStatus === 'failed' ? <div role="alert" className="pcad-drawing-notice"><p>{t('drawing.error.fontFailed')}</p>
-      <button type="button" className="pcad-button" title={t('drawing.font.retryHelp')} onClick={() => {
-        setFontStatus('loading'); setFontAttempt(attempt => attempt + 1);
-      }}>{t('drawing.font.retry')}</button></div> : null}
-    {!busy && shown !== null && tableDrag.current === null ? drawingTableNotices(shown.tables, source).map((notice) =>
-      <p key={notice} role="alert" className="pcad-drawing-notice">{notice}</p>) : null}
-    {shown?.manufacturing.some((item) => item.unresolved) === true ? <div role="alert" className="pcad-drawing-notice"><p>{t('drawing.manufacturing.outputUnresolved')}</p>
-      <ul>{shown.manufacturing.filter((item) => item.unresolved).map((item) => <li key={item.id}><button title={t('controlGuide.button.unresolvedDrawing')} type="button" className="pcad-button"
-        onClick={() => useAppStore.getState().selectDrawingIds([item.id])}>{item.id}: {item.messages.join(' ')}</button></li>)}</ul></div> : null}
-    {targets.length > 0 ? <p className="pcad-drawing-notice">{t('drawing.dimension.selectHint')}</p> : null}
+    <div className="pcad-drawing-notices">
+      {supportedPaper && fontStatus === 'failed' ? <div role="alert" className="pcad-drawing-notice"><p>{t('drawing.error.fontFailed')}</p>
+        <button type="button" className="pcad-button" title={t('drawing.font.retryHelp')} onClick={() => {
+          setFontStatus('loading'); setFontAttempt(attempt => attempt + 1);
+        }}>{t('drawing.font.retry')}</button></div> : null}
+      {!busy && shown !== null && tableDrag.current === null ? drawingTableNotices(shown.tables, source).map((notice) =>
+        <p key={notice} role="alert" className="pcad-drawing-notice">{notice}</p>) : null}
+      {shown?.manufacturing.some((item) => item.unresolved) === true ? <div role="alert" className="pcad-drawing-notice"><p>{t('drawing.manufacturing.outputUnresolved')}</p>
+        <ul>{shown.manufacturing.filter((item) => item.unresolved).map((item) => <li key={item.id}><button title={t('controlGuide.button.unresolvedDrawing')} type="button" className="pcad-button"
+          onClick={() => useAppStore.getState().selectDrawingIds([item.id])}>{item.id}: {item.messages.join(' ')}</button></li>)}</ul></div> : null}
+      {targets.length > 0 ? <p className="pcad-drawing-notice">{t('drawing.dimension.selectHint')}</p> : null}
+    </div>
     {tool === 'note' && notePlacement !== null ? <DrawingNotePopover key={`new:${JSON.stringify(notePlacement.point)}`} position={notePlacement.point} anchor={notePlacement.anchor} /> : null}
     {tool === 'annotation' && targets.length === 1 ? <DrawingAnnotationPopover key={JSON.stringify(targets[0])} target={targets[0]} /> : null}
   </div>;

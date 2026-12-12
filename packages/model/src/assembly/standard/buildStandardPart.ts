@@ -61,7 +61,7 @@ import {
   FILLET_WELD_CATALOG_REVISION, FILLET_WELD_CYLINDRICAL_GENERATOR_REVISION, FILLET_WELD_INNER_CYLINDRICAL_GENERATOR_REVISION, FILLET_WELD_GENERATOR_REVISION, FILLET_WELD_OBLIQUE_GENERATOR_REVISION, weldCrossSectionIssue,
 } from '../welding/types.js';
 import {
-  type FastenerDimensionSeries, HEX_BOLT_LENGTH_THREAD_GENERATOR_REVISION, type HexBoltRow, STANDARD_CATALOG_REVISION,
+  type FastenerDimensionSeries, HEX_BOLT_LENGTH_THREAD_GENERATOR_REVISION, type HexBoltRow, STANDARD_CATALOG_REVISION, type StandardDimensionRow,
   STANDARD_PART_GENERATOR_REVISION,
 } from './types.js';
 
@@ -176,6 +176,39 @@ function hexBoltGeneratorRevision(size: string, options: Readonly<Record<string,
   return eligible ? HEX_BOLT_LENGTH_THREAD_GENERATOR_REVISION : STANDARD_PART_GENERATOR_REVISION;
 }
 
+function threadedFastenerInputs(size: string, options: Readonly<Record<string, string>>) {
+  const thread = threadFrom(size, options);
+  const length = positiveExpression(options.length ?? DEFAULT_STANDARD_FASTENER_LENGTH);
+  return thread === null || length === null ? null : { thread, length };
+}
+
+/** The dimension row behind a saved legacy standard part, without building its geometry. */
+export function legacyStandardDimensionRow(source: StandardPartSource): StandardDimensionRow | undefined {
+  const { catalog, size, options } = source;
+  const knownGenerator = source.generatorRevision === STANDARD_PART_GENERATOR_REVISION
+    || (catalog === 'hexBolt' && source.generatorRevision === HEX_BOLT_LENGTH_THREAD_GENERATOR_REVISION);
+  if (!knownGenerator || source.catalogRevision !== STANDARD_CATALOG_REVISION || hasSteelOptions(options)) return undefined;
+  switch (catalog) {
+    case 'hexBolt': {
+      const series = dimensionSeriesFrom(options);
+      return series !== null && threadedFastenerInputs(size, options) !== null ? findHexBolt(size, series) : undefined;
+    }
+    case 'hexNut': {
+      const series = dimensionSeriesFrom(options);
+      return series !== null && threadFrom(size, options) !== null ? findHexNut(size, series) : undefined;
+    }
+    case 'socketHeadCapScrew': {
+      const row = findSocketHeadCapScrew(size);
+      return row !== undefined && row.socketDepth !== null && threadedFastenerInputs(size, options) !== null ? row : undefined;
+    }
+    case 'panHeadScrew': return threadedFastenerInputs(size, options) !== null ? findPanHeadScrew(size) : undefined;
+    case 'plainWasher': return findPlainWasher(size);
+    case 'springWasher': return findSpringWasher(size);
+    case 'deepGrooveBallBearing': return findDeepGrooveBallBearing(size);
+    default: return undefined;
+  }
+}
+
 function buildHexBolt(
   size: string,
   options: Readonly<Record<string, string>>,
@@ -183,9 +216,9 @@ function buildHexBolt(
 ): PartDocument | null {
   const dimensionSeries = dimensionSeriesFrom(options);
   const row = dimensionSeries === null ? undefined : findHexBolt(size, dimensionSeries);
-  const thread = threadFrom(size, options);
-  const length = positiveExpression(options.length ?? DEFAULT_STANDARD_FASTENER_LENGTH);
-  if (row === undefined || thread === null || length === null) return null;
+  const inputs = threadedFastenerInputs(size, options);
+  if (row === undefined || inputs === null) return null;
+  const { thread, length } = inputs;
   let document = createEmptyPartDocument();
   const headProfile = regularPolygonProfile(document, 6, row.s / 2);
   document = headProfile.document;
@@ -248,9 +281,9 @@ function buildSocketHeadCapScrew(
   options: Readonly<Record<string, string>>,
 ): PartDocument | null {
   const row = findSocketHeadCapScrew(size);
-  const thread = threadFrom(size, options);
-  const length = positiveExpression(options.length ?? DEFAULT_STANDARD_FASTENER_LENGTH);
-  if (row === undefined || row.socketDepth === null || thread === null || length === null) return null;
+  const inputs = threadedFastenerInputs(size, options);
+  if (row === undefined || row.socketDepth === null || inputs === null) return null;
+  const { thread, length } = inputs;
   let document = createEmptyPartDocument();
   const head = appendCylinder(
     document, row.headDiameter / 2, expressionValueFromNumber(row.headHeight), -row.headHeight,
@@ -293,9 +326,9 @@ function buildPanHeadScrew(
   options: Readonly<Record<string, string>>,
 ): PartDocument | null {
   const row = findPanHeadScrew(size);
-  const thread = threadFrom(size, options);
-  const length = positiveExpression(options.length ?? DEFAULT_STANDARD_FASTENER_LENGTH);
-  if (row === undefined || thread === null || length === null) return null;
+  const inputs = threadedFastenerInputs(size, options);
+  if (row === undefined || inputs === null) return null;
+  const { thread, length } = inputs;
   let document = createEmptyPartDocument();
   // JIS B 1111 public dimensions provide dk and k, so the domed head is represented by its
   // enclosing cylinder. The cross cut below distinguishes it from an ordinary cylinder head.

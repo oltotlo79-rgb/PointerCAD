@@ -21,6 +21,11 @@ import {
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { FileGateway } from '../../packages/ui/src/file/fileGateway.js';
 import { completeToolbarStartup } from './startupHealth.js';
+import { uiMessage } from './uiMessages.js';
+
+export function standardPartFamilyField(dialog: Locator): Locator {
+  return dialog.locator('select[data-standard-part-field="family"]');
+}
 
 const SAVED_AT = '2026-09-09T00:00:00.000Z';
 
@@ -106,6 +111,20 @@ export async function chooseToolMenuItem(page: Page, menu: string, item: string)
   // メニューは存在しても項目名だけが古い場合に、試験全体の180秒上限まで待たせない。
   await expect(button, `「${menu}」メニューに「${item}」がありません。`).toBeVisible({ timeout: 5_000 });
   await button.click();
+}
+
+/**
+ * 規格品の窓は、開いた直後が 1 段目「絵で選ぶ」(X-03。段は同じ回の中で覚える)。欄を使う画面検査は、窓を開いた後にこの 1 か所で
+ * 2 段目(欄)へ移す: 「欄で選ぶ」が在れば押し(既に 2 段目なら押さない)、分類の欄が出るまで待つ。返すのは窓。
+ */
+export async function showStandardPartFields(page: Page): Promise<Locator> {
+  const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
+  await expect(dialog).toBeVisible();
+  const fields = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.gallery.fields'), exact: true });
+  if ((await fields.count()) > 0) await fields.click();
+  await expect(fields).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: uiMessage('assembly', 'assembly.standardPart.category'), exact: true })).toBeVisible();
+  return dialog;
 }
 
 /**

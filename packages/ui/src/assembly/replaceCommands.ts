@@ -140,6 +140,14 @@ export type AssemblyReplacementPreview = { readonly documentId: string; readonly
 
 /** カーネルを所有する入口が差し出す、新しい部品を予告用に一度だけ計算する口。 */
 export interface AssemblyReplacementRunner {
+  /** Wait for already queued previews and prove their native owners were returned. */
+  readonly settlePlacementPreviews?: (mode: 'observe' | 'confirm-return') => Promise<boolean>;
+  readonly resolvePlacementPreview?: (
+    document: PartDocument,
+    attachments: EmbeddedPartAttachments,
+    requestId: string,
+    shouldCancel: () => boolean,
+  ) => Promise<readonly SolidBody[]>;
   readonly resolve: (
     document: PartDocument,
     attachments: EmbeddedPartAttachments,

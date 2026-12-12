@@ -143,6 +143,11 @@ export const SOLID_COMMAND_WORDS: readonly SolidCommandWord[] = [
   { commandId: 'toolbar.solidMachining.cut', labelKey: 'toolbar.machining.cut', words: ['切断', 'cut'] },
 ];
 
+/** 部品とアセンブリの両方から「規格品」の窓へ届く語(X-02。部品のモードでは新しいアセンブリを作ってから開く)。 */
+export const CATALOG_COMMAND_WORDS: readonly SolidCommandWord[] = [
+  { commandId: 'toolbar.catalog.standardParts', labelKey: 'toolbar.catalog.standardParts', words: ['規格品', '規格部品', 'catalog', 'cat'] },
+];
+
 /** 選びの語(M06-2)が選ぶもの。直前に作った立体・全部の立体・選択の解除。 */
 export type CommandSelectTarget = 'last' | 'all' | 'none';
 
@@ -162,7 +167,7 @@ type SuggestedWord = CommandWord<CommandToolId | ToolbarCommandId>;
 
 const SUGGESTION_WORDS: readonly SuggestedWord[] = [
   ...COMMAND_WORDS,
-  ...SOLID_COMMAND_WORDS.map(({ commandId, labelKey, words }) => ({ tool: commandId, labelKey, words })),
+  ...[...SOLID_COMMAND_WORDS, ...CATALOG_COMMAND_WORDS].map(({ commandId, labelKey, words }) => ({ tool: commandId, labelKey, words })),
 ];
 
 /** 名前付きの欄の単文字の別名(「r=5 / d=20 / a=30 / l=100」)。1 か所だけに置く。 */
@@ -537,7 +542,7 @@ export function parseCommandLine(input: string, context: CommandLineContext): Co
     return { kind: 'tool', tool };
   }
 
-  const solid = SOLID_COMMAND_WORDS.find(entry => entry.words.some(word => word.toLowerCase() === lower));
+  const solid = [...SOLID_COMMAND_WORDS, ...CATALOG_COMMAND_WORDS].find(entry => entry.words.some(word => word.toLowerCase() === lower));
   if (solid !== undefined) {
     return { kind: 'command', commandId: solid.commandId };
   }

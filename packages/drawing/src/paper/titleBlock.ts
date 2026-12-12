@@ -1,3 +1,4 @@
+import type { DrawingProjectionMethod } from '../types.js';
 import { drawingSymbol, type SymbolGeometry } from '../annotation/symbols.js';
 import { createPaperFrame } from './frame.js';
 import type { PaperSize, PaperSizeId } from './paperSize.js';
@@ -50,6 +51,7 @@ export interface TitleBlockLayout {
 export interface CreateTitleBlockInput {
   readonly paper: PaperSize | PaperSizeId;
   readonly fields?: readonly TitleBlockFieldDefinition[];
+  readonly projectionMethod?: DrawingProjectionMethod;
   readonly widthMm?: number;
   readonly heightMm?: number;
 }
@@ -72,7 +74,7 @@ export function createTitleBlock(input: CreateTitleBlockInput): TitleBlockLayout
   const bottom = frame.inner.bottom;
   const left = right - width;
   const top = bottom + height;
-  const symbol = drawingSymbol('thirdAngle', 3.5, [right - 18, bottom + height / 2]);
+  const symbol = drawingSymbol(input.projectionMethod === 'first' ? 'firstAngle' : 'thirdAngle', 3.5, [right - 18, bottom + height / 2]);
   if (symbol === null) return null;
   const fields = input.fields ?? DEFAULT_TITLE_BLOCK_FIELDS;
   const totalWeight = fields.reduce((sum, field) => sum + (field.widthWeight ?? 1), 0);

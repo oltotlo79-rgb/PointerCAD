@@ -6,7 +6,7 @@
  * 同じ操作で同じ更新が同じ順に起きることを確かめる(期待値は分ける前の動きそのもの)。
  */
 import { createHash } from 'node:crypto';
-import React, { Children, isValidElement, type ReactElement, type ReactNode, type SetStateAction } from 'react';
+import React, { Children, isValidElement, useLayoutEffect, type ReactElement, type ReactNode, type SetStateAction } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addSketch, appendSolid, createEmptyPartDocument, createFeatureFolder, createSketchFor, moveFeatureFolderMember,
@@ -67,6 +67,7 @@ function render(): Element[] {
   hooks.state = 0;
   hooks.ref = 0;
   hooks.effects = [];
+  vi.mocked(useLayoutEffect).mockClear();
   let tree: ReactNode = null;
   function Probe() { tree = FeatureTree(); return null; }
   renderToStaticMarkup(React.createElement(Probe));
@@ -144,7 +145,9 @@ function key(element: Element, name: string, composing = false, keyCode = 0, cur
 }
 function open(nodes: Element[], rowKey: string) {
   const trigger = one(elements(row(nodes, rowKey)), element => element.props['aria-haspopup'] === 'menu');
-  const button = { focus: vi.fn(), getBoundingClientRect: () => ({ right: 200, bottom: 100, top: 74 }) };
+  const button = { focus: vi.fn(), getBoundingClientRect: () => ({
+    left: 174, top: 74, width: 26, height: 26, right: 200, bottom: 100,
+  }) };
   click(trigger, { currentTarget: button });
   return button;
 }
@@ -376,8 +379,25 @@ function typeName(type: unknown): string {
   if (typeof type === 'function') return type.name === '' ? 'anonymous' : type.name;
   return String(type);
 }
-function fingerprint(nodes: Element[]): string {
-  const lines = nodes.map(element => {
+const BUTTON_ANCHOR = [174, 74, 26, 26] as const;
+const POINTER_ANCHOR = [100, 100, 0, 0] as const;
+
+function menuWithHistoricalPosition(nodes: Element[], anchor: typeof BUTTON_ANCHOR | typeof POINTER_ANCHOR): Element[] {
+  const menu = one(menus(nodes), () => true);
+  expect(menu.props).not.toHaveProperty('style');
+  expect(menu.props.ref).toMatchObject({ current: null });
+  expect(vi.mocked(useLayoutEffect).mock.calls.some(([, deps]) =>
+    deps !== undefined && deps[0] === menu.props.ref && deps[1] === true && deps.slice(2).every((value, index) => value === anchor[index])
+      && deps.length === anchor.length + 2)).toBe(true);
+  // Compare the unchanged structure, including all menu items, with the same old hash.
+  // Only the historical pixels from the fixed input fixture are projected back for this comparison.
+  const style = { left: anchor === BUTTON_ANCHOR ? 200 : 140, top: 104 };
+  return nodes.map(node => node === menu ? { ...node, props: { ...menu.props, style } } : node);
+}
+
+function fingerprint(nodes: Element[], anchor?: typeof BUTTON_ANCHOR | typeof POINTER_ANCHOR): string {
+  const rendered = anchor === undefined ? nodes : menuWithHistoricalPosition(nodes, anchor);
+  const lines = rendered.map(element => {
     const props = Object.keys(element.props).filter(name => name !== 'children').sort()
       .map(name => [name, element.props[name]]);
     const text = Children.toArray(element.props.children as ReactNode)
@@ -403,17 +423,19 @@ describe('R07 FeatureTree rendered tree for each state', () => {
     const mount = effectMount();
     const prints: string[] = [];
     let nodes = mount.rerender();
-    const take = (name: string): void => { nodes = mount.rerender(); prints.push(`${name} = ${fingerprint(nodes)}`); };
+    const take = (name: string, anchor?: typeof BUTTON_ANCHOR | typeof POINTER_ANCHOR): void => {
+      nodes = mount.rerender(); prints.push(`${name} = ${fingerprint(nodes, anchor)}`);
+    };
     take('initial');
     (row(nodes, 'solid:extrude-1').props.onPointerEnter as () => void)();
     click(selectButton(nodes, 'sketch-feature:sketch-1:point-1'));
     take('hover-select');
-    open(nodes, 'solid:extrude-1'); take('menu-solid');
+    open(nodes, 'solid:extrude-1'); take('menu-solid', BUTTON_ANCHOR);
     key(one(menus(nodes), () => true), 'Escape'); take('menu-closed');
-    open(nodes, 'sketch-feature:sketch-1:point-1'); take('menu-sketch-row');
+    open(nodes, 'sketch-feature:sketch-1:point-1'); take('menu-sketch-row', BUTTON_ANCHOR);
     click(menuItem(nodes, 'featureTree.rename')); take('rename-row');
     key(one(renameInputs(nodes), () => true), 'Escape'); take('rename-closed');
-    context(nodes, 'sketch:sketch-2'); take('menu-sketch-group');
+    context(nodes, 'sketch:sketch-2'); take('menu-sketch-group', POINTER_ANCHOR);
     click(menuItem(nodes, 'featureTree.rename')); take('rename-group');
     key(one(renameInputs(nodes), () => true), 'Escape'); take('rename-group-closed');
     pointerDown(nodes, 'solid:extrude-2'); take('drag-pressed');
@@ -440,7 +462,7 @@ describe('R07 FeatureTree rendered tree for each state', () => {
     resetDocumentTo(partWithMixedFeatures());
     nodes = singleMount.rerender(); prints.push(`single-sketch = ${fingerprint(nodes)}`);
     open(nodes, 'sketch-feature:sketch-1:line-1'); nodes = singleMount.rerender();
-    prints.push(`single-sketch-menu = ${fingerprint(nodes)}`);
+    prints.push(`single-sketch-menu = ${fingerprint(nodes, BUTTON_ANCHOR)}`);
     singleMount.unmount();
 
     hooks.values = []; hooks.refs = [];

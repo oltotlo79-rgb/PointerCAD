@@ -1,4 +1,4 @@
-import { paperSizeOf, type DrawingDocument, type DrawingLayer, type DrawingSheet, type DrawingSource } from '@pointercad/drawing';
+import { paperSizeOf, withDrawingFeatureSchema, type DrawingDocument, type DrawingLayer, type DrawingSheet, type DrawingSource } from '@pointercad/drawing';
 import { containsLengthUnit, evaluateExpression, type ExpressionError, type ExpressionValue } from '@pointercad/expression';
 import { createDrawingDocument } from './createDrawingDocument.js';
 
@@ -84,5 +84,6 @@ export function drawingFromTemplate(
   const checked = validateDrawingTemplate(template);
   if (!checked.ok) return checked;
   const base = createDrawingDocument(name, source);
-  return { ok: true, document: { ...base, sheet: structuredClone(template.sheet), layers: structuredClone(template.layers) } };
+  const document = { ...base, sheet: structuredClone(template.sheet), layers: structuredClone(template.layers) };
+  return { ok: true, document: withDrawingFeatureSchema(document, base.schemaVersion) };
 }

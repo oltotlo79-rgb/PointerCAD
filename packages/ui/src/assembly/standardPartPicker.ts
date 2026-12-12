@@ -5,7 +5,7 @@ import {
   PAN_HEAD_SCREW_TABLE, PLAIN_WASHER_TABLE, SOCKET_HEAD_CAP_SCREW_TABLE,
   SPRING_WASHER_TABLE, type StandardCatalogId, type StandardPartSource, type ThreadSeries,
   STEEL_MATERIAL_GRADES, STEEL_R2_MATERIAL_GRADES, steelLength, steelProductOptions, steelProducts,
-  type SteelMaterialGrade, type SteelProduct, type SteelSectionCatalog,
+  steelSectionCatalogs, steelSectionGrades, type SteelMaterialGrade, type SteelProduct, type SteelSectionCatalog,
 } from '@pointercad/model';
 
 import type { MessageKey } from '../i18n/t.js';
@@ -20,7 +20,7 @@ const STEEL_SHAPE_LABEL_KEYS: Readonly<Record<SteelSectionCatalog, MessageKey>> 
   lipChannel: 'assembly.steel.lipChannel', lipZ: 'assembly.steel.lipZ', hatSection: 'assembly.steel.hatSection',
   ctSection: 'assembly.steel.ctSection',
 };
-/** 鋼管の名前は鋼種で違う（SGP は今の「配管用鋼管」の名前のまま）。 */
+/** 鋼管の名前は鋼種で違う（SGP は断面の鍵の名前「配管用炭素鋼鋼管（ガス管）」のまま）。 */
 const STEEL_PIPE_LABEL_KEYS: Readonly<Partial<Record<SteelMaterialGrade, MessageKey>>> = {
   STK400: 'assembly.steel.structuralPipe', SUS304TP: 'assembly.steel.stainlessPipe',
 };
@@ -115,6 +115,9 @@ export const STANDARD_PART_CATEGORIES: readonly StandardPartCategory[] = [
   'hexBolt', 'hexNut', 'plainWasher', 'springWasher', 'socketHeadCapScrew',
   'panHeadScrew', 'deepGrooveBallBearing', 'structuralSection',
 ];
+
+// The registered normal plain washer covers every row of the old picker.
+export const PICKER_STANDARD_PART_CATEGORIES = STANDARD_PART_CATEGORIES.filter((category) => category !== 'plainWasher');
 
 export function standardPartUsesDimensionSeries(category: StandardPartCategory): boolean {
   return category === 'hexBolt' || category === 'hexNut';
@@ -214,6 +217,27 @@ export function steelPartChoiceAtDimension(choices: readonly StandardPartChoice[
 /** Explicitly keep unassigned legacy rows selectable without inventing a steel grade. */
 export const STRUCTURAL_MATERIAL_CHOICES = [...STEEL_MATERIAL_GRADES, ...STEEL_R2_MATERIAL_GRADES, 'unspecified'] as const;
 export type StructuralMaterialChoice = typeof STRUCTURAL_MATERIAL_CHOICES[number];
+
+/**
+ * 鋼材の窓の断面の欄の行（X-01。断面を先に選び、鋼種は後の欄で選ぶ）。並びは鋼種の並びで初めて出る順。
+ * 名前が鋼種で違う断面（鋼管: 配管用〔ガス管〕・一般構造用・ステンレス）は鋼種ごとに別の行にして鋼種を 1 つに決め、
+ * 同じ名前の断面（平鋼・丸鋼など）は 1 行にまとめて、選べる鋼種を後の欄に並べる。欄の値は、分けた行は「断面:鋼種」、ほかは断面。
+ */
+interface SteelSectionEntry { readonly value: string; readonly catalog: SteelSectionCatalog;
+  readonly grades: readonly SteelMaterialGrade[]; readonly labelKey: MessageKey }
+export const STEEL_SECTION_ENTRIES: readonly SteelSectionEntry[] = [
+  ...new Set([...STEEL_MATERIAL_GRADES, ...STEEL_R2_MATERIAL_GRADES].flatMap((grade) => steelSectionCatalogs(grade))),
+].flatMap((catalog): SteelSectionEntry[] => {
+  const grades = steelSectionGrades(catalog);
+  return new Set(grades.map((grade) => steelShapeLabelKey(catalog, grade))).size === 1
+    ? [{ value: catalog, catalog, grades, labelKey: steelShapeLabelKey(catalog, grades[0]) }]
+    : grades.map((grade) => ({ value: `${catalog}:${grade}`, catalog, grades: [grade], labelKey: steelShapeLabelKey(catalog, grade) }));
+});
+/** 鋼材の窓で今使う断面: 窓の断面がその鋼種に在ればそれ、無ければ鋼種の最初の断面(鋼種未指定の従来の行は断面を持たない)。 */
+export function activeSteelShape(material: StructuralMaterialChoice, shape: SteelSectionCatalog): SteelSectionCatalog | undefined {
+  const shapes = material === 'unspecified' ? [] : steelSectionCatalogs(material);
+  return shapes.includes(shape) ? shape : shapes[0];
+}
 export function structuralPartChoices(material: StructuralMaterialChoice,
   catalog?: SteelSectionCatalog): readonly StandardPartChoice[] {
   return material === 'unspecified' ? CHOICES.structuralSection : steelPartChoices(material, catalog);

@@ -9,7 +9,8 @@ import { ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimension
 import { readManualOrthogonalJoints } from './codecs/manualOrthogonalJoints.js';
 import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, serializeFrameJointRecords } from './codecs/frameJointRecords.js';
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
-import { DRIVE_RECORDS_SCHEMA } from '@pointercad/model';
+import { assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA, WORKER_POSES_SCHEMA } from '@pointercad/model';
+import { readWorkerPoses, writeWorkerPoses } from './codecs/workerPoses.js';
 import { assertDriveRecordsVersion, hasDriveRecordsField, readDriveRecords, serializeDriveRecords } from './codecs/driveRecords.js';
 /**
  * アセンブリ文書と `.pcada` の `document.json` の相互変換
@@ -114,7 +115,7 @@ import {
   PCAD_ASSEMBLY_KIND,
   PCAD_ASSEMBLY_KINDS,
   PCAD_SCHEMA_VERSION,
-  PCAD_MAX_SCHEMA_VERSION,
+  PCAD_MAX_ASSEMBLY_SCHEMA_VERSION,
   SCHEMA_MIGRATIONS,
   type PcadAssemblyEnvelope,
   type PcadAssemblyKind,
@@ -511,14 +512,20 @@ export function writeAssemblyDocument(
   document: AssemblyDocument,
   options: WriteAssemblyDocumentOptions = {},
 ): string {
-  assertReferenceOriginVersion(document, document.schemaVersion);
+  const records = document.workerPoses ?? [];
+  const baseSchema = records.length === 0 ? document.schemaVersion : assemblySchemaWithoutWorkerPoses(document);
+  const baseDocument = baseSchema === document.schemaVersion ? document : { ...document, schemaVersion: baseSchema };
+  assertReferenceOriginVersion(baseDocument, baseSchema);
+  const serialized = serializeAssemblyDocumentBody(baseDocument);
+  const workerPoses = records.length === 0 ? [] : writeWorkerPoses(records, document.components.map(({ id }) => id));
+  const schema = workerPoses.length === 0 ? baseSchema : WORKER_POSES_SCHEMA;
   const envelope: PcadAssemblyEnvelope = {
-    // 封筒の版は文書の版と同じ値を書く(部品と同じ決めごと)。
-    schema: document.schemaVersion,
+    schema,
+    ...(workerPoses.length === 0 ? {} : { workerBaseSchemaVersion: baseSchema }),
     kind: PCAD_ASSEMBLY_KIND,
     app: PCAD_APP_NAME,
     savedAt: options.savedAt ?? new Date().toISOString(),
-    document: serializeAssemblyDocumentBody(document),
+    document: workerPoses.length === 0 ? serialized : { ...serialized, schemaVersion: schema, workerPoses },
     partFiles: (options.partFiles ?? []).map(serializePartFile),
   };
   return `${JSON.stringify(envelope, null, 2)}\n`;
@@ -1708,13 +1715,17 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
   if (!schema.ok) {
     return fail('notPcad', NOT_ASSEMBLY_MESSAGE);
   }
-  if (schema.value > PCAD_MAX_SCHEMA_VERSION) {
+  if (schema.value > PCAD_MAX_ASSEMBLY_SCHEMA_VERSION) {
     return fail(
       'unsupportedNewVersion',
       `このファイルは新しい版の PointerCAD で保存されています(版 ${String(schema.value)})。アプリを更新してください。`,
     );
   }
   const body = raw['document'];
+  if (schema.value === WORKER_POSES_SCHEMA) return decodeWorkerAssembly(raw);
+  if (Object.hasOwn(raw, 'workerBaseSchemaVersion') || (isRecord(body) && Object.hasOwn(body, 'workerPoses'))) {
+    return fail('notPcad', `作業員を読むには保存形式の版${String(WORKER_POSES_SCHEMA)}が必要です。`);
+  }
   if (schema.value < MANUAL_ORTHOGONAL_JOINT_SCHEMA && isRecord(body) && Object.hasOwn(body, 'manualOrthogonalJoints')) {
     return fail('notPcad', 'Manual orthogonal joints require schema version 27');
   }
@@ -1766,4 +1777,29 @@ export function readAssemblyDocument(text: string): ReadAssemblyDocumentResult {
     );
   }
   return decodeFile(parsed.value);
+}
+
+/** The base version governs every non-worker field and survives removal of the last worker. */
+function decodeWorkerAssembly(raw: Record<string, unknown>): ReadAssemblyDocumentResult {
+  const mismatch = envelopeDocumentVersionMismatch(raw, WORKER_POSES_SCHEMA);
+  if (mismatch !== null) return mismatch;
+  const base = readNumber(raw, 'workerBaseSchemaVersion', '');
+  if (!base.ok) return failField(base.problem);
+  if (!Number.isSafeInteger(base.value) || base.value < PCAD_SCHEMA_VERSION || base.value >= WORKER_POSES_SCHEMA) {
+    return failField({ reason: 'type', path: 'workerBaseSchemaVersion' });
+  }
+  const body = checkRecord(raw['document'], 'document');
+  if (!body.ok) return failField(body.problem);
+  const workers = readWorkerPoses(body.value['workerPoses'], 'document.workerPoses');
+  if (!workers.ok) return failField(workers.problem);
+  const envelope: Record<string, unknown> = { ...raw, schema: base.value };
+  delete envelope['workerBaseSchemaVersion'];
+  const document = { ...body.value };
+  delete document['workerPoses'];
+  envelope['document'] = { ...document, schemaVersion: base.value };
+  const decoded = decodeFile(envelope);
+  if (!decoded.ok) return decoded;
+  const ids = new Set(decoded.document.components.map(({ id }) => id));
+  if (workers.value.some(({ id }) => ids.has(id))) return failField({ reason: 'type', path: 'document.workerPoses' });
+  return { ...decoded, document: { ...decoded.document, workerPoses: workers.value } };
 }

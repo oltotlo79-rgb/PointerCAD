@@ -12,6 +12,7 @@ import {
   type FilletWeldDraftPreview,
 } from './filletWeldDraft.js';
 import { weldPickCount } from './nestedWeldDraft.js';
+import { SuppressedJointActions } from './SuppressedJointActions.js';
 
 type SourceField = 'legOnSecondSource' | 'legOnFirstSource' | 'startSource' | 'lengthsSource' | 'gapsSource';
 
@@ -171,6 +172,7 @@ export function FilletWeldPopover(): React.JSX.Element | null {
         </label>
       </div>}
       <PreviewView preview={preview} />
+      <SuppressedJointActions joint="filletWeld" />
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button" disabled={!ready} title={t('assembly.filletWeld.commitTooltip')}
           data-testid="fillet-weld-commit">{t('assembly.filletWeld.commit')}</button>

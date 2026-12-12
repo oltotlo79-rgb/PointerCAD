@@ -14,7 +14,7 @@ import {
   previewBoltedJointDraft, toggleBoltedJointExtraHole, type AssemblyBoltedJointDraft, type BoltedJointDraftPreview,
 } from '../assembly/boltedJointDraft.js';
 import { pendingBoltedJointRebuilds, withoutRebuiltRecord } from '../assembly/boltedJointRebuild.js';
-import { nestedBoltedJointDisplayPreview } from '../assembly/nestedBoltedJointDisplay.js';
+import { nestedBoltedJointDisplayPreview, rootBoltedJointPicks } from '../assembly/nestedBoltedJointDisplay.js';
 import { commitNestedBoltedJoint, nestedBoltedJointCommandContext, previewNestedBoltedJoint } from '../assembly/nestedBoltedJointDraft.js';
 import type { AppState } from './appState.js';
 
@@ -70,6 +70,12 @@ Pick<AppState, 'pickBoltedJointFace' | 'commitBoltedJoint' | 'beginBoltedJointRe
       const state = get();
       const draft = state.assemblyBoltedJointDraft;
       if (draft === null || draft.documentId !== state.activeDocumentId || state.assembly === null) return false;
+      // 入れ子の葉を選び始めた締結(W-09): 平らな道から来た根の葉も、根からの経路 [部品] の選択として同じ入れ子の下書きへ渡す
+      // (溶接の pickFilletWeldTarget と同じ。平らな下書きへ混ぜると、入れ子の計画にならず部分組立の部品で断る)。
+      if (state.assemblyNestedBoltDraft !== null) {
+        const [pick] = (state.assemblyView === null ? null : rootBoltedJointPicks([target], state.assemblyView.resolved.partKeys)) ?? [];
+        return pick !== undefined && get().pickNestedBoltedJointTarget(pick);
+      }
       // 4 面の後は、Shift で選んだ穴か、当たり(同じ穴フィーチャーのほかの穴。J-02c)の穴を 2 組目からの穴として足し外しする。
       const full = draft.picks.length >= BOLTED_JOINT_PICK_COUNT;
       const view = state.assemblyView;

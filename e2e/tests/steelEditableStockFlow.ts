@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test as baseTest, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readDocumentBundle } from '../../packages/io/src/index.js';
 import type { PartDocument } from '../../packages/model/src/index.js';
-import { chooseToolMenuItem, readAssemblyStats } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, readAssemblyStats, showStandardPartFields } from './assemblyTestSupport.js';
 import { componentRows, disableFilePickers } from './boltedJointTestSupport.js';
 import { diskFile, openTarget, saveTarget } from './electronAppFlow.js';
 import { beginRecompute, KERNEL_TIMEOUT_MS, waitForRecompute, waitForSettledRecompute } from './recompute.js';
@@ -44,7 +44,7 @@ const PART_FILE = `${PART_NAME}.pcad`;
 /** Titles copied from ja/assembly.json (assembly.guide.* and assembly.steel.*Guide). */
 const TITLE = {
   category: '配置する規格部品の種類を選びます。種類に合わせて寸法の候補が切り替わります。',
-  grade: '鋼種を選ぶと、製造元資料で確認した断面と寸法だけを表示します。',
+  grade: '選んだ断面の行を資料で確認できた鋼種だけを並べます。1 つしか無い断面では鋼種が決まっています。',
   length: '部品の長さをmmまたは式で指定します。選んだ部品に長さの指定が必要な時に表示されます。',
 } as const;
 
@@ -122,6 +122,7 @@ async function componentMenu(page: Page, index: number): Promise<Locator> {
 
 async function openPicker(page: Page): Promise<Locator> {
   await chooseToolMenuItem(page, '組む', '規格部品');
+  await showStandardPartFields(page);
   const dialog = picker(page);
   await expect(dialog).toBeVisible();
   await dialog.getByTitle(TITLE.category, { exact: true }).selectOption('structuralSection');

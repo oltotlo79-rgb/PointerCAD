@@ -437,6 +437,8 @@ export type {
   DrawingTable,
   DrawingView,
 } from '@pointercad/drawing';
+export { DRAWING_FEATURE_SCHEMA, FIRST_ANGLE_DRAWING_SCHEMA, drawingUsesSchema32,
+  isPriorDrawingSchemaVersion, withDrawingFeatureSchema } from '@pointercad/drawing';
 export {
   DRAWING_SCHEMA_VERSION,
   appendDrawingView,
@@ -1117,7 +1119,7 @@ export type {
 export { MECHANISM_COUPLING_KINDS, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from './assembly/types.js';
 /** 3D の寸法記入(N-30)の保存の形と、記入を使った組立の文書が名乗る版。 */
 export type { AssemblyDimension } from './assembly/types.js';
-export { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA } from './assembly/types.js';
+export { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, WORKER_POSES_SCHEMA } from './assembly/types.js';
 export * from './assembly/joints/mechanismCoupling.js';
 export * from './assembly/joints/camFollower.js';
 export * from './assembly/joints/camCouplingDocument.js';
@@ -1233,8 +1235,11 @@ export { CATALOG_ITEM_REJECTION_CODES } from './assembly/catalog/rejection.js';
 /** 規格部品の族の登録口(族の表は必要な時だけ読む)。ui の文書を開く道・図面・選ぶ画面が ensure を待つ。 */
 export { CatalogDefinitionError, PRODUCT_CATALOG_REGISTRY } from './assembly/catalog/registry.js';
 export type { CatalogRegistry } from './assembly/catalog/registry.js';
-/** 読み込んだ族と行から、置く族の部品の保存の形を作る(ui の選ぶ画面が使う。版の書き忘れを起こさない)。 */
-export { catalogItemRejection, createCatalogItemSource } from './assembly/catalog/source.js';
+/**
+ * 読み込んだ族と行から、置く族の部品の保存の形を作る(ui の選ぶ画面が使う。版の書き忘れを起こさない)。
+ * catalogItemNominalMass は族が持つ 1 個の質量(持つ部品は材質の密度が質量に効かないので、ui は材質の欄から外す)。
+ */
+export { catalogItemNominalMass, catalogItemRejection, createCatalogItemSource } from './assembly/catalog/source.js';
 /** フレームの一括配置(J-01): 線の列から、長さを持つ部材 1 本ごとの長さと配置を出す(ui の店の動作が使う)。 */
 export { frameMemberSharedEnds, planFrameMembers } from './assembly/frame/frameMembers.js';
 /** 芯・内側・外側の寸法(配置の補助 P-B): 閉じた形の角の点を、部材の断面に合わせて芯の点へ換える(ui の一括配置の窓が使う)。 */
@@ -1315,7 +1320,7 @@ export type {
 export {
   findSteelProduct, hasSteelOptions, STEEL_CATALOG_REVISION, STEEL_EVIDENCE,
   STEEL_GENERATOR_REVISION, STEEL_LENGTH_LIMITS_MM, STEEL_MATERIAL_GRADES, STEEL_PRODUCTS,
-  steelLength, steelProductFromSource, steelProductOptions, steelProducts, steelSectionCatalogs,
+  steelLength, steelProductFromSource, steelProductOptions, steelProducts, steelSectionCatalogs, steelSectionGrades,
 } from './assembly/standard/steelCatalog.js';
 /** 材質別の鋼材の表 r2（角形鋼管・一般構造用炭素鋼鋼管・不等辺山形鋼・I 形鋼）を含む全ての行と、r2 の鋼種。 */
 export { ALL_STEEL_PRODUCTS, STEEL_R2_MATERIAL_GRADES } from './assembly/standard/steelCatalog.js';
@@ -1665,3 +1670,7 @@ export { ASSEMBLY_EXAMPLES } from './examples/assemblyExamples.js';
 export type { AssemblyExample } from './examples/assemblyExample.js';
 export { DRAWING_EXAMPLES } from './examples/drawingExamples.js';
 export type { DrawingExample } from './examples/drawingExample.js';
+export { neutralWorkerPose, validWorkerPose, workerSegmentPlacements, WORKER_HEIGHTS_MM, WORKER_JOINTS } from './assembly/workerPose.js';
+export type { WorkerJoint, WorkerPose, WorkerPoseRecord, WorkerSegment } from './assembly/workerPose.js';
+export { WORKER_COLORS, workerMeshes } from './assembly/workerGeometry.js';
+export { assemblySchemaWithoutWorkerPoses } from './assembly/workerPoseDocument.js';

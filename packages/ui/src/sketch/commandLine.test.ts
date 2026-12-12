@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { toolbarCommand } from '../commands/toolbarCommandCatalog.js';
 import {
+  CATALOG_COMMAND_WORDS,
   COMMAND_WORDS,
   SOLID_COMMAND_WORDS,
   parseCommandLine,
@@ -111,11 +112,20 @@ describe('立体の道具の語', () => {
     }
   });
 
-  it('2 つの表のすべての語が、大文字小文字を区別せず一意になる', () => {
-    const words = [...COMMAND_WORDS, ...SOLID_COMMAND_WORDS].flatMap(entry =>
+  it('3 つの表のすべての語が、大文字小文字を区別せず一意になる', () => {
+    const words = [...COMMAND_WORDS, ...SOLID_COMMAND_WORDS, ...CATALOG_COMMAND_WORDS].flatMap(entry =>
       entry.words.map(word => word.toLowerCase()),
     );
     expect(new Set(words).size).toBe(words.length);
+  });
+
+  it('規格品の窓の語(X-02)は 4 つで、表示名はツールバーの釦に従い、どの語も同じ命令になる', () => {
+    expect(CATALOG_COMMAND_WORDS.map(entry => [entry.commandId, entry.words]))
+      .toEqual([['toolbar.catalog.standardParts', ['規格品', '規格部品', 'catalog', 'cat']]]);
+    expect(toolbarCommand('toolbar.catalog.standardParts')?.labelKey).toBe(CATALOG_COMMAND_WORDS[0]?.labelKey);
+    for (const word of ['規格品', '規格部品', 'catalog', ' CAT ']) {
+      expect(parseCommandLine(word, context())).toEqual({ kind: 'command', commandId: 'toolbar.catalog.standardParts' });
+    }
   });
 
   it.each(expectedSolidWords)('%s の語は欄の前後の空白と英字の大小によらず同じ命令になる', (commandId, words) => {

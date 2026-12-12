@@ -1,5 +1,5 @@
-import type { DimensionSeriesInput, DimensionTarget, DrawingDocument, DrawingTable, DrawingViewConstruction } from '@pointercad/drawing';
-import { createUndoStack, drawingSourceInputOf, emptyDrawingSourceLibrary, pushUndo, undo, redo,
+import { withDrawingFeatureSchema, type DimensionSeriesInput, type DimensionTarget, type DrawingDocument, type DrawingTable, type DrawingViewConstruction } from '@pointercad/drawing';
+import { createUndoStack, DRAWING_SCHEMA_VERSION, drawingSourceInputOf, emptyDrawingSourceLibrary, pushUndo, undo, redo,
   type DrawingSourceLibrary, type DrawingSourceResolution, type DrawingRefreshResult,
   type SuggestedDimensionKind, type UndoStack, type ImportedShapeBytes } from '@pointercad/model';
 import type { StateCreator } from 'zustand';
@@ -142,8 +142,9 @@ export const createDrawingSlice: StateCreator<AppState, [], [], Omit<DrawingSlic
       fileMessage: null,
     }));
   },
-  applyDrawing: (drawing, sources, drawingScaleEdit = null) => {
+  applyDrawing: (nextDrawing, sources, drawingScaleEdit = null) => {
     const current = get();
+    const drawing = withDrawingFeatureSchema(nextDrawing, DRAWING_SCHEMA_VERSION);
     if (current.drawing === null || current.drawingUndoStack === null
       || (current.drawing === drawing && (sources === undefined || sources === current.drawingSources))) return;
     const drawingSources = sources ?? current.drawingSources;

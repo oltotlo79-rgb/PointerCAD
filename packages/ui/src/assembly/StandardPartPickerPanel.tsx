@@ -1,11 +1,12 @@
 import { useDialogFocus } from '../shell/dialogFocus.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
-import { buildSteelStockList, STEEL_EVIDENCE, steelSectionCatalogs,
+import { buildSteelStockList, STEEL_EVIDENCE,
   type FastenerDimensionSeries, type ThreadSeries,
   type SteelProduct, type SteelSectionCatalog } from '@pointercad/model';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { t } from '../i18n/t.js';
+import { StandardPartVariant, standardKindForFamily } from './StandardPartVariant.js';
 import { CatalogFamilyPicker } from './CatalogFamilyPicker.js';
 import { StandardAccessoryFields } from './AccessoryFields.js';
 import { MechanicalBatchMountControl } from './MechanicalBatchMountControl.js';
@@ -16,14 +17,13 @@ import { pickedAccessory, standardAccessoryOptionsFor } from './accessoryChoice.
 import { DimensionFigure } from './DimensionFigure.js';
 import { standardFigurePart } from './dimensionTable.js';
 import {
-  defaultLengthSource, pickerJumpState, STANDARD_PART_CATEGORY_LABELS, type CatalogFamilyStart, type PickerCategory,
-  type PickerJumpTarget, standardPlacedTarget,
+  defaultLengthSource, entryKeyOf, FAMILY_PICKER_CATEGORIES, FAMILY_PICKER_CATEGORY_LABELS, pickerJumpState, STANDARD_PART_CATEGORY_LABELS,
+  type CatalogFamilyStart, type PickerCategory, type PickerJumpTarget, standardPlacedTarget,
 } from './catalogSearch.js';
 import { PickerSearch } from './PickerSearch.js';
+import { PartGallery, PartGalleryButton, usePickerStage, type PartGalleryRender } from './PartGallery.js';
 import { rememberPlacedPart } from './recentStandardParts.js';
-import {
-  ALUMINUM_FRAME_PICKER_CATEGORY, familyPickerCategory, isFamilyPickerCategory, MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY,
-} from './catalogFamilyChoices.js';
+import { familyPickerCategory, isFamilyPickerCategory } from './catalogFamilyChoices.js';
 import { useCatalogFamilies } from './CatalogLoadStatus.js';
 import { FrameMemberTools } from './FrameMemberTools.js';
 import { StockCuttingFields } from './StockCuttingFields.js';
@@ -36,12 +36,13 @@ import { useAppStore } from '../store/useAppStore.js';
 import { exportSteelStockCsv, steelStockIssueText } from './steelStockCsvExport.js';
 import { placeEditableSteelBend, placeEditableSteelPart, type EditableSteelPlacementOutcome } from './steelEditablePart.js';
 import {
-  commitStandardPartChoice, DEFAULT_STANDARD_PART_PICKER, defaultStandardPartChoice,
-  findStandardPartChoice, STANDARD_PART_CATEGORIES, standardPartChoices,
+  activeSteelShape, commitStandardPartChoice, DEFAULT_STANDARD_PART_PICKER, defaultStandardPartChoice,
+  findStandardPartChoice, PICKER_STANDARD_PART_CATEGORIES, standardPartChoices,
   standardPartUsesDimensionSeries, standardPartUsesThreadSeries, structuralPartChoices,
-  STRUCTURAL_MATERIAL_CHOICES, type StructuralMaterialChoice, type StandardPartCategory,
-  STEEL_CONDITION_LABELS, steelPartDimensionGroups, steelPartChoiceAtDimension, steelShapeLabelKey,
+  type StructuralMaterialChoice, type StandardPartCategory,
+  STEEL_CONDITION_LABELS, steelPartDimensionGroups, steelPartChoiceAtDimension,
 } from './standardPartPicker.js';
+import { steelSectionFields } from './steelSectionFields.js';
 
 type EditableMessage = Exclude<EditableSteelPlacementOutcome, 'placing' | 'invalidLength' | 'unknownChoice'>;
 const EDITABLE_MESSAGES: Readonly<Record<EditableMessage, Parameters<typeof t>[0]>> = {
@@ -52,15 +53,13 @@ const EDITABLE_MESSAGES: Readonly<Record<EditableMessage, Parameters<typeof t>[0
 };
 
 function categoryFrom(value: string): StandardPartCategory | null {
-  return STANDARD_PART_CATEGORIES.find((category) => category === value) ?? null;
+  return PICKER_STANDARD_PART_CATEGORIES.find((category) => category === value) ?? null;
 }
 
 /** 分類の欄の選択肢: 今の 8 分類と、登録口の族の「配管」「アルミフレーム」「機械要素」(保存には使わない値)。 */
 function categoryOptions(): React.JSX.Element[] {
-  return [...STANDARD_PART_CATEGORIES.map((item) => <option key={item} value={item}>{t(STANDARD_PART_CATEGORY_LABELS[item])}</option>),
-    <option key={PIPING_PICKER_CATEGORY} value={PIPING_PICKER_CATEGORY}>{t('catalog.piping.category')}</option>,
-    <option key={ALUMINUM_FRAME_PICKER_CATEGORY} value={ALUMINUM_FRAME_PICKER_CATEGORY}>{t('catalog.frame.category')}</option>,
-    <option key={MECHANICAL_PICKER_CATEGORY} value={MECHANICAL_PICKER_CATEGORY}>{t('catalog.mechanical.category')}</option>];
+  return [...PICKER_STANDARD_PART_CATEGORIES.map((item) => <option key={item} value={item}>{t(STANDARD_PART_CATEGORY_LABELS[item])}</option>),
+    ...FAMILY_PICKER_CATEGORIES.map((item) => <option key={item} value={item}>{t(FAMILY_PICKER_CATEGORY_LABELS[item])}</option>)];
 }
 
 const STANDARD_VERIFICATION_LABELS = {
@@ -109,11 +108,11 @@ interface StandardPartFields {
   readonly category: Parameters<typeof defaultStandardPartChoice>[0];
   readonly first: React.RefObject<HTMLSelectElement | null>;
   readonly changeCategory: (value: string) => void;
+  readonly changeVariant: (familyId: string | null) => void;
   readonly isSteel: boolean;
   readonly steelMaterial: StructuralMaterialChoice;
   readonly setSteelMaterial: (next: StructuralMaterialChoice) => void;
   readonly activeShape: SteelSectionCatalog | undefined;
-  readonly shapes: readonly SteelSectionCatalog[];
   readonly setSteelShape: (next: SteelSectionCatalog) => void;
   readonly choices: ReturnType<typeof standardPartChoices>;
   readonly choice: ReturnType<typeof defaultStandardPartChoice>;
@@ -144,7 +143,7 @@ interface StandardPartFields {
 
 function renderStandardPartFields(fields: StandardPartFields): React.JSX.Element {
   const {
-    category, first, changeCategory, isSteel, steelMaterial, setSteelMaterial, activeShape, shapes, setSteelShape,
+    category, first, changeCategory, changeVariant, isSteel, steelMaterial, setSteelMaterial, activeShape, setSteelShape,
     choices, choice, setChoiceKey, setError, dimensionSeries, setDimensionSeries, threadSeries, setThreadSeries,
     dimensionGroups, dimensionGroup, sizeField, steel, bendEnabled, setBendEnabled, setBendPlacementError,
     editable, setEditable, setEditableMessage, bending, bendSources, setBendSources, bend, lengthSource, setLengthSource, error,
@@ -158,42 +157,12 @@ function renderStandardPartFields(fields: StandardPartFields): React.JSX.Element
           {categoryOptions()}
         </select>
       </label>
-      {isSteel ? <>
-        <label className="pcad-field">
-          <span className="pcad-field__label">{t('assembly.steel.material')}</span>
-          <select className="pcad-field__input" title={t('assembly.steel.materialGuide')} value={steelMaterial}
-            onChange={(event) => {
-              const next = STRUCTURAL_MATERIAL_CHOICES.find((item) => item === event.currentTarget.value);
-              if (next === undefined) return;
-              const shape = next === 'unspecified' ? undefined : steelSectionCatalogs(next)[0];
-              setSteelMaterial(next);
-              if (shape !== undefined) setSteelShape(shape);
-              setChoiceKey(structuralPartChoices(next, shape)[0].key);
-              setError(null);
-            }}>
-            {STRUCTURAL_MATERIAL_CHOICES.map((item) => <option key={item} value={item}>
-              {item === 'unspecified' ? t('assembly.steel.unspecified') : item}
-            </option>)}
-          </select>
-        </label>
-        {steelMaterial === 'unspecified' ? null : <label className="pcad-field">
-          <span className="pcad-field__label">{t('assembly.steel.shape')}</span>
-          <select className="pcad-field__input" title={t('assembly.steel.shapeGuide')} value={activeShape}
-            onChange={(event) => {
-              const next = shapes.find((item) => item === event.currentTarget.value);
-              if (next === undefined) return;
-              setSteelShape(next);
-              setChoiceKey(structuralPartChoices(steelMaterial, next)[0].key);
-              setError(null);
-            }}>
-            {shapes.map((item) => <option key={item} value={item}>{t(steelShapeLabelKey(item, steelMaterial))}</option>)}
-          </select>
-        </label>}
-      </> : null}
+      <StandardPartVariant category={category} onChange={changeVariant} />
+      {isSteel ? steelSectionFields({ steelMaterial, activeShape, setSteelMaterial, setSteelShape, setChoiceKey, setError }) : null}
       {standardPartUsesDimensionSeries(category) ? (
         <label className="pcad-field">
           <span className="pcad-field__label">{t('assembly.standardPart.dimensionSeries')}</span>
-          <select title={t('assembly.guide.standardDimensions')} className="pcad-field__input" value={dimensionSeries}
+          <select data-standard-part-field="dimension-series" title={t('assembly.guide.standardDimensions')} className="pcad-field__input" value={dimensionSeries}
             onChange={(event) => {
               const next: FastenerDimensionSeries = event.currentTarget.value === 'main'
                 ? 'main' : 'annexJA';
@@ -239,7 +208,7 @@ function renderStandardPartFields(fields: StandardPartFields): React.JSX.Element
         <label className="pcad-field">
           <span className="pcad-field__label">{t(dimensionGroups.dimension === 'thickness'
             ? 'assembly.steel.selectWidth' : 'assembly.standardPart.size')}</span>
-          <select className="pcad-field__input" value={choice.key} title={t('assembly.steel.selectWidthGuide')}
+          <select data-standard-part-field="size" className="pcad-field__input" value={choice.key} title={t('assembly.steel.selectWidthGuide')}
             onChange={(event) => {
               if (!dimensionGroup.choices.some((item) => item.key === event.currentTarget.value)) return;
               setChoiceKey(event.currentTarget.value); setError(null);
@@ -348,7 +317,7 @@ function renderStandardSizeField(choices: StandardPartFields['choices'], choice:
     choices.findIndex((other) => other.size === item.size) !== index).map((item) => item.size));
   return <label className="pcad-field">
     <span className="pcad-field__label">{t('assembly.standardPart.size')}</span>
-    <select title={t('assembly.guide.standardSize')} className="pcad-field__input" value={choice.key}
+    <select data-standard-part-field="size" title={t('assembly.guide.standardSize')} className="pcad-field__input" value={choice.key}
       onChange={(event) => {
         if (choices.some((item) => item.key === event.currentTarget.value)) {
           setChoiceKey(event.currentTarget.value); setError(null);
@@ -393,6 +362,85 @@ function renderStandardMountFields(mount: ComponentPickSlice['assemblyComponentP
   </>;
 }
 
+function submitStandardPickerChoice({
+  category, choice, lengthSource, dimensionSeries, threadSeries, steelMaterial, activeShape,
+  bending, bend, editable, editing, setBendPlacementError, setEditableMessage, setError,
+}: Pick<StandardPartFields, 'category' | 'choice' | 'lengthSource' | 'dimensionSeries' | 'threadSeries'
+    | 'steelMaterial' | 'activeShape' | 'bending' | 'bend' | 'editable' | 'setBendPlacementError'> & {
+  readonly editing: boolean;
+  readonly setEditableMessage: (message: EditableMessage | null) => void;
+  readonly setError: (error: StandardPartFields['error']) => void;
+}): void {
+  if (useAppStore.getState().assemblyComponentPick?.purpose === 'placementMount') return;
+  if (bending) {
+    if (bend?.ok !== true) return;
+    if (!editable) { setBendPlacementError(!beginSteelBendPlacement(bend)); return; }
+    setEditableMessage(null);
+    void placeEditableSteelBend(bend).then((outcome) => { if (outcome !== 'placing') setEditableMessage(outcome); });
+    return;
+  }
+  if (editing) {
+    setEditableMessage(null);
+    void placeEditableSteelPart(choice.key, lengthSource).then((outcome) => {
+      if (outcome === 'invalidLength' || outcome === 'unknownChoice') setError(outcome);
+      else if (outcome !== 'placing') setEditableMessage(outcome);
+    });
+    return;
+  }
+  const result = commitStandardPartChoice(category, choice.key, lengthSource, dimensionSeries, threadSeries);
+  if (!result.ok) {
+    setError(result.reason);
+    return;
+  }
+  if (useAppStore.getState().placeStandardPart(
+    category, choice.key, lengthSource, dimensionSeries, threadSeries,
+    { accessory: pickedAccessory(standardAccessoryOptionsFor(category, choice.key, lengthSource, dimensionSeries, threadSeries)) },
+  )) { setError(null); rememberPlacedPart(standardPlacedTarget(category, choice.key, dimensionSeries, { material: steelMaterial, shape: activeShape ?? null }, lengthSource, threadSeries)); }
+}
+
+function renderStandardPickerFooter({
+  error, steel, bending, bend, bendPlacementError, editing, editable, editableMessage, gallery,
+  setError, placement, mountFields,
+}: Pick<StandardPartFields, 'error' | 'steel' | 'bending' | 'bend' | 'editable'> & {
+  readonly bendPlacementError: boolean;
+  readonly editing: boolean;
+  readonly editableMessage: EditableMessage | null;
+  readonly gallery: PartGalleryRender;
+  readonly setError: (error: StandardPartFields['error']) => void;
+  readonly placement: React.ComponentProps<typeof PlacePointButton>['placement'];
+  readonly mountFields: () => React.JSX.Element | null;
+}): React.JSX.Element {
+  return <>
+    {error === null ? null : (
+      <p className="pcad-field__message" role="alert">
+        {t(error === 'invalidLength'
+          ? (steel === undefined ? 'assembly.standardPart.invalidLength' : 'assembly.steel.invalidLength')
+          : 'assembly.standardPart.unknownChoice')}
+      </p>
+    )}
+    {bendPlacementError && bending ? <p role="alert">{t('assembly.steel.bend.unavailable')}</p> : null}
+    {gallery === null && (editing || (bending && editable)) ? <p className="pcad-popover__hint">{t('assembly.steel.editable.hint')}</p> : null}
+    {(editing || (bending && editable)) && editableMessage !== null ? <p role={editableMessage === 'cancelled' ? 'status' : 'alert'}>
+      {t(EDITABLE_MESSAGES[editableMessage])}</p> : null}
+    {gallery !== null ? null : <>
+    <p className="pcad-popover__hint">{t('assembly.standardPart.hint')}</p>
+    <PlacePointButton onError={setError} placement={placement} />
+    {mountFields()}
+    </>}
+    <div className="pcad-popover__actions">
+      <button type="submit" className="pcad-button pcad-button--action"
+        disabled={bending && bend?.ok !== true}
+        title={t(bending ? 'assembly.steel.bend.enableGuide'
+          : editing ? 'assembly.steel.editable.enableGuide' : 'assembly.guide.standardPlace')}>
+        {t(bending ? 'assembly.steel.bend.place'
+          : editing ? 'assembly.steel.editable.place' : 'assembly.standardPart.place')}
+      </button>
+      <button type="button" className="pcad-button" title={t('assembly.guide.standardCancel')}
+        onClick={() => { useAppStore.getState().closeStandardPartPicker(); }}>{t('assembly.standardPart.close')}</button>
+    </div>
+  </>;
+}
+
 export function StandardPartPicker(): React.JSX.Element | null {
   const open = useAppStore((state) => state.standardPartPickerOpen);
   const assembly = useAppStore((state) => state.assembly);
@@ -428,10 +476,29 @@ export function StandardPartPicker(): React.JSX.Element | null {
   const [stockOpen, setStockOpen] = useState(false);
   const [bendEdit, setBendEdit] = useState<SteelBendEditTarget | null>(null);
   const [jump, setJump] = useState<{ readonly count: number; readonly family: CatalogFamilyStart | null }>({ count: 0, family: null });
-  const catalogState = useCatalogFamilies(open, familyPickerCategory(category));
-  // 開いた時は最初の欄(分類)へ焦点を入れ、閉じた時は開いた元(メニューから開いた時はメニューの釦)へ戻す(C-03)。
-  // 分類によって窓の form が替わる(族の分類は CatalogFamilyPicker)ので、窓の箱は両方の form が持つ class で探す。
-  useDialogFocus(() => document.querySelector<HTMLElement>('.pcad-popover--standard-part'), open, { initial: () => first.current });
+  const favoriteFocusPending = useRef(false);
+  const variantFocusPending = useRef(false);
+  const scopedFamily = jump.family !== null && standardKindForFamily(jump.family.familyId) === category ? jump.family : null;
+  const catalogState = useCatalogFamilies(open, scopedFamily === null ? familyPickerCategory(category) : 'mechanical');
+  const [stage, setStage] = usePickerStage(first);
+  // 開いた時は検索の欄へ焦点を入れ(どの段で開いてもすぐ打てる。X-03)、閉じた時は開いた元(メニューから開いた時はメニューの釦)へ戻す(C-03)。
+  // 分類によって窓の form が替わる(族の分類は CatalogFamilyPicker)ので、窓の箱と検索の欄は両方の form が持つ class で探す。
+  useDialogFocus(() => document.querySelector<HTMLElement>('.pcad-popover--standard-part'), open,
+    { initial: () => document.querySelector<HTMLElement>('.pcad-popover--standard-part .pcad-picker-search__input') });
+
+  useLayoutEffect(() => {
+    if (variantFocusPending.current) {
+      variantFocusPending.current = false;
+      document.querySelector<HTMLSelectElement>('.pcad-popover--standard-part [data-standard-part-variant]')?.focus();
+      return;
+    }
+    if (!favoriteFocusPending.current) return;
+    favoriteFocusPending.current = false;
+    if (!open) return;
+    const place = document.querySelector<HTMLButtonElement>(
+      '.pcad-popover--standard-part .pcad-popover__actions button[type="submit"]:not(:disabled)');
+    (place ?? first.current)?.focus();
+  }, [jump.count, open]);
 
   useEffect(() => {
     composing.current = false;
@@ -454,6 +521,10 @@ export function StandardPartPicker(): React.JSX.Element | null {
     setBendEdit(null); useAppStore.getState().closeStandardPartPicker();
   }} />;
   const changeCategory = (value: string): void => {
+    if (value === 'plainWasher') {
+      jumpTo({ kind: 'family', group: 'mechanical', start: { familyId: 'plain-washer-normal', material: '', itemKey: '', values: {} } });
+      return;
+    }
     const next = familyPickerCategory(value) ?? categoryFrom(value);
     if (next === null) return;
     setCategory(next);
@@ -462,23 +533,46 @@ export function StandardPartPicker(): React.JSX.Element | null {
     setError(null); setJump({ count: jump.count, family: null });
   };
   // 検索の行を選んだ時: 分類・寸法系・鋼材の材質と断面・呼びを選び直す。族の窓は初めの値を渡して作り直す(K-07a)。
-  const jumpTo = (target: PickerJumpTarget): void => {
+  const jumpTo = (target: PickerJumpTarget, origin?: 'favorite'): void => {
+    favoriteFocusPending.current = origin === 'favorite';
     cancelPickerPlacementPoint();
     const next = pickerJumpState(target, { category, choiceKey, lengthSource, dimensionSeries });
     if (target.kind === 'standard' && target.threadSeries !== undefined) setThreadSeries(target.threadSeries);
-    setCategory(next.category); setChoiceKey(next.choiceKey); setLengthSource(next.lengthSource); setDimensionSeries(next.dimensionSeries);
+    const kind = target.kind === 'family' ? standardKindForFamily(target.start.familyId) : undefined;
+    const nextCategory = kind === undefined ? next.category : categoryFrom(kind) ?? next.category;
+    setCategory(nextCategory);
+    setChoiceKey(next.choiceKey);
+    setLengthSource(kind === undefined ? next.lengthSource
+      : nextCategory === category ? lengthSource : defaultLengthSource(nextCategory));
+    setDimensionSeries(next.dimensionSeries);
     if (next.steel !== null) { setSteelMaterial(next.steel.material); if (next.steel.shape !== null) setSteelShape(next.steel.shape); }
-    setJump({ count: jump.count + 1, family: next.family }); setError(null);
+    setJump((previous) => ({ count: previous.count + 1, family: next.family })); setError(null); setStage('fields');
   };
-  if (isFamilyPickerCategory(category)) return <CatalogFamilyPicker key={`${category}:${String(jump.count)}`} group={category}
+  // 1 段目「絵で選ぶ」(X-03。札を押すと分類の欄・検索の行と同じ受け口で選び直して 2 段目へ)。2 段目の時は null。
+  // 分類の札は欄の change を出さない(窓の onChangeCapture を通らない)ので、変える前の指定で置く頼みをここで閉じる。
+  // 置く・Enter はどちらの段でも効くので、失敗の知らせ(error・曲げ・編集の知らせ)は段の枝の外に置き、絵の段でも画面と読み上げに出す。
+  const gallery: PartGalleryRender = stage === 'fields' ? null : (current) => <PartGallery current={current}
+    selection={{ category, steelMaterial, steelShape }} onCategory={(value) => { cancelPickerPlacementPoint(); changeCategory(value); }}
+    onJump={jumpTo} onFields={() => { setStage('fields'); }} />;
+  const changeVariant = (familyId: string | null): void => {
+    cancelPickerPlacementPoint();
+    variantFocusPending.current = true;
+    if (familyId === null) {
+      setJump((previous) => ({ count: previous.count + 1, family: null }));
+      return;
+    }
+    jumpTo({ kind: 'family', group: 'mechanical', start: { familyId, material: '', itemKey: '', values: {} } });
+  };
+  if (isFamilyPickerCategory(category) || scopedFamily !== null) return <CatalogFamilyPicker
+    key={`${category}:${String(jump.count)}`} group={isFamilyPickerCategory(category) ? category : 'mechanical'}
+    {...(scopedFamily === null ? {} : { scopedKind: category, onVariant: changeVariant })}
     firstRef={first} catalogState={catalogState} onCategory={changeCategory} categoryOptions={categoryOptions()} start={jump.family}
-    onJump={jumpTo} />;
+    onJump={jumpTo} gallery={gallery} onGallery={() => { setStage('gallery'); }} />;
   const selectedBend = selectedSteelBendEditTarget({ ...useAppStore.getState(), assembly, assemblyLibrary: library, selection });
   const isSteel = category === 'structuralSection';
   const stock = isSteel && stockOpen && assembly !== null
     ? buildSteelStockList(assembly, library.assemblies, library.parts) : null;
-  const shapes = steelMaterial === 'unspecified' ? [] : steelSectionCatalogs(steelMaterial);
-  const activeShape = shapes.includes(steelShape) ? steelShape : shapes[0];
+  const activeShape = activeSteelShape(steelMaterial, steelShape);
   const choices = isSteel ? structuralPartChoices(steelMaterial, activeShape)
     : standardPartChoices(category, dimensionSeries);
   const choice = choices.find((candidate) => candidate.key === choiceKey)
@@ -503,44 +597,24 @@ export function StandardPartPicker(): React.JSX.Element | null {
       useAppStore.getState().toggleComponentPick('placementMount', [], { ...built.value, mountReversed, mountMultiple });
     }
   };
-  const submit = (): void => {
-    if (useAppStore.getState().assemblyComponentPick?.purpose === 'placementMount') return;
-    if (bending) {
-      if (bend?.ok !== true) return;
-      if (!editable) { setBendPlacementError(!beginSteelBendPlacement(bend)); return; }
-      setEditableMessage(null);
-      void placeEditableSteelBend(bend).then((outcome) => { if (outcome !== 'placing') setEditableMessage(outcome); });
-      return;
-    }
-    if (editing) {
-      setEditableMessage(null);
-      void placeEditableSteelPart(choice.key, lengthSource).then((outcome) => {
-        if (outcome === 'invalidLength' || outcome === 'unknownChoice') setError(outcome);
-        else if (outcome !== 'placing') setEditableMessage(outcome);
-      });
-      return;
-    }
-    const result = commitStandardPartChoice(category, choice.key, lengthSource, dimensionSeries, threadSeries);
-    if (!result.ok) {
-      setError(result.reason);
-      return;
-    }
-    if (useAppStore.getState().placeStandardPart(
-      category, choice.key, lengthSource, dimensionSeries, threadSeries,
-      { accessory: pickedAccessory(standardAccessoryOptionsFor(category, choice.key, lengthSource, dimensionSeries, threadSeries)) },
-    )) { setError(null); rememberPlacedPart(standardPlacedTarget(category, choice.key, dimensionSeries, { material: steelMaterial, shape: activeShape ?? null }, lengthSource, threadSeries)); }
-  };
+  const submit = (): void => submitStandardPickerChoice({
+    category, choice, lengthSource, dimensionSeries, threadSeries, steelMaterial, activeShape,
+    bending, bend, editable, editing, setBendPlacementError, setEditableMessage, setError,
+  });
 
   return (
     <form className="pcad-popover pcad-popover--standard-part" role="dialog"
       aria-label={t('assembly.standardPart.title')} {...pickerFormProps({ composing, compositionKey }, submit)}>
       <DraggableWindowTitle className="pcad-popover__title">{t('assembly.standardPart.title')}</DraggableWindowTitle>
-      <PickerSearch onPick={jumpTo} />
+      <PickerSearch onPick={jumpTo} favoriteKey={entryKeyOf(standardPlacedTarget(
+        category, choice.key, dimensionSeries, { material: steelMaterial, shape: activeShape ?? null }, lengthSource, threadSeries))} />
       {selectedBend === null ? null : <button type="button" className="pcad-button"
         title={t('assembly.steel.bend.reedit.entryGuide')} onClick={() => { cancelPickerPlacementPoint(); setBendEdit(selectedBend); }}>
         {t('assembly.steel.bend.reedit.entry')}</button>}
+      {gallery !== null ? gallery(`${t(STANDARD_PART_CATEGORY_LABELS[category])} ${choice.size}`) : <>
+      <PartGalleryButton onClick={() => { setStage('gallery'); }} />
       {renderStandardPartFields({
-        category, first, changeCategory, isSteel, steelMaterial, setSteelMaterial, activeShape, shapes, setSteelShape,
+        category, first, changeCategory, changeVariant, isSteel, steelMaterial, setSteelMaterial, activeShape, setSteelShape,
         choices, choice, setChoiceKey, setError, dimensionSeries, setDimensionSeries, threadSeries, setThreadSeries,
         dimensionGroups, dimensionGroup, sizeField, steel, bendEnabled, setBendEnabled, setBendPlacementError,
         editable, setEditable, setEditableMessage, bending, bendSources, setBendSources, bend, lengthSource, setLengthSource, error,
@@ -560,32 +634,13 @@ export function StandardPartPicker(): React.JSX.Element | null {
       })}
       {choice.verified ? null : <p className="pcad-popover__hint" role="status">
         {t('assembly.standardPart.unverified').replace('{reason}', choice.note)}</p>}
-      {error === null ? null : (
-        <p className="pcad-field__message" role="alert">
-          {t(error === 'invalidLength'
-            ? (steel === undefined ? 'assembly.standardPart.invalidLength' : 'assembly.steel.invalidLength')
-            : 'assembly.standardPart.unknownChoice')}
-        </p>
-      )}
-      {bendPlacementError && bending ? <p role="alert">{t('assembly.steel.bend.unavailable')}</p> : null}
-      {editing || (bending && editable) ? <p className="pcad-popover__hint">{t('assembly.steel.editable.hint')}</p> : null}
-      {(editing || (bending && editable)) && editableMessage !== null ? <p role={editableMessage === 'cancelled' ? 'status' : 'alert'}>
-        {t(EDITABLE_MESSAGES[editableMessage])}</p> : null}
-      <p className="pcad-popover__hint">{t('assembly.standardPart.hint')}</p>
-      <PlacePointButton onError={setError} placement={bending || editing ? null : () => standardPartPlacement(category, choice.key, lengthSource,
-        dimensionSeries, threadSeries, { material: steelMaterial, shape: activeShape ?? null })} />
-      {eligibleMount ? renderStandardMountFields(mount, mountReversed, setMountReversed, beginMount) : null}
-      <div className="pcad-popover__actions">
-        <button type="submit" className="pcad-button pcad-button--action"
-          disabled={bending && bend?.ok !== true}
-          title={t(bending ? 'assembly.steel.bend.enableGuide'
-            : editing ? 'assembly.steel.editable.enableGuide' : 'assembly.guide.standardPlace')}>
-          {t(bending ? 'assembly.steel.bend.place'
-            : editing ? 'assembly.steel.editable.place' : 'assembly.standardPart.place')}
-        </button>
-        <button type="button" className="pcad-button" title={t('assembly.guide.standardCancel')}
-          onClick={() => { useAppStore.getState().closeStandardPartPicker(); }}>{t('assembly.standardPart.close')}</button>
-      </div>
+      </>}
+      {renderStandardPickerFooter({
+        error, steel, bending, bend, bendPlacementError, editing, editable, editableMessage, gallery, setError,
+        placement: bending || editing ? null : () => standardPartPlacement(category, choice.key, lengthSource,
+          dimensionSeries, threadSeries, { material: steelMaterial, shape: activeShape ?? null }),
+        mountFields: () => eligibleMount ? renderStandardMountFields(mount, mountReversed, setMountReversed, beginMount) : null,
+      })}
     </form>
   );
 }

@@ -4,11 +4,13 @@ import { useAppStore } from '../store/useAppStore.js';
 import { importFile } from './exchangeActions.js';
 import { IMPORT_FILE_KINDS, type ImportFileKind } from './exchangeFile.js';
 import { useIgesSupport } from './useIgesSupport.js';
+import { useMountedPanelFit } from '../sketch/useViewportFit.js';
 import './importFormat.css';
 
 /** ファイルを開く前の形式選択。DWGではファイル選択を起動せず、変換手順を出す。 */
 export function ImportFormatPanel({ onClose }: { readonly onClose: () => void }): React.JSX.Element {
   const container = useRef<HTMLDivElement>(null);
+  const formRef = useMountedPanelFit<HTMLFormElement>(); // 画面の中へ収める(X-11)
   const [dwg, setDwg] = useState(false);
   const igesSupport = useIgesSupport();
   const igesAvailable = igesSupport === 'supported';
@@ -30,7 +32,7 @@ export function ImportFormatPanel({ onClose }: { readonly onClose: () => void })
     void importFile(kind, igesAvailable);
   };
   return <div className="pcad-menu pcad-menu--exchange" ref={container}>
-    <form className="pcad-menu__panel pcad-exchange pcad-import-format" aria-label={t('exchange.importTitle')}
+    <form ref={formRef} className="pcad-menu__panel pcad-exchange pcad-import-format" aria-label={t('exchange.importTitle')}
       data-help-topic="dxf" onSubmit={event => { event.preventDefault(); if (!dwg) choose(); }}
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
       <span className="pcad-exchange__title">{t('exchange.importTitle')}</span>

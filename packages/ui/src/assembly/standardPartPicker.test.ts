@@ -12,7 +12,7 @@ import {
   commitStandardPartChoice, DEFAULT_STANDARD_PART_PICKER, defaultStandardPartChoice,
   findStandardPartChoice, STANDARD_PART_CATEGORIES, standardPartChoices,
   standardPartUsesDimensionSeries, standardPartUsesThreadSeries, steelPartChoices, structuralPartChoices,
-  steelPartDimensionGroups, steelPartChoiceAtDimension, steelShapeLabelKey, STRUCTURAL_MATERIAL_CHOICES,
+  steelPartDimensionGroups, steelPartChoiceAtDimension, steelShapeLabelKey, STEEL_SECTION_ENTRIES, STRUCTURAL_MATERIAL_CHOICES,
 } from './standardPartPicker.js';
 
 describe('standard-part picker choices', () => {
@@ -421,6 +421,24 @@ describe('材質別の鋼材の表 r2（角形鋼管・一般構造用炭素鋼�
     expect(t(steelShapeLabelKey('unequalAngle', 'SS400'))).toBe('不等辺山形鋼（L）');
     expect(t(steelShapeLabelKey('iBeam', 'SS400'))).toBe('I形鋼');
     expect(steelShapeLabelKey('hBeam', 'SS400')).toBe('assembly.steel.hBeam');
+  });
+
+  it('窓の断面の欄(X-01)は断面が先で、鋼管は配管用(ガス管)・一般構造用・ステンレスの行に分けて鋼種を 1 つに決め、鋼種と断面の組を落とさない', () => {
+    const values = STEEL_SECTION_ENTRIES.map((entry) => entry.value);
+    expect(new Set(values).size).toBe(values.length);
+    expect(values[0]).toBe('flatBar');
+    expect(STEEL_SECTION_ENTRIES.filter((entry) => entry.catalog === 'steelPipe')
+      .map((entry) => [entry.value, t(entry.labelKey), entry.grades])).toEqual([
+      ['steelPipe:SGP', '配管用炭素鋼鋼管（ガス管）', ['SGP']],
+      ['steelPipe:STK400', '一般構造用炭素鋼鋼管', ['STK400']],
+      ['steelPipe:SUS304TP', '配管用ステンレス鋼鋼管', ['SUS304TP']],
+    ]);
+    expect(STEEL_SECTION_ENTRIES.find((entry) => entry.value === 'flatBar')?.grades).toEqual(['SS400', 'S45C']);
+    const pairs = [...STEEL_MATERIAL_GRADES, ...STEEL_R2_MATERIAL_GRADES].flatMap((grade) => [...new Set(structuralPartChoices(grade)
+      .map((choice) => `${grade}:${choice.steelProduct?.catalog ?? ''}`))]);
+    const listed = STEEL_SECTION_ENTRIES.flatMap((entry) => entry.grades.map((grade) => `${grade}:${entry.catalog}`));
+    expect(listed).toHaveLength(pairs.length);
+    expect(new Set(listed)).toEqual(new Set(pairs));
   });
 });
 

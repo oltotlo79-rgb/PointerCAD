@@ -27,7 +27,7 @@ export function distanceToDrawingCurve(point: Point2, curve: ResolvedDrawingCurv
 
 /** 表示した線の由来を優先し、見えない頂点・由来不明の輪郭へ寸法を付けない。 */
 export function pickDrawingGeometry(document: DrawingDocument, source: DrawingSourceResolution, views: readonly ResolvedDrawingView[],
-  point: Point2, toleranceMm: number): DimensionTarget | null {
+  point: Point2, toleranceMm: number, annotation = false): DimensionTarget | null {
   const instances = source.dimensionInstances ?? [];
   const context = drawingDimensionContext(source);
   let nearest: DimensionTarget | null = null, distance = toleranceMm;
@@ -38,9 +38,10 @@ export function pickDrawingGeometry(document: DrawingDocument, source: DrawingSo
     for (const item of view.visible) {
       const candidateDistance = distanceToDrawingCurve(point, item.curve);
       if (candidateDistance > toleranceMm) continue;
-      const target = drawingTargetFromProjection(item, view.viewId, document.source.sourceRef, instances);
+      const target = drawingTargetFromProjection(item, view.viewId, document.source.sourceRef, instances, annotation);
       if (target === null || target.kind !== 'subShape') continue;
       if (candidateDistance < distance) { nearest = target; distance = candidateDistance; }
+      if (annotation) continue;
       const matching = instances.filter((entry) => entry.sourceRef === target.sourceRef
         && entry.body.featureId === target.ref.bodyFeatureId && entry.componentId === target.componentId);
       const instance = matching.length === 1 ? matching[0] : undefined;

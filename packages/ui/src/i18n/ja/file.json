@@ -45,6 +45,7 @@
   "file.saveFeature.assemblyDimensions": "3D の寸法記入",
   "file.saveFeature.assemblyAngleRadius": "3D の角度・半径寸法",
   "file.saveFeature.drives": "ベルト・チェーンの記録",
+  "file.saveInvalid.workerPoses": "作業員の配置または姿勢の記録が正しくないため保存できません。",
   "file.saveFeature.orientedPlaneMate": "平面合致の向きの記録",
   "file.saveFeature.orientedMate": "同心拘束の向きの記録",
   "file.saveFeature.mathGeometry": "図形を測る定義",

@@ -23,6 +23,8 @@ import { activeAssemblyDocument } from '../store/documentKind.js';
 import { AccessoryDetachItem } from '../assembly/AccessoryDetachItem.js';
 import { AssemblyDimensionSection } from '../assembly/AssemblyDimensionSection.js';
 import { addsToSelection, LOCAL_SELECTION_MODIFIERS } from '../settings/selectionModifierSetting.js';
+import type { WindowBounds } from '../sketch/draggableWindow.js';
+import { elementAnchor, pointerAnchor, useViewportFit } from '../sketch/useViewportFit.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import {
@@ -91,36 +93,15 @@ const SECTION_ICONS: Readonly<
   step: ShapeGroupIcon,
 };
 
-/** 行から開く小さな一覧の位置(画面座標、画素)。作りは `FeatureTree.tsx` と同じ。 */
+/**
+ * 行から開く小さな一覧と、開いた元の矩形(画面座標、画素。「⋮」の釦か、右クリックした点の大きさ 0 の矩形)。
+ * 一覧の置き場所は、開いた後に実物の大きさを測って共通の補助(useViewportFit)が決める: 元の下(入らなければ上)へ、
+ * 右端をそろえて出し、画面の端からはみ出す分は寄せ、画面より大きい分は中で送る(X-11。部品の木と同じ)。
+ */
 interface RowMenuState {
   readonly rowId: string;
   readonly kind: 'component' | 'mate';
-  readonly x: number;
-  readonly y: number;
-}
-
-/**
- * 一覧の高さと幅の見込み(画素)。項目は複製・削除・固定・表示・抑制の 5 つ。
- * 画面の端との余白は `FeatureTree` と同じ値にそろえる。
- */
-const ROW_MENU_HEIGHT = 268;
-const ROW_MENU_WIDTH = 280;
-const ROW_MENU_GAP = 4;
-const ROW_MENU_MARGIN = 8;
-
-/** 画面の下からはみ出すなら上へ出す(`FeatureTree.tsx` の同名の関数と同じ決め方)。 */
-function menuTop(bottom: number, top: number): number {
-  const below = bottom + ROW_MENU_GAP;
-  const above = top - ROW_MENU_GAP - ROW_MENU_HEIGHT;
-  const fits = below + ROW_MENU_HEIGHT <= window.innerHeight - ROW_MENU_MARGIN;
-  return Math.max(ROW_MENU_MARGIN, fits ? below : above);
-}
-
-/** 一覧の右端の位置。左右の端からははみ出させない。 */
-function menuRight(right: number): number {
-  const smallest = ROW_MENU_WIDTH + ROW_MENU_MARGIN;
-  const largest = window.innerWidth - ROW_MENU_MARGIN;
-  return Math.min(Math.max(right, smallest), Math.max(smallest, largest));
+  readonly anchor: WindowBounds;
 }
 
 export function assemblyRowMenuTarget(section: AssemblyTreeSectionKey, rowId: string):
@@ -215,11 +196,7 @@ function createAssemblyTreeRowRenderer(display: AssemblyTreeRowDisplay) {
             event.preventDefault();
             menuTriggerRef.current = event.currentTarget.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
             useAppStore.getState().setSelection([row.id]);
-            setMenu({
-              ...target,
-              x: menuRight(event.clientX),
-              y: menuTop(event.clientY, event.clientY),
-            });
+            setMenu({ ...target, anchor: pointerAnchor(event) });
           }}
         >
           {hasChildren ? (
@@ -290,12 +267,7 @@ function createAssemblyTreeRowRenderer(display: AssemblyTreeRowDisplay) {
                 const target = assemblyRowMenuTarget(sectionKey, row.id);
                 if (target === null) return;
                 menuTriggerRef.current = event.currentTarget;
-                const rect = event.currentTarget.getBoundingClientRect();
-                setMenu({
-                  ...target,
-                  x: menuRight(rect.right),
-                  y: menuTop(rect.bottom, rect.top),
-                });
+                setMenu({ ...target, anchor: elementAnchor(event.currentTarget) });
               }}
             >
               {t('featureTree.menuMark')}
@@ -323,7 +295,6 @@ function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: ReturnT
       ref={menuRef}
       className="pcad-menu__panel pcad-tree__menu"
       role="menu"
-      style={{ left: menu.x, top: menu.y }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') {
@@ -454,6 +425,8 @@ export function AssemblyTree(): React.JSX.Element {
   const [menu, setMenu] = useState<RowMenuState | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // 開いた一覧は実物の大きさで画面の中へ置く(X-11)。
+  useViewportFit(menuRef, menu !== null, menu?.anchor);
 
   // 一覧の外を押したとき・Esc を押したときに閉じる。開いている間だけ見張る。
   useEffect(() => {

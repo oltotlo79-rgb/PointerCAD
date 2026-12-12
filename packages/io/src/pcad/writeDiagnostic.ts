@@ -36,7 +36,7 @@ export type PcadDrawingWriteCode = 'drawingNonFinite' | 'drawingTemplateInvalid'
 interface PcadDrawingWriteDiagnostic { readonly code: PcadDrawingWriteCode }
 
 const INVALID_INPUT_FIELDS = [
-  'featureFolders', 'featureNotes', 'mathValue', 'functionPoint', 'mathGeometry',
+  'featureFolders', 'featureNotes', 'mathValue', 'functionPoint', 'mathGeometry', 'workerPoses',
 ] as const;
 type PcadWriteInputField = typeof INVALID_INPUT_FIELDS[number];
 interface PcadWriteInputDiagnostic { readonly code: 'invalidInput'; readonly field: PcadWriteInputField }

@@ -21,6 +21,7 @@ import { watchPreviewLoadFailure } from './networkFailureEvidence.js';
 import { uiMessage } from './uiMessages.js';
 import { expectPlacementPoseLabels, fillPlacementPosition, placementPoseField } from './placementPoseFields.js';
 import { drawRectangle, makeFace, treeRow } from './solidCaptureSupport.js';
+import { dragHeading, expectContained, rectangle } from './draggableInputWindowsFlow.js';
 
 
 function fileAction(page: Page, name: string): Locator {
@@ -157,11 +158,14 @@ test('固定部品の一覧と理由が1280×720の四隅に収まり、低い�
   await disableFilePickers(page);
   await page.goto('/');
   await openAssemblyFixture(page, await twoBoxAssemblyFile());
-  const row = page.locator('.pcad-tree__row[data-name-search-key^="component:"]').first();
+  // 行は位置でなく部品の id で選ぶ(twoBoxAssemblyFile の 1 つ目 component-1 が固定。assemblyTreeRows.ts の鍵 `component:<id>`)。
+  const row = page.locator('.pcad-tree__row[data-name-search-key="component:component-1"]');
   const more = row.locator('.pcad-tree__more');
   const menu = page.locator('.pcad-tree__menu[role="menu"]');
   await row.locator('.pcad-tree__select').click({ button: 'right' });
   await expectFixedPartMenuInView(page, menu);
+  // 右クリックで開いた一覧も、Esc で閉じると焦点は行の ⋮ へ戻る(AssemblyTree.tsx の menuTriggerRef)。
+  await expect(more).toBeFocused();
   await more.click();
   await expectFixedPartMenuInView(page, menu);
   await expect(more).toBeFocused();
@@ -169,6 +173,32 @@ test('固定部品の一覧と理由が1280×720の四隅に収まり、低い�
     await row.dispatchEvent('contextmenu', { button: 2, clientX, clientY, bubbles: true, cancelable: true });
     await expectFixedPartMenuInView(page, menu);
   }
+  // 一覧の外を押すと閉じるだけで、押した操作(1 つ目の部品を選ぶ)はそのまま通る。一覧は 2 つ目の行で開く: 右クリックの点の 4px
+  // 下に置かれる(draggableWindow.ts の placeBesideAnchor)ので、上の 1 つ目の行は一覧に覆われない(押した先が一覧でない)。
+  const firstSelect = row.locator('.pcad-tree__select');
+  const secondSelect = page.locator('.pcad-tree__row[data-name-search-key="component:component-2"] .pcad-tree__select');
+  await secondSelect.click({ button: 'right' });
+  await expect(menu).toBeVisible();
+  await expect(secondSelect).toHaveAttribute('aria-pressed', 'true');
+  const first = await rectangle(firstSelect);
+  await expect.poll(async () => (await rectangle(menu)).y, '一覧の上端が 1 つ目の行の選ぶ釦の下端より下').toBeGreaterThan(first.y + first.height);
+  await firstSelect.click();
+  await expect(menu).toHaveCount(0);
+  await expect(firstSelect).toHaveAttribute('aria-pressed', 'true');
+  await expect(secondSelect).toHaveAttribute('aria-pressed', 'false');
+  // 既存のドラッグ: 一覧と同じ寄せの仕組み(draggableWindowLayout.ts の attachViewportFit)を使う動かせる窓は、見出しで
+  // 右下・左上へ動き、どちらでも画面と作図領域の内側に残る。
+  await chooseToolMenuItem(page, '組む', '規格部品');
+  const picker = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
+  await expect(picker).toBeVisible();
+  await dragHeading(page, picker, 2000, 2000);
+  await expectContained(picker);
+  const lowerRight = await rectangle(picker);
+  await dragHeading(page, picker, -2000, -2000);
+  await expectContained(picker);
+  expect((await rectangle(picker)).x).toBeLessThan(lowerRight.x);
+  await picker.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+  await expect(picker).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 160 });
   await row.dispatchEvent('contextmenu', { button: 2, clientX: 1278, clientY: 158, bubbles: true, cancelable: true });
   await expect(menu).toBeInViewport({ ratio: 1 });
@@ -515,6 +545,8 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
   });
 
   // X-05: ツールバーの「アセンブリ／部品」のタブ。Firefox の組でも 1 回流す(焦点・押下の検査)。
+  // 1280 px は 1 つの釦(DocumentModeTabs.tsx の document-mode-toggle。名前は今のモードと、押した時の説明)、
+  // 1440 px は従来の 2 つの札(document-mode-assembly・document-mode-part)で、今のモードだけが押された状態(appShell.css の 1299px の境)。
   test('(g) タブ 1 回で選んだ部品を組立の中で直して押し出しを開き、もう 1 回で組立へ戻ってすみ肉溶接を開く', async ({ page }) => {
     const errors = collectBrowserErrors(page);
     await disableFilePickers(page);
@@ -539,14 +571,32 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
     expect((box?.x ?? 1280) + (box?.width ?? 1)).toBeLessThanOrEqual(1280);
+    // 1280 px で見えるモードの釦は 1 つだけ。名前は今のモード(アセンブリ)と、押した時の説明(部品へ移る)。
+    const modeButtons = page.locator('.pcad-toolbar__modes').getByRole('button');
+    const assemblyTab = page.getByTestId('document-mode-assembly');
+    const partTab = page.getByTestId('document-mode-part');
+    await expect(modeButtons).toHaveCount(1);
+    await expect(toggle).toHaveAccessibleName(
+      `${uiMessage('assembly', 'assembly.mode')}. ${uiMessage('assemblyRefusal', 'assembly.modeTabs.partTooltip')}`);
 
     // 「部品」の 1 回で、選んだ箱を組立の中で直し始める(形の計算が終わるまでは aria-disabled で、押すのを待つ)。
     await selectComponent(page, 0);
     await waitForSettledRecompute(page);
     await expect(toggle).toBeEnabled();
+    // 1440 px では従来の 2 つの札。今のモードの「アセンブリ」だけが押された状態で、部品を選んだので「部品」も押せる。1 つの釦は出ない。
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(modeButtons).toHaveCount(2);
+    await expect(toggle).toBeHidden();
+    await expect(assemblyTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(partTab).toHaveAttribute('aria-pressed', 'false');
+    await expect(partTab).toBeEnabled();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(modeButtons).toHaveCount(1);
     await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('data-current-mode', 'part');
     await expect(toggle).toHaveAccessibleName(new RegExp(uiMessage('assemblyRefusal', 'assembly.modeTabs.part'), 'u'));
+    await expect(toggle).toHaveAccessibleName(
+      `${uiMessage('assemblyRefusal', 'assembly.modeTabs.part')}. ${uiMessage('assemblyRefusal', 'assembly.modeTabs.assemblyTooltip')}`);
     await expect(endButton).toBeVisible();
     await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'part');
     // The imported primitive has no sketch face. Prepare the ordinary extrusion input in the active part.
@@ -561,6 +611,16 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     await expect(page.locator('.pcad-popover__title')).toHaveText('押し出す');
     await page.locator('.pcad-popover input.pcad-field__input').first().press('Escape');
     await expect(page.locator('.pcad-popover')).toHaveCount(0);
+    // 部品のモードの 1440 px: 2 つの札のうち「部品」だけが押された状態で、「アセンブリ」は押せる。1 つの釦は出ない。
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(toggle).toBeHidden();
+    await expect(assemblyTab).toBeVisible();
+    await expect(partTab).toBeVisible();
+    await expect(partTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(assemblyTab).toHaveAttribute('aria-pressed', 'false');
+    await expect(assemblyTab).toBeEnabled();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(toggle).toBeVisible();
 
     // 「アセンブリ」の 1 回で組立へ戻り(直した部品を選んだまま)、組立の道具のすみ肉溶接を開く。
     await toggle.click();

@@ -10,10 +10,27 @@ export function placementPoseField(dialog: Locator, field: PoseField, axis: Pose
   return dialog.locator(`input[data-placement-pose-field="${field}-${axis}"]`);
 }
 
-export async function fillPlacementPosition(dialog: Locator, sources: readonly string[]): Promise<void> {
+/** 位置か角度の欄の X・Y・Z へ順に式を打つ。空の式の欄は触らない。 */
+async function fillPlacementPose(dialog: Locator, field: PoseField, sources: readonly string[]): Promise<void> {
   for (const [index, axis] of AXES.entries()) {
     const source = sources[index];
-    if (source !== undefined && source !== '') await placementPoseField(dialog, 'position', axis).fill(source);
+    if (source !== undefined && source !== '') await placementPoseField(dialog, field, axis).fill(source);
+  }
+}
+
+export async function fillPlacementPosition(dialog: Locator, sources: readonly string[]): Promise<void> {
+  await fillPlacementPose(dialog, 'position', sources);
+}
+
+/** 角度の欄(X、Y、Z 軸まわり。°)。置く向きは世界の軸の X、Y、Z の順に掛かる(placementRotation.ts:88-94)。 */
+export async function fillPlacementAngles(dialog: Locator, sources: readonly string[]): Promise<void> {
+  await fillPlacementPose(dialog, 'rotation', sources);
+}
+
+/** 位置の欄の X・Y・Z の文字(3D の画面で押して欄へ入れた点など)。 */
+export async function expectPlacementPosition(dialog: Locator, sources: readonly string[]): Promise<void> {
+  for (const [index, axis] of AXES.entries()) {
+    await expect(placementPoseField(dialog, 'position', axis)).toHaveValue(sources[index] ?? '');
   }
 }
 

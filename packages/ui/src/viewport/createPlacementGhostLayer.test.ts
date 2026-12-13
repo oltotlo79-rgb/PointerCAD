@@ -185,7 +185,8 @@ describe('置く途中の仮の姿の層', () => {
     expectClose(worldPosition(dashed), [100, 5, 15]);
     expectClose(worldRotation(dashed), [0, 0, HALF, HALF]);
     expectClose(dashed.scale.toArray(), [10, 4, 30]);
-    expect(layer.view()).toEqual({ shown: true, box: 'dashed', center: [5, 0, 15], size: [10, 4, 30] });
+    expect(layer.view()).toEqual({ shown: true, box: 'dashed', center: [5, 0, 15], size: [10, 4, 30], origin: [100, 0, 0],
+      rotation: [0, 0, HALF, HALF] });
     const material: unknown = dashed.material;
     if (!(material instanceof THREE.LineDashedMaterial)) throw new Error('破線の材質');
     expect([material.color.getHex(), material.opacity, material.depthTest, material.dashSize, material.gapSize])
@@ -197,12 +198,13 @@ describe('置く途中の仮の姿の層', () => {
     // 表示の網からの箱に替えると実線に戻り、破線は隠す。
     layer.update({ origin: [0, 0, 0], rotation: [0, 0, 0, 1], box: { min: [0, 0, 0], max: [1, 1, 1] } });
     expect([dashed.visible, solid.visible]).toEqual([false, true]);
-    expect(layer.view()).toEqual({ shown: true, box: 'solid', center: [0.5, 0.5, 0.5], size: [1, 1, 1] });
+    expect(layer.view()).toEqual({ shown: true, box: 'solid', center: [0.5, 0.5, 0.5], size: [1, 1, 1], origin: [0, 0, 0],
+      rotation: [0, 0, 0, 1] });
     const track = DEFAULT_THEME_COLORS.track === 0x123456 ? 0x654321 : 0x123456;
     layer.setThemeColors({ ...DEFAULT_THEME_COLORS, track });
     expect(material.color.getHex()).toBe(track);
     layer.update(null);
-    expect(layer.view()).toEqual({ shown: false, box: 'none', center: null, size: null });
+    expect(layer.view()).toEqual({ shown: false, box: 'none', center: null, size: null, origin: null, rotation: null });
     const { geometries, materials } = resourcesOf(layer);
     expect([new Set(geometries).size, new Set(materials).size]).toEqual([5, 5]);
     const returns = new Map<object, number>();
@@ -231,6 +233,8 @@ it('実三角形の局所原点を確定姿勢で写し、GPU予算不足の時�
   expectClose(worldPosition(surface), [10, 23, 30]);
   expectClose(worldRotation(surface), [0, 0, HALF, HALF]);
   expect(layer.view().box).toBe('none');
+  // 実三角形で出す時も、仮の姿の点と向きは置いた点と向き(X-13)。
+  expect([layer.view().origin, layer.view().rotation]).toEqual([[10, 20, 30], [0, 0, HALF, HALF]]);
   expect(accepted.reservedBytes()).toBe(48);
   layer.update(null);
   expect(accepted.reservedBytes()).toBe(0);

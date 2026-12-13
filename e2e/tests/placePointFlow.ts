@@ -2,11 +2,13 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { choice, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { boxPartFile, chooseToolMenuItem, installAssemblyFileGateway, readAssemblyStats, twoBoxAssemblyFile, showStandardPartFields } from './assemblyTestSupport.js';
+import { boxPartFile, chooseToolMenuItem, installAssemblyFileGateway, readAssemblyStats, resetAssemblyFileGateway, twoBoxAssemblyFile,
+  showStandardPartFields } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, expectVectorClose, goHome, homeViewPagePoint } from './boltedJointTestSupport.js';
 import type { WorldPoint } from './homeViewProjection.js';
+import { expectPlacementPosition, fillPlacementAngles, fillPlacementPosition } from './placementPoseFields.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
-import { openSaveFlowFile } from './saveResponsivenessFlow.js';
+import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { uiMessage } from './uiMessages.js';
 
 /*
@@ -25,12 +27,21 @@ import { uiMessage } from './uiMessages.js';
  * - 複写: 2 つ目の箱を選ぶと右の欄の部品の節に「複写して 3D で置く」が出る。Shift+Z → 押すと同じ部品がその向きで足され、選択が移る。
  * R-06: 初めて置く六角ボルト M8×30 の仮の姿は、部品の元から見積もった箱を破線で出す(placementPreview.ts:43-52 の ghostAt が表示の網の
  * 箱の無い時だけ placementGhost.ts:70-78 の見積もりを使い、createPlacementGhostLayer.ts:177-180 が破線の箱へ替える)。画素ではなく検査専用の
- * 口 window.pcadViewportPlacementGhost(viewportCanvasDiagnostics.ts:206-211。描いた線から読む createPlacementGhostLayer.ts:182-190)で、
+ * 口 window.pcadViewportPlacementGhost(viewportCanvasDiagnostics.ts:206-211。描いた線から読む createPlacementGhostLayer.ts:201-214)で、
  * 箱が実線か破線か・部品の座標の箱の中心と大きさを確かめる。見積もりは X ±13/√3・Y ±6.5・Z −5.5〜30(大きさ 26/√3 × 13 × 35.5、中心 Z 12.25)。
  * 置いた後にもう一度点で置く頼みを開くと、同じ形のボルトが表示に在るので、その網の実三角形を仮表示し、大きさと中心は見積もりと同じ。
  * 置いた後の waitForRecompute(recompute.ts:186-221。最新の依頼の世代が成功で終わり、計算部の待ちが 0 になるまで)が済んだ時には、置いた
  * ボルトの網が表示に入っている(attachAssembly.ts:1018-1027 が、完了の世代・結末と表示の網 bodies を同じ 1 回の setState で出し、検査専用の口
  * pcadRecomputeStats〔PointerCadApp.tsx:151-161〕はその同じ欄を読む)。2 回目の頼みはその後に開くので、仮の姿は置いた後の表示を読む。
+ * X-13 位置と向きを数で打って置く: 部品のファイルの置く窓と、規格部品の窓の「位置と向きを調整」の欄(PlacementPoseFields.tsx:22-37。
+ * data-placement-pose-field で名指す)に、位置と X・Y・Z 軸まわりの角度を式で打つ。角度は世界の軸の X、Y、Z の順に掛ける
+ * (placementRotation.ts:88-94)。欄を打つ・3D の画面で押して欄へ入れると、店の購読(attachAssemblyInteraction.ts:1066-1074)が同じ操作の
+ * 中で仮の姿を欄の点と向きへ出し直す(placementPreview.ts:47-78)。その点と向きを検査専用の口 pcadViewportPlacementGhost の origin・rotation
+ * (createPlacementGhostLayer.ts:142-146 の ghostPose。仮の姿の入れ物の位置と回転)で読み、置いた後の resolved と照らす(点は同じ数、向きは
+ * expectVectorClose の既定の 6 桁)。角度の欄は点より先に打つので、点が揃うまで待てば向きも揃っている。取消(置く窓の「取消」、調整の釦を
+ * もう一度押す)では部品が増えず、仮の姿も消える。調整の頼みの間に 3D の画面で押した点は欄へ入るだけで置かない(componentPickActions.ts:513-519)。
+ * 規格部品は置いた後も窓が開いたまま(standardPartPlacementActions.ts:75-80)で、調整の釦を押し直して続けて置ける。保存して開き直しても、
+ * 置いた部品は同じ id・同じ点と向き。
  */
 const pickerOf = (page: Page): Locator =>
   page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
@@ -142,6 +153,80 @@ async function placeAt(page: Page, dialog: Locator, world: WorldPoint, count: nu
   await expect(button).toHaveAttribute('aria-pressed', 'false');
   await expect(dialog).toBeVisible();
   return (await readAssemblyStats(page)).components[count - 1]?.resolved?.position;
+}
+
+/** 検査専用の口 window.pcadViewportPlacementGhost の、仮の姿を置いた点(世界の座標)と置く向き(x・y・z・w)。出していない時は null。 */
+interface PlacementGhostPose {
+  readonly shown: boolean;
+  readonly origin: readonly number[] | null;
+  readonly rotation: readonly number[] | null;
+}
+
+async function placementGhostPose(page: Page): Promise<PlacementGhostPose> {
+  return page.evaluate((): PlacementGhostPose => {
+    const read: unknown = Reflect.get(window, 'pcadViewportPlacementGhost');
+    const value: unknown = typeof read === 'function' ? read() : null;
+    if (value === null || typeof value !== 'object') throw new Error('検査専用の口 pcadViewportPlacementGhost が見つかりません。');
+    const numbers = (name: string, length: number): number[] | null => {
+      const entry: unknown = Reflect.get(value, name);
+      if (entry === null) return null;
+      if (!Array.isArray(entry) || entry.length !== length) throw new Error(`pcadViewportPlacementGhost の ${name} の型が違います。`);
+      const items: unknown[] = entry;
+      return items.map((item) => {
+        if (typeof item !== 'number') throw new Error(`pcadViewportPlacementGhost の ${name} の型が違います。`);
+        return item;
+      });
+    };
+    const shown: unknown = Reflect.get(value, 'shown');
+    if (typeof shown !== 'boolean') throw new Error('pcadViewportPlacementGhost の欄の型が違います。');
+    return { shown, origin: numbers('origin', 3), rotation: numbers('rotation', 4) };
+  });
+}
+
+/** 仮の姿の点が `origin` になるまで待ち、出ている事を確かめて、点と向きを返す。 */
+async function settledGhostPose(page: Page, origin: readonly number[]): Promise<PlacementGhostPose> {
+  await expect.poll(async () => (await placementGhostPose(page)).origin).toEqual(origin);
+  const pose = await placementGhostPose(page);
+  expect(pose.shown).toBe(true);
+  return pose;
+}
+
+/** 仮の姿が消えている(点と向きも無い)。 */
+async function expectGhostHidden(page: Page): Promise<void> {
+  await expect.poll(() => placementGhostPose(page)).toEqual({ shown: false, origin: null, rotation: null });
+}
+
+/** 置いた部品の resolved が、置く前に読んだ仮の姿の点(同じ数)と向き(expectVectorClose の既定の 6 桁)。 */
+function expectPlacedAsGhost(resolved: { readonly position: readonly number[]; readonly rotation: readonly number[] } | null,
+  ghost: PlacementGhostPose): void {
+  expect(resolved).not.toBeNull();
+  expect(ghost.origin).not.toBeNull();
+  expect(resolved?.position).toEqual(ghost.origin);
+  expectVectorClose(resolved?.rotation ?? [], ghost.rotation ?? []);
+}
+
+/** 「組む」の「部品を置く」で、検査のファイル口が渡す部品のファイルの置く窓を開く。 */
+async function openPartFileDialog(page: Page): Promise<Locator> {
+  await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placePart'));
+  const dialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.place.title'), exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/**
+ * 規格部品の窓の「置く」で、調整の欄の点と向きで置く(調整の頼みの間は pickerFormHandlers.ts:57 が confirmAdjustedPlacement を呼ぶ)。
+ * 部品が `count` 個になり、調整の釦は戻り、窓は開いたまま(続けて置ける)で、仮の姿は消える。置いた部品の resolved を返す。
+ */
+async function placeAdjusted(page: Page, picker: Locator, adjust: Locator, count: number):
+  Promise<{ readonly position: readonly number[]; readonly rotation: readonly number[] } | null> {
+  const token = await beginRecompute(page);
+  await picker.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.place'), exact: true }).click();
+  await waitForRecompute(page, token);
+  await expect(componentRows(page)).toHaveCount(count);
+  await expect(adjust).toHaveAttribute('aria-pressed', 'false');
+  await expect(picker).toBeVisible();
+  await expectGhostHidden(page);
+  return (await readAssemblyStats(page)).components[count - 1]?.resolved ?? null;
 }
 
 export function registerPlacePointTests(test: typeof base,
@@ -299,5 +384,104 @@ export function registerPlacePointTests(test: typeof base,
       expectVectorClose(shown.center ?? [], estimate.center ?? [], 2);
       expect(errors).toEqual([]);
     });
+
+    test('部品のファイルと規格部品の欄で位置と X・Y・Z の角度を式で打つと仮の姿がその点と向きに出て、取消では置かず、置くとその点と向きで置かれ、規格部品は続けて置け、保存して開き直しても同じ(X-13)',
+      async ({ page }, info: TestInfo) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const app = appForPage(page);
+        await openTwoBoxesOnFixedGrid(page, info, app);
+        await installAssemblyFileGateway(page, { parts: [{ fileName: '箱.pcad', bytes: boxPartFile() }, { fileName: '箱.pcad', bytes: boxPartFile() }] });
+
+        // 1) 部品のファイル: 角度 X 45*2・Z 90 と位置 10+15・-15・5 を打つと、仮の姿は (25, -15, 5) に、X、Y、Z の順に回した向き
+        //    (Z 90° × X 90° = (½, ½, ½, ½))で出る。「取消」では置かず、仮の姿も消える。
+        const cancelled = await openPartFileDialog(page);
+        await fillPlacementAngles(cancelled, ['45*2', '', '90']);
+        await fillPlacementPosition(cancelled, ['10+15', '-15', '5']);
+        expectVectorClose((await settledGhostPose(page, [25, -15, 5])).rotation ?? [], [0.5, 0.5, 0.5, 0.5]);
+        await cancelled.getByRole('button', { name: uiMessage('assembly', 'assembly.place.cancel'), exact: true }).click();
+        await expect(cancelled).toHaveCount(0);
+        await expectGhostHidden(page);
+        await expect(componentRows(page)).toHaveCount(2);
+
+        // 2) 部品のファイル: 角度 Y 15*2 を打ってから「3D で押して入れる」で (20.3, -39.7, 0) を押すと、格子点 (20, -40, 0) に吸い付いて
+        //    欄へ入り、仮の姿はその点と Y 30° の向き(0, sin15°, 0, cos15°)。「置く」でその点と向きに置かれる。
+        const fileDialog = await openPartFileDialog(page);
+        await fillPlacementAngles(fileDialog, ['', '15*2', '']);
+        const pickPoint = fileDialog.getByRole('button', { name: uiMessage('assembly', 'assembly.placePoint.fileLabel'), exact: true });
+        await pickPoint.click();
+        await expect(pickPoint).toHaveAttribute('aria-pressed', 'true');
+        await clickWorldPointChecked(page, [20.3, -39.7, 0]);
+        await expect(pickPoint).toHaveAttribute('aria-pressed', 'false');
+        await expectPlacementPosition(fileDialog, ['20', '-40', '0']);
+        const fileGhost = await settledGhostPose(page, [20, -40, 0]);
+        expectVectorClose(fileGhost.rotation ?? [], [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)]);
+        const token = await beginRecompute(page);
+        await fileDialog.getByRole('button', { name: uiMessage('assembly', 'assembly.place.commit'), exact: true }).click();
+        await expect(fileDialog).toHaveCount(0);
+        await waitForRecompute(page, token);
+        await expect(componentRows(page)).toHaveCount(3);
+        await expectGhostHidden(page);
+        expectPlacedAsGhost((await readAssemblyStats(page)).components[2]?.resolved ?? null, fileGhost);
+        await resetAssemblyFileGateway(page);
+
+        // 3) 規格部品(既定の六角ボルト): 「位置と向きを調整」の欄に角度 Z 90 と位置 30・10・0 を打つと、仮の姿はその点と Z 90° の向き
+        //    (0, 0, √½, √½)。調整の釦をもう一度押すと取消で、置かず、仮の姿も消え、窓は開いたまま。
+        await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+        const picker = await showStandardPartFields(page);
+        const adjust = picker.getByRole('button', { name: uiMessage('assembly', 'assembly.place.adjust'), exact: true });
+        await adjust.click();
+        await expect(adjust).toHaveAttribute('aria-pressed', 'true');
+        await fillPlacementAngles(picker, ['', '', '90']);
+        await fillPlacementPosition(picker, ['30', '10', '0']);
+        expectVectorClose((await settledGhostPose(page, [30, 10, 0])).rotation ?? [], [0, 0, Math.SQRT1_2, Math.SQRT1_2]);
+        await adjust.click();
+        await expect(adjust).toHaveAttribute('aria-pressed', 'false');
+        await expectGhostHidden(page);
+        await expect(componentRows(page)).toHaveCount(3);
+        await expect(picker).toBeVisible();
+
+        // 4) 調整の釦を押し直し、角度 X 90・Y -90 と位置 -20・20・5*2 を打って窓の「置く」で置くと、仮の姿の点 (-20, 20, 10) と向き
+        //    (Y -90° × X 90° = (½, -½, ½, ½))で置かれ、窓は開いたまま。
+        await adjust.click();
+        await expect(adjust).toHaveAttribute('aria-pressed', 'true');
+        await fillPlacementAngles(picker, ['90', '-90', '']);
+        await fillPlacementPosition(picker, ['-20', '20', '5*2']);
+        const firstGhost = await settledGhostPose(page, [-20, 20, 10]);
+        expectVectorClose(firstGhost.rotation ?? [], [0.5, -0.5, 0.5, 0.5]);
+        expectPlacedAsGhost(await placeAdjusted(page, picker, adjust, 4), firstGhost);
+
+        // 5) 続けて置く: 調整の釦を押し直し、角度 Z -90 を打ってから 3D の画面で (60.2, -39.8, 0) を押すと、格子点 (60, -40, 0) に吸い付いて
+        //    欄へ入るだけで置かない。「置く」でその点と Z -90° の向き(0, 0, -√½, √½)に置かれる。
+        await adjust.click();
+        await expect(adjust).toHaveAttribute('aria-pressed', 'true');
+        await fillPlacementAngles(picker, ['', '', '-90']);
+        await clickWorldPointChecked(page, [60.2, -39.8, 0]);
+        await expectPlacementPosition(picker, ['60', '-40', '0']);
+        await expect(componentRows(page)).toHaveCount(4);
+        const secondGhost = await settledGhostPose(page, [60, -40, 0]);
+        expectVectorClose(secondGhost.rotation ?? [], [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
+        expectPlacedAsGhost(await placeAdjusted(page, picker, adjust, 5), secondGhost);
+
+        // 6) 保存して開き直しても、置いた 3 つの部品は同じ id・同じ点と向き(X-13 #2)。
+        const placed = (await readAssemblyStats(page)).components.slice(2);
+        await picker.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+        await expect(picker).toHaveCount(0);
+        const savedPath = info.outputPath('numeric-placement.pcada');
+        await saveFlowFile(page, savedPath, app);
+        await openSaveFlowFile(page, savedPath, app);
+        await expect(componentRows(page)).toHaveCount(5);
+        const reopened = (await readAssemblyStats(page)).components.slice(2);
+        expect(reopened.map(component => component.id)).toEqual(placed.map(component => component.id));
+        for (const [index, component] of placed.entries()) {
+          const before = component.resolved;
+          const after = reopened[index]?.resolved ?? null;
+          expect(before).not.toBeNull();
+          expect(after).not.toBeNull();
+          expect(after?.position).toEqual(before?.position);
+          expectVectorClose(after?.rotation ?? [], before?.rotation ?? []);
+        }
+        expect(errors).toEqual([]);
+      });
   });
 }

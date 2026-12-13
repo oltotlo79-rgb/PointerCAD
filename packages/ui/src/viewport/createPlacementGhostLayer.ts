@@ -29,13 +29,18 @@ export interface PlacementGhost {
   readonly meshes?: readonly PlacementPreviewMesh[];
 }
 
-/** 今描いている仮の姿(画面検査が読む)。箱の中心と大きさは部品の座標(置く向きを掛ける前)。箱が無い時は null。 */
+/**
+ * 今描いている仮の姿(画面検査が読む)。箱の中心と大きさは部品の座標(置く向きを掛ける前)。箱が無い時は null。
+ * 点と向きは、仮の姿を置いた点(世界の座標、mm)と置く向き(四元数 x・y・z・w)。仮の姿を出していない時は null(X-13)。
+ */
 export interface PlacementGhostView {
   readonly shown: boolean;
   readonly box: 'none' | 'solid' | 'dashed';
   readonly surface?: true;
   readonly center: Vec3 | null;
   readonly size: Vec3 | null;
+  readonly origin: Vec3 | null;
+  readonly rotation: Quaternion | null;
 }
 
 /** 層の口。3D の場面の層の束(viewportSceneResources.ts の createSceneLayers の戻り)に型の名で載るので書き出す。 */
@@ -133,6 +138,13 @@ function paintGhostLines(lines: GhostLines, colors: ThemeColors): void {
   lines.boxLines.material.color.setHex(colors.track);
 }
 
+/** 仮の姿を置いた点と向き(入れ物の位置と回転。update が仮の姿の origin・rotation をそのまま入れる)。出していない時は null。 */
+function ghostPose(shown: boolean, pose: THREE.Group): Pick<PlacementGhostView, 'origin' | 'rotation'> {
+  if (!shown) return { origin: null, rotation: null };
+  const { position, quaternion } = pose;
+  return { origin: [position.x, position.y, position.z], rotation: [quaternion.x, quaternion.y, quaternion.z, quaternion.w] };
+}
+
 export function createPlacementGhostLayer(): PlacementGhostLayer {
   const group = new THREE.Group();
   group.name = 'placement-ghost';
@@ -190,14 +202,15 @@ export function createPlacementGhostLayer(): PlacementGhostLayer {
       const solid = lines?.boxLines.visible === true ? lines.boxLines : null;
       const dashed = estimateLines?.visible === true ? estimateLines : null;
       const drawn = group.visible ? dashed ?? solid : null;
+      const at = ghostPose(group.visible, pose);
       if (drawn === null) {
         const surface = group.visible ? surfaces.bounds() : null;
-        if (surface !== null) return { shown: true, box: 'none', surface: true, ...surface };
-        return { shown: group.visible, box: 'none', center: null, size: null };
+        if (surface !== null) return { shown: true, box: 'none', surface: true, ...surface, ...at };
+        return { shown: group.visible, box: 'none', center: null, size: null, ...at };
       }
       const { position, scale } = drawn;
       return { shown: true, box: drawn === dashed ? 'dashed' : 'solid', center: [position.x, position.y, position.z],
-        size: [scale.x, scale.y, scale.z] };
+        size: [scale.x, scale.y, scale.z], ...at };
     },
     updateScreenScale(distance, viewportHeightPixels, uiScalePercent): void {
       const length = labelWorldHeight(TRIAD_PIXELS, distance, viewportHeightPixels, uiScalePercent);

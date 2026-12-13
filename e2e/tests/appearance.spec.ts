@@ -7,12 +7,14 @@ import { disableFilePickers } from './filePickers.js';
 import { openToolMenu, toolMenuPanel } from './toolMenus.js';
 import { fillFields, popover, popoverInputs } from './popoverFields.js';
 import { clickWorldPoint } from './homeViewProjection.js';
+import { uiMessage } from './uiMessages.js';
 
 import {
   beginRecompute,
   KERNEL_TIMEOUT_MS,
   readRecomputeStats,
   waitForRecompute,
+  waitForSettledRecompute,
 } from './recompute.js';
 import { fieldByLabel } from './fieldByLabel.js';
 
@@ -444,6 +446,86 @@ test.describe('P5 外観', () => {
     expect(undone.cacheHits).toBe(before.cacheHits);
     expect(await takeProgress(page)).toEqual([]);
 
+    expect(errors).toEqual([]);
+  });
+
+  /*
+   * X-11: 長い選択欄。プロパティの選択肢は 6 個を超えると畳んだ一覧になり、開いた一覧を useViewportFit で寄せる
+   * (PropertyPanel.tsx の ChoiceButtons。ねじの呼びは 28 個)。作りは外観の材質と同じ .pcad-choice > .pcad-menu なので、
+   * 同じ chooseAppearance で、所有パネルの下端へ送った呼びを開き、旧位置なら溢れる状態から実四辺と実選択を確かめる。
+   * 窓の高さは 400: 呼びの上には立体の節・6 つの欄・入口の選択肢が在り、区画の見えている高さを超えるので、呼びを区画の
+   * 下端へ送れる。
+   */
+  test('ねじの呼びの長い選択欄はプロパティの下端で開いても四辺が収まり、選んだ呼びが形に入る(X-11)', async ({ page }) => {
+    const errors = collectErrors(page);
+    await disableFilePickers(page);
+    await page.goto('/');
+    await expect(page.locator('.pcad-viewport__empty-state')).toContainText('点をプロット');
+    await makePlate(page);
+
+    // 板の真ん中に点を打ち、上面と点を選んでねじ穴をあける。板は 10 なので、深さとねじ部の長さを 6 にして底を板の中に残す。
+    await sketchTool(page, '点').click();
+    await fillFields(page, ['20', '15', '0']);
+    await commitPopover(page);
+    await cancelPopover(page);
+    await waitForSettledRecompute(page);
+    await selectTopFace(page);
+    await treeRow(page, '点1').click({ modifiers: ['Shift'] });
+    await openToolMenu(page, '加工');
+    await expect(menuTool(page, '加工', 'ねじ穴')).toBeEnabled();
+    await menuTool(page, '加工', 'ねじ穴').click();
+    await expect(popoverTitle(page)).toHaveText('ねじ穴をあける');
+    await fillFields(page, ['6', '6']);
+    const token = await beginRecompute(page);
+    await commitPopover(page);
+    await expect(popover(page)).toHaveCount(0);
+    await solidRow(page, 'ねじ穴1').click();
+    await waitForRecompute(page, token);
+    const pitch = fieldByLabel(page, propertyPanel(page), 'ピッチ', { controlSelector: 'input.pcad-field__input' });
+    await expect(appearanceChoiceValue(page, '呼び')).toHaveText('M6');
+    await expect(pitch).toHaveValue('1');
+
+    // 低い画面で 28 個の一覧を所有パネルの下端から開き、四辺と M10 の選択を確かめる。選んだ呼びは形のピッチに入る。
+    await page.setViewportSize({ width: 1440, height: 400 });
+    await chooseAppearance(page, '呼び', 'M10', true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(pitch).toHaveValue('1.5');
+    expect(errors).toEqual([]);
+  });
+
+  /*
+   * X-11: 名前付き視点の一覧(NamedViewsMenu.tsx。ツールバーの details の下に開く .pcad-menu__panel を useViewportFit で寄せる)。
+   * デスクトップ版の最小の窓(apps/desktop/src/main/main.ts の minWidth 960・minHeight 600)で開き、開いたまま、一覧の CSS の
+   * 最小幅 150px(appShell.css の .pcad-drawing-tools > .pcad-menu__panel)より狭い 160px の窓へ縮める。極狭では最小幅が画面へ
+   * 譲り(draggableWindowLayout.ts の attachViewportFit)、どちらの窓でも四辺が画面の内側に収まって、名前を打って保存できる。
+   */
+  test('名前付き視点の一覧は極狭の窓でも画面の中に収まり、そのまま保存できる(X-11)', async ({ page }) => {
+    const errors = collectErrors(page);
+    await disableFilePickers(page);
+    await page.goto('/');
+    await expect(page.locator('.pcad-viewport__empty-state')).toContainText('点をプロット');
+    const menu = page.locator('.pcad-named-views');
+    const panel = menu.locator('.pcad-menu__panel');
+    const nameField = menu.getByRole('textbox', { name: uiMessage('view', 'view.named.name'), exact: true });
+    const save = menu.getByRole('button', { name: uiMessage('view', 'view.named.save'), exact: true });
+    const saveView = async (name: string): Promise<void> => {
+      await nameField.fill(name);
+      await expect(save).toBeEnabled();
+      await save.click();
+      await expect(menu.getByRole('option', { name, exact: true })).toHaveCount(1);
+      await expect(nameField).toHaveValue('');
+      await expect(panel).toBeInViewport({ ratio: 1 });
+    };
+
+    await page.setViewportSize({ width: 960, height: 600 });
+    await menu.locator('summary').click();
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await saveView('narrow-960');
+
+    await page.setViewportSize({ width: 160, height: 600 });
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await panel.boundingBox())?.width ?? Number.POSITIVE_INFINITY).toBeLessThan(150);
+    await saveView('narrow-160');
     expect(errors).toEqual([]);
   });
 });

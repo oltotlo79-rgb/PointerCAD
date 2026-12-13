@@ -1,5 +1,6 @@
 import { expect, test as baseTest, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { chooseToolMenuItem, readAssemblyStats, showStandardPartFields, standardPartFamilyField } from './assemblyTestSupport.js';
+import { fieldByMessageKey } from './fieldByLabel.js';
 import { disableFilePickers } from './filePickers.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
 import { watch } from './runtimeErrors.js';
@@ -190,6 +191,177 @@ export function registerStandardPartSearchTests(test: typeof baseTest,
     });
 
     /*
+     * U-04: 寸法の欄・表・図の表に焦点を置くと、図の対応する寸法の線を 1 本だけ光らせる(CatalogFamilyPicker.tsx:129-149・240、
+     * DimensionFigure.tsx:31-36・82-85、catalogDimensionFocus.ts:17-44・68-73)。光りは、光った線の数と、光った値の文字の揃え
+     * (幅の線 X は中央揃え・高さの線 Y は左揃え。DimensionFigure.tsx:33・35)と文字で見る。値は族の表から読んだ
+     * (hexNutExtended.ts: 2 種 M5 は二面幅 8、薄形 M2 は 4。framePartRows.ts: 平板 36×16×2。frameParts.ts: 継ぎ板の初めの値は長さ 80・
+     * 幅 20・穴の径 6、穴の径は幅より小さい決まり。frameCatalogRows.ts: 溝幅 6 20×40 は幅 20・溝の間隔 20)。
+     * 1) 六角ナット 2 種 M5: 二面幅は Y。絞りの欄・表の列の見出し・選んだ行の値・図の表の値から光り、図に無い寸法(呼び径・高さ)では
+     *    別の線で代えない。見出しで並べ替えても焦点と光りは残り、外すと消える。種類を薄形に替えても種類の欄に焦点が残り、薄形の二面幅 4 で光る。
+     * 2) 平板 36×16×2: 長さは X、幅は Y。穴の径・厚さは光らない。
+     * 3) 寸法指定の継ぎ板の式の欄: 長さは X(値を変えると線も替わる)、幅は Y。厚さは光らない。穴の径に幅と同じ 20 を入れると形の決まりを
+     *    外れて図は初めの値の形(80×20。dimensionTable.ts:244)になり、穴の径も、図と合わない長さ 100 も光らない。
+     * 4) 溝つきフレーム 20×40: 溝の間隔 20 は幅 20 と同じ値でも光らず、焦点も受けない。長さ(押し出しの長さ。図に無い)も光らない。
+     */
+    test('寸法の図: 選んだ行・絞り・式・表の列・図の表から対応する線を 1 本だけ光らせ、同じ値や図に無い寸法では光らず、外す・並べ替え・種類の替えの後も焦点を保つ(U-04)', async ({ page }) => {
+      const seen = watch(page);
+      await startEmptyAssembly(page, appForPage(page));
+      await chooseToolMenuItem(page, '組む', '規格部品');
+      await showStandardPartFields(page);
+      const dialog = picker(page);
+      await expect(dialog).toBeVisible();
+      const label = (key: string): string => uiMessage('catalog', key);
+      const category = combo(dialog, 'assembly', 'assembly.standardPart.category');
+      const family = standardPartFamilyField(dialog);
+      const size = combo(dialog, 'assembly', 'assembly.standardPart.size');
+      const figure = dialog.locator('details.pcad-dimension-figure');
+      const image = figure.getByRole('img');
+      const heightText = image.locator('text.pcad-dimension-figure__value[text-anchor="start"]');
+      const figureTable = figure.getByRole('table', { name: label('catalog.dimensionFigure.tableCaption'), exact: true });
+      const figureValue = (key: string): Locator => figureTable.getByRole('row')
+        .filter({ has: page.getByRole('rowheader', { name: label(key), exact: true }) }).locator('td.pcad-dimension-figure__number');
+      const sizeTable = dialog.getByRole('region', { name: label('catalog.sizeTable.caption'), exact: true });
+      const header = (key: string): Locator => sizeTable.getByRole('button', { name: `${label(key)} (mm)`, exact: true });
+      const selectedRow = sizeTable.getByRole('row').filter({ has: page.getByRole('button', { pressed: true }) });
+      const rowCells = selectedRow.locator('td[tabindex="0"]');
+      const option = (key: string): Locator => fieldByMessageKey(page, dialog, 'catalog', key,
+        { fieldSelector: 'label.pcad-field', controlSelector: 'input' });
+      // 光った線(path)の数と、光った値の文字(揃え|文字)。どちらも data-highlighted の付いた物だけを数える(DimensionFigure.tsx:31-36)。
+      const lit = (): Promise<{ readonly paths: number; readonly values: readonly string[] }> => image.evaluate((svg) => ({
+        paths: svg.querySelectorAll('path.pcad-dimension-figure__dimension[data-highlighted]').length,
+        values: Array.from(svg.querySelectorAll('text.pcad-dimension-figure__value[data-highlighted]'),
+          (text) => `${text.getAttribute('text-anchor') ?? ''}|${text.textContent ?? ''}`),
+      }));
+      const NONE = { paths: 0, values: [] };
+      const width = (value: string) => ({ paths: 1, values: [`middle|${value} mm`] });
+      const height = (value: string) => ({ paths: 1, values: [`start|${value} mm`] });
+
+      // 1) 六角ナット 2 種 M5。図は何も光っていない時に開く(開いた事を覚える。DimensionFigure.tsx:85-86)。
+      await category.selectOption('mechanical');
+      await family.selectOption('hex-nut-style2');
+      await expect(size).toHaveValue('S2-M5');
+      await figure.locator('summary').click();
+      await expect(image).toBeVisible();
+      await expect.poll(lit).toEqual(NONE);
+      await expect(heightText).toHaveText('8 mm');
+
+      // 絞りの欄(CatalogDimensionFields.tsx:53-84): 二面幅は Y。高さ(最大)・呼び径は図に無いので光らない。
+      await combo(dialog, 'catalog', 'catalog.dimension.acrossFlats').focus();
+      await expect.poll(lit).toEqual(height('8'));
+      await dialog.getByRole('textbox', { name: uiMessage('catalog', 'catalog.filter.min')
+        .replace('{field}', label('catalog.dimension.heightMax')), exact: true }).focus();
+      await expect.poll(lit).toEqual(NONE);
+      await combo(dialog, 'catalog', 'catalog.dimension.nominalDiameter').focus();
+      await expect.poll(lit).toEqual(NONE);
+
+      // 表の列の見出し(CatalogSizeTable.tsx:78-90): Enter で昇順・降順に並べ替えても、見出しに焦点が残り、光りも残る。
+      const flats = header('catalog.dimension.acrossFlats');
+      const flatsColumn = sizeTable.getByRole('columnheader', { name: `${label('catalog.dimension.acrossFlats')} (mm)`, exact: true });
+      await flats.focus();
+      await expect.poll(lit).toEqual(height('8'));
+      await flats.press('Enter');
+      await expect(flatsColumn).toHaveAttribute('aria-sort', 'ascending');
+      await expect(flats).toBeFocused();
+      await expect.poll(lit).toEqual(height('8'));
+      await flats.press('Enter');
+      await expect(flatsColumn).toHaveAttribute('aria-sort', 'descending');
+      await expect(flats).toBeFocused();
+      await expect.poll(lit).toEqual(height('8'));
+      await header('catalog.dimension.nominalDiameter').focus();
+      await expect.poll(lit).toEqual(NONE);
+      await header('catalog.dimension.height').focus();
+      await expect.poll(lit).toEqual(NONE);
+
+      // 選んだ行(CatalogSizeTable.tsx:100-104): 焦点を受けるのは図に線のある二面幅の値 1 つだけ。外すと光りが消える。
+      await expect(selectedRow).toHaveCount(1);
+      await expect(rowCells).toHaveCount(1);
+      await expect(rowCells).toHaveText('8');
+      await rowCells.focus();
+      await expect.poll(lit).toEqual(height('8'));
+      await rowCells.blur();
+      await expect.poll(lit).toEqual(NONE);
+
+      // 図の表(DimensionFigure.tsx:41-60): 二面幅の値だけが焦点を受ける。外すと消える。
+      const figureFlats = figureValue('catalog.dimension.acrossFlats');
+      await expect(figureFlats).toHaveAttribute('tabindex', '0');
+      await figureFlats.focus();
+      await expect.poll(lit).toEqual(height('8'));
+      await figureFlats.blur();
+      await expect.poll(lit).toEqual(NONE);
+      await expect(figureValue('catalog.dimension.heightMax')).not.toHaveAttribute('tabindex');
+      await expect(figureValue('catalog.dimension.nominalDiameter')).not.toHaveAttribute('tabindex');
+
+      // 種類を薄形に替える: 種類の欄に焦点が残り、前の種類の光りを持ち越さず、薄形 M2 の二面幅 4 で光る。
+      await family.focus();
+      await family.selectOption('hex-nut-thin');
+      await expect(size).toHaveValue('T-M2');
+      await expect(family).toBeFocused();
+      await expect.poll(lit).toEqual(NONE);
+      await expect(heightText).toHaveText('4 mm');
+      await header('catalog.dimension.acrossFlats').focus();
+      await expect.poll(lit).toEqual(height('4'));
+
+      // 2) 平板 36×16×2: 長さは X、幅は Y。選んだ行は 2 つの値が焦点を受け、穴の径・厚さは受けない。
+      await category.selectOption('aluminumFrame');
+      await family.selectOption('t-slot-flat-plate');
+      await expect(size).toHaveValue('s6-36x16x2-h2');
+      await header('catalog.dimension.length').focus();
+      await expect.poll(lit).toEqual(width('36'));
+      await header('catalog.dimension.width').focus();
+      await expect.poll(lit).toEqual(height('16'));
+      await header('catalog.dimension.holeDiameter').focus();
+      await expect.poll(lit).toEqual(NONE);
+      await expect(rowCells).toHaveCount(2);
+      await selectedRow.getByRole('cell', { name: '36', exact: true }).focus();
+      await expect.poll(lit).toEqual(width('36'));
+      await selectedRow.getByRole('cell', { name: '16', exact: true }).focus();
+      await expect.poll(lit).toEqual(height('16'));
+      await figureValue('catalog.dimension.length').focus();
+      await expect.poll(lit).toEqual(width('36'));
+      await figureValue('catalog.dimension.width').focus();
+      await expect.poll(lit).toEqual(height('16'));
+      await expect(figureValue('catalog.dimension.holeDiameter')).not.toHaveAttribute('tabindex');
+      await expect(figureValue('catalog.dimension.thickness')).not.toHaveAttribute('tabindex');
+
+      // 3) 寸法指定の継ぎ板の式の欄(CatalogFamilyPicker.tsx:82-100)。
+      await family.selectOption('join-plate-specified');
+      await option('catalog.frame.option.plateLength').focus();
+      await expect.poll(lit).toEqual(width('80'));
+      await option('catalog.frame.option.plateLength').fill('100');
+      await expect.poll(lit).toEqual(width('100'));
+      await option('catalog.frame.option.plateWidth').focus();
+      await expect.poll(lit).toEqual(height('20'));
+      await option('catalog.frame.option.thickness').focus();
+      await expect.poll(lit).toEqual(NONE);
+      await option('catalog.frame.option.holeDiameter').fill('20');
+      await expect(heightText).toHaveText('20 mm');
+      await expect(image.locator('text.pcad-dimension-figure__value[text-anchor="middle"]')).toHaveText('80 mm');
+      await expect.poll(lit).toEqual(NONE);
+      await option('catalog.frame.option.plateLength').focus();
+      await expect.poll(lit).toEqual(NONE);
+      await option('catalog.frame.option.plateWidth').focus();
+      await expect.poll(lit).toEqual(height('20'));
+
+      // 4) 溝つきフレーム 20×40: 幅 20 は X。同じ値の溝の間隔は光らず、選んだ行の溝の間隔の 20 は焦点を受けない。長さの欄も光らない。
+      await family.selectOption('t-slot-frame-s6');
+      await size.selectOption('s6-20x40');
+      await header('catalog.dimension.width').focus();
+      await expect.poll(lit).toEqual(width('20'));
+      await header('catalog.dimension.slotPitch').focus();
+      await expect.poll(lit).toEqual(NONE);
+      await expect(selectedRow.getByRole('cell', { name: '20', exact: true })).toHaveCount(2);
+      await expect(rowCells).toHaveCount(2);
+      await expect(rowCells.filter({ hasText: /^20$/u })).toHaveCount(1);
+      await expect(figureValue('catalog.dimension.slotPitch')).not.toHaveAttribute('tabindex');
+      await option('catalog.mechanical.length').focus();
+      await expect.poll(lit).toEqual(NONE);
+      expect((await readAssemblyStats(page)).components).toHaveLength(0);
+
+      expect(seen.dialogs).toEqual([]);
+      expect(seen.errors).toEqual([]);
+    });
+
+    /*
      * K-28 束 1: 分類「配管」を選ぶと種類の欄が配管の部品の種類になり、エルボ 25A(ねじの呼び 1)を選ぶと、行の文字が
      * 「中心から端面まで 38 × 外径 41」(2 つの公開の資料で一致した JIS B 2301 の品の値)になる。置くと部品が 1 つ入り、部品表にその行が出る。
      */
@@ -370,6 +542,8 @@ export function registerStandardPartSearchTests(test: typeof baseTest,
      * 3) 「ガス管 25A」の 1 件目は配管用炭素鋼鋼管(ガス管)の 25A(catalogSearch.ts の言い換え)。Enter で断面の欄が先に
      *    「steelPipe:SGP」、鋼種の欄が SGP だけになる。「角パイプ」は角形鋼管(STKR400)へ移る。
      * 4) 分類「配管」の「管(ガス管 SGP)を選ぶ」でも同じ断面へ移り、置くと部品が 1 つ入る。窓を閉じた組立のモードでも釦は 1 つで 1 段。
+     * 5) 組立のモードで同じ釦を 1 回押すと、新しいアセンブリを作らずに同じ文書のまま窓だけが開く(standardPartsEntryAction.ts の
+     *    openStandardPartsEntry は組立では openPicker だけを呼ぶ)。置いた部品の id の並びが押す前と同じで、文書の種類は組立のまま。
      * 呼び寸法の欄は、鋼管では欄の名前に外径と肉厚の注記が入るので、欄の見出しで探す(steelStockCsvFlow.ts と同じ)。
      */
     test('部品のモードのツールバーの「規格品」で新しいアセンブリと窓を開き、ガス管・角パイプの言い換えで鋼材の断面へ選び直す(X-01〜X-03)', async ({ page }) => {
@@ -444,6 +618,16 @@ export function registerStandardPartSearchTests(test: typeof baseTest,
       await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
       await expect(dialog).toHaveCount(0);
       await expectOneRow('assembly');
+
+      // 5) 組立のモードで押すと、同じ文書のまま窓だけが開く(新しいアセンブリなら部品は 0 になる)。
+      const kept = (await readAssemblyStats(page)).components.map((component) => component.id);
+      expect(kept).toHaveLength(1);
+      await entry.click();
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
+      expect((await readAssemblyStats(page)).components.map((component) => component.id)).toEqual(kept);
+      await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+      await expect(dialog).toHaveCount(0);
 
       expect(seen.dialogs).toEqual([]);
       expect(seen.errors).toEqual([]);
@@ -524,6 +708,158 @@ export function registerStandardPartSearchTests(test: typeof baseTest,
       await expect(gallery).toHaveCount(0);
       await expect(button('assembly.standardPart.gallery.show')).toBeVisible();
       await expect(search).toBeFocused();
+
+      expect(seen.dialogs).toEqual([]);
+      expect(seen.errors).toEqual([]);
+    });
+
+    /*
+     * U-01: 絵の札から種類までを 2 回の操作で選び、呼び寸法の一覧の実寸の列で並べ替え、行を選んで置く。絵と検索の両方から入口(1 段目)へ
+     * 戻り、同じ部品へ着く。行の数と値は族の表から数えた(wrappedBush.ts の ROWS と WRAPPED_BUSH_ROWS: 内径 22 種・116 行。長さ 3 は
+     * 内径 3〜6 の 4 行で、表の並びの最初は 3×5×3。長さ 35 は 25×28×35 の 1 行だけ。行の鍵は d{内径}-L{長さ}、部品の名前は bushName)。
+     * 機械要素の種類の欄は 10 行の一覧(CatalogFamilyPicker.tsx の data-standard-part-field="family"・size 10)で、種類は登録の順
+     * (registry/k4a.ts: カムフォロア → 巻きブシュ)。巻きブシュは「軸受」の組(catalogFamilyGroups.tsx)。
+     * 1) 1 回目: 「機械要素」の札で欄の段へ移り、焦点は種類の一覧(開いた形で最初の種類)。2 回目: 一覧で巻きブシュを選ぶと、呼び寸法の一覧が 116 行で出る。
+     * 2) 「長さ (mm)」の見出しを押すと昇順(aria-sort ascending)で最初の行が 3×5×3、もう一度押すと降順で最初の行が 25×28×35。
+     *    どちらも長さの列の値が並べ替えた順のまま(CatalogSizeTable.tsx の sortedRows)。
+     * 3) 25×28×35 の行を押すと、押された印(aria-pressed)がその行だけに付き、呼びの欄がその行になる。置くと部品が 1 つ入る。
+     * 4) 「絵で選ぶ」で 1 段目へ戻ると、今の選択はその部品で、焦点は「機械要素」の札。今の札を押すと同じ種類・行の欄へ戻る。
+     * 5) 絵から: 六角ナットの札で離れ、「絵で選ぶ」で入口へ戻り、「機械要素」の札 → 巻きブシュ → 表の 25×28×35 の行で同じ部品を置く(2 つ目)。
+     * 6) 検索から: 「絵で選ぶ」で入口へ戻り、種類の名前と呼び(25×28×35)で探した 1 件を押すと、同じ種類・行の欄へ移る。置く(3 つ目)。
+     *    3 つとも同じ名前の続き番号で、同じ規格品(catalogItem の 25×28×35)。1 段目の今の選択も同じ部品のまま。
+     */
+    test('絵の札から 2 回で種類を選び、実寸の列を昇順・降順に並べて行を選んで置き、絵と検索から入口へ戻って同じ部品に着く(U-01)', async ({ page }) => {
+      const seen = watch(page);
+      await startEmptyAssembly(page, appForPage(page));
+      await chooseToolMenuItem(page, '組む', '規格部品');
+      const dialog = picker(page);
+      await expect(dialog).toBeVisible();
+      const gallery = dialog.getByRole('group', { name: uiMessage('assembly', 'assembly.standardPart.gallery.label'), exact: true });
+      const search = dialog.getByRole('searchbox', { name: uiMessage('assembly', 'assembly.standardPart.search.label'), exact: true });
+      const results = dialog.getByRole('listbox', { name: uiMessage('assembly', 'assembly.standardPart.search.results'), exact: true });
+      const category = combo(dialog, 'assembly', 'assembly.standardPart.category');
+      const kind = standardPartFamilyField(dialog);
+      const size = combo(dialog, 'assembly', 'assembly.standardPart.size');
+      const table = dialog.getByRole('table', { name: uiMessage('catalog', 'catalog.sizeTable.caption'), exact: true });
+      const button = (key: string): Locator => dialog.getByRole('button', { name: uiMessage('assembly', key), exact: true });
+      const mechanical = uiMessage('catalog', 'catalog.mechanical.category');
+      const mechanicalTile = gallery.getByRole('button', { name: mechanical, exact: true });
+      const bushKind = uiMessage('catalog', 'catalog.mechanical.kind.wrappedBush');
+      const rowLabel = (inner: number, outer: number, length: number): string => uiMessage('catalog', 'catalog.mechanical.row.bush')
+        .replace('{inner}', String(inner)).replace('{outer}', String(outer)).replace('{length}', String(length));
+      const target = rowLabel(25, 28, 35);
+      const targetRow = table.getByRole('button', { name: target, exact: true });
+      const lengthName = `${uiMessage('catalog', 'catalog.dimension.length')} (mm)`;
+      const lengthHead = table.getByRole('columnheader', { name: lengthName, exact: true });
+      const sortByLength = table.getByRole('button', { name: lengthName, exact: true });
+      const currentChoice = gallery.getByText(uiMessage('assembly', 'assembly.standardPart.gallery.current')
+        .replace('{name}', `${mechanical} ${bushKind} ${target}`), { exact: true });
+      // 長さの列は見出しの釦の説明(catalog.sizeTable.sortGuide)で探し、行の見出し(呼び)と長さの値を表の並びのまま読む。
+      const readTable = (): Promise<{ readonly labels: readonly string[]; readonly lengths: readonly number[] }> => table.evaluate((element, guide) => {
+        const column = Array.from(element.querySelectorAll('thead th'))
+          .findIndex((cell) => cell.querySelector('button')?.getAttribute('title') === guide);
+        const rows = Array.from(element.querySelectorAll('tbody tr'));
+        return {
+          labels: rows.map((row) => row.querySelector('th')?.textContent ?? ''),
+          lengths: rows.map((row) => Number(row.children.item(column)?.textContent ?? 'NaN')),
+        };
+      }, uiMessage('catalog', 'catalog.sizeTable.sortGuide').replace('{name}', lengthName));
+      const placeOne = async (): Promise<void> => {
+        const token = await beginRecompute(page);
+        await button('assembly.standardPart.place').click();
+        await waitForRecompute(page, token);
+      };
+      // 置いた部品は全部この呼びの巻きブシュで、名前は続き番号(assemblyEdit.ts の nextComponentName)。
+      const expectPlaced = async (count: number): Promise<void> => {
+        const components = (await readAssemblyStats(page)).components;
+        expect(components.map((component) => component.name))
+          .toEqual(Array.from({ length: count }, (_, index) => `巻きブシュ 内径25×外径28×長さ35:${String(index + 1)}`));
+        expect(components.map((component) => component.sourceRef)).toEqual(Array.from({ length: count }, () => 'catalogItem/25×28×35'));
+      };
+
+      // 1) 1 回目は札、2 回目は開いた種類の一覧で巻きブシュ。
+      await expect(gallery).toBeVisible();
+      await mechanicalTile.click();
+      await expect(gallery).toHaveCount(0);
+      await expect(category).toHaveValue('mechanical');
+      await expect(kind).toBeFocused();
+      await expect(kind).toHaveAttribute('size', '10');
+      await expect(kind).toHaveValue('cam-follower-stud-metric');
+      await expect(kind.locator(`optgroup[label="${uiMessage('catalog', 'catalog.familyGroup.bearings')}"] > option[value="wrapped-bush"]`))
+        .toHaveText(bushKind);
+      await kind.selectOption('wrapped-bush');
+      await expect(kind).toHaveValue('wrapped-bush');
+      await expect(table.locator('tbody tr')).toHaveCount(116);
+      await expect(size).toHaveValue('d3-L3');
+
+      // 2) 実寸の列(長さ)で昇順、もう一度押して降順。
+      await expect(lengthHead).toHaveAttribute('aria-sort', 'none');
+      await sortByLength.click();
+      await expect(lengthHead).toHaveAttribute('aria-sort', 'ascending');
+      const ascending = await readTable();
+      expect(ascending.lengths).toHaveLength(116);
+      expect(ascending.lengths).toEqual([...ascending.lengths].sort((a, b) => a - b));
+      expect([ascending.labels[0], ascending.lengths[0], ascending.lengths.at(-1)]).toEqual([rowLabel(3, 5, 3), 3, 35]);
+      await sortByLength.click();
+      await expect(lengthHead).toHaveAttribute('aria-sort', 'descending');
+      const descending = await readTable();
+      expect(descending.lengths).toHaveLength(116);
+      expect(descending.lengths).toEqual([...descending.lengths].sort((a, b) => b - a));
+      expect([descending.labels[0], descending.lengths[0], descending.lengths.at(-1)]).toEqual([target, 35, 3]);
+
+      // 3) 行を選んで置く。
+      await targetRow.click();
+      await expect(table.locator('[aria-pressed="true"]')).toHaveCount(1);
+      await expect(targetRow).toHaveAttribute('aria-pressed', 'true');
+      await expect(size).toHaveValue('d25-L35');
+      await placeOne();
+      await expectPlaced(1);
+
+      // 4) 入口(1 段目)へ戻ると今の選択はこの部品。今の札で同じ欄へ戻る。
+      await button('assembly.standardPart.gallery.show').click();
+      await expect(gallery).toBeVisible();
+      await expect(currentChoice).toBeVisible();
+      await expect(gallery.locator('[aria-current="true"]')).toHaveText(mechanical);
+      await expect(mechanicalTile).toBeFocused();
+      await mechanicalTile.click();
+      await expect(kind).toBeFocused();
+      await expect(kind).toHaveValue('wrapped-bush');
+      await expect(size).toHaveValue('d25-L35');
+
+      // 5) 絵から: 別の札で離れ、入口へ戻って札 → 種類 → 表の行で同じ部品へ。
+      await button('assembly.standardPart.gallery.show').click();
+      await gallery.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.hexNut'), exact: true }).click();
+      await expect(category).toHaveValue('hexNut');
+      await button('assembly.standardPart.gallery.show').click();
+      await expect(gallery).toBeVisible();
+      await mechanicalTile.click();
+      await expect(kind).toBeFocused();
+      await expect(kind).toHaveValue('cam-follower-stud-metric');
+      await kind.selectOption('wrapped-bush');
+      await targetRow.click();
+      await expect(targetRow).toHaveAttribute('aria-pressed', 'true');
+      await expect(size).toHaveValue('d25-L35');
+      await placeOne();
+      await expectPlaced(2);
+
+      // 6) 検索から: 入口へ戻り、種類の名前と呼びで探した 1 件で同じ部品へ。
+      await button('assembly.standardPart.gallery.show').click();
+      await expect(gallery).toBeVisible();
+      await search.fill(`${bushKind} 25×28×35`);
+      const found = results.getByRole('option');
+      await expect(found).toHaveCount(1);
+      await expect(found).toContainText(`${bushKind} ${target}`);
+      await found.click();
+      await expect(gallery).toHaveCount(0);
+      await expect(search).toHaveValue('');
+      await expect(category).toHaveValue('mechanical');
+      await expect(kind).toHaveValue('wrapped-bush');
+      await expect(size).toHaveValue('d25-L35');
+      await expect(targetRow).toHaveAttribute('aria-pressed', 'true');
+      await placeOne();
+      await expectPlaced(3);
+      await button('assembly.standardPart.gallery.show').click();
+      await expect(currentChoice).toBeVisible();
 
       expect(seen.dialogs).toEqual([]);
       expect(seen.errors).toEqual([]);

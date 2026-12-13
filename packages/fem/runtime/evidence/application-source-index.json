@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-12T17:38:53.593260+09:00",
+  "actualTime": "2026-12-13T06:38:44.242496+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -22998,8 +22998,8 @@
       "source": "packages/ui/src/shell/CommandLine.tsx"
     },
     "packages/ui/src/shell/DocumentModeTabs.tsx": {
-      "sha256": "b1eba12f16ee455c3b54765a7ef474131e5885159d1093b33ce926a69860b2b1",
-      "bytes": 3766,
+      "sha256": "c796107c270adcf0004581b81c6d7cb129f3603c13ebf3b142f0675b49b0ee61",
+      "bytes": 5421,
       "source": "packages/ui/src/shell/DocumentModeTabs.tsx"
     },
     "packages/ui/src/shell/DocumentNameSearch.tsx": {
@@ -26363,13 +26363,13 @@
       "source": "packages/ui/src/viewport/createMeasureLayer.ts"
     },
     "packages/ui/src/viewport/createPlacementGhostLayer.test.ts": {
-      "sha256": "6c51329f3eae941a45ee83234de395d8b59ae1efce5e98e125454e22b0c011dd",
-      "bytes": 14055,
+      "sha256": "7c6ab41b51091ffa9824f8e9962f032c9fbb0244fa3a9f0b1e5f7de06617d4ca",
+      "bytes": 14384,
       "source": "packages/ui/src/viewport/createPlacementGhostLayer.test.ts"
     },
     "packages/ui/src/viewport/createPlacementGhostLayer.ts": {
-      "sha256": "5e6763fcd0febbcaeab22651c615bb1fedb4e03accef516ad6d032e9e0b02420",
-      "bytes": 14895,
+      "sha256": "1d3cff3db44a178d65f1ecfe46868b14cc45817a707c314a277e48b8395b9f0a",
+      "bytes": 15706,
       "source": "packages/ui/src/viewport/createPlacementGhostLayer.ts"
     },
     "packages/ui/src/viewport/createReferenceLayer.ts": {
@@ -26878,8 +26878,8 @@
       "source": "packages/ui/src/viewport/viewportCanvasCapture.ts"
     },
     "packages/ui/src/viewport/viewportCanvasDiagnostics.ts": {
-      "sha256": "d2ba5c4c9d0f97ef59444866a347bdd6829fe15fa28d47e1b82a19974abf9086",
-      "bytes": 14048,
+      "sha256": "caddf5a3c2d96c508ddc33b8eb8a7c70e6a395b4d74c93d44178aa17ef7dc1c2",
+      "bytes": 13873,
       "source": "packages/ui/src/viewport/viewportCanvasDiagnostics.ts"
     },
     "packages/ui/src/viewport/viewportCanvasFrame.ts": {
@@ -27578,7 +27578,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "2400de3491c66124e56fbf79bc3ecffcba1df8b5eadb5d169e4c86ea2266dd1b",
+  "archiveSha256": "23d78c82f763d0662e39e528a330b2d0faf232a87061085e1564b50e08339e34",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -27588,7 +27588,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "f05942766b653d6108d4ae900040ed887736a42fe57fc7e287ca8acf4d6b46be",
+  "derivedFrom": "242ee182ad724e9adc1629df38d7ea72158830410e0efc94f91db1accf52bfec",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -27680,7 +27680,7 @@
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
       "gitHead": "88a9c3fb6f31a6d85494de89852491c7e9253968",
       "members": 5515,
-      "membersSha256": "14a6425e00ee40ca978e910050ed28f175183fdae1f9ffda6e7c69597e61a23a"
+      "membersSha256": "1ada9ea50b55e5bcebfd00d327f1b789ceb46bab70808fbea2b01fb461186104"
     },
     "delta": {
       "updated": 296,

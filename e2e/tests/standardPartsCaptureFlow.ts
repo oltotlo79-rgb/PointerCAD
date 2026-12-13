@@ -19,10 +19,16 @@ export async function standardPartsCaptureFlow(page: Page, info: TestInfo): Prom
   await showStandardPartFields(page);
   const picker = page.getByRole('dialog', { name: '規格部品を置く' });
   await expect(picker).toBeVisible();
-  // p7-standard-parts.spec.tsの(d)と同じ切替え: 本体規格(k=5.3mm)・M8。
-  await picker.locator('select').nth(1).selectOption('main');
-  await expect(picker.locator('select').nth(1)).toHaveValue('main');
-  const size = picker.locator('select').nth(3);
+  // p7-standard-parts.spec.tsの(d)と同じ切替え: 従来の形・本体規格(k=5.3mm)・M8。欄は並びの位置で数えず、
+  // 製品の属性で指す(形の欄は StandardPartVariant.tsx の data-standard-part-variant、寸法系と呼び寸法は
+  // StandardPartPickerPanel.tsx の data-standard-part-field)。欄が増えても別の欄を掴まない。
+  const variant = picker.locator('select[data-standard-part-variant]');
+  await variant.selectOption('');
+  await expect(variant).toHaveValue('');
+  const series = picker.locator('select[data-standard-part-field="dimension-series"]');
+  await series.selectOption('main');
+  await expect(series).toHaveValue('main');
+  const size = picker.locator('select[data-standard-part-field="size"]');
   await size.selectOption({ label: 'M8' });
   await expect(size.locator('option:checked')).toHaveText('M8');
 

@@ -36,7 +36,7 @@ declare global {
     pcadViewportMemoryStats?: () => ViewportMeshReservation | null;
     /** 検査専用。3D の画面で打った点の一時の線(E-08 第 2 段)の点の数・線の本数・閉じているか。 */
     pcadViewportFrameStroke?: () => FrameStrokeView;
-    /** 検査専用。置く途中の仮の姿(R-01・R-06)の箱が実線か見積もりの破線か、部品の座標の箱の中心と大きさ。 */
+    /** 検査専用。置く途中の仮の姿(R-01・R-06)の箱が実線か見積もりの破線か、部品の座標の箱の中心と大きさ、仮の姿の点と向き(X-13)。 */
     pcadViewportPlacementGhost?: () => PlacementGhostView;
     pcadViewportMeshObservation?: () => ViewportMeshObservationSnapshot;
     /** 検査専用。scene へ渡した最後の切断の予告(切断の予告の画面検査が予告の面を読む)。 */
@@ -204,7 +204,7 @@ export function publishSceneDiagnostics(sources: SceneDiagnosticsSources) {
   });
   window.pcadViewportFrameStroke = readFrameStroke;
   const readPlacementGhost = (): PlacementGhostView => isAlive() ? scene.placementGhostView()
-    : { shown: false, box: 'none', center: null, size: null };
+    : { shown: false, box: 'none', center: null, size: null, origin: null, rotation: null };
   lifetime.register('placement ghost observation', () => {
     if (window.pcadViewportPlacementGhost === readPlacementGhost) delete window.pcadViewportPlacementGhost;
   });

@@ -2,14 +2,14 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { waitForMathEditorText } from './mathEditorReady.js';
 import { chooseSketchTool } from './sketchDrawCaptureSupport.js';
 
-async function rectangle(locator: Locator) {
+export async function rectangle(locator: Locator) {
   await expect(locator).toBeVisible();
   const rect = await locator.boundingBox();
   if (rect === null) throw new Error('入力の窓の位置を取得できません。');
   return rect;
 }
 
-async function dragHeading(page: Page, panel: Locator, dx: number, dy: number): Promise<void> {
+export async function dragHeading(page: Page, panel: Locator, dx: number, dy: number): Promise<void> {
   const title = panel.locator('.pcad-window-title').first();
   const start = await rectangle(title);
   await expect(title).toHaveCSS('cursor', 'grab');
@@ -24,7 +24,7 @@ async function dragHeading(page: Page, panel: Locator, dx: number, dy: number): 
   await expect(title).toHaveCSS('cursor', 'grab');
 }
 
-async function expectContained(panel: Locator): Promise<void> {
+export async function expectContained(panel: Locator): Promise<void> {
   await expect.poll(() => panel.evaluate(element => {
     const box = element.getBoundingClientRect();
     const parent = getComputedStyle(element).position === 'fixed' ? null : element instanceof HTMLElement ? element.offsetParent : null;

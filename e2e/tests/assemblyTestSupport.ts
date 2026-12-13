@@ -11,6 +11,7 @@ import {
   createPrimitiveFeature,
   embedPart,
   EMPTY_PART_LIBRARY,
+  joinRigidGroup,
   PRODUCT_CATALOG_REGISTRY,
   type AssemblyDocument,
   type Mate,
@@ -255,6 +256,35 @@ export function twoBoxAssemblyFile(secondX = 40): Promise<Uint8Array> {
       { kind: 'part', partRef }, { partName: '箱', placement: placement(0) }));
     document = addComponent(document, createComponentFor(document,
       { kind: 'part', partRef }, { partName: '箱', placement: placement(secondX) }));
+    return document;
+  });
+}
+
+/**
+ * 締結で 1 つの組になった箱の組立(X-04 の「位置と向きを打つ」の画面検査)。箱は boxPartFile と同じ 1 辺 20 mm で中心が部品の原点。
+ * 組は製品の joinRigidGroup(rigidGroups.ts)で、並びの 2 つずつを 1 つにする。名前と配置:
+ * - 「固定の箱」(0, 0, 0)と「相手の箱」(40, 0, 0)。固定の箱は最初に置いたので固定(createComponentFor)。
+ * - 「動く箱」(0, 60, 0)と「回した箱」(40, 60, 0。Z 軸のまわりに 90°)。固定の無い組。
+ * - `farX` を渡した時だけ「近い箱」(0, −60, 0)と「遠い箱」(farX, −60, 0)を足す。遠い箱は描かない(visible: false。
+ *   createAssemblyLayer.ts は見えない部品を描く物に入れない)。
+ */
+export function fastenedBoxesAssemblyFile(farX?: number): Promise<Uint8Array> {
+  return embeddedAssembly('締結した箱', [{ name: '箱', kind: 'box' }], (empty, refs) => {
+    const partRef = refs[0];
+    if (partRef === undefined) throw new Error('箱の参照を作れませんでした。');
+    const boxes: (readonly [string, Placement])[] = [['固定の箱', placement(0)], ['相手の箱', placement(40)],
+      ['動く箱', placement(0, 60)], ['回した箱', { ...placement(40, 60), rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] }]];
+    if (farX !== undefined) boxes.push(['近い箱', placement(0, -60)], ['遠い箱', placement(farX, -60)]);
+    let document = empty;
+    for (const [name, at] of boxes) {
+      const component = createComponentFor(document, { kind: 'part', partRef }, { name, partName: '箱', placement: at });
+      document = addComponent(document, name === '遠い箱' ? { ...component, visible: false } : component);
+    }
+    for (let index = 0; index + 1 < document.components.length; index += 2) {
+      const first = document.components[index], second = document.components[index + 1];
+      if (first === undefined || second === undefined) throw new Error('締結する箱を作れませんでした。');
+      document = joinRigidGroup(document, [first.id, second.id]);
+    }
     return document;
   });
 }

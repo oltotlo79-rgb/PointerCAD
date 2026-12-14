@@ -14,11 +14,14 @@ export interface TitleBlockFieldDefinition {
   readonly widthWeight?: number;
 }
 
+/** 投影法の欄の鍵(保存の形の値)。この欄には文字を描かず、図面の投影法の記号を描く(FR-701)。 */
+export const TITLE_BLOCK_PROJECTION_FIELD_KEY = 'projection';
+
 export const DEFAULT_TITLE_BLOCK_FIELDS: readonly TitleBlockFieldDefinition[] = [
   { key: 'title', label: '図名', widthWeight: 3 },
   { key: 'drawingNumber', label: '図番', widthWeight: 2 },
   { key: 'scale', label: '縮尺' },
-  { key: 'projection', label: '投影法', fixedText: '第三角法' },
+  { key: TITLE_BLOCK_PROJECTION_FIELD_KEY, label: '投影法' },
   { key: 'unit', label: '単位', fixedText: 'mm' },
   { key: 'date', label: '日付' },
   { key: 'author', label: '作成者' },
@@ -35,8 +38,6 @@ export interface TitleBlockCell {
   readonly top: number;
 }
 
-export type ThirdAngleSymbol = SymbolGeometry;
-
 export interface TitleBlockLayout {
   readonly left: number;
   readonly bottom: number;
@@ -45,13 +46,11 @@ export interface TitleBlockLayout {
   readonly width: number;
   readonly height: number;
   readonly fields: readonly TitleBlockCell[];
-  readonly symbol: ThirdAngleSymbol;
 }
 
 export interface CreateTitleBlockInput {
   readonly paper: PaperSize | PaperSizeId;
   readonly fields?: readonly TitleBlockFieldDefinition[];
-  readonly projectionMethod?: DrawingProjectionMethod;
   readonly widthMm?: number;
   readonly heightMm?: number;
 }
@@ -74,8 +73,6 @@ export function createTitleBlock(input: CreateTitleBlockInput): TitleBlockLayout
   const bottom = frame.inner.bottom;
   const left = right - width;
   const top = bottom + height;
-  const symbol = drawingSymbol(input.projectionMethod === 'first' ? 'firstAngle' : 'thirdAngle', 3.5, [right - 18, bottom + height / 2]);
-  if (symbol === null) return null;
   const fields = input.fields ?? DEFAULT_TITLE_BLOCK_FIELDS;
   const totalWeight = fields.reduce((sum, field) => sum + (field.widthWeight ?? 1), 0);
   let cursor = left;
@@ -87,8 +84,15 @@ export function createTitleBlock(input: CreateTitleBlockInput): TitleBlockLayout
     cursor = next;
     return cell;
   });
-  return {
-    left, bottom, right, top, width, height, fields: cells,
-    symbol,
-  };
+  return { left, bottom, right, top, width, height, fields: cells };
+}
+
+/** 投影法の欄の下段の中央へ置く、図面の投影法の記号(FR-701)。記号は高さ3.5mmで幅20mm(symbols.ts)。
+ * 欄の幅から左右1mmずつを引いた幅に入らない時は縮める。投影法の欄が無い表題欄ではnull。 */
+export function titleBlockProjectionSymbol(layout: TitleBlockLayout, projectionMethod: DrawingProjectionMethod): SymbolGeometry | null {
+  const cell = layout.fields.find(({ field }) => field.key === TITLE_BLOCK_PROJECTION_FIELD_KEY);
+  if (cell === undefined) return null;
+  const size = 3.5 * Math.min(1, (cell.right - cell.left - 2) / 20);
+  return drawingSymbol(projectionMethod === 'first' ? 'firstAngle' : 'thirdAngle', size,
+    [(cell.left + cell.right) / 2, cell.bottom + layout.height * 0.25]);
 }

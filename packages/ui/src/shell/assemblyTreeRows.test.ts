@@ -374,6 +374,23 @@ describe('行の印', () => {
     expect(sections[1].rows[0].badges).toEqual(['unresolved']);
   });
 
+  it('固定の軸のジョイント(歯車のかみ合い)は、b の文書の軸が在れば解決済み(FR-618)', () => {
+    const datum = { id: 'joint-datum-1', origin: [0, 0, 0], axis: [0, 0, 1], tangent: [1, 0, 0] } as const;
+    const fixed = joint({
+      a: { kind: 'origin', componentId: 'component-1', element: 'z' },
+      b: { kind: 'origin', componentId: datum.id, element: 'z' },
+      fixedDatumId: datum.id,
+    });
+    const document: AssemblyDocument = { ...assemblyWith(1), joints: [fixed], jointDatums: [datum] };
+
+    expect(assemblyTreeRows(document)[2].rows[0]).toMatchObject({ badges: [], dimmed: false });
+    expect(assemblyTreeRows(document, diagnosisFor(['component-1']))[2].rows[0].badges).toEqual([]);
+    // 軸が文書に無い・別の軸を指す時は、枠が作れない(fixedDatumJointFrames)ので未解決のまま。
+    expect(assemblyTreeRows({ ...document, jointDatums: [] })[2].rows[0].badges).toEqual(['unresolved']);
+    expect(assemblyTreeRows({ ...document, joints: [{ ...fixed, fixedDatumId: 'joint-datum-2' }] })[2].rows[0].badges)
+      .toEqual(['unresolved']);
+  });
+
   it('抑制した合致には suppressed の印が付く', () => {
     const document = { ...assemblyWith(2), mates: [mate({ suppressed: true })] };
 

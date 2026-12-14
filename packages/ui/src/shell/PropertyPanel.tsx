@@ -12,7 +12,8 @@ import { AppearanceSection } from '../appearance/AppearanceSection.js';
 import { FACE_COLORS } from '../appearance/appearancePropertyValues.js';
 import { useFieldUnits, evaluateFieldSource, committedFieldSource, isPendingFieldError, type FieldUnits } from './propertyFieldUnits.js';
 import { useSolidFieldFocus } from './solidFieldFocus.js';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { extrudePreviewRefusalMessage, useExtrudePropertyPreview } from '../solid/extrudePropertyPreview.js';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { FunctionCurveProperties } from '../functionPlot/FunctionCurveProperties.js';
 import { FunctionSurfaceProperties } from '../functionPlot/FunctionSurfaceProperties.js';
 import { FunctionPointProperties } from '../functionPlot/FunctionPointProperties.js';
@@ -36,7 +37,7 @@ import {
   findSolid,
   replaceReference,
   replaceSolid,
-  resolveSketch,
+  resolveSketch, usesExtrudeSpan,
   type CutFeature,
   type ReferenceFeature,
   type LoftFeature,
@@ -879,7 +880,7 @@ function renderSolidParameterSection(section: SolidParameterSection): React.JSX.
   axis === null ? null : (
     <div className="pcad-section" data-help-topic={toolCommandHelpTopic(feature.kind)}>
       <h3 className="pcad-section__title">{t('propertyPanel.sectionSketch')}</h3>
-      <PlanarHoleBasisInfo feature={feature} />
+      <PlanarHoleBasisInfo feature={feature} reserveHeight />
       {location.locationCount <= 1 ? null : (
         <div className="pcad-choice">
           <span className="pcad-choice__label">{t('propertyPanel.holeLocation')}</span>
@@ -999,6 +1000,10 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
     setDraftState(reconciled);
   }
   const draft = reconciled.draft;
+  const restoreEditor = useCallback(() => {
+    setDraftState(initialDraftVersionState<SolidFieldDraft>(documentVersion));
+  }, [documentVersion]);
+  const spanPreview = useExtrudePropertyPreview(feature.id, restoreEditor);
 
   const summary = summarizeSolid(part, feature, partErrors, location.locationCount === 0 ? undefined : location.index);
   const errorMessage = partErrorMessage(partErrors, feature.id);
@@ -1014,7 +1019,13 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
       return;
     }
     const store = useAppStore.getState();
-    store.applyDocument(replaceSolid(store.document, feature.id, next), { coalesceKey });
+    const candidate = replaceSolid(store.document, feature.id, next);
+    if (usesExtrudeSpan(feature) || usesExtrudeSpan(next)) {
+      const refusal = extrudePreviewRefusalMessage(spanPreview.stage(store.document, candidate), 'panel');
+      if (refusal !== null) store.setShapeError(refusal);
+    } else {
+      store.applyDocument(candidate, { coalesceKey });
+    }
   };
 
   /**
@@ -1051,6 +1062,7 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
       <PropertyMathField
         key={edit.key}
         storedValue={item.value}
+        stageDocument={usesExtrudeSpan(feature) ? spanPreview.stage : undefined}
         replaceValue={replaceValue}
         field={numericField}
         lengthUnit={units.lengthUnit}
@@ -1065,6 +1077,7 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
         focused={focusedField === item.key}
         onFocus={() => undefined}
         onChange={(next) => {
+          spanPreview.cancel();
           setDraftState({ draft: { key: edit.key, source: next }, seenVersion: documentVersion });
           if (sheetFieldUnitError(item.key, next) !== null) return;
           const parsed = evaluateExpression(committedFieldSource(next, item.unit, units), units);
@@ -1074,7 +1087,13 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
           const store = useAppStore.getState();
           const calculated = tryMathComposition(() => replaceValue(store.document, parsed.value));
           if (!calculated.ok) { useAppStore.getState().setShapeError(calculated.message); return; }
-          if (calculated.value !== store.document) store.applyDocument(calculated.value, { coalesceKey: edit.key });
+          if (calculated.value !== store.document) {
+            if (!usesExtrudeSpan(feature)) store.applyDocument(calculated.value, { coalesceKey: edit.key });
+            else {
+              const refusal = extrudePreviewRefusalMessage(spanPreview.stage(store.document, calculated.value), 'panel');
+              if (refusal !== null) store.setShapeError(refusal);
+            }
+          }
         }}
       />
     );
@@ -1139,6 +1158,8 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
           setDraftState(initialDraftVersionState<SolidFieldDraft>(documentVersion));
         },
       })}
+
+      {spanPreview.controls}
 
       {summary.references.length === 0 && summary.subShapeCounts.length === 0 ? null : (
         <div className="pcad-section">

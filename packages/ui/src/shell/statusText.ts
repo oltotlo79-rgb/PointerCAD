@@ -23,12 +23,14 @@ import {
   FILLET_WELD_PICK_GUIDE_KEYS, type AssemblyFilletWeldDraft, type FilletWeldDraftPreview,
 } from '../assembly/filletWeldDraft.js';
 import type { MemberDivision } from '../assembly/frameStroke.js';
-import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
+import { initialMateGuideKey, mateTargetGuideKey, type AssemblyMateDraft } from '../assembly/mateCommands.js';
 import { assemblyDimensionDraftHint, type AssemblyDimensionDraft } from '../assembly/assemblyDimensionCommands.js';
 
 import { messageText } from '../i18n/failureMessage.js';
 import { mateDiagnosisText } from '../assembly/mateTargetMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
+import { ASSEMBLY_UTILITY_ITEMS } from '../commands/viewCommandItems.js';
+import { ASSEMBLY_MENU_ITEMS, MATE_MENU_ITEMS, type AssemblyMenuActionId, type MateMenuAction } from './menus/assemblyMenuItems.js';
 import { picksSolidVertices } from '../sketch/freeSketch.js';
 import { STEP_TITLE_KEYS, type NumericInputStep, type NumericInputToolId } from '../sketch/numericInput.js';
 import type { SnapKind } from '../sketch/snapMath.js';
@@ -452,8 +454,50 @@ export function kernelMemoryWarningText(memory: KernelMemoryView | null | undefi
 /** ばねのその場入力の段。`numericInput.ts` の `SolidNumericInputStep` の部分集合。 */
 export type SpringNumericInputStep = 'springShape' | 'springLength';
 
+// 3Dの寸法は図形を選ぶ状態の専用案内を使い、ここは「組む」の直ボタンを扱う。
+const ASSEMBLY_UTILITY_GUIDE_IDS = ASSEMBLY_UTILITY_ITEMS.map(({ id }) => id).filter(id => id !== 'dimension3d');
+
+export type AssemblyToolGuideId = AssemblyMenuActionId | MateMenuAction | (typeof ASSEMBLY_UTILITY_GUIDE_IDS)[number];
+
+interface AssemblyToolGuideKeys {
+  readonly placePart: 'assembly.status.placePart';
+  readonly placeStandardPart: 'assembly.status.placeStandardPart';
+  readonly placeWorker: 'assembly.worker.toolGuide';
+  readonly placeSubAssembly: 'assembly.status.placeSubAssembly';
+  readonly replacePart: 'assembly.status.replacePart';
+  readonly toggleFixed: 'assembly.status.toggleFixed';
+  readonly boltedJoint: 'assembly.status.boltedJoint';
+  readonly frameSlotFastening: 'assembly.status.frameSlotFastening';
+  readonly filletWeld: 'assembly.status.filletWeld';
+  readonly circularFilletWeld: 'assembly.circularFilletWeld.pickPlane';
+  readonly jointCheck: 'assembly.status.jointCheck';
+  readonly jointSwap: 'assembly.status.jointSwap';
+  readonly memberStretch: 'assembly.status.memberStretch';
+  readonly dimensionMove: 'assembly.status.dimensionMove';
+  readonly driveBelt: 'assembly.status.driveBelt';
+  readonly createPart: 'assembly.status.createPart';
+  readonly releaseFastening: 'assembly.status.releaseFastening';
+  readonly coincident: 'assembly.status.pickMateTarget';
+  readonly concentric: 'assembly.status.pickMateTarget';
+  readonly distance: 'assembly.status.pickMateTarget';
+  readonly angle: 'assembly.status.pickMateTarget';
+  readonly parallel: 'assembly.status.pickMateTarget';
+  readonly perpendicular: ReturnType<typeof initialMateGuideKey>;
+  readonly symmetric: ReturnType<typeof initialMateGuideKey>;
+  readonly width: ReturnType<typeof initialMateGuideKey>;
+  readonly tangent: 'assembly.status.pickMateTarget';
+  readonly revolute: 'assembly.status.pickJointTarget';
+  readonly slider: 'assembly.status.pickJointTarget';
+  readonly cylindrical: 'assembly.status.pickJointTarget';
+  readonly ball: 'assembly.status.pickJointTarget';
+  readonly interference: 'assembly.status.interference';
+  readonly interferenceSelection: 'assembly.interference.selectionTooltip';
+  readonly explode: 'assembly.status.explode';
+  readonly bom: 'assembly.status.bom';
+}
+
 /** アセンブリの上部にある道具と、次に行う操作の文言。 */
-export const ASSEMBLY_TOOL_GUIDE_KEYS = {
+export const ASSEMBLY_TOOL_GUIDE_KEYS: AssemblyToolGuideKeys = {
   placePart: 'assembly.status.placePart',
   placeStandardPart: 'assembly.status.placeStandardPart',
   placeWorker: 'assembly.worker.toolGuide',
@@ -476,6 +520,9 @@ export const ASSEMBLY_TOOL_GUIDE_KEYS = {
   distance: 'assembly.status.pickMateTarget',
   angle: 'assembly.status.pickMateTarget',
   parallel: 'assembly.status.pickMateTarget',
+  perpendicular: initialMateGuideKey('perpendicular'),
+  symmetric: initialMateGuideKey('symmetric'),
+  width: initialMateGuideKey('width'),
   tangent: 'assembly.status.pickMateTarget',
   revolute: 'assembly.status.pickJointTarget',
   slider: 'assembly.status.pickJointTarget',
@@ -485,43 +532,13 @@ export const ASSEMBLY_TOOL_GUIDE_KEYS = {
   interferenceSelection: 'assembly.interference.selectionTooltip',
   explode: 'assembly.status.explode',
   bom: 'assembly.status.bom',
-} as const satisfies Readonly<Record<string, MessageKey>>;
+} as const satisfies Readonly<Record<AssemblyToolGuideId, MessageKey>>;
 
-export type AssemblyToolGuideId = keyof typeof ASSEMBLY_TOOL_GUIDE_KEYS;
-
-export const ASSEMBLY_TOOL_GUIDE_IDS = [
-  'placePart',
-  'placeStandardPart',
-  'placeWorker',
-  'placeSubAssembly',
-  'replacePart',
-  'toggleFixed',
-  'boltedJoint',
-  'frameSlotFastening',
-  'releaseFastening',
-  'filletWeld',
-  'circularFilletWeld',
-  'jointCheck',
-  'jointSwap',
-  'memberStretch',
-  'dimensionMove',
-  'driveBelt',
-  'createPart',
-  'coincident',
-  'concentric',
-  'distance',
-  'angle',
-  'parallel',
-  'tangent',
-  'revolute',
-  'slider',
-  'cylindrical',
-  'ball',
-  'interference',
-  'interferenceSelection',
-  'explode',
-  'bom',
-] as const satisfies readonly AssemblyToolGuideId[];
+export const ASSEMBLY_TOOL_GUIDE_IDS: readonly AssemblyToolGuideId[] = [
+  ...ASSEMBLY_MENU_ITEMS.map(({ id }) => id),
+  ...MATE_MENU_ITEMS.map(({ id }) => id),
+  ...ASSEMBLY_UTILITY_GUIDE_IDS,
+];
 
 /** 道具の id から、ステータスバーへ出す次の一手を引く。 */
 export function assemblyToolGuide(id: AssemblyToolGuideId): string {
@@ -537,9 +554,7 @@ export function assemblyMateStatus(
   if (draft !== null) {
     if (draft.issue != null) return { text: draft.issue, failed: true };
     if (draft.mode === 'dimension') return { text: t(assemblyDimensionDraftHint(draft)), failed: false };
-    const key = draft.targets.length === 0 ? 'assembly.mate.pickFirst'
-      : draft.targets.length === 1 ? 'assembly.mate.pickSecond' : draft.targets.length === 2 ? 'assembly.mate.ready' : 'assembly.mate.needTwo';
-    return { text: t(key), failed: false };
+    return { text: t(mateTargetGuideKey(draft)), failed: false };
   }
   const targetError = [...targetErrors.values()].flat()[0];
   if (targetError !== undefined) return { text: targetError, failed: true };

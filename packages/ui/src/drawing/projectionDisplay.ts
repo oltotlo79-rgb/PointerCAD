@@ -13,6 +13,8 @@ export function drawingProjectionRenderViews(views: readonly ResolvedDrawingView
     ...(view.breakCurves === undefined ? {} : { breakCurves: view.breakCurves }),
     ...(view.hatchCurves === undefined ? {} : { hatchCurves: view.hatchCurves }),
     ...(view.centerCurves === undefined ? {} : { centerCurves: view.centerCurves }),
+    ...(view.threadCurves === undefined ? {} : { threadCurves: view.threadCurves }),
+    ...(view.hiddenThreadCurves === undefined ? {} : { hiddenThreadCurves: view.hiddenThreadCurves }),
     ...(view.decorations === undefined ? {} : { decorations: view.decorations }),
     visible: view.visible.map((item) => ({ curve: item.curve, ownerId: curveOwner(view.viewId, item) })),
     hidden: view.hidden.map((item) => ({ curve: item.curve, ownerId: curveOwner(view.viewId, item) })) }));

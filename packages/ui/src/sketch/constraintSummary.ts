@@ -76,7 +76,7 @@ export interface ConstraintSummary {
 /**
  * 種類ごとの印の記号。**言葉ではなく記号**なので `ja.json` へ置かない
  * (日本語以外へ広げても同じ記号を使う。NFR-MA-5 が分離を求めているのは文言)。
- * 18 種を網羅する `Record` なので、種類が増えたら型検査で落ちる。
+ * 24 種を網羅する `Record` なので、種類が増えたら型検査で落ちる。
  */
 const CONSTRAINT_SYMBOLS: Readonly<Record<SketchConstraintKind, string>> = {
   coincident: '●',
@@ -97,6 +97,12 @@ const CONSTRAINT_SYMBOLS: Readonly<Record<SketchConstraintKind, string>> = {
   angle: '∠',
   radius: 'R',
   diameter: '⌀',
+  collinear: '≡',
+  arcTangent: '⌒⌒',
+  horizontalPoints: 'H',
+  verticalPoints: 'V',
+  arcLength: '⌒↔',
+  curvatureJoin: 'G2',
 };
 
 /** その種類の印の記号。 */

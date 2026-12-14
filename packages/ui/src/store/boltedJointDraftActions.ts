@@ -5,12 +5,13 @@ import {
   appendNestedBoltedJointPick, createNestedBoltedJointDraft, nestedBoltedJointCommandContext,
   previewNestedBoltedJoint, type NestedBoltedJointDraft, type NestedBoltedJointPick,
 } from '../assembly/nestedBoltedJointDraft.js';
-import { boltedJointPreviewFor } from './boltedJointActions.js';
+import { boltedJointPreviewFor, childBoltEditContext } from './boltedJointActions.js';
 import type { AppState } from './appState.js';
 
 export interface BoltedJointDraftSlice {
   /** `selection` は道具を開く直前の選択(メニューは合致の打ちかけを消す前に読んで渡す)。省くと今の選択。 */
   readonly beginBoltedJoint: (selection?: readonly string[]) => boolean;
+  readonly beginChildBoltedJointEdit: (path: readonly string[]) => boolean;
   readonly updateBoltedJointDraft: (patch: BoltedJointDraftPatch) => void;
   readonly cancelBoltedJoint: () => void;
   readonly pickNestedBoltedJointTarget: (pick: NestedBoltedJointPick) => boolean;
@@ -45,6 +46,17 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
         standardPartPickerOpen: false, assemblyExplodeDraft: null, assemblyExplodeError: null });
       return true;
     },
+    beginChildBoltedJointEdit: path => {
+      const state = get(), active = state.assemblyBoltedJointDraft;
+      if (state.assembly === null || active === null || active.editRecordId !== undefined || active.picks.length !== 0
+        || state.assemblyNestedBoltDraft !== null) return false;
+      const local = childBoltEditContext(state, path);
+      if (local === null) return false;
+      const draft = { ...createBoltedJointEditDraft(state.activeDocumentId, local.record),
+        editOccurrence: { root: state.assembly, path: [...path] } };
+      set({ assemblyBoltedJointDraft: draft, assemblyBoltedJointPreview: boltedJointPreviewFor(state, draft) });
+      return true;
+    },
     updateBoltedJointDraft: (patch) => {
       const state = get();
       const draft = state.assemblyBoltedJointDraft;
@@ -67,7 +79,7 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
     pickNestedBoltedJointTarget: (pick) => {
       const state = get();
       const fields = state.assemblyBoltedJointDraft;
-      if (fields === null || fields.documentId !== state.activeDocumentId
+      if (fields === null || fields.editRecordId !== undefined || fields.documentId !== state.activeDocumentId
         || state.assembly === null || state.assemblyView === null || state.isComputing) return false;
       // 根の葉を先に選んでいた締結は、その選択を根からの経路 [部品] の選択として同じ入れ子の下書きへ移してから足す
       // (順と組の確かめは下書きの append がする。移せない・合わない時は何も変えない)。

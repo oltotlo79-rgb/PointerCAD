@@ -1,7 +1,10 @@
 import { DRAWING_FEATURE_SCHEMA, type DrawingDocument } from './types.js';
 
-export function drawingUsesSchema32(document: Pick<DrawingDocument, 'sheet' | 'annotations'>): boolean {
-  return document.sheet.projectionMethod === 'first' || document.annotations.some((annotation) => annotation.machiningNoteKind !== undefined);
+export function drawingUsesSchema32(document: Pick<DrawingDocument, 'sheet' | 'annotations' | 'dimensions' | 'views'>): boolean {
+  return document.sheet.projectionMethod === 'first'
+    || document.annotations.some((annotation) => annotation.machiningNoteKind !== undefined)
+    || document.views.some((view) => view.explodedStepId !== undefined)
+    || document.dimensions.some((dimension) => ['chordLength', 'slope', 'taper', 'symmetricHalf', 'keyway', 'keywayDepth'].includes(dimension.kind));
 }
 
 export function isPriorDrawingSchemaVersion(value: unknown): value is number {

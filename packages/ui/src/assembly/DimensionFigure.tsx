@@ -49,7 +49,7 @@ function dimensionTable(rows: DimensionFigurePart['rows'], lineFor: (focus: Dime
     </tr></thead>
     <tbody>{rows.map((row) => {
       const shown = displayNumber(row.value);
-      const focus: DimensionFocus = { key: row.key, unit: row.unit, source: 'row' };
+      const focus: DimensionFocus = { key: row.key, unit: row.unit, source: row.source ?? 'row' };
       const canFocus = lineFor(focus) !== undefined;
       return <tr key={row.key}><th scope="row">{t(row.label)}</th>
         <td className="pcad-dimension-figure__number" title={shown.full} tabIndex={canFocus ? 0 : undefined}

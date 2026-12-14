@@ -12,7 +12,7 @@ import {
   ASSEMBLY_DIMENSIONS_SCHEMA,
   DEFAULT_BOM_SETTINGS,
   DRIVE_RECORDS_SCHEMA,
-  WORKER_POSES_SCHEMA,
+  ASSEMBLY_FEATURE_SCHEMA,
   createDefaultNamedViews,
   createDefaultConfigurationsFromSources,
   type AssemblyDocument,
@@ -95,11 +95,15 @@ export const PCAD_SCHEMA_VERSION = 22;
  * (辺からの距離の穴 M-02 など)を使った文書だけが名乗る。版 25 は向きを保存する同心拘束。版 26 は平面合致の向きも保存する。
  * 組立の 3D 寸法は距離を使う版と、さらに角度・半径を使う版を持つ。版 30 はベルト・チェーンの記録など、この版で足す欄を使った
  * 文書だけが名乗る。標準の保存版は 22 のまま。
+ * 版 32 はこの上限の外で、種別ごとに意味が違う。部品は押し出しの範囲か T-01 の拘束 6 種を使った文書で、元の版を
+ * priorExtrudeSchemaVersion に残す(codecs/extrudeSpanSchema.ts)。組立は直角・対称・幅の合致、合致の限度、関節の基準、
+ * 歯車でない連動を使った文書(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION)。図面は第一角法・加工の注記・分解の段の図・足した寸法の
+ * 種類を使った文書で、元の版を priorDrawingSchemaVersion に残す(drawing の drawingFeatureSchema.ts)。
  */
 // Schema 27 preserves manual orthogonal joint records.
 export const PCAD_MAX_SCHEMA_VERSION = DRIVE_RECORDS_SCHEMA;
-/** 作業員の記録を持つ組立専用の版。部品と図面そのものの上限は従来どおり。 */
-export const PCAD_MAX_ASSEMBLY_SCHEMA_VERSION = WORKER_POSES_SCHEMA;
+/** 組立の読める上限(版 32)。作業員の記録(版 31)と、版 32 で足した合致・関節の基準・連動を持つ組立が名乗る。部品と図面の版 32 は別の意味(上の注)。 */
+export const PCAD_MAX_ASSEMBLY_SCHEMA_VERSION = ASSEMBLY_FEATURE_SCHEMA;
 
 /** 封筒に書くアプリ名。他のアプリの JSON を取り違えて読まないための目印。 */
 export const PCAD_APP_NAME = 'PointerCAD';

@@ -11,6 +11,8 @@ import './statusBar.css';
 
 import { missingAppearanceCount } from '../appearance/appearanceCommands.js';
 import { nestedBoltedJointRefusalKey } from '../assembly/nestedBoltedJointDisplay.js';
+import { guidedMateStatus, mateDraftCheck } from '../assembly/mateActions.js';
+import { usesGuidedMateSelection } from '../assembly/mateCommands.js';
 import { documentLabel } from '../file/partFile.js';
 import { failureMessage } from '../i18n/failureMessage.js';
 import { messageText } from '../i18n/failureMessage.js';
@@ -141,7 +143,11 @@ function StatusMark(props: StatusMarkProps): React.JSX.Element {
 }
 
 function useAssemblyStatusInputs() {
-  const mateDraft = useAppStore((state) => state.assemblyMateDraft);
+  const mateDraft = useAppStore(state => state.assemblyMateDraft);
+  const mateCheck = useAppStore(state => {
+    const draft = state.assemblyMateDraft;
+    return draft === null || draft.mode === 'dimension' || !usesGuidedMateSelection(draft) ? null : mateDraftCheck(state);
+  });
   const mateDiagnosis = useAppStore((state) => state.assemblyView?.diagnosis ?? null);
   const mateTargetErrors = useAppStore((state) => state.assemblyView?.mateTargetErrors ?? null);
   const assemblyDragNotice = useAppStore((state) => state.assemblyDragNotice);
@@ -170,7 +176,7 @@ function useAssemblyStatusInputs() {
   });
   const viewingAssemblyBom = useAppStore((state) => state.selection.includes('bom'));
   return {
-    mateDraft, mateDiagnosis, mateTargetErrors, assemblyDragNotice,
+    mateDraft, mateCheck, mateDiagnosis, mateTargetErrors, assemblyDragNotice,
     assemblyPlacement, standardPartPickerOpen, assemblyReplacementBusy, assemblyReplacementPreview,
     assemblyExplodeDraft, boltedJointDraft, boltedJointPreview, filletWeldDraft,
     circularWeldDraft, filletWeldPreview, nestedWeldDraft, nestedBoltDraft,
@@ -180,7 +186,7 @@ function useAssemblyStatusInputs() {
 
 function describeAssemblyStatus(inputs: ReturnType<typeof useAssemblyStatusInputs>) {
   const {
-    mateDraft, mateDiagnosis, mateTargetErrors, assemblyDragNotice,
+    mateDraft, mateCheck, mateDiagnosis, mateTargetErrors, assemblyDragNotice,
     assemblyPlacement, standardPartPickerOpen, assemblyReplacementBusy, assemblyReplacementPreview,
     assemblyExplodeDraft, boltedJointDraft, boltedJointPreview, filletWeldDraft,
     circularWeldDraft, filletWeldPreview, nestedWeldDraft, nestedBoltDraft,
@@ -207,7 +213,8 @@ function describeAssemblyStatus(inputs: ReturnType<typeof useAssemblyStatusInput
       : circularWeldDraft.picks.length === 1 ? 'assembly.circularFilletWeld.pickEdge'
         : circularWeldDraft.picks.length === 2 ? 'assembly.circularFilletWeld.pickCylinder' : 'assembly.circularFilletWeld.picked'), failed: false };
   return {
-    assemblyMateStatus: assemblyMateStatus(mateDraft, mateDiagnosis, mateTargetErrors ?? new Map()),
+    assemblyMateStatus: (mateDraft === null || mateDraft.mode === 'dimension' ? null : guidedMateStatus(mateDraft, mateCheck))
+      ?? assemblyMateStatus(mateDraft, mateDiagnosis, mateTargetErrors ?? new Map()),
     assemblyMateActive: mateDraft !== null,
     assemblyBoltedJointStatus: boltedJointStatus(boltedJointDraft, boltedJointPreview, nestedBoltDraft, nestedBoltRefusal)
       ?? circularWeldGuide ?? filletWeldStatus(filletWeldDraft, filletWeldPreview, nestedWeldDraft),

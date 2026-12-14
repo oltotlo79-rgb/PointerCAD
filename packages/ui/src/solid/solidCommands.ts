@@ -465,6 +465,7 @@ export function commitExtrude(
     readonly symmetric: boolean;
     /** どこまで押し出すか(FR-415)。省略すると `symmetric` から決まる。 */
     readonly end?: ExtrudeEnd;
+    readonly startOffset?: ExpressionValue;
     /** 側面の傾き(度、FR-401)。省略すると傾けない。 */
     readonly taperAngle?: ExpressionValue;
     readonly taperOutward?: boolean;
@@ -487,6 +488,7 @@ export function commitExtrude(
     reversed: parameters.reversed,
     symmetric: parameters.symmetric,
     ...(parameters.end === undefined ? {} : { end: parameters.end }),
+    ...(parameters.startOffset === undefined ? {} : { startOffset: parameters.startOffset }),
     ...(parameters.taperAngle === undefined ? {} : { taperAngle: parameters.taperAngle }),
     ...(parameters.taperOutward === undefined ? {} : { taperOutward: parameters.taperOutward }),
     ...(parameters.thickness === undefined ? {} : { thickness: parameters.thickness }),
@@ -505,11 +507,16 @@ export function commitExtrude(
 function extrudeEndOf(
   value: string | undefined,
   faces: readonly SubShapeRef[],
+  oppositeDistance: ExpressionValue | undefined,
 ): { readonly ok: true; readonly end?: ExtrudeEnd } | { readonly ok: false; readonly reasonKey: MessageKey } {
   switch (value) {
     case undefined:
     case 'distance':
       return { ok: true };
+    case 'twoDistances':
+      return oppositeDistance !== undefined && Number.isFinite(oppositeDistance.value) && oppositeDistance.value > 0
+        ? { ok: true, end: { kind: 'twoDistances', oppositeDistance } }
+        : { ok: false, reasonKey: 'partError.extrude.span' };
     case 'toNext':
       return { ok: true, end: { kind: 'toNext' } };
     case 'toFace': {
@@ -866,7 +873,7 @@ function commitExtrudeInput(
     return region.ok ? commitExtrudeInput(region.document, [region.faceElementId, ...selection], commit, bodies) : region;
   }
   const solidFaces = selectedSubShapeRefs(bodies, selection, 'face');
-  const end = extrudeEndOf(commit.shapeChoices?.extrudeEnd, solidFaces);
+  const end = extrudeEndOf(commit.shapeChoices?.extrudeEnd, solidFaces, commit.values.oppositeDistance);
   if (!end.ok) {
     return { ok: false, reasonKey: end.reasonKey };
   }
@@ -879,7 +886,9 @@ function commitExtrudeInput(
   return commitExtrudeProfiles(document, profiles, commit.shapeChoices, {
     distance: commit.values.distance ?? DEFAULT_EXTRUDE_DISTANCE,
     reversed: commit.flags.reversed ?? false,
-    symmetric: commit.flags.symmetric ?? false,
+    symmetric: end.end?.kind !== 'twoDistances' && (commit.flags.symmetric ?? false),
+    ...(commit.flags.offsetExtrudeStart === true && commit.values.extrudeStartOffset !== undefined
+      ? { startOffset: commit.values.extrudeStartOffset } : {}),
     ...(end.end === undefined ? {} : { end: end.end }),
     ...(tapered
       ? {

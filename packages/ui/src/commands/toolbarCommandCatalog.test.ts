@@ -104,12 +104,26 @@ describe('toolbar command catalog', () => {
     // 面の移動は加工へ1項目だけ追加し、既存114項目を保つ。
     // EX-13 adds midpoint, point-on-curve and the two signed axis distances: 115 -> 119.
     const addedConstraints = ['midpoint', 'pointOnCurve', 'horizontalDistance', 'verticalDistance'];
-    expect(originalGroups).toHaveLength(121);
+    // 第 44 回の束 A が「拘束」へ同一直線・円弧の接続・点の水平・点の垂直・曲率の接続・円弧の長さの 6 項目、
+    // 「合わせる」へ直角・対称・幅の 3 項目を足したので 121 → 130。
+    const bundleAConstraints = ['collinear', 'arcTangent', 'horizontalPoints', 'verticalPoints', 'arcLength', 'curvatureJoin'];
+    const bundleAMates = ['perpendicular', 'symmetric', 'width'];
+    expect(originalGroups.filter(entry => (entry.group === 'constraint' && bundleAConstraints.includes(entry.sourceId))
+      || (entry.group === 'mate' && bundleAMates.includes(entry.sourceId))).map(entry => entry.id)).toEqual([
+      ...bundleAConstraints.map(sourceId => toolbarCommandId('constraint', sourceId)),
+      ...bundleAMates.map(sourceId => toolbarCommandId('mate', sourceId)),
+    ]);
+    expect(originalGroups.filter(entry => entry.group === 'constraint' && bundleAConstraints.includes(entry.sourceId)))
+      .toMatchObject(bundleAConstraints.map(sourceId => ({
+        id: toolbarCommandId('constraint', sourceId), group: 'constraint', sourceId,
+        labelKey: `constraint.kind.${sourceId}`, tooltipKey: `toolbar.constraint.${sourceId}Tooltip`, helpTopic: 'constraints',
+      })));
+    expect(originalGroups).toHaveLength(130);
     const directEdits = ['holeTranslate', 'faceRotate'];
     expect(originalGroups.filter(entry => directEdits.includes(entry.sourceId))).toMatchObject(directEdits.map(sourceId =>
       ({ id: toolbarCommandId('solidMachining', sourceId), sourceId, group: 'solidMachining',
         labelKey: `toolbar.machining.${sourceId}`, helpTopic: 'shape-edit' })));
-    expect(originalGroups.filter(entry => !directEdits.includes(entry.sourceId))).toHaveLength(119);
+    expect(originalGroups.filter(entry => !directEdits.includes(entry.sourceId))).toHaveLength(128);
     expect(originalGroups.filter(entry => entry.group === 'constraint' && addedConstraints.includes(entry.sourceId)))
       .toMatchObject(addedConstraints.map(sourceId => ({
         id: toolbarCommandId('constraint', sourceId), group: 'constraint', sourceId,
@@ -117,8 +131,8 @@ describe('toolbar command catalog', () => {
       })));
     const previousGroups = originalGroups.filter(entry => !directEdits.includes(entry.sourceId)
       && (entry.group !== 'constraint' || !addedConstraints.includes(entry.sourceId)));
-    expect(previousGroups).toHaveLength(115);
-    expect(previousGroups.filter(entry => entry.sourceId !== 'faceOffset')).toHaveLength(114);
+    expect(previousGroups).toHaveLength(124);
+    expect(previousGroups.filter(entry => entry.sourceId !== 'faceOffset')).toHaveLength(123);
     expect(originalGroups.filter(entry => entry.sourceId === 'faceOffset')).toEqual([
       expect.objectContaining({ id: toolbarCommandId('solidMachining', 'faceOffset'),
         group: 'solidMachining', labelKey: 'toolbar.machining.faceOffset' }),

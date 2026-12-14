@@ -14,7 +14,7 @@ import { withinMagnitude } from '../../numericTolerance.js';
 import { rigidPlacementOf } from '../fastening/frames.js';
 import type { RigidPlacement } from '../placementMath.js';
 import type { AssemblyComponent, AssemblyDocument, Placement } from '../types.js';
-import { plannedDriveParts, type DriveCommandFailureCode, type DriveCommandRequest } from './applyDrive.js';
+import { driveRequestOfRecord, plannedDriveParts, type DriveCommandFailureCode } from './applyDrive.js';
 import { PRODUCT_DRIVE_CATALOG, type DriveCatalog } from './driveCatalog.js';
 import type { DriveRecord } from './driveRecord.js';
 import { DRIVE_DIRECTION_TOLERANCE, DRIVE_LENGTH_TOLERANCE_MM, type DriveNotice, type DriveNoticeCode } from './driveTypes.js';
@@ -67,18 +67,6 @@ function placementsOf(document: AssemblyDocument): Placements {
   return new Map(document.components.map((component) => [component.id, rigidPlacementOf(component.placement)] as const));
 }
 
-/** 記録から命令の求め(輪 2 つ・呼び・幅・リブの数・選んだ長さ)。掛ける部品が 2 つでない記録は null。 */
-function requestOf(record: DriveRecord): DriveCommandRequest | null {
-  const [first, second, ...rest] = record.members;
-  if (first === undefined || second === undefined || rest.length > 0) return null;
-  const { designation } = record;
-  return {
-    kind: record.kind, members: [first, second], profileKey: designation.profile, selection: record.selection,
-    ...(designation.width === undefined ? {} : { widthKey: designation.width }),
-    ...(designation.ribCount === undefined ? {} : { ribCount: designation.ribCount }),
-  };
-}
-
 function samePlacement(left: Placement, right: Placement): boolean {
   const before = rigidPlacementOf(left);
   const after = rigidPlacementOf(right);
@@ -98,7 +86,7 @@ function failed(code: DriveSyncIssueCode, detail: Readonly<Record<string, number
 /** 記録 1 つの作り直し(直す部品と計画の知らせ)。合わない時は理由。 */
 function syncRecord(document: AssemblyDocument, components: Components, placements: Placements, catalog: DriveCatalog,
   record: DriveRecord): RecordSync {
-  const request = requestOf(record);
+  const request = driveRequestOfRecord(record);
   if (request === null) return failed('membersNotSupported', { count: record.members.length });
   const planned = plannedDriveParts(document, placements, catalog, request);
   if (!planned.ok) return failed(planned.failure.code, planned.failure.detail);

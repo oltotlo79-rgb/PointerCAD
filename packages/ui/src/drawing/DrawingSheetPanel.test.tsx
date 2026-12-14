@@ -83,6 +83,17 @@ describe('Sheet expressions and field errors (F24/UX10)', () => {
     submit();
     expect(useAppStore.getState().drawing?.sheet).toMatchObject({ textHeight: 3.5, textHeightExpression: '7/2' });
   });
+  it.each([['first', 'drawing.sheet.projectionFirst'], ['third', 'drawing.sheet.projectionThird']] as const)(
+    'shows the projection field of the title block as read-only text of the %s-angle projection (S-02)', (projectionMethod, text) => {
+      // 古い版が保存した投影法の欄の固定の文字(「第三角法」)は出さず、用紙の投影法の選択に従う(DrawingSheetPanel.tsx)。
+      setup({ projectionMethod, titleBlockFields: [{ key: 'projection', label: '投影法', fixedText: '第三角法' },
+        { key: 'unit', label: '単位', fixedText: 'mm' }] });
+      markup();
+      expect(rendered.tags.filter((tag) => tag.tag === 'input' && tag.props.readOnly === true)
+        .map((tag) => [tag.props.value, tag.props.onChange])).toEqual([[t(text), undefined]]);
+      expect(rendered.tags.filter((tag) => tag.tag === 'label' && tag.props.title === t('drawing.sheet.fixedText.projectionHint'))).toHaveLength(1);
+      expect(rendered.tags.filter((tag) => tag.tag === 'input' && tag.props.value === 'mm' && tag.props.readOnly === undefined)).toHaveLength(1);
+    });
   it('links each reason to its input and rejects applying or saving invalid drafts', () => {
     // 編集途中と同じ原式をフォームの初期値へ渡し、実際の送信・保存ハンドラーを検査する。
     setup({ scaleExpression: '1/0', textHeightExpression: '0', scaleOptionExpressions: ['1', '1/0'],

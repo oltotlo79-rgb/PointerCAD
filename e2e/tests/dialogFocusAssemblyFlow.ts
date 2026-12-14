@@ -29,7 +29,7 @@ export function registerDialogFocusAssemblyTests(test: typeof base): void {
       await expectDialogFocusCycle(page, {
         open: () => chooseToolMenuItemByKeyboard(page, menu, uiMessage('assembly', 'assembly.tool.mateDistance')),
         dialog,
-        initial: dialog.getByRole('textbox'),
+        initial: dialog.getByTitle(uiMessage('assembly', 'assembly.guide.mateDistance'), { exact: true }),
         opener: toolMenuTrigger(page, menu),
       });
     });

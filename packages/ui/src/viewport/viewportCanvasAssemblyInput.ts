@@ -57,7 +57,8 @@ export type ViewportAssemblyInput = ReturnType<typeof createViewportAssemblyInpu
 export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependencies) {
   const { scene } = deps;
   const pendingAssemblyRefresh = new WeakMap<AssemblyMeshOwnership, Promise<boolean>>();
-  const refusedAssemblyRefresh = new WeakSet<AssemblyMeshOwnership>();
+  type InterferenceEpoch = ReturnType<typeof useAppStore.getState>['assemblyInterferenceInFlightRequests'];
+  const attemptedAssemblyRefresh = new WeakMap<AssemblyMeshOwnership, InterferenceEpoch>();
   // 拾いの null の理由の観測: 最後に表示の準備を断った理由と、最後の所有の取り直しの結果(名前だけ)。
   let assemblyReadyRefusal: string | null = null;
   let assemblyRefreshOutcome: string | null = null;
@@ -79,7 +80,10 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
   function assemblyReady(): boolean {
     readyCallRefusal = null;
     const state = useAppStore.getState(), owner = state.assemblyView?.meshOwnership;
+    const interference = state.assemblyInterferenceInFlightRequests;
     if (activeAssemblyDocument(state) === null || owner === undefined) return true;
+    // The bridge's synchronous checks do not observe an intervening Worker cache epoch.
+    if (interference.size !== 0) return refuseReady('interference-worker-active');
     const bundle = assemblyBundleOf(state);
     try {
       if (currentAssemblyMeshAdmission({ bundle, ownership: owner, state }, state)) return true;
@@ -91,17 +95,24 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
       if (owner.receipt.status !== 'known') return refuseReady('receipt-unknown');
       if (owner.backingInspection.status !== 'known') return refuseReady('backing-unknown');
       if (owner.refreshOwnership === undefined) return refuseReady('no-refresh');
-      if (refusedAssemblyRefresh.has(owner)) return refuseReady('refresh-spent');
       if (pendingAssemblyRefresh.has(owner)) return refuseReady('refresh-pending');
-    } catch { refusedAssemblyRefresh.add(owner); return refuseReady('threw'); }
+      if (attemptedAssemblyRefresh.get(owner) === interference) return refuseReady('refresh-spent');
+    } catch { attemptedAssemblyRefresh.set(owner, interference); return refuseReady('threw'); }
     const refresh = owner.refreshOwnership;
     if (refresh === undefined) return refuseReady('no-refresh');
+    attemptedAssemblyRefresh.set(owner, interference);
     const cell: { outcome: string | null } = { outcome: null };
     const settleRefresh = (outcome: string): void => { assemblyRefreshOutcome = outcome; cell.outcome = outcome; };
     const pending = Promise.resolve().then(() => {
-      if (!deps.isAlive() || !currentAssemblyMeshPublication(owner, useAppStore.getState())) return null;
+      const current = useAppStore.getState();
+      if (!deps.isAlive() || current.assemblyInterferenceInFlightRequests !== interference
+        || !currentAssemblyMeshPublication(owner, current)) return null;
       return refresh(owner);
     }).then(fresh => {
+      if (useAppStore.getState().assemblyInterferenceInFlightRequests !== interference) {
+        settleRefresh('interference-worker-advanced');
+        return false;
+      }
       if (!deps.isAlive() || fresh === null || fresh === owner) {
         settleRefresh(!deps.isAlive() ? 'dead' : fresh === null ? 'none' : 'same-owner');
         return false;
@@ -121,10 +132,15 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
       deps.requestDraw();
       settleRefresh('applied');
       return true;
-    }).catch(() => { settleRefresh('threw'); return false; }) // Fail closed; never reoffer the rejected owner.
+    }).catch(() => { settleRefresh('threw'); return false; })
       .finally(() => {
-        refusedAssemblyRefresh.add(owner);
         if (pendingAssemblyRefresh.get(owner) === pending) pendingAssemblyRefresh.delete(owner);
+        const current = useAppStore.getState(), work = current.assemblyInterferenceInFlightRequests;
+        if (work === interference || work.size !== 0 || !deps.isAlive()) return;
+        // A different settled epoch has its own single attempt. Only wake the exact current publication.
+        try {
+          if (currentAssemblyMeshPublication(owner, current)) deps.requestDraw();
+        } catch { /* Unknown publication: keep the display closed. */ }
       });
     pendingAssemblyRefresh.set(owner, pending);
     refreshOutcomeCells.set(pending, cell);

@@ -57,10 +57,14 @@ function rematchMate(
 ): { readonly item: Mate; readonly affected: boolean; readonly matched: boolean } {
   const a = rematchTarget(item.a, componentId, resolveReference);
   const b = rematchTarget(item.b, componentId, resolveReference);
+  const oppositeA = item.oppositeA === undefined ? undefined : rematchTarget(item.oppositeA, componentId, resolveReference);
+  const oppositeB = item.oppositeB === undefined ? undefined : rematchTarget(item.oppositeB, componentId, resolveReference);
   return {
-    item: a.target === item.a && b.target === item.b ? item : { ...item, a: a.target, b: b.target },
-    affected: a.affected || b.affected,
-    matched: a.matched && b.matched,
+    item: a.target === item.a && b.target === item.b && oppositeA?.target === item.oppositeA && oppositeB?.target === item.oppositeB ? item : { ...item, a: a.target, b: b.target,
+      ...(oppositeA === undefined ? {} : { oppositeA: oppositeA.target }),
+      ...(oppositeB === undefined ? {} : { oppositeB: oppositeB.target }) },
+    affected: a.affected || b.affected || oppositeA?.affected === true || oppositeB?.affected === true,
+    matched: a.matched && b.matched && oppositeA?.matched !== false && oppositeB?.matched !== false,
   };
 }
 

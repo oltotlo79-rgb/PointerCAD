@@ -41,8 +41,10 @@ const FITTING = [range('boreDiameter', 'innerDiameter'), range('outerDiameter', 
 const FLANGE = [range('boreDiameter', 'innerDiameter'), range('outerDiameter', 'outerDiameter')];
 const PIN = [exact('diameter', 'nominalDiameter')];
 const HEIGHT = [range('height', 'height')];
+const GEAR = [exact('normalModule', 'gearNormalModule')];
+const RIVET = [exact('nominalDiameter', 'nominalDiameter'), range('headDiameter', 'headDiameter')];
 
-/** 宣言を持つ族の全部(族の id ごと)。機械要素 41・配管 9・アルミフレームの付属 2 の 52 族。 */
+/** 宣言を持つ族の全部(族の id ごと)。機械要素 47・配管 9・アルミフレームの付属 2 の 58 族。 */
 const EXPECTED = {
   // k4a・k4b(camFollower.ts・wrappedBush.ts・parallelPin.ts・hexNutExtended.ts)。
   'cam-follower-stud-metric': [range('outsideDiameter', 'outerDiameter'), exact('studDiameter', 'nominalDiameter'),
@@ -98,6 +100,13 @@ const EXPECTED = {
   // アルミフレームの付属(casterCatalog.ts・blockBracketCatalog.ts)。呼びの「高さ N」と同じ値。
   't-slot-caster': HEIGHT,
   't-slot-block-bracket': HEIGHT,
+  // P-06・P-07・P-11(involuteGear.ts の標準モジュール・curvedTimingPulley.ts・coldCountersunkRivet.ts)。
+  'spur-gear-jis-normal': GEAR,
+  'helical-gear-jis-normal': GEAR,
+  'rack-gear-jis-normal': GEAR,
+  'timing-pulley-jis-h': [exact('pitch', 'pitch'), range('outsideDiameter', 'outerDiameter')],
+  'cold-countersunk-rivet-90': RIVET,
+  'cold-countersunk-rivet-75': RIVET,
   // k28 の配管(pipeFittings.ts・pipeFittingParts.ts の FILTER_FIELDS・pipeFlanges.ts)。
   'pipe-fitting-elbow': FITTING,
   'pipe-fitting-tee': FITTING,
@@ -144,8 +153,10 @@ describe('寸法の欄の宣言', () => {
     expect(families.filter((family) => listedCount(family) >= 2 && family.filterFields === undefined).map((family) => family.id)).toEqual([]);
     expect(families.filter((family) => listedCount(family) < 2 && family.filterFields !== undefined).map((family) => family.id)).toEqual([]);
     // 宣言しないのは、行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
-    // 軸用カラー(shaftCollar.ts:24)・リニアシャフト(linearShaft.ts:26)の 4 族だけ。
-    expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(50);
-    expect(families.filter((family) => family.filterFields === undefined)).toHaveLength(4);
+    // 軸用カラー(shaftCollar.ts:24)・リニアシャフト(linearShaft.ts:26)・段付き軸(keywaySteppedShaft.ts:60)・
+    // 寸法指定の歯車 3 族(involuteGear.ts の ROW)と、出す行が無い(listed: false)命令だけの歯付きベルト(driveFamilies.ts:166)・
+    // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)の 10 族だけ。
+    expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(56);
+    expect(families.filter((family) => family.filterFields === undefined)).toHaveLength(10);
   });
 });

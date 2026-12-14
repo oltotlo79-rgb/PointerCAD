@@ -20,7 +20,8 @@ export type DriveWheelIssue =
   | 'unknownComponent' | 'suppressedComponent' | 'noPlacement' | 'notCatalogWheel' | 'noWheelSize' | 'axisNotSupported';
 
 type DriveWheelResult = { readonly ok: true; readonly wheel: DriveWheel } | { readonly ok: false; readonly issue: DriveWheelIssue };
-type LocalWheel = { readonly ok: true; readonly center: Vec3; readonly axis: Vec3; readonly size: DriveWheelSize }
+type LocalWheel = { readonly ok: true; readonly center: Vec3; readonly axis: Vec3; readonly size: DriveWheelSize;
+  readonly catalogFaceWidthMm?: number }
   | { readonly ok: false; readonly issue: DriveWheelIssue };
 
 /** 部品の原点の軸のうち、輪の軸にできる物(部品の座標)。 */
@@ -33,12 +34,14 @@ function localWheel(component: AssemblyComponent, catalog: DriveCatalog, member:
   const { axis } = member;
   if (axis === undefined) {
     if (catalogWheel === null) return { ok: false, issue: 'notCatalogWheel' };
-    return { ok: true, center: catalogWheel.center, axis: catalogWheel.axis, size: member.size ?? catalogWheel.size };
+    return { ok: true, ...catalogWheel, size: member.size ?? catalogWheel.size };
   }
   const direction = axis.kind === 'origin' && axis.componentId === component.id ? ORIGIN_AXES[axis.element] : undefined;
   if (direction === undefined) return { ok: false, issue: 'axisNotSupported' };
   const size = member.size ?? catalogWheel?.size;
-  return size === undefined ? { ok: false, issue: 'noWheelSize' } : { ok: true, center: PART_ORIGIN, axis: direction, size };
+  const faceWidth = catalogWheel?.catalogFaceWidthMm;
+  return size === undefined ? { ok: false, issue: 'noWheelSize' } : { ok: true, center: PART_ORIGIN, axis: direction, size,
+    ...(faceWidth === undefined ? {} : { catalogFaceWidthMm: faceWidth }) };
 }
 
 /** 掛ける部品 1 つの輪(世界の座標)。 */
@@ -53,6 +56,7 @@ export function driveWheelOf(document: AssemblyDocument, placements: ReadonlyMap
   if (!local.ok) return local;
   return {
     ok: true,
-    wheel: { center: applyPlacementToPoint(placement, local.center), axis: applyPlacementToDirection(placement, local.axis), size: local.size },
+    wheel: { center: applyPlacementToPoint(placement, local.center), axis: applyPlacementToDirection(placement, local.axis), size: local.size,
+      ...(local.catalogFaceWidthMm === undefined ? {} : { catalogFaceWidthMm: local.catalogFaceWidthMm }) },
   };
 }

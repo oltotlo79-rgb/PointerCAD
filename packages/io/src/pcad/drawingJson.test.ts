@@ -344,6 +344,51 @@ describe('steel stock drawing schema ownership', () => {
   });
 });
 
+it('writes schema32 for a chord backed by a circular edge and returns to the older version on deletion', () => {
+  const base = populatedDrawing();
+  const target = { kind: 'subShape' as const, sourceRef: source.sourceRef, viewId: base.views[0].id,
+    ref: { bodyFeatureId: 'body', index: 0, fingerprint: {
+      kind: 'edge' as const, curveKind: 'circle' as const, position: [0, 0, 0] as const, length: 10,
+      axis: [0, 0, 1] as const, radius: 2,
+    } } };
+  const chord = { ...base.dimensions[0], kind: 'chordLength' as const, measurement: 'trueDistance' as const, targets: [target] };
+  const drawing = withDrawingFeatureSchema({ ...base, dimensions: [chord] }, base.schemaVersion);
+  const data = serializeDrawing(drawing, { savedAt: SAVED_AT });
+  expect(drawing.schemaVersion).toBe(DRAWING_FEATURE_SCHEMA);
+  expect(parseDrawing(data)).toMatchObject({ ok: true, document: drawing });
+  expect(parseDrawing(data.replace('"curveKind": "circle"', '"curveKind": "line"')).ok).toBe(false);
+  expect(withDrawingFeatureSchema({ ...drawing, dimensions: [] }, base.schemaVersion).schemaVersion).toBe(base.schemaVersion);
+});
+
+it.each(['taper', 'slope', 'symmetricHalf', 'keyway', 'keywayDepth'] as const)(
+  'keeps %s in the shared drawing schema and refuses the legacy header', (kind) => {
+    const base = populatedDrawing(), viewId = base.views[0].id;
+    const line = (index: number) => ({ kind: 'subShape' as const, sourceRef: source.sourceRef, viewId, ref: {
+      bodyFeatureId: 'body', index, fingerprint: { kind: 'edge' as const, curveKind: 'line' as const,
+        position: [0, 0, index] as const, length: 10, axis: null, radius: null },
+    } });
+    const point = (index: number) => ({ kind: 'point' as const, viewId, paperPoint: [index, 2] as const,
+      modelPoint: [index, 0, 2] as const });
+    const measurement = kind === 'taper' || kind === 'slope' ? 'angle' as const : 'trueDistance' as const;
+    const targets = kind === 'symmetricHalf' ? [point(0), point(1)] : [line(0), line(1)];
+    const input = withDrawingFeatureSchema({ ...base, dimensions: [{ ...base.dimensions[0], kind, measurement, targets }] },
+      base.schemaVersion);
+    const json = serializeDrawing(input, { savedAt: SAVED_AT });
+    expect(parseDrawing(json)).toMatchObject({ ok: true, document: input });
+    const legacyText = serializeDrawing(base, { savedAt: SAVED_AT });
+    expect(parseDrawing(legacyText)).toMatchObject({ ok: true, document: base });
+    const old: unknown = JSON.parse(legacyText);
+    const upgraded: unknown = JSON.parse(json);
+    if (!isRecord(old) || !isRecord(old['document']) || !isRecord(upgraded) || !isRecord(upgraded['document'])) {
+      throw new Error('Expected drawing envelopes from the normal writer');
+    }
+    const legacyWithNewDimension = { ...old, document: { ...old['document'], dimensions: upgraded['document']['dimensions'] } };
+    expect(parseDrawing(JSON.stringify(legacyWithNewDimension))).toMatchObject({
+      ok: false, error: { code: 'invalidField', message: 'Drawing schema32 requires a supported new drawing feature' },
+    });
+  },
+);
+
 describe('schema32 drawing feature combinations', () => {
   const base = populatedDrawing();
   const standard = base.schemaVersion;

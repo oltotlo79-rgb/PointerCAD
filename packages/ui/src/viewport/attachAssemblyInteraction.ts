@@ -1,4 +1,4 @@
-import { applyPlacementToPoint, modeledThreadGroupPickAt, resolveJointOccurrence, type AssemblyDocument, type MateTarget, type SolidBody, type Vec3 } from '@pointercad/model';
+import { applyPlacementToPoint, boltedJointRecordForComponent, modeledThreadGroupPickAt, readCircularFilletWeldSource, resolveJointOccurrence, type AssemblyDocument, type MateTarget, type SolidBody, type Vec3 } from '@pointercad/model';
 import { boltedJointHoleSlotActive, type BoltedJointPickTarget, type BoltedJointThreadGroupTarget } from '../assembly/boltedJointDraft.js';
 import { beginComponentDrag, cancelComponentDrag, currentComponentDrag, finishComponentDrag, moveComponentDrag } from '../assembly/dragComponentActions.js';
 import { filletWeldPickKind } from '../assembly/filletWeldDraft.js';
@@ -590,9 +590,14 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
   const idleWeldChildBeadPath = (event: PointerEvent): readonly string[] | null => {
     const state = useAppStore.getState();
     const draft = state.assemblyFilletWeldDraft;
+    const circular = state.assemblyCircularWeldDraft;
+    const circularIdle = circular?.operation === 'create' && circular.picks.length === 0;
+    const bolt = state.assemblyBoltedJointDraft;
+    const boltIdle = bolt !== null && bolt.editRecordId === undefined && bolt.picks.length === 0 && state.assemblyNestedBoltDraft === null;
+    const straightIdle = draft !== null && draft.weldId === null && draft.picks.length === 0;
     if (state.assembly === null || state.assemblyView === null || state.assemblyPlacement !== null || state.isComputing
-      || draft === null || draft.weldId !== null || draft.picks.length !== 0 || state.assemblyNestedWeldDraft !== null
-      || state.assemblyChildWeldEdit !== null || state.assemblyBoltedJointDraft !== null || state.assemblyMateDraft !== null
+      || (!straightIdle && !circularIdle && !boltIdle) || state.assemblyNestedWeldDraft !== null
+      || state.assemblyChildWeldEdit !== null || state.assemblyMateDraft !== null
       || !state.displaySettings.selectionFilter.face) return null;
     const at = pointer(event);
     const hit = scene.pickAssemblyFace(at[0], at[1]);
@@ -603,6 +608,20 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
       && path.every((id, index) => id === hit.occurrencePath?.[index]);
     const visible = geometry.components.some((component) => component.id === hit.componentId && component.visible);
     if (!unique || !visible) return null;
+    if (circularIdle || boltIdle) {
+      const source = state.assemblyView.source;
+      if (source === undefined) return null;
+      const found = resolveJointOccurrence(jointOccurrenceInputsOf(state.assembly, state.assemblyLibrary), hit.occurrencePath,
+        { source, resolved: state.assemblyView.resolved });
+      if (!found.ok) return null;
+      if (boltIdle) {
+        const { leafDocument, leafComponent } = found.occurrence;
+        const record = boltedJointRecordForComponent(leafDocument, leafComponent.id);
+        return record?.componentIds.includes(leafComponent.id) === true ? hit.occurrencePath : null;
+      }
+      const part = found.occurrence.leafComponent.source;
+      return part?.kind === 'standardPart' && readCircularFilletWeldSource(part) !== null ? hit.occurrencePath : null;
+    }
     const target = childWeldDefinitionTarget(state.assembly, state.assemblyLibrary, hit.occurrencePath);
     return 'refusal' in target ? null : target.path;
   };
@@ -614,6 +633,7 @@ interface AssemblyPointerState {
   detached: boolean;
   pendingMate: PendingMateInput | null;
   captured: number | null;
+  dragStart: readonly [number, number] | null;
 }
 
 interface AssemblyPointerDownControls extends ReturnType<typeof createAssemblyPicking> {
@@ -678,7 +698,9 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
     const childBead = idleWeldChildBeadPath(event);
     if (childBead !== null) {
       // 確定はしない。定義の範囲と影響する配置の数を窓で確かめてから commitChildFilletWeldEdit が確定する。
-      const accepted = useAppStore.getState().beginChildFilletWeldEdit(childBead);
+      const state = useAppStore.getState();
+      const accepted = state.assemblyCircularWeldDraft !== null ? state.beginChildCircularWeldEdit(childBead)
+        : state.assemblyBoltedJointDraft !== null ? state.beginChildBoltedJointEdit(childBead) : state.beginChildFilletWeldEdit(childBead);
       if (observation !== undefined) observation.addAccepted = accepted;
       reportMateInput(observation, dragInput);
       return;
@@ -700,6 +722,7 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
           const grab = plane === null ? null : scene.screenToPlanePoint(at[0], at[1], plane);
           if (plane === null || grab === null || !beginComponentDrag(target, plane, grab)) return;
           gesture.captured = event.pointerId;
+          gesture.dragStart = [event.clientX, event.clientY];
           // 保留の一時の capture はここでこのドラッグの物になる('none' に移す)。以後はドラッグの releaseInput だけが返すので、
           // 下の setPointerCapture が例外を出しても、返すのは catch の releaseInput の1回だけ。
           if (adopted !== undefined) adopted.capture = 'none';
@@ -880,8 +903,19 @@ function attachPlacementPreviewKeys(canvas: AssemblyInputCanvas,
   ];
 }
 
+function releaseDragAt(scene: AssemblyPickScene, at: readonly [number, number], point: Vec3, moved: boolean): void {
+  try {
+    const drag = useAppStore.getState().assemblyDrag;
+    const target = !moved || drag === null || !currentComponentDrag(drag) ? null
+      : scene.pickAssemblyFace(...at, undefined, drag.prepared.componentId);
+    finishComponentDrag(point, {}, target ?? undefined);
+  } catch {
+    cancelComponentDrag('failed');
+  }
+}
+
 export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: AssemblyPickScene, dragInput?: AssemblyDragInput): AssemblyInteraction {
-  const gesture: AssemblyPointerState = { detached: false, pendingMate: null, captured: null };
+  const gesture: AssemblyPointerState = { detached: false, pendingMate: null, captured: null, dragStart: null };
   // 点を選んで置く間の吸着の印と置く途中の仮の姿(R-01)。片付けは両方を消す。画面を出た・ホイールでは印だけを消す(R-02)。
   const placementPreview = createPlacementPreview(createSketchInteractionIndicators(), scene, dragInput?.requestDraw);
   const { clear: clearPlacementPreview, clearIndicator: clearSnapIndicator } = placementPreview;
@@ -893,7 +927,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
   // Clear ownership before callbacks: releasePointerCapture may synchronously emit lostpointercapture.
   const releaseInput = (): boolean => {
     const oldFrame = frame, oldCapture = gesture.captured;
-    frame = null; gesture.captured = null; pending = null;
+    frame = null; gesture.captured = null; gesture.dragStart = null; pending = null;
     let released = true;
     try { if (oldFrame !== null) cancelFrame(oldFrame); } catch { released = false; }
     try { if (oldCapture !== null) canvas.releasePointerCapture?.(oldCapture); } catch { released = false; }
@@ -987,10 +1021,13 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
       else { gesture.pendingMate.released = true; releasePendingCapture(canvas, gesture.pendingMate); }
     }
     if (gesture.captured === null || event.pointerId !== gesture.captured || event.button !== 0) return;
+    const at = pointer(event);
+    const start = gesture.dragStart;
+    const moved = start !== null && (event.clientX !== start[0] || event.clientY !== start[1]);
     const point = dragPoint(event);
     if (!releaseInput()) { cancelComponentDrag('failed'); return; }
     if (point === null || event.altKey) cancelComponentDrag();
-    else finishComponentDrag(point);
+    else releaseDragAt(scene, at, point, moved);
   };
   const onPointerCancel = (event: PointerEvent): void => {
     // 視点の操作が返す capture(lostpointercapture。右クリックで輪を出す時も届く)では仮の姿を残し、pointercancel は全部片付ける(R-03)。

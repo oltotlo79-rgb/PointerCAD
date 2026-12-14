@@ -1,7 +1,7 @@
 import { expressionValueFromNumber } from '../../packages/expression/src/index.js';
-import { writePcadFile } from '../../packages/io/src/index.js';
-import { appendSolid, createEmptyPartDocument, createPrimitiveFeature, DEFAULT_WORK_PLANE_ID,
-  type HoleFeature, type PartDocument } from '../../packages/model/src/index.js';
+import { readDrawingBundle, writeDrawingBundle, writePcadFile } from '../../packages/io/src/index.js';
+import { appendSolid, createEmptyPartDocument, createPrimitiveFeature, DEFAULT_WORK_PLANE_ID, DRAWING_FEATURE_SCHEMA,
+  DRAWING_SCHEMA_VERSION, withDrawingFeatureSchema, type HoleFeature, type PartDocument } from '../../packages/model/src/index.js';
 
 /** 履歴だけを保存する。試験中に本物のOCCTが箱とφ4の貫通穴を再計算する。 */
 export function offsetHolePartFile(): Uint8Array {
@@ -47,4 +47,45 @@ export function dimensionSeriesPartFile(): Uint8Array {
     document = appendSolid(document, { ...primitive, shape: { ...primitive.shape, sizeX: number(width) } });
   }
   return writePcadFile(document, { savedAt: '2026-09-10T00:00:00.000Z' });
+}
+
+/**
+ * 保存した図面の加工の注記を、参照元に保存した部品の実フィーチャーと並べて読む。noteKind は型の印(machiningNoteKind)、
+ * featureKind・entry は由来の id(machiningFeatureId)が指すフィーチャーの種類と穴の入口。featureSchema は版32かどうか。
+ * texts は加工の注記(由来の id を持つ注記)ごとの保存した text で、注記の並びのまま。
+ */
+export async function savedMachiningNotes(bytes: Uint8Array): Promise<{
+  readonly featureSchema: boolean; readonly schemaVersion: number; readonly priorSchemaVersion: number | null;
+  readonly notes: readonly { readonly id: string; readonly noteKind: string | null; readonly featureKind: string | null; readonly entry: string | null }[];
+  readonly texts: readonly string[];
+}> {
+  const read = await readDrawingBundle(bytes);
+  if (!read.ok) throw new Error(`図面を読めません: ${read.error.message}`);
+  const { document, source } = read;
+  if (source.sourceKind !== 'part') throw new Error('図面の参照元が部品ではありません');
+  const notes = document.annotations.flatMap((annotation) => {
+    if (annotation.machiningFeatureId === undefined) return [];
+    const feature = source.document.solids.find((item) => item.id === annotation.machiningFeatureId);
+    return [{ id: annotation.id, noteKind: annotation.machiningNoteKind ?? null, featureKind: feature?.kind ?? null,
+      entry: feature?.kind === 'hole' ? feature.entry?.kind ?? 'plain' : null }];
+  });
+  return { featureSchema: document.schemaVersion === DRAWING_FEATURE_SCHEMA, schemaVersion: document.schemaVersion,
+    priorSchemaVersion: document.priorDrawingSchemaVersion ?? null, notes,
+    texts: document.annotations.flatMap((annotation) => annotation.machiningFeatureId === undefined ? [] : [annotation.text]) };
+}
+
+/**
+ * 同じ図面から型の印(machiningNoteKind)だけを外し、印が入る前の版(withDrawingFeatureSchema が戻す版)で書き直す。
+ * 由来の id・参照元・位置・文字の高さはそのまま。由来を持つのに印の無い注記が元から在れば、作り方が違うので止める。
+ */
+export async function legacyMachiningNoteDrawing(bytes: Uint8Array): Promise<Uint8Array> {
+  const read = await readDrawingBundle(bytes);
+  if (!read.ok) throw new Error(`図面を読めません: ${read.error.message}`);
+  const annotations = read.document.annotations.map(({ machiningNoteKind, ...annotation }) => {
+    if (annotation.machiningFeatureId !== undefined && machiningNoteKind === undefined) throw new Error(`${annotation.id} に型の印がありません`);
+    return annotation;
+  });
+  const legacy = withDrawingFeatureSchema({ ...read.document, annotations }, DRAWING_SCHEMA_VERSION);
+  if (legacy.schemaVersion === DRAWING_FEATURE_SCHEMA) throw new Error('型の印を外しても版32のままです');
+  return writeDrawingBundle(legacy, { source: read.source, savedAt: '2026-11-01T00:00:00.000Z' });
 }

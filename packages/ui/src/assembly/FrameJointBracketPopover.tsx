@@ -13,7 +13,7 @@ import { useDialogFocus } from '../shell/dialogFocus.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
-  frameJointBracketReady, jointBracketChoiceKey, type FrameJointBracketData, type FrameJointBracketGroupRow, type FrameJointBracketRow,
+  frameJointBracketProgress, frameJointBracketReady, jointBracketChoiceKey, type FrameJointBracketData, type FrameJointBracketGroupRow, type FrameJointBracketRow,
 } from './frameJointBracketDraft.js';
 import { FRAME_SLOT_NUT_ENTRIES, FRAME_SLOT_NUT_MATERIALS } from './frameSlotFasteningDraft.js';
 import { frameSlotReasonText } from './frameSlotReasons.js';
@@ -95,6 +95,9 @@ export function FrameJointBracketPopover(): React.JSX.Element | null {
   const swapping = draft.swapRecordId !== null;
   const title = t(swapping ? 'assembly.jointBracket.swapTitle' : 'assembly.jointBracket.title');
   const ready = frameJointBracketReady(preview);
+  const progress = frameJointBracketProgress(preview);
+  const progressText = progress === null ? '' : t('assembly.jointBracket.progress')
+    .replace('{chosen}', String(progress.chosenCount)).replace('{total}', String(progress.jointCount));
   return (
     <form ref={root} className="pcad-popover pcad-popover--frame-slot" role="dialog" aria-label={title} data-testid="frame-joint-bracket"
       onSubmit={(event) => { event.preventDefault(); useAppStore.getState().commitJointBracket(); }}
@@ -104,6 +107,8 @@ export function FrameJointBracketPopover(): React.JSX.Element | null {
         event.preventDefault(); event.stopPropagation(); useAppStore.getState().cancelJointBracket();
       }}>
       <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
+      {/* 題の下から答えの枠の上までは中の枠。窓が区画より高い時はここだけが縮んで巻き取り、答えの枠と確定・取消は下に見えたまま残る(板金の窓と同じ形)。 */}
+      <div className="pcad-popover__body">
       <p role="status">{t(swapping ? 'assembly.jointBracket.swapPrompt' : 'assembly.jointBracket.prompt')}</p>
       <div className="pcad-popover__fields">
         <label className="pcad-field">
@@ -130,13 +135,20 @@ export function FrameJointBracketPopover(): React.JSX.Element | null {
           </select>
         </label>
       </div>
-      {preview === null || preview.kind === 'issue'
-        ? <p role="status" data-testid="frame-joint-bracket-issue">{t(`assembly.jointBracket.issue.${preview?.issue ?? 'loading'}`)}</p>
-        : <>
-          {preview.groups.map((group) => <GroupRow key={group.key} group={group} data={data} />)}
-          {preview.rows.filter((row) => !preview.groups.some((group) => group.jointIds.includes(row.joint.id)))
-            .map((row) => <JointRow key={row.joint.id} row={row} names={names} data={data} />)}
-        </>}
+      </div>
+      {/* 予告の計算の答えで入れ替わる所(断り・待ちの 1 行と、接続ごとの候補の組と行)は、高さを先に取った枠の中に置く(答えが来ても、下の確定・取り消しを動かさない)。 */}
+      <div className="pcad-result-slot pcad-result-slot--stack" role="group" aria-label={t('assembly.answerArea')} data-scroll-frame="">
+        {preview === null || preview.kind === 'issue'
+          ? <p role="status" data-testid="frame-joint-bracket-issue">{t(`assembly.jointBracket.issue.${preview?.issue ?? 'loading'}`)}</p>
+          : <>
+            {preview.groups.map((group) => <GroupRow key={group.key} group={group} data={data} />)}
+            {preview.rows.filter((row) => !preview.groups.some((group) => group.jointIds.includes(row.joint.id)))
+              .map((row) => <JointRow key={row.joint.id} row={row} names={names} data={data} />)}
+          </>}
+      </div>
+      {/* 確定を押せない理由(板を選んでいない接続)は、中の枠や答えの枠が巻き取って行が隠れても見えるよう、確定・取消のすぐ上に 1 行で出す。
+          計画が来る前も 1 行分の高さを取る(空の時も .pcad-status-line の min-height)ので、答えが来ても釦は動かない。 */}
+      <p role="status" className="pcad-status-line" title={progressText} data-testid="frame-joint-bracket-progress">{progressText}</p>
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button" disabled={!ready} data-testid="frame-joint-bracket-commit"
           title={t(swapping ? 'assembly.jointBracket.swapCommitTooltip' : 'assembly.jointBracket.commitTooltip')}>

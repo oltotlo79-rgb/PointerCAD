@@ -11,6 +11,18 @@ export interface WorkerFigureView {
   readonly frame?: RigidPlacement;
 }
 
+/** 表示の予算で描けなかった作業員(X-12)。層は理由の符号だけを返し、知らせの文は画面の側の一覧(i18n)が持つ。 */
+export interface WorkerFigureRefusal {
+  readonly id: string;
+  readonly reason: 'gpuBudget';
+}
+
+/** 検査専用の口(`window.pcadViewportWorkers`)が読む、描いている作業員(id と予告か)と、最後の更新で描けなかった作業員。 */
+export interface WorkerFigureLayerView {
+  readonly drawn: readonly { readonly id: string; readonly preview: boolean }[];
+  readonly refused: readonly WorkerFigureRefusal[];
+}
+
 interface Shape {
   readonly segment: WorkerSegment;
   readonly geometry: THREE.BufferGeometry;
@@ -77,6 +89,7 @@ export function createWorkerLayer() {
   const figures = new Map<string, Figure>();
   const geometries = new Map<number, { readonly shapes: readonly Shape[]; readonly owner: symbol; readonly budget: GpuMeshBudget }>();
   let planes: THREE.Plane[] = [];
+  let lastRefused: readonly WorkerFigureRefusal[] = [];
   const drop = (id: string, figure: Figure): void => {
     group.remove(figure.group);
     for (const material of figure.materials) material.dispose();
@@ -96,8 +109,9 @@ export function createWorkerLayer() {
       planes = next;
       for (const figure of figures.values()) for (const material of figure.materials) material.clippingPlanes = planes;
     },
-    update(views: readonly WorkerFigureView[], budget = LOCAL_DISPLAY_GPU_MESH_BUDGET): void {
+    update(views: readonly WorkerFigureView[], budget = LOCAL_DISPLAY_GPU_MESH_BUDGET): readonly WorkerFigureRefusal[] {
       const active = new Map(views.map((view) => [view.id, view]));
+      const refused: WorkerFigureRefusal[] = [];
       for (const [id, figure] of figures) {
         const next = active.get(id);
         if (next === undefined || next.pose.heightMm !== figure.heightMm || (next.preview === true) !== figure.preview) drop(id, figure);
@@ -115,6 +129,7 @@ export function createWorkerLayer() {
               + (geometry.getAttribute('normal')?.array.byteLength ?? 0) + (geometry.index?.array.byteLength ?? 0), 0);
             if (!budget.reserve(owner, bytes)) {
               for (const { geometry } of shapes) geometry.dispose();
+              refused.push({ id, reason: 'gpuBudget' });
               continue;
             }
             catalog = { shapes, owner, budget };
@@ -135,6 +150,11 @@ export function createWorkerLayer() {
         updateFigure(figure, pose);
       }
       prune(heights);
+      lastRefused = refused;
+      return refused;
+    },
+    view(): WorkerFigureLayerView {
+      return { drawn: [...figures].map(([id, figure]) => ({ id, preview: figure.preview })), refused: lastRefused };
     },
     bounds(): ViewBounds | null {
       const box = new THREE.Box3().setFromObject(group);
@@ -143,6 +163,7 @@ export function createWorkerLayer() {
     dispose(): void {
       for (const [id, figure] of figures) drop(id, figure);
       prune(new Set());
+      lastRefused = [];
     },
   };
 }

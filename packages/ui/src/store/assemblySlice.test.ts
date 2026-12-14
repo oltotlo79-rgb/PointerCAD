@@ -44,6 +44,11 @@ import {
 
 beforeEach(resetTestStore);
 
+function currentGearRatioSource(): string | undefined {
+  const coupling = useAppStore.getState().assembly?.mechanismCouplings?.[0];
+  return coupling?.kind === 'gear' ? coupling.ratio.source : undefined;
+}
+
 describe('EX12 immutable authored coupling edit', () => {
   function gears() {
     let base = createAssemblyDocument('gears');
@@ -80,13 +85,13 @@ describe('EX12 immutable authored coupling edit', () => {
     useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: created } });
     const edited = { ...f.coupling, ratio: { ...f.coupling.ratio, source: '-3', value: 999 } };
     expect(useAppStore.getState().setAssemblyMechanismCouplings([edited])).toBe(true);
-    expect(useAppStore.getState().assembly?.mechanismCouplings?.[0].ratio.source).toBe('-3');
+    expect(currentGearRatioSource()).toBe('-3');
     expect(useAppStore.getState().setAssemblyMechanismCouplings([])).toBe(true);
     expect(useAppStore.getState().assembly?.mechanismCouplings).toEqual([]);
     useAppStore.getState().undo();
-    expect(useAppStore.getState().assembly?.mechanismCouplings?.[0].ratio.source).toBe('-3');
+    expect(currentGearRatioSource()).toBe('-3');
     useAppStore.getState().undo();
-    expect(useAppStore.getState().assembly?.mechanismCouplings?.[0].ratio.source).toBe('-2');
+    expect(currentGearRatioSource()).toBe('-2');
     useAppStore.getState().undo();
     expect(useAppStore.getState().assembly).toBe(f.document);
   });

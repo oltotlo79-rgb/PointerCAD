@@ -4,6 +4,7 @@ import type { FrameStrokeView } from './createFrameStrokeLayer.js';
 import type { PlacementGhostView } from './createPlacementGhostLayer.js';
 import type { CutPreview } from './createSolidLayer.js';
 import type { ViewportMeshReservation, ViewportScene } from './createViewportScene.js';
+import type { WorkerFigureLayerView } from './createWorkerLayer.js';
 import type { ViewportAssemblyInput } from './viewportCanvasAssemblyInput.js';
 import type { PendingViewportReading, ViewportLifetime } from './viewportLifetime.js';
 import type { createViewportMeshObservation, ViewportMeshObservationSnapshot } from './viewportMeshObservation.js';
@@ -38,6 +39,8 @@ declare global {
     pcadViewportFrameStroke?: () => FrameStrokeView;
     /** 検査専用。置く途中の仮の姿(R-01・R-06)の箱が実線か見積もりの破線か、部品の座標の箱の中心と大きさ、仮の姿の点と向き(X-13)。 */
     pcadViewportPlacementGhost?: () => PlacementGhostView;
+    /** 検査専用。作業員(X-12)の描いている id と予告か、表示の予算で描けなかった作業員と理由の符号。 */
+    pcadViewportWorkers?: () => WorkerFigureLayerView;
     pcadViewportMeshObservation?: () => ViewportMeshObservationSnapshot;
     /** 検査専用。scene へ渡した最後の切断の予告(切断の予告の画面検査が予告の面を読む)。 */
     pcadViewportCutPreview?: () => CutPreview | null;
@@ -209,6 +212,11 @@ export function publishSceneDiagnostics(sources: SceneDiagnosticsSources) {
     if (window.pcadViewportPlacementGhost === readPlacementGhost) delete window.pcadViewportPlacementGhost;
   });
   window.pcadViewportPlacementGhost = readPlacementGhost;
+  const readWorkers = (): WorkerFigureLayerView => isAlive() ? scene.workerFigureView() : { drawn: [], refused: [] };
+  lifetime.register('worker figure observation', () => {
+    if (window.pcadViewportWorkers === readWorkers) delete window.pcadViewportWorkers;
+  });
+  window.pcadViewportWorkers = readWorkers;
   // 切断の予告は、scene へ渡した最後の値だけを検査専用の口から読めるようにする(製品の状態には含めない)。
   let lastCutPreview: CutPreview | null = null;
   const showCutPreview = (preview: CutPreview | null): void => {

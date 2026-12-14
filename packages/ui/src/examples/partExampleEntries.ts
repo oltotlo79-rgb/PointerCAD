@@ -27,4 +27,16 @@ export const PART_EXAMPLE_ENTRIES: Readonly<Record<PartExampleId, ExampleEntry>>
     nameKey: 'examples.shelledBox.name', summaryKey: 'examples.shelledBox.summary',
     featuresKey: 'examples.shelledBox.features', helpTopic: 'shape-edit',
   },
+  involuteCurve: {
+    nameKey: 'examples.involuteCurve.name', summaryKey: 'examples.involuteCurve.summary',
+    featuresKey: 'examples.involuteCurve.features', helpTopic: 'function-curve',
+  },
+  cycloidCurve: {
+    nameKey: 'examples.cycloidCurve.name', summaryKey: 'examples.cycloidCurve.summary',
+    featuresKey: 'examples.cycloidCurve.features', helpTopic: 'function-curve',
+  },
+  camCurve: {
+    nameKey: 'examples.camCurve.name', summaryKey: 'examples.camCurve.summary',
+    featuresKey: 'examples.camCurve.features', helpTopic: 'function-curve',
+  },
 };

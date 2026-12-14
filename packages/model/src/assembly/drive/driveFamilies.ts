@@ -7,7 +7,9 @@
  * - コマの族: 形はピッチと寸法だけで決まり、輪に依らない。欄は内・外とリンク数(リンク数は部品表の名前に出すためで、形には使わない)。
  * - 行は全部 `listed: false`(選ぶ窓に出さない。命令だけが作る)。族の id・種類の鍵・2 つの版・図は作る関数の引数で、表が入る時に
  *   登録口の 1 行と一緒に決める(design.md §9 の R2)。体積の式は持たない(nominalVolume は null。design.md §8 の V5)。
- * - 欄の鍵は保存されるので、版 30 を公開した後は変えない。欄の既定の値は使わない(命令が全部の欄を書く)。'1' は欄の形を満たすだけの値。
+ * - 欄の鍵は保存されるので、版 30 を公開した後は変えない。命令は全部の欄を書くので、欄の既定の値は命令からは使わない。
+ *   登録した族は、全部の行が既定の値で形になる事の検査のために、形になる行ごとの既定を族の側で置く(timingBeltProfiles.ts)。
+ *   '1' は欄の形を満たすだけの値で、行ごとの既定を置かない族だけが使う。
  * 部品の名前(partName)は部品表の行の名前になる(前例 wrappedBush.ts)。
  */
 
@@ -15,7 +17,7 @@ import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/
 
 import type { PartDocument } from '../../part/types.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../catalog/types.js';
-import { driveRowPitch, driveRowSpec } from './driveCatalog.js';
+import { driveRowPitch, driveRowSpec } from './driveRowGeometry.js';
 import type { DriveRecord } from './driveRecord.js';
 import { buildDriveShape } from './driveShape.js';
 import type { DriveKind, DrivePlan, DriveWheelSize } from './driveTypes.js';

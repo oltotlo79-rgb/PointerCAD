@@ -58,9 +58,8 @@ export function SheetConvertPanel({ session }: { readonly session: SheetMetalToo
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); useAppStore.getState().closeSheetMetalTool(); }
     }}>
     <h3>{t('sheetMetal.convert')}{editing === undefined ? '' : ` — ${t('sheetMetal.editing')}`}</h3>
+    <div className="pcad-sheet-metal__body" role="group" aria-label={t('sheetMetal.inputArea')} tabIndex={0} data-scroll-frame="">
     <p>{t('sheetMetal.convertHint')}</p>
-    <p role="status">{face === null ? t(picked.ok ? 'sheetMetal.convertNeedFace' : picked.messageKey)
-      : t('sheetMetal.convertSource').replace('{name}', sourceName)}</p>
     {draft === null ? null : sheetFieldValues(draft).map(([key, value]) => {
       const definition = SHEET_FIELD_DEFINITIONS[key];
       return <label className="pcad-field" key={key}><span>{t(definition.labelKey)}</span>
@@ -73,12 +72,17 @@ export function SheetConvertPanel({ session }: { readonly session: SheetMetalToo
     })}
     <p>{t('sheetMetal.convertRadiusHint')}</p>
     <p>{t('sheetMetal.kFactorHint')}</p>
+    </div>
+    <button className="pcad-button" type="button" title={t('sheetMetal.guide.preview')} disabled={draft === null || computing || requested} onClick={() => submit(false)}>{t('sheetMetal.preview')}</button>
+    <div className="pcad-sheet-metal__actions"><button className="pcad-button pcad-button--primary" type="submit" title={t('sheetMetal.guide.commit')} disabled={draft === null || computing || requested}>{t(editing === undefined ? 'sheetMetal.create' : 'sheetMetal.applyEdit')}</button>
+      <button className="pcad-button" type="button" title={t('sheetMetal.guide.cancel')} onClick={() => useAppStore.getState().closeSheetMetalTool()}>{t('sheetMetal.cancel')}</button></div>
+    {/* 面の状態(確定を押せない理由〔面を選ぶ・選んだ物が使えない〕か、選んだ面の元の立体)は、常に置く 1 つの status の文を替えて出す(面を選んでも要素を置き直さないので、読み上げが落ちない)。計算部の答えで出入りする行(入力の誤り・計算の誤り・計算中・予告の結果)と一緒に、釦の下の高さを先に取った枠に置く(行が出入りしても、欄も釦も動かさない)。面の状態は枠の先頭に置き、中の枠が巻き取っても見える。 */}
+    <div className="pcad-sheet-metal__answers" role="group" aria-label={t('sheetMetal.answerArea')} data-scroll-frame="">
+    <p role="status">{face === null ? t(picked.ok ? 'sheetMetal.convertNeedFace' : picked.messageKey) : t('sheetMetal.convertSource').replace('{name}', sourceName)}</p>
     {message === null ? null : <p role="alert" className="pcad-field__error">{message}</p>}
     {computeError === null ? null : <p role="alert" className="pcad-field__error">{computeError}</p>}
     {requested ? <p role="status">{t('sheetMetal.computing')}</p> : preview?.session !== session ? null : <p role="status" title={formatVolume(preview.volume)}>
       {t('sheetMetal.previewHint')} {t('sheetMetal.previewVolume').replace('{volume}', formatVolume(preview.volume, 'mm', (value) => displayNumber(value).text))}</p>}
-    <button className="pcad-button" type="button" title={t('sheetMetal.guide.preview')} disabled={draft === null || computing || requested} onClick={() => submit(false)}>{t('sheetMetal.preview')}</button>
-    <div className="pcad-sheet-metal__actions"><button className="pcad-button pcad-button--primary" type="submit" title={t('sheetMetal.guide.commit')} disabled={draft === null || computing || requested}>{t(editing === undefined ? 'sheetMetal.create' : 'sheetMetal.applyEdit')}</button>
-      <button className="pcad-button" type="button" title={t('sheetMetal.guide.cancel')} onClick={() => useAppStore.getState().closeSheetMetalTool()}>{t('sheetMetal.cancel')}</button></div>
+    </div>
   </form>;
 }

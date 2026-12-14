@@ -9,7 +9,10 @@ import { ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimension
 import { readManualOrthogonalJoints } from './codecs/manualOrthogonalJoints.js';
 import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, serializeFrameJointRecords } from './codecs/frameJointRecords.js';
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
-import { assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA, WORKER_POSES_SCHEMA } from '@pointercad/model';
+import {
+  ASSEMBLY_FEATURE_SCHEMA, assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA,
+  fixedDatumJointFrames, WORKER_POSES_SCHEMA, type AssemblyJointDatum,
+} from '@pointercad/model';
 import { readWorkerPoses, writeWorkerPoses } from './codecs/workerPoses.js';
 import { assertDriveRecordsVersion, hasDriveRecordsField, readDriveRecords, serializeDriveRecords } from './codecs/driveRecords.js';
 /**
@@ -66,7 +69,7 @@ import {
   type Joint,
   type JointOccurrenceConnection,
   type MechanismCamCoupling,
-  type MechanismGearCoupling,
+  type MechanismCoupling,
   type Mate,
   type MateTarget,
   type OriginElement,
@@ -98,6 +101,7 @@ import {
   isUnknownArray,
   joinPath,
   readArray,
+  readVec3,
   readBoolean,
   readExpression,
   readExpressionItem,
@@ -261,6 +265,12 @@ function serializeMate(mate: Mate): Mate {
     id: mate.id,
     name: mate.name,
     kind: mate.kind,
+    ...(mate.oppositeA === undefined ? {} : { oppositeA: serializeMateTarget(mate.oppositeA) }),
+    ...(mate.oppositeB === undefined ? {} : { oppositeB: serializeMateTarget(mate.oppositeB) }),
+    ...(mate.limits === undefined ? {} : { limits: {
+      ...(mate.limits.min === undefined ? {} : { min: serializeExpression(mate.limits.min) }),
+      ...(mate.limits.max === undefined ? {} : { max: serializeExpression(mate.limits.max) }),
+    } }),
     a: serializeMateTarget(mate.a),
     b: serializeMateTarget(mate.b),
     ...(mate.value === undefined ? {} : { value: serializeExpression(mate.value) }),
@@ -274,7 +284,11 @@ function serializeMate(mate: Mate): Mate {
  * ジョイント 1 つ(FR-618)。可動範囲は**無制限を `null` として必ず書く**
  * (欄ごと省略しない。「まだ決めていない」と「無制限」を読む側が分けずに済む)。
  */
-function serializeMechanismCoupling(coupling: MechanismGearCoupling): MechanismGearCoupling {
+function serializeMechanismCoupling(coupling: MechanismCoupling): MechanismCoupling {
+  if (coupling.kind !== 'gear') return { id: coupling.id, kind: coupling.kind, jointAId: coupling.jointAId,
+    jointBId: coupling.jointBId, pitchOrRadiusMm: serializeExpression(coupling.pitchOrRadiusMm),
+    offsetMm: serializeExpression(coupling.offsetMm), direction: coupling.direction,
+    referenceAngleA: coupling.referenceAngleA, suppressed: coupling.suppressed };
   return { id: coupling.id, kind: coupling.kind, jointAId: coupling.jointAId,
     jointBId: coupling.jointBId, ratio: serializeExpression(coupling.ratio),
     phaseDeg: serializeExpression(coupling.phaseDeg), referenceAngleA: coupling.referenceAngleA,
@@ -323,6 +337,7 @@ function serializeJoint(joint: Joint): Joint {
     kind: joint.kind,
     a: serializeMateTarget(joint.a),
     b: serializeMateTarget(joint.b),
+    ...(joint.fixedDatumId === undefined ? {} : { fixedDatumId: joint.fixedDatumId }),
     minValue: joint.minValue === null ? null : serializeExpression(joint.minValue),
     maxValue: joint.maxValue === null ? null : serializeExpression(joint.maxValue),
     suppressed: joint.suppressed,
@@ -461,6 +476,7 @@ function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocu
     components: document.components.map(serializeComponent),
     mates: document.mates.map(serializeMate),
     joints: document.joints.map(serializeJoint),
+    ...(!document.jointDatums?.length ? {} : { jointDatums: document.jointDatums }),
     ...(document.mechanismCouplings === undefined ? {} : {
       mechanismCouplings: document.mechanismCouplings.map(serializeMechanismCoupling),
     }),
@@ -513,12 +529,19 @@ export function writeAssemblyDocument(
   options: WriteAssemblyDocumentOptions = {},
 ): string {
   const records = document.workerPoses ?? [];
-  const baseSchema = records.length === 0 ? document.schemaVersion : assemblySchemaWithoutWorkerPoses(document);
+  const feature = document.jointDatums?.length || document.joints.some(({ fixedDatumId }) => fixedDatumId !== undefined);
+  const extendedMechanism = document.mechanismCouplings?.some((entry) => entry.kind !== 'gear');
+  const extendedMate = document.mates.some((mate) => mate.kind === 'perpendicular' || mate.kind === 'symmetric' || mate.kind === 'width' || mate.limits !== undefined);
+  const baseSchema = feature || extendedMate || extendedMechanism || records.length > 0 || document.schemaVersion === ASSEMBLY_FEATURE_SCHEMA
+    ? assemblySchemaWithoutWorkerPoses(document) : document.schemaVersion;
+  if (feature && (baseSchema !== ASSEMBLY_FEATURE_SCHEMA || invalidJointDatumReference(document) !== null)) {
+    throw new Error('Invalid assembly joint datum');
+  }
   const baseDocument = baseSchema === document.schemaVersion ? document : { ...document, schemaVersion: baseSchema };
   assertReferenceOriginVersion(baseDocument, baseSchema);
   const serialized = serializeAssemblyDocumentBody(baseDocument);
   const workerPoses = records.length === 0 ? [] : writeWorkerPoses(records, document.components.map(({ id }) => id));
-  const schema = workerPoses.length === 0 ? baseSchema : WORKER_POSES_SCHEMA;
+  const schema = workerPoses.length === 0 ? baseSchema : Math.max(baseSchema, WORKER_POSES_SCHEMA);
   const envelope: PcadAssemblyEnvelope = {
     schema,
     ...(workerPoses.length === 0 ? {} : { workerBaseSchemaVersion: baseSchema }),
@@ -800,10 +823,25 @@ function readMate(value: unknown, path: string): Checked<Mate> {
   if (!b.ok) {
     return b;
   }
+  const oppositeA = Object.hasOwn(record.value, 'oppositeA') ? readMateTarget(record.value, 'oppositeA', path) : undefined;
+  if (oppositeA?.ok === false) return oppositeA;
+  const oppositeB = Object.hasOwn(record.value, 'oppositeB') ? readMateTarget(record.value, 'oppositeB', path) : undefined;
+  if (oppositeB?.ok === false) return oppositeB;
+  if ((kind.value === 'width' ? oppositeA?.value.componentId !== a.value.componentId : oppositeA !== undefined)
+    || (kind.value === 'width' || kind.value === 'symmetric'
+      ? oppositeB?.value.componentId !== b.value.componentId : oppositeB !== undefined))
+    return fieldProblem(joinPath(path, 'oppositeB'), 'type');
   const mateValue = readOptionalExpression(record.value, 'value', path);
   if (!mateValue.ok) {
     return mateValue;
   }
+  const limits = record.value['limits'];
+  const minimum = isRecord(limits) ? readOptionalExpression(limits, 'min', joinPath(path, 'limits')) : undefined;
+  const maximum = isRecord(limits) ? readOptionalExpression(limits, 'max', joinPath(path, 'limits')) : undefined;
+  if (minimum?.ok === false) return minimum;
+  if (maximum?.ok === false) return maximum;
+  if (limits !== undefined && ((kind.value !== 'distance' && kind.value !== 'angle') || mateValue.value !== null
+    || (minimum?.value == null && maximum?.value == null))) return fieldProblem(joinPath(path, 'limits'), 'type');
   const alignmentSign = record.value['alignmentSign'];
   if (alignmentSign !== undefined
     && ((kind.value !== 'concentric' && !(kind.value === 'coincident' && isPlaneTarget(a.value) && isPlaneTarget(b.value))) || (alignmentSign !== 1 && alignmentSign !== -1))) {
@@ -825,7 +863,13 @@ function readMate(value: unknown, path: string): Checked<Mate> {
       kind: kind.value,
       a: a.value,
       b: b.value,
+      ...(oppositeA === undefined ? {} : { oppositeA: oppositeA.value }),
+      ...(oppositeB === undefined ? {} : { oppositeB: oppositeB.value }),
       ...(mateValue.value === null ? {} : { value: mateValue.value }),
+      ...(limits === undefined ? {} : { limits: {
+        ...(minimum?.value == null ? {} : { min: minimum.value }),
+        ...(maximum?.value == null ? {} : { max: maximum.value }),
+      } }),
       flipped: flipped.value,
       ...(alignmentSign === undefined ? {} : { alignmentSign }),
       suppressed: suppressed.value,
@@ -896,7 +940,7 @@ function readCrossLevelCamCoupling(value: unknown, path: string): Checked<CrossL
     suppressed: suppressed.value } };
 }
 
-function readMechanismCoupling(value: unknown, path: string): Checked<MechanismGearCoupling> {
+function readMechanismCoupling(value: unknown, path: string): Checked<MechanismCoupling> {
   const record = checkRecord(value, path);
   if (!record.ok) return record;
   const id = readString(record.value, 'id', path);
@@ -907,17 +951,26 @@ function readMechanismCoupling(value: unknown, path: string): Checked<MechanismG
   if (!jointAId.ok) return jointAId;
   const jointBId = readString(record.value, 'jointBId', path);
   if (!jointBId.ok) return jointBId;
-  const ratio = readExpression(record.value, 'ratio', path);
-  if (!ratio.ok) return ratio;
-  const phaseDeg = readExpression(record.value, 'phaseDeg', path);
-  if (!phaseDeg.ok) return phaseDeg;
   const referenceAngleA = readNumber(record.value, 'referenceAngleA', path);
   if (!referenceAngleA.ok) return referenceAngleA;
   const suppressed = readBoolean(record.value, 'suppressed', path);
   if (!suppressed.ok) return suppressed;
-  return { ok: true, value: { id: id.value, kind: kind.value, jointAId: jointAId.value,
-    jointBId: jointBId.value, ratio: ratio.value, phaseDeg: phaseDeg.value,
-    referenceAngleA: referenceAngleA.value, suppressed: suppressed.value } };
+  const common = { id: id.value, jointAId: jointAId.value, jointBId: jointBId.value,
+    referenceAngleA: referenceAngleA.value, suppressed: suppressed.value };
+  if (kind.value !== 'gear') {
+    const pitchOrRadiusMm = readExpression(record.value, 'pitchOrRadiusMm', path);
+    if (!pitchOrRadiusMm.ok) return pitchOrRadiusMm;
+    const offsetMm = readExpression(record.value, 'offsetMm', path);
+    if (!offsetMm.ok) return offsetMm;
+    const direction = record.value['direction'];
+    if (direction !== 1 && direction !== -1) return fieldProblem(joinPath(path, 'direction'), 'type');
+    return { ok: true, value: { ...common, kind: kind.value, pitchOrRadiusMm: pitchOrRadiusMm.value, offsetMm: offsetMm.value, direction } };
+  }
+  const ratio = readExpression(record.value, 'ratio', path);
+  if (!ratio.ok) return ratio;
+  const phaseDeg = readExpression(record.value, 'phaseDeg', path);
+  if (!phaseDeg.ok) return phaseDeg;
+  return { ok: true, value: { ...common, kind: kind.value, ratio: ratio.value, phaseDeg: phaseDeg.value } };
 }
 
 const CAM_COUPLING_KINDS = ['cam'] as const;
@@ -951,6 +1004,20 @@ function readCamCoupling(value: unknown, path: string): Checked<MechanismCamCoup
     suppressed: suppressed.value } };
 }
 
+function readJointDatum(value: unknown, path: string): Checked<AssemblyJointDatum> {
+  const record = checkRecord(value, path);
+  if (!record.ok) return record;
+  const id = readString(record.value, 'id', path);
+  if (!id.ok) return id;
+  const origin = readVec3(record.value, 'origin', path);
+  const axis = readVec3(record.value, 'axis', path);
+  const tangent = readVec3(record.value, 'tangent', path);
+  if (!origin.ok) return origin;
+  if (!axis.ok) return axis;
+  if (!tangent.ok) return tangent;
+  return { ok: true, value: { id: id.value, origin: origin.value, axis: axis.value, tangent: tangent.value } };
+}
+
 function readJoint(value: unknown, path: string): Checked<Joint> {
   const record = checkRecord(value, path);
   if (!record.ok) {
@@ -976,6 +1043,8 @@ function readJoint(value: unknown, path: string): Checked<Joint> {
   if (!b.ok) {
     return b;
   }
+  const fixedDatum = Object.hasOwn(record.value, 'fixedDatumId') ? readString(record.value, 'fixedDatumId', path) : undefined;
+  if (fixedDatum !== undefined && !fixedDatum.ok) return fixedDatum;
   const minValue = readNullableExpression(record.value, 'minValue', path);
   if (!minValue.ok) {
     return minValue;
@@ -996,6 +1065,7 @@ function readJoint(value: unknown, path: string): Checked<Joint> {
       kind: kind.value,
       a: a.value,
       b: b.value,
+      ...(fixedDatum === undefined ? {} : { fixedDatumId: fixedDatum.value }),
       minValue: minValue.value,
       maxValue: maxValue.value,
       suppressed: suppressed.value,
@@ -1305,6 +1375,16 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
   if (!joints.ok) {
     return joints;
   }
+  const hasDatums = Object.hasOwn(record.value, 'jointDatums');
+  if (schemaVersion.value < ASSEMBLY_FEATURE_SCHEMA && mates.value.some((mate) => mate.kind === 'perpendicular' || mate.kind === 'symmetric' || mate.kind === 'width' || mate.limits !== undefined)) {
+    return fieldProblem(joinPath(path, 'mates'), 'type');
+  }
+  if (schemaVersion.value < ASSEMBLY_FEATURE_SCHEMA
+    && (hasDatums || joints.value.some(({ fixedDatumId }) => fixedDatumId !== undefined))) {
+    return fieldProblem(joinPath(path, 'jointDatums'), 'type');
+  }
+  const datums = hasDatums ? readList(record.value, 'jointDatums', path, readJointDatum) : undefined;
+  if (datums !== undefined && !datums.ok) return datums;
   const occurrenceConnections: Checked<readonly JointOccurrenceConnection[] | undefined> = Object.hasOwn(record.value, 'jointOccurrenceConnections')
     ? readJointOccurrenceConnections(record.value['jointOccurrenceConnections'], components.value,
       joinPath(path, 'jointOccurrenceConnections'))
@@ -1332,10 +1412,13 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
   if (drives !== undefined && schemaVersion.value < DRIVE_RECORDS_SCHEMA) return fieldProblem(joinPath(path, 'drives'), 'type');
   const assemblyDimensions = readAssemblyDimensions(record.value, path);
   if (assemblyDimensions !== undefined && !assemblyDimensions.ok) return assemblyDimensions;
-  const mechanismCouplings: Checked<readonly MechanismGearCoupling[] | undefined> =
+  const mechanismCouplings: Checked<readonly MechanismCoupling[] | undefined> =
     record.value['mechanismCouplings'] === undefined ? { ok: true, value: undefined }
       : readList(record.value, 'mechanismCouplings', path, readMechanismCoupling);
   if (!mechanismCouplings.ok) return mechanismCouplings;
+  if (schemaVersion.value < ASSEMBLY_FEATURE_SCHEMA && mechanismCouplings.value?.some((entry) => entry.kind !== 'gear')) {
+    return fieldProblem(joinPath(path, 'mechanismCouplings'), 'type');
+  }
   const camCouplings: Checked<readonly MechanismCamCoupling[] | undefined> =
     record.value['camCouplings'] === undefined ? { ok: true, value: undefined }
       : readList(record.value, 'camCouplings', path, readCamCoupling);
@@ -1388,6 +1471,7 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
       components: components.value,
       mates: mates.value,
       joints: joints.value,
+      ...(datums === undefined ? {} : { jointDatums: datums.value }),
       ...(mechanismCouplings.value === undefined ? {} : { mechanismCouplings: mechanismCouplings.value }),
       ...(camCouplings.value === undefined ? {} : { camCouplings: camCouplings.value }),
       ...(crossLevelGearCouplings.value === undefined ? {} : { crossLevelGearCouplings: crossLevelGearCouplings.value }),
@@ -1403,16 +1487,17 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
   const ids = new Set<string>(), pairs = new Set<string>();
   for (const c of evaluated.couplings) {
     const couplingPath = joinPath(path, 'mechanismCouplings');
+    const offset = c.kind === 'gear' ? c.phaseDeg : c.offsetMm;
     if (c.id.length === 0 || ids.has(c.id) || c.ratio === 0 || !Number.isFinite(1 / c.ratio)
-        || !Number.isFinite(-c.phaseDeg / c.ratio)
-        || !Number.isFinite(c.ratio * c.referenceAngleA + c.phaseDeg))
+        || !Number.isFinite(-offset / c.ratio)
+        || !Number.isFinite(c.ratio * c.referenceAngleA + offset))
       return fieldProblem(couplingPath, 'type');
     ids.add(c.id);
     const a = document.joints.filter(j => j.id === c.jointAId);
     const b = document.joints.filter(j => j.id === c.jointBId);
     const pair = JSON.stringify([c.jointAId, c.jointBId].sort());
     if (c.jointAId === c.jointBId || a.length !== 1 || b.length !== 1
-        || a[0]?.kind !== 'revolute' || b[0]?.kind !== 'revolute'
+        || a[0]?.kind !== 'revolute' || b[0]?.kind !== (c.kind === 'gear' ? 'revolute' : 'slider')
         || (!c.suppressed && (a[0]?.suppressed === true || b[0]?.suppressed === true || pairs.has(pair))))
       return fieldProblem(couplingPath, 'type');
     if (!c.suppressed) pairs.add(pair);
@@ -1553,17 +1638,37 @@ function failDuplicateId(label: string, id: string): ReadAssemblyDocumentResult 
   );
 }
 
+/** 文書の軸(jointDatums)の id の形・重複・使われている事と、固定の軸のジョイントの枠が作れる事を確かめ、最初の壊れた欄を返す。 */
+function invalidJointDatumReference(document: AssemblyDocument): string | null {
+  const datums = document.jointDatums ?? [];
+  const ids = datums.map(({ id }) => id);
+  const used = new Set(document.joints.flatMap(({ fixedDatumId }) => fixedDatumId === undefined ? [] : [fixedDatumId]));
+  if (findDuplicateId(ids) !== null || ids.some(id => !/^joint-datum-[1-9][0-9]*$/.test(id) || !used.has(id))) {
+    return 'document.jointDatums';
+  }
+  for (const [index, joint] of document.joints.entries()) {
+    if (joint.fixedDatumId !== undefined && fixedDatumJointFrames(document, joint) === null) {
+      return `document.joints[${String(index)}].fixedDatumId`;
+    }
+  }
+  return null;
+}
+
 /** 保存文書内の id 参照が実在するかを確かめ、最初の壊れた欄を返す。 */
 function brokenReferencePath(document: AssemblyDocument): string | null {
+  const datumError = invalidJointDatumReference(document);
+  if (datumError !== null) return datumError;
   const componentIds = new Set(document.components.map((component) => component.id));
   for (const [index, mate] of document.mates.entries()) {
     if (!componentIds.has(mate.a.componentId)) return `document.mates[${String(index)}].a.componentId`;
+    if (mate.oppositeA !== undefined && mate.oppositeA.componentId !== mate.a.componentId) return `document.mates[${String(index)}].oppositeA`;
+    if (mate.oppositeB !== undefined && mate.oppositeB.componentId !== mate.b.componentId) return `document.mates[${String(index)}].oppositeB`;
     if (!componentIds.has(mate.b.componentId)) return `document.mates[${String(index)}].b.componentId`;
   }
   const jointIds = new Set(document.joints.map((joint) => joint.id));
   for (const [index, joint] of document.joints.entries()) {
     if (!componentIds.has(joint.a.componentId)) return `document.joints[${String(index)}].a.componentId`;
-    if (!componentIds.has(joint.b.componentId)) return `document.joints[${String(index)}].b.componentId`;
+    if (joint.fixedDatumId === undefined && !componentIds.has(joint.b.componentId)) return `document.joints[${String(index)}].b.componentId`;
   }
   for (const [index, step] of document.presentation.entries()) {
     if (step.body.kind === 'joint') {
@@ -1722,7 +1827,10 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
     );
   }
   const body = raw['document'];
-  if (schema.value === WORKER_POSES_SCHEMA) return decodeWorkerAssembly(raw);
+  if (schema.value === WORKER_POSES_SCHEMA) return decodeWorkerAssembly(raw, schema.value);
+  if (schema.value === ASSEMBLY_FEATURE_SCHEMA && Object.hasOwn(raw, 'workerBaseSchemaVersion')) {
+    return decodeWorkerAssembly(raw, schema.value);
+  }
   if (Object.hasOwn(raw, 'workerBaseSchemaVersion') || (isRecord(body) && Object.hasOwn(body, 'workerPoses'))) {
     return fail('notPcad', `作業員を読むには保存形式の版${String(WORKER_POSES_SCHEMA)}が必要です。`);
   }
@@ -1780,12 +1888,12 @@ export function readAssemblyDocument(text: string): ReadAssemblyDocumentResult {
 }
 
 /** The base version governs every non-worker field and survives removal of the last worker. */
-function decodeWorkerAssembly(raw: Record<string, unknown>): ReadAssemblyDocumentResult {
-  const mismatch = envelopeDocumentVersionMismatch(raw, WORKER_POSES_SCHEMA);
+function decodeWorkerAssembly(raw: Record<string, unknown>, schema: number): ReadAssemblyDocumentResult {
+  const mismatch = envelopeDocumentVersionMismatch(raw, schema);
   if (mismatch !== null) return mismatch;
   const base = readNumber(raw, 'workerBaseSchemaVersion', '');
   if (!base.ok) return failField(base.problem);
-  if (!Number.isSafeInteger(base.value) || base.value < PCAD_SCHEMA_VERSION || base.value >= WORKER_POSES_SCHEMA) {
+  if (!Number.isSafeInteger(base.value) || base.value < PCAD_SCHEMA_VERSION || !(schema === ASSEMBLY_FEATURE_SCHEMA ? base.value === schema : base.value < WORKER_POSES_SCHEMA)) {
     return failField({ reason: 'type', path: 'workerBaseSchemaVersion' });
   }
   const body = checkRecord(raw['document'], 'document');

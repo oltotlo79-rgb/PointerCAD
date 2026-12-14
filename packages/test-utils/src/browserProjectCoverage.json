@@ -43,6 +43,7 @@
     "document-diff.spec.ts",
     "draggable-input-solid.spec.ts",
     "drawing-delete-elements.spec.ts",
+    "drawing-machining-notes.spec.ts",
     "drawing-navigation.spec.ts",
     "drawing-recovery.spec.ts",
     "drawing-sheet-expressions.spec.ts",
@@ -540,6 +541,11 @@
       "file": "drawing-delete-elements.spec.ts",
       "category": "firefox-project",
       "reason": "Playwright --list selects a Firefox project"
+    },
+    {
+      "file": "drawing-machining-notes.spec.ts",
+      "category": "firefox-project",
+      "reason": "Split from p8-drawing.spec.ts so the manual capture script keeps its recorded bytes; runs in the Firefox project like p8-drawing.spec.ts (the test prints through the Firefox silent PDF printer)."
     },
     {
       "file": "drawing-navigation.spec.ts",

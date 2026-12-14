@@ -231,6 +231,9 @@ const NO_READING_TABLE: ReadonlyMap<string, string> = new Map([
   ['join-plate-specified', '寸法を入れる族'],
   ['slot-nut-specified', '寸法を入れる族'],
   ['t-slot-frame-series', '製造元の寸法に合わせた系列。独立の読みの表が無い(今の状態のまま)'],
+  ['spur-gear-specified', 'モジュール・歯数・圧力角・歯幅を入れる族'],
+  ['helical-gear-specified', 'モジュール・歯数・圧力角・歯幅を入れる族'],
+  ['rack-gear-specified', 'モジュール・歯数・圧力角・歯幅を入れる族'],
 ]);
 
 interface FamilySource { readonly id: string; readonly module: string; readonly exportName: string }

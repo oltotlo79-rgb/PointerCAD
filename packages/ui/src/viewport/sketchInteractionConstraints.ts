@@ -8,7 +8,7 @@
 import { nextFeatureId, type Vec3, type WorkPlane } from '@pointercad/model';
 
 import { pickForConstraint } from '../sketch/constraintActions.js';
-import { constraintMarkAt, constraintMarksOf, pickConstraintTarget } from '../sketch/constraintPicking.js';
+import { constraintMarkAt, constraintMarksOf, pickConstraintTarget, pickCurveJoinEndpoint } from '../sketch/constraintPicking.js';
 import { inferredConstraintPreview } from '../sketch/inferredConstraints.js';
 import type { NumericInputStep } from '../sketch/numericInput.js';
 import type { ProjectToScreen, SnapCandidate } from '../sketch/snapMath.js';
@@ -36,7 +36,10 @@ interface SketchConstraintContext {
  */
 function pickConstraintAt(project: ProjectToScreen, pointer: Pointer): void {
   const state = useAppStore.getState();
-  const pick = pickConstraintTarget(state.resolvedSketch, project, pointer);
+  const kind = state.activeConstraintKind;
+  const pick = kind === 'arcTangent' || kind === 'curvatureJoin'
+    ? pickCurveJoinEndpoint(state.resolvedSketch, project, pointer, kind, state.constraintTargets[0])
+    : pickConstraintTarget(state.resolvedSketch, project, pointer);
   if (pick === null) {
     // 何も無いところを押したら、押した相手をいったん捨てる(選び直せる、NFR-UX-3)。
     state.setConstraintTargets([]);

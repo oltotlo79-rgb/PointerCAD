@@ -1,7 +1,16 @@
 import { createPaperFrame, drawingViewBasis, paperSizeOf, type DrawingView, type Point2 } from '@pointercad/drawing';
-import { crossVec3, isValidNamedViewCamera, type NamedView } from '@pointercad/model';
+import { crossVec3, isValidNamedViewCamera, type NamedView, type PresentationStep } from '@pointercad/model';
 import { useAppStore } from '../store/useAppStore.js';
 import { t } from '../i18n/t.js';
+
+export function sourceExplodedSteps(): readonly PresentationStep[] {
+  const state = useAppStore.getState();
+  const metadata = state.drawing?.source;
+  const source = state.drawingSources.sources.find((entry) => entry.metadata.sourceRef === metadata?.sourceRef
+    && entry.metadata.contentHash === metadata?.contentHash);
+  return source !== undefined && 'presentation' in source.document
+    ? source.document.presentation.filter((step) => step.body.kind === 'explode') : [];
+}
 
 export function sourceNamedViews(): readonly NamedView[] {
   const state = useAppStore.getState();
@@ -19,7 +28,7 @@ export function drawingDirectionFromCamera(camera: NamedView): Pick<DrawingView,
 
 export function commitDrawingView(draft: {
   readonly cameraId: string; readonly name: string; readonly position: Point2;
-  readonly scale: number | null; readonly showHidden: boolean; readonly showCenterLines: boolean;
+  readonly scale: number | null; readonly showHidden: boolean; readonly showCenterLines: boolean; readonly explodedStepId?: string;
 }, id?: string): boolean {
   const state = useAppStore.getState(), document = state.drawing;
   if (document === null || state.drawingBusy) return false;
@@ -44,9 +53,15 @@ export function commitDrawingView(draft: {
     kind: previous?.kind ?? kind, direction: direction.direction, xDir: direction.xDir,
     position: draft.position, scale: draft.scale, showHidden: draft.showHidden, showCenterLines: draft.showCenterLines,
     layerId: previous?.layerId ?? layer.id };
-  if (previous !== undefined && JSON.stringify(previous) === JSON.stringify(view)) return true;
-  state.applyDrawing({ ...document, views: previous === undefined ? [...document.views, view]
-    : document.views.map((entry) => entry.id === view.id ? view : entry) }, undefined,
+  const selectedStep = draft.explodedStepId ?? previous?.explodedStepId;
+  if (selectedStep !== undefined && selectedStep !== '' && !sourceExplodedSteps().some((step) => step.id === selectedStep)) {
+    state.setDrawingMessage(t('drawing.view.explosion.missing')); return false;
+  }
+  const final = selectedStep === undefined || selectedStep === ''
+    ? { ...view, explodedStepId: undefined } : { ...view, explodedStepId: selectedStep };
+  if (previous !== undefined && JSON.stringify(previous) === JSON.stringify(final)) return true;
+  state.applyDrawing({ ...document, views: previous === undefined ? [...document.views, final]
+    : document.views.map((entry) => entry.id === view.id ? final : entry) }, undefined,
   view.scale !== (previous?.scale ?? null) ? { viewId: view.id } : null);
   state.selectDrawingIds([view.id]); return true;
 }

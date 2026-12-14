@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { previewComponentRotation, type ComponentRotationAxis } from './componentRotation.js';
 import {
   addPlacementTurn, clearedPlacementRotation, commitPendingPlacementTurn, NO_PLACEMENT_ROTATION, placementRotationQuaternion,
+  placementRotationWithAngles,
   setPendingPlacementTurn, settledPlacementRotation, withoutLastPlacementTurn, type PlacementRotation, type PlacementRotationUpdate,
   type PlacementTurn,
 } from './placementRotation.js';
@@ -132,5 +133,18 @@ describe('置く前の回し(R-01)', () => {
     const plain = turned(X90, Z90);
     expect(settledPlacementRotation(plain)).toBe(plain);
     expect(settledPlacementRotation(NO_PLACEMENT_ROTATION)).toBe(NO_PLACEMENT_ROTATION);
+  });
+
+  it('数の角度(X→Y→Z)は R の回しの後から掛ける。角度が全部 0 なら R の回しのまま、360° を超える角度は 360 の余りと同じ', () => {
+    // R が無い時の (90, 0, 90) は Rz90·Rx90 = (1/2, 1/2, 1/2, 1/2)。掛ける順が逆なら (1/2, −1/2, 1/2, 1/2) になる。
+    expectClose(placementRotationWithAngles(NO_PLACEMENT_ROTATION, [90, 0, 90]), [0.5, 0.5, 0.5, 0.5]);
+    // R = X90 に (0, 30, 90): Rz90·Ry30·Rx90 = (√2/4, √6/4, √2/4, √6/4)。
+    const rotated = turned(X90);
+    const withAngles = placementRotationWithAngles(rotated, [0, 30, 90]);
+    expectClose(withAngles, [Math.SQRT2 / 4, Math.sqrt(6) / 4, Math.SQRT2 / 4, Math.sqrt(6) / 4]);
+    expectClose(rotateVector(withAngles, [1, 0, 0]), [0, Math.cos(Math.PI / 6), -0.5]);
+    expectClose(rotateVector(withAngles, [0, 1, 0]), [0, 0.5, Math.cos(Math.PI / 6)]);
+    expect(placementRotationWithAngles(rotated, [0, 0, 0])).toEqual(placementRotationQuaternion(rotated));
+    expectClose(placementRotationWithAngles(rotated, [0, 390, 450]), withAngles);
   });
 });

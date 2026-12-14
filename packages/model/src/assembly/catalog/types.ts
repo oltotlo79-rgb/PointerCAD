@@ -33,7 +33,7 @@ type DimensionDiagramId = 'rectTube' | 'angle' | 'iBeam' | 'channel' | 'lipChann
   | 'doorPartBox'
   | 'drawerPartBox'
   | 'bracketPartBox'
-  | 'toothedPulley'
+  | 'toothedPulley' | 'gear'
   | 'shaftCollar'
   | 'linearShaft';
 
@@ -160,7 +160,18 @@ export interface CatalogValueSource {
  * 族 1 つ。`build`・`nominalVolume`・`partName` に渡す `values` は、族の options の指定の鍵だけを持つ
  * (保存の形の `family`・`item` は含まない)。値は登録口が範囲と形を確かめた後のものである。
  */
+export interface CatalogSpurMeshDimensions {
+  readonly module: number;
+  readonly teeth: number;
+  readonly pressureAngle: number;
+  readonly width: number;
+  readonly phase: number;
+  readonly addendum: number;
+  readonly dedendum: number;
+}
+
 export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
+  spurMeshDimensions?(row: Row, values: Readonly<Record<string, string>>): CatalogSpurMeshDimensions | null;
   /** 例 `jis-b-1354-parallel-pin`(保存される)。 */
   readonly id: string;
   readonly group: CatalogGroup;
@@ -173,13 +184,15 @@ export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
   readonly options: readonly CatalogOptionSpec[];
   /** `linear` は長さを持ち切断の一覧に出す物、`count` は個数で数える物。 */
   readonly stock: 'linear' | 'count';
-  readonly diagram: DimensionDiagramId;
+  readonly diagram: DimensionDiagramId | null;
   readonly rows: readonly Row[];
   /**
    * 選ぶ画面で呼びを寸法で絞る欄(宣言の順に、呼びの欄の前に出す。P-01)。持たない族は寸法の欄を出さない。
    * 保存しない導出の欄なので、足しても保存の形と catalogRevision は変わらない。
    */
   readonly filterFields?: readonly CatalogFilterField[];
+  /** Validated dimensions derived from the picked design and its entered measurements. */
+  dimensionsFor?(row: Row, values: Readonly<Record<string, string>>): Readonly<Record<string, number>>;
   build(row: Row, values: Readonly<Record<string, string>>): PartDocument | null;
   nominalVolume(row: Row, values: Readonly<Record<string, string>>): number | null;
   partName(row: Row, values: Readonly<Record<string, string>>): string;
@@ -214,5 +227,7 @@ export interface CatalogFamilyEntry {
    * (簡略の印を持つ行は、呼びに印を添える)。族を足す時は、この行だけを書けばよい(ui に族ごとの表を持たない)。
    */
   readonly hint?: { readonly key: string; readonly rowLabel: 'specified' | 'simplified' | 'default' };
+  /** Created by assembly commands and resolved by saved ID. */
+  readonly commandOnly?: true;
   readonly load: () => Promise<CatalogFamily>;
 }

@@ -231,6 +231,7 @@ export type { SolidFeatureBase };
 export type ExtrudeEnd =
   | { readonly kind: 'distance' }
   | { readonly kind: 'symmetric' }
+  | { readonly kind: 'twoDistances'; readonly oppositeDistance: ExpressionValue }
   | { readonly kind: 'toFace'; readonly face: SubShapeRef }
   | { readonly kind: 'toNext' }
   /**
@@ -283,6 +284,8 @@ export interface ExtrudeFeature extends SolidFeatureBase {
    * (`symmetric` が真なら両側、偽なら距離。`extrudeShapingOf` が埋める)。
    */
   readonly end?: ExtrudeEnd;
+  /** Signed displacement of the start datum along the chosen extrusion direction. */
+  readonly startOffset?: ExpressionValue;
   /**
    * 側面の傾き(度)。**大きさだけ**を持ち、0 以上 MAX_TAPER_ANGLE_DEGREES 以下。既定 0。
    * 向きは `taperOutward` が持つ(抜き勾配の `angle` + `reversed` と同じ持ち方)。

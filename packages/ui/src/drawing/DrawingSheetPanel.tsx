@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { DEFAULT_TITLE_BLOCK_FIELDS, PAPER_SIZES, paperSizeOf, type DrawingDocument, type DrawingSheet } from '@pointercad/drawing';
+import { DEFAULT_TITLE_BLOCK_FIELDS, PAPER_SIZES, paperSizeOf, TITLE_BLOCK_PROJECTION_FIELD_KEY, type DrawingDocument, type DrawingSheet } from '@pointercad/drawing';
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
 import { t, type MessageKey } from '../i18n/t.js';
 import type { DocumentIdentity } from '../store/documentRequest.js';
@@ -119,7 +119,10 @@ function SheetForm({ drawing, embedded, saving, setSaving, pending }: {
           {fields.map((field, index) => <div key={`field:${field.key}`} className="pcad-drawing-settings__field">
             <SheetInput label="drawing.sheet.fieldLabel" hint="drawing.sheet.fieldLabel.controlHint" value={field.label} error={errors?.fields[index].label}
               onChange={(label) => updateField(index, { label })} />
-            <label title={t('drawing.sheet.fixedText.controlHint')}>{t('drawing.sheet.fixedText')}<input className="pcad-field__input" value={field.fixedText ?? ''} onChange={(event) => updateField(index, { fixedText: event.target.value })} /></label>
+            {field.key === TITLE_BLOCK_PROJECTION_FIELD_KEY
+              ? <label title={t('drawing.sheet.fixedText.projectionHint')}>{t('drawing.sheet.fixedText')}<input className="pcad-field__input" readOnly
+                value={t(projectionMethod === 'first' ? 'drawing.sheet.projectionFirst' : 'drawing.sheet.projectionThird')} /></label>
+              : <label title={t('drawing.sheet.fixedText.controlHint')}>{t('drawing.sheet.fixedText')}<input className="pcad-field__input" value={field.fixedText ?? ''} onChange={(event) => updateField(index, { fixedText: event.target.value })} /></label>}
             <SheetInput label="drawing.sheet.fieldWidth" hint="drawing.sheet.fieldWidth.controlHint"
               value={field.widthExpression ?? exactExpressionValueFromNumber(field.widthWeight ?? 1).source} error={errors?.fields[index].width}
               onChange={(widthExpression) => updateField(index, { widthExpression })} />

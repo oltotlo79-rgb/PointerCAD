@@ -1,5 +1,5 @@
 import { createDocumentElementId } from '@pointercad/model/document-identity';
-import { readCircularFilletWeldSource, type AssemblyDocument, type JointOccurrenceCommandContext, type PartLibrary } from '@pointercad/model';
+import { readCircularFilletWeldSource, resolveJointOccurrence, type AssemblyDocument, type JointOccurrenceCommandContext, type PartLibrary } from '@pointercad/model';
 import {
   appendCircularFilletWeldPick, commitCircularFilletWeldDraft, createCircularFilletWeldDraft,
   editCircularFilletWeldDraft, previewCircularFilletWeldDraft, restoreCircularFilletWeldDraft,
@@ -15,6 +15,7 @@ export interface CircularWeldSlice {
   readonly assemblyCircularWeldDraft: CircularFilletWeldDraft | null;
   readonly assemblyCircularWeldPreview: CircularDraftPreview | null;
   readonly beginCircularWeld: () => boolean;
+  readonly beginChildCircularWeldEdit: (path: readonly string[]) => boolean;
   readonly pickCircularWeldTarget: (pick: CircularDraftPick) => boolean;
   readonly updateCircularWeldDraft: (fields: CircularDraftFields) => void;
   readonly reselectCircularWeld: () => void;
@@ -57,6 +58,14 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
       generation: state.requestedGeneration, cancelCount: state.cancelRequestCount, drives: state.assemblyOccurrenceDrives });
     set({ assemblyCircularWeldDraft: draft, assemblyCircularWeldPreview: preview });
   };
+  const open = (draft: CircularFilletWeldDraft): boolean => {
+      set({ assemblyCircularWeldDraft: draft, assemblyCircularWeldPreview: null, assemblyDragNotice: null,
+        assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null,
+        assemblyChildWeldEdit: null, assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null,
+        assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null, standardPartPickerOpen: false,
+        assemblyExplodeDraft: null, assemblyExplodeError: null });
+      return true;
+  };
   return {
     beginCircularWeld: () => {
       const state = get(), document = state.assembly;
@@ -65,13 +74,24 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
       const capturedGeneration = crypto.randomUUID();
       const draft = weldId === null ? createCircularFilletWeldDraft(document, createDocumentElementId(), capturedGeneration)
         : restoreCircularFilletWeldDraft(document, weldId, capturedGeneration);
-      if (draft === null) return false;
-      set({ assemblyCircularWeldDraft: draft, assemblyCircularWeldPreview: null, assemblyDragNotice: null,
-        assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null,
-        assemblyChildWeldEdit: null, assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null,
-        assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null, standardPartPickerOpen: false,
-        assemblyExplodeDraft: null, assemblyExplodeError: null });
-      return true;
+      return draft !== null && open(draft);
+    },
+    beginChildCircularWeldEdit: path => {
+      const state = get(), document = state.assembly, view = state.assemblyView;
+      const active = state.assemblyCircularWeldDraft;
+      if (document === null || view === null || busy(state) || path.length < 2
+        || active?.operation !== 'create' || active.picks.length !== 0) return false;
+      const context = circularWeldContext(document, state.assemblyLibrary, view);
+      if (context === null) return false;
+      const found = resolveJointOccurrence(context.inputs, path, context.view);
+      if (!found.ok) return false;
+      const { leafDocument, leafComponent } = found.occurrence;
+      if (leafComponent.source.kind !== 'standardPart') return false;
+      const weldId = readCircularFilletWeldSource(leafComponent.source)?.options.weldId;
+      if (weldId === undefined) return false;
+      const restored = restoreCircularFilletWeldDraft(leafDocument, weldId, crypto.randomUUID());
+      return restored !== null && open(Object.freeze({ ...restored, sourceDocument: document, documentId: document.id,
+        documentStamp: JSON.stringify(document), editOwner: Object.freeze(path.slice(0, -1)) }));
     },
     pickCircularWeldTarget: pick => {
       const state = get(), draft = state.assemblyCircularWeldDraft;
@@ -110,7 +130,7 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
         set({ assemblyCircularWeldPreview: { ok: false, reason: result.reason } });
         return false;
       }
-      state.applyAssembly(result.document);
+      state.applyAssembly(result.document, result.library);
       return true;
     },
   };

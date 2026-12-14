@@ -1,19 +1,39 @@
 import { expressionErrorMessage } from '../sketch/expressionErrorText.js';
-import { findComponent, type JointKind, type MateKind, type MateTarget, type OriginElement } from '@pointercad/model';
+import { findComponent, resolveMatePair, type JointKind, type MateKind, type MateTarget, type OriginElement } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
-import { appendMateTarget, assemblyTargetId, availableMateKinds, commitJoint, commitMate, createMateDraft, defaultMateSource,
-  editMateDraft, refreshMateDraft, removeMate, resolveCurrentMateTarget, toggleMateFlipped,
+import { assemblyTargetId, availableMateKinds, chooseMateTarget, commitJoint, commitMate, createMateDraft, defaultMateSource,
+  editMateDraft, hasRequiredMateTargets, mateTargetGuideKey, refreshMateDraft, removeMate, resolveCurrentMateTarget,
+  toggleMateFlipped, usesGuidedMateSelection,
   type AssemblyMateDraft, type JointCommandOutcome, type MateCommandOutcome } from './mateCommands.js';
 
 import { mateTargetMessage } from './mateTargetMessage.js';
 
 type MateState = ReturnType<typeof useAppStore.getState>;
 
+interface MateCheckInputs {
+  readonly assembly: NonNullable<MateState['assembly']>;
+  readonly view: MateState['assemblyView'];
+  readonly blocked: boolean;
+}
+
+const mateChecks = new WeakMap<AssemblyMateDraft, MateCheckInputs & { readonly outcome: MateCommandOutcome }>();
+
+/** Use one resolved result for an unchanged draft and geometry, including on commit. */
 export function mateDraftCheck(state: MateState): MateCommandOutcome | null {
   const { assembly, assemblyMateDraft: draft, assemblyView: view } = state;
   if (assembly === null || draft === null || draft.mode === 'dimension' || draft.documentId !== state.activeDocumentId) return null;
-  if (state.assemblyPlacement !== null || state.isComputing || view === null
+  const blocked = state.assemblyPlacement !== null || state.isComputing;
+  const cached = mateChecks.get(draft);
+  if (cached?.assembly === assembly && cached.view === view && cached.blocked === blocked) return cached.outcome;
+  const inputs = { assembly, view, blocked };
+  const outcome = checkMateDraft(draft, inputs);
+  mateChecks.set(draft, { ...inputs, outcome });
+  return outcome;
+}
+
+function checkMateDraft(draft: AssemblyMateDraft, { assembly, view, blocked }: MateCheckInputs): MateCommandOutcome {
+  if (blocked || view === null
     || (view.sourceDocument !== undefined && view.sourceDocument !== assembly)) {
     return { ok: false, reason: 'stale', message: t('assembly.mate.waitForGeometry') };
   }
@@ -21,7 +41,15 @@ export function mateDraftCheck(state: MateState): MateCommandOutcome | null {
     const resolved = resolveCurrentMateTarget(assembly, view, target);
     if (!resolved.ok) return { ok: false, reason: 'stale', message: mateTargetMessage(resolved) };
   }
-  return commitMate(assembly, refreshMateDraft(assembly, view, draft));
+  const refreshed = refreshMateDraft(assembly, view, draft);
+  if (usesGuidedMateSelection(refreshed) && !hasRequiredMateTargets(refreshed)) {
+    return { ok: false, reason: 'targets', message: t(mateTargetGuideKey(refreshed)) };
+  }
+  const result = commitMate(assembly, refreshed);
+  if (!result.ok) return result;
+  const { a, b } = resolveMatePair(result.mate, (target) => resolveCurrentMateTarget(assembly, view, target));
+  return !a.ok ? { ok: false, reason: 'kind', message: mateTargetMessage(a) }
+    : !b.ok ? { ok: false, reason: 'kind', message: mateTargetMessage(b) } : result;
 }
 
 export function mateFailureText(outcome: MateCommandOutcome | null): string | null {
@@ -31,6 +59,22 @@ export function mateFailureText(outcome: MateCommandOutcome | null): string | nu
   return t(outcome.reason === 'targets' ? 'assembly.mate.needTwo'
     : outcome.reason === 'sameComponent' ? 'assembly.mate.differentComponents'
       : outcome.reason === 'stale' ? 'assembly.mate.targetMissing' : 'assembly.mate.invalidTargets');
+}
+
+/** A normal next pick is guidance; a resolved refusal wins over a completion prompt. */
+export function guidedMateStatus(draft: AssemblyMateDraft, check: MateCommandOutcome | null):
+  { readonly text: string; readonly failed: boolean } | null {
+  if (!usesGuidedMateSelection(draft)) return null;
+  if (check === null) return { text: t('assembly.mate.waitForGeometry'), failed: false };
+  if (check.ok) {
+    return draft.issue == null
+      ? { text: t(mateTargetGuideKey(draft)), failed: false }
+      : { text: draft.issue, failed: draft.issue !== t('assembly.mate.guidedTargetLimit') };
+  }
+  const text = mateFailureText(check) ?? t('assembly.mate.invalidTargets');
+  if (check.reason !== 'targets' || hasRequiredMateTargets(draft)) return { text, failed: true };
+  if (draft.issue != null && draft.issue !== text) return { text: draft.issue, failed: true };
+  return { text, failed: false };
 }
 
 function putDraft(draft: AssemblyMateDraft): void {
@@ -49,6 +93,8 @@ export function startMate(kind: MateKind): void {
   if (previous === null && state.selectionKind === 'body') useAppStore.setState({ selectionKind: 'face' });
   const draft = previous?.documentId === state.activeDocumentId ? previous : createMateDraft(state.activeDocumentId, kind);
   putDraft({ ...draft, kind, jointKind: undefined, mode: 'command', source: draft.kind === kind ? draft.source : defaultMateSource(kind),
+    minSource: draft.jointKind === undefined && draft.kind === kind ? draft.minSource : '',
+    maxSource: draft.jointKind === undefined && draft.kind === kind ? draft.maxSource : '',
     alignmentChosen: draft.kind === kind ? draft.alignmentChosen : false, issue: null });
 }
 
@@ -94,12 +140,12 @@ export function addMateTarget(target: MateTarget): boolean {
     return false;
   }
   draft ??= { ...createMateDraft(state.activeDocumentId, 'coincident'), mode: 'selection' };
-  const next = appendMateTarget(draft, target, resolved.target.kind);
-  if (next === null) {
-    useAppStore.setState({ assemblyMateDraft: { ...draft, issue: t(draft.targets.length >= 2 ? 'assembly.mate.needTwo' : 'assembly.mate.differentComponents') } });
+  const picked = chooseMateTarget(draft, target, resolved.target.kind);
+  if (!picked.ok) {
+    useAppStore.setState({ assemblyMateDraft: { ...draft, issue: t(picked.guide) } });
     return false;
   }
-  putDraft({ ...next, issue: null });
+  putDraft({ ...picked.draft, issue: null });
   return true;
 }
 
@@ -233,7 +279,7 @@ export function mateKindChoices(state: MateState): MateKindChoices {
 export function mateKindReadiness(state: MateState, kind: MateKind, choices = mateKindChoices(state)): {
   readonly ready: boolean; readonly reasonKey: MateKindChoices['unavailableKey'];
 } {
-  const ready = choices.unavailableKey === null || choices.kinds.includes(kind);
+  const ready = kind === 'symmetric' || kind === 'width' || choices.unavailableKey === null || choices.kinds.includes(kind);
   return { ready, reasonKey: ready ? null : choices.unavailableKey };
 }
 

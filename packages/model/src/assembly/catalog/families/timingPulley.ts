@@ -19,7 +19,7 @@ import { evaluateExpression } from '@pointercad/expression';
 
 import { buildTimingPulleyPart, timingPulleyVolume, type TimingPulleyDimensions } from '../profiles/timingPulley.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
-import { TIMING_PULLEY_FAMILY_ID, timingPulleyToothCount } from './timingPulleyWheel.js';
+import { TIMING_PULLEY_FAMILY_ID, TIMING_PULLEY_FIRST_TEETH, timingPulleyToothCount } from './timingPulleyWheel.js';
 
 /** 出どころの欄は規格の番号と表の番号だけを持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const TIMING_PULLEY_EVIDENCE = {
@@ -47,7 +47,7 @@ type TeethValues = readonly [number, number, number];
 
 const TEETH: Readonly<Record<ToothProfile, readonly TeethValues[]>> = {
   MXL: [
-    [11, 7.11, 6.61],
+    [TIMING_PULLEY_FIRST_TEETH.MXL, 7.11, 6.61],
     [12, 7.76, 7.25],
     [13, 8.41, 7.9],
     [15, 9.7, 9.19],
@@ -66,7 +66,7 @@ const TEETH: Readonly<Record<ToothProfile, readonly TeethValues[]>> = {
     [72, 46.57, 46.06],
   ],
   XL: [
-    [10, 16.17, 15.66],
+    [TIMING_PULLEY_FIRST_TEETH.XL, 16.17, 15.66],
     [11, 17.79, 17.28],
     [12, 19.4, 18.9],
     [13, 21.02, 20.51],
@@ -87,7 +87,7 @@ const TEETH: Readonly<Record<ToothProfile, readonly TeethValues[]>> = {
     [72, 116.43, 115.92],
   ],
   L: [
-    [10, 30.32, 29.56],
+    [TIMING_PULLEY_FIRST_TEETH.L, 30.32, 29.56],
     [11, 33.35, 32.59],
     [12, 36.38, 35.62],
     [13, 39.41, 38.65],
@@ -107,7 +107,7 @@ const TEETH: Readonly<Record<ToothProfile, readonly TeethValues[]>> = {
     [120, 363.83, 363.07],
   ],
   H: [
-    [14, 56.6, 55.22],
+    [TIMING_PULLEY_FIRST_TEETH.H, 56.6, 55.22],
     [15, 60.64, 59.27],
     [16, 64.68, 63.31],
     [17, 68.72, 67.35],

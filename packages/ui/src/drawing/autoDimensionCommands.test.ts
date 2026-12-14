@@ -117,6 +117,8 @@ describe('自動寸法の操作と更新(P8-40)', () => {
     const manual: Dimension = { ...base.dimensions[0], id: 'dim-1', origin: 'manual', placement: { commonNormalCoordinate: 300, textPosition: [10, 300] } };
     const next = generate({ ...base, dimensions: [...base.dimensions, manual] });
     expect(next.dimensions.find((dimension) => dimension.id === manual.id)).toBe(manual);
+    expect(next.dimensions.filter((dimension) => dimension.measurement === manual.measurement
+      && JSON.stringify(dimension.targets) === JSON.stringify(manual.targets))).toEqual([manual]);
   });
   it('同じ位置の手動寸法を動かさず、字体の実測囲みが重ならない位置へ自動寸法を置く', () => {
     const base = generate();

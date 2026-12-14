@@ -12,10 +12,11 @@ import {
 } from '../assembly/filletWeldDraft.js';
 import {
   appendNestedWeldPick, commitNestedWeld, commitNestedWeldEdit, createNestedWeldDraft, isOccurrenceWeld, nestedJointCommandContext,
-  nestedWeldChoices, nestedWeldEditDisplayPreview, nestedWeldEditPreviewFor,
+  nestedWeldChoices, nestedWeldEditDisplayPreview, nestedWeldEditPreviewFor, nestedWeldEditRequest,
   nestedWeldDisplayPreview, nestedWeldPreviewFor, type NestedWeldDraft,
 } from '../assembly/nestedWeldDraft.js';
 import { selectedCircularWeldId } from './circularWeldActions.js';
+import { commitOccurrenceFilletWeldEdit, occurrenceEditScope, previewOccurrenceFilletWeldEdit } from '@pointercad/model';
 import type { AppState } from './appState.js';
 
 export interface FilletWeldSlice {
@@ -64,6 +65,30 @@ function childWeldPreviewFor(
   }, draft);
 }
 
+function childOccurrenceEdit(state: AppState, target: ChildWeldDefinitionTarget, draft: AssemblyFilletWeldDraft) {
+  if (state.assembly === null || state.assembly !== target.occurrenceRoot || state.assemblyView === null
+    || target.occurrenceEndpoints === undefined || state.assemblyDrag !== null || state.assemblyMotionPlaying
+    || state.assemblyMotionPlacements !== null) return null;
+  const context = nestedJointCommandContext(state.assembly, state.assemblyLibrary, state.assemblyView);
+  if (context === null) return null;
+  const scope = occurrenceEditScope(context, ...target.occurrenceEndpoints);
+  if (scope === null || scope.context.inputs.document !== target.child
+    || JSON.stringify(scope.ownerPath) !== JSON.stringify(target.path.slice(0, -1))) return null;
+  const request = nestedWeldEditRequest(target.child, draft);
+  return request === null ? null : { scope, request };
+}
+
+function childWeldPreviews(state: AppState, target: ChildWeldDefinitionTarget, draft: AssemblyFilletWeldDraft):
+Pick<AppState, 'assemblyFilletWeldPreview' | 'assemblyNestedWeldPreview'> {
+  if (target.occurrenceEndpoints === undefined) return {
+    assemblyFilletWeldPreview: childWeldPreviewFor(state, target, draft), assemblyNestedWeldPreview: null,
+  };
+  const input = childOccurrenceEdit(state, target, draft);
+  const preview = input === null ? null : { kind: 'edit' as const,
+    result: previewOccurrenceFilletWeldEdit(input.scope.context, input.request) };
+  return { assemblyNestedWeldPreview: preview, assemblyFilletWeldPreview: nestedWeldEditDisplayPreview(preview, draft, target.child) };
+}
+
 export function createFilletWeldActions(set: (patch: Partial<AppState>) => void, get: () => AppState): FilletWeldSlice {
   return {
     beginFilletWeld: () => {
@@ -108,7 +133,7 @@ export function createFilletWeldActions(set: (patch: Partial<AppState>) => void,
       const childEdit = state.assemblyChildWeldEdit;
       if (childEdit !== null) {
         // 子の定義の溶接を直している: 予告はその定義の文書で作り直す(根の文書の溶接へ落とさない)。
-        set({ assemblyFilletWeldDraft: next, assemblyFilletWeldPreview: childWeldPreviewFor(state, childEdit, next) });
+        set({ assemblyFilletWeldDraft: next, ...childWeldPreviews(state, childEdit, next) });
         return;
       }
       if (next.weldId !== null && state.assembly !== null && isOccurrenceWeld(state.assembly, next.weldId)) {
@@ -181,7 +206,7 @@ export function createFilletWeldActions(set: (patch: Partial<AppState>) => void,
         set({ assemblyNestedWeldPreview: again, assemblyFilletWeldPreview: nestedWeldDisplayPreview(again, draft, weld) });
         return false;
       }
-      get().applyAssembly(result.document);
+      get().applyAssembly(result.document, result.library);
       set({ assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyChildWeldEdit: null, assemblyFilletWeldPreview: null });
       return true;
     },
@@ -219,8 +244,8 @@ export function createFilletWeldActions(set: (patch: Partial<AppState>) => void,
       const draft = createFilletWeldEditDraft(state.activeDocumentId, target.child, target.weldId);
       if (draft === null) return false;
       set({ assemblyFilletWeldDraft: draft, assemblyChildWeldEdit: target,
-        assemblyFilletWeldPreview: childWeldPreviewFor(state, target, draft),
-        assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyDragNotice: null,
+        ...childWeldPreviews(state, target, draft),
+        assemblyNestedWeldDraft: null, assemblyDragNotice: null,
         assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
         standardPartPickerOpen: false, assemblyExplodeDraft: null, assemblyExplodeError: null });
       return true;
@@ -232,6 +257,15 @@ export function createFilletWeldActions(set: (patch: Partial<AppState>) => void,
       const view = state.assemblyView;
       if (target === null || draft === null || draft.documentId !== state.activeDocumentId || state.assembly === null
         || view === null || view.sourceDocument !== state.assembly || state.isComputing) return false;
+      if (target.occurrenceEndpoints !== undefined) {
+        const input = childOccurrenceEdit(state, target, draft), preview = state.assemblyNestedWeldPreview;
+        if (input === null || preview?.kind !== 'edit' || !preview.result.ok) return false;
+        const edited = commitOccurrenceFilletWeldEdit(input.scope.context, input.request, preview.result);
+        const result = edited.ok ? input.scope.commit(edited.document) : null;
+        if (result === null) { set(childWeldPreviews(state, target, draft)); return false; }
+        state.applyAssembly(result.document, result.library);
+        return true;
+      }
       const result = commitChildWeldDefinitionEdit(state.assembly, state.assemblyLibrary, target, draft, confirmed,
         (component) => view.bodies.get(partKeyOf(component.source)) ?? null, libraryPartRevisions(state.assemblyLibrary));
       if (!result.ok) {

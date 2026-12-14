@@ -9,7 +9,7 @@ import { PRODUCT_CATALOG_REGISTRY } from '@pointercad/model';
 import { useEffect, useId, useState } from 'react';
 
 import { t } from '../i18n/t.js';
-import { CatalogLoadStatus } from './CatalogLoadStatus.js';
+import { CatalogLoadLine } from './CatalogLoadStatus.js';
 import { loadRegisteredCatalogFamilies, type CatalogLoadState } from './catalogFamilyLoading.js';
 import { pickerSearchEntries, searchPickerEntries, type PickerJumpTarget, type RecentPart } from './catalogSearch.js';
 import { useRecentParts } from './recentStandardParts.js';
@@ -20,11 +20,6 @@ interface PickerSearchProps {
   /** 行を選んだ時。窓がその行へ選び直す。 */
   readonly onPick: (target: PickerJumpTarget, origin?: 'favorite') => void;
   readonly favoriteKey?: string | undefined;
-}
-
-/** 読み込みの状態の 1 行(読み込み中と失敗だけ。済みは結果そのものが示す)。 */
-function loadMessage(state: CatalogLoadState): React.JSX.Element | null {
-  return state === 'ready' ? null : <CatalogLoadStatus state={state} />;
 }
 
 /** 最近使った物の釦(検索の欄が空の時だけ。押すとその物へ選び直し、長さなどの指定も前の値に戻す。K-07b)。 */
@@ -78,15 +73,19 @@ export function PickerSearch({ onPick, favoriteKey }: PickerSearchProps): React.
       setQuery(''); setActive(0);
     }
   };
+  // 選択中の部品の星の釦は、お気に入りの欄より上に置く(押して欄が現れても行が増えても、この釦は動かない。続けて押しても同じ釦に
+  // 当たる。下に置くと、最初の 1 件で現れた欄の新しい行の星の釦に 2 回目が当たり、足したお気に入りが外れる)。
   return <div className="pcad-picker-search">
+    <FavoriteStandardPartButton entryKey={favoriteKey} />
     <FavoriteStandardParts onPick={(target) => { setQuery(''); setActive(0); onPick(target, 'favorite'); }} />
     <input type="search" className="pcad-picker-search__input" value={query} aria-label={t('assembly.standardPart.search.label')}
       placeholder={t('assembly.standardPart.search.placeholder')} title={t('assembly.standardPart.search.guide')}
       aria-controls={searching && found.entries.length > 0 ? listId : undefined} autoComplete="off" spellCheck={false}
       onChange={(event) => { setQuery(event.currentTarget.value); setActive(0); }} onKeyDown={onKeyDown} />
-    {favoriteKey === undefined ? null : <FavoriteStandardPartButton entryKey={favoriteKey} />}
-    {searching ? loadMessage(load) : recentButtons(recent, onPick)}
-    {!searching ? null : found.entries.length === 0
+    {/* 語がある間は、読み込みの 1 行(読み込み中と失敗だけ文を出す)・結果の枠・残りの数の 1 行を常に置く。
+        族の表の読み込みで結果が変わっても、下の欄と釦を動かさない。 */}
+    {searching ? <CatalogLoadLine state={load === 'ready' ? 'none' : load} /> : recentButtons(recent, onPick)}
+    {!searching ? null : <div className="pcad-picker-search__slot">{found.entries.length === 0
       ? <p className="pcad-popover__hint" role="status">{t('assembly.standardPart.search.none')}</p>
       : <div id={listId} className="pcad-picker-search__results" role="listbox" aria-label={t('assembly.standardPart.search.results')}>
         {found.entries.map((candidate, index) => <button key={candidate.key} type="button" role="option" aria-selected={index === current}
@@ -96,8 +95,8 @@ export function PickerSearch({ onPick, favoriteKey }: PickerSearchProps): React.
           <span className="pcad-picker-search__label">{candidate.label}</span>
           {candidate.detail === '' ? null : <span className="pcad-picker-search__detail">{candidate.detail}</span>}
         </button>)}
-      </div>}
-    {found.more === 0 ? null : <p className="pcad-popover__hint">
-      {t('assembly.standardPart.search.more').replace('{count}', String(found.more))}</p>}
+      </div>}</div>}
+    {!searching ? null : <p className="pcad-popover__hint pcad-status-line">
+      {found.more === 0 ? '' : t('assembly.standardPart.search.more').replace('{count}', String(found.more))}</p>}
   </div>;
 }

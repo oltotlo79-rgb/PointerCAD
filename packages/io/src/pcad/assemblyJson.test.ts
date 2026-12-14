@@ -12,6 +12,7 @@ import {
   type AssemblyDocument,
   type Joint,
   type Mate,
+  type MechanismGearCoupling,
   type PresentationStep,
   type SubShapeRef,
 } from '@pointercad/model';
@@ -216,13 +217,19 @@ describe('EX12 persistent expression gear relations', () => {
       mechanismCouplings: [{ id: 'gear-1', kind: 'gear', jointAId: 'joint-1', jointBId: 'joint-2',
         ratio: ev('-2', 999), phaseDeg: ev('gearPhase*2', 888), referenceAngleA: 179, suppressed: false }] };
   }
+  /** 文書の最初の連動を歯車として読む(この組の文書は歯車の連動を 1 つ持つ)。 */
+  function gearOf(document: AssemblyDocument): MechanismGearCoupling {
+    const coupling = document.mechanismCouplings?.[0];
+    if (coupling?.kind !== 'gear') throw new Error('fixture');
+    return coupling;
+  }
   it('preserves source expressions and branch datum through deterministic reopen', () => {
     const document = gears();
     const text = writeAssemblyDocument(document, { savedAt: SAVED_AT });
     const restored = expectOk(readAssemblyDocument(text)).document;
     expect(restored.mechanismCouplings).toEqual(document.mechanismCouplings);
-    expect(restored.mechanismCouplings?.[0].ratio.source).toBe('-2');
-    expect(restored.mechanismCouplings?.[0].phaseDeg.source).toBe('gearPhase*2');
+    expect(gearOf(restored).ratio.source).toBe('-2');
+    expect(gearOf(restored).phaseDeg.source).toBe('gearPhase*2');
     expect(writeAssemblyDocument(restored, { savedAt: SAVED_AT })).toBe(text);
     expect(roundTrip(richAssembly()).mechanismCouplings).toBeUndefined();
   });
@@ -231,7 +238,7 @@ describe('EX12 persistent expression gear relations', () => {
     if (coupling === undefined) throw new Error('fixture');
     const invalid = { ...document, mechanismCouplings: [{ ...coupling, ratio: ev(source, -2) }] };
     expect(readAssemblyDocument(writeAssemblyDocument(invalid, { savedAt: SAVED_AT })).ok).toBe(false);
-    expect(document.mechanismCouplings?.[0].ratio.source).toBe('-2');
+    expect(gearOf(document).ratio.source).toBe('-2');
   });
   it('refuses a contradictory three-joint affine loop at file admission', () => {
     const document = gears(), coupling = document.mechanismCouplings?.[0];

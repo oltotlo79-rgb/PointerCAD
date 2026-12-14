@@ -14,7 +14,7 @@
 import {
   EMPTY_PART_LIBRARY,
   crossLevelCamDocumentFailure, crossLevelGearDocumentFailure, evaluateCamCouplings, evaluateMechanismCouplings,
-  prepareCamFollowers, prepareMechanismCouplings, type MechanismCamCoupling, type MechanismGearCoupling,
+  prepareCamFollowers, prepareMechanismCouplings, type MechanismCamCoupling, type MechanismCoupling,
   type AssemblyDocument, type AssemblyInterferenceProgress, type AssemblyInterferenceResult, type AssemblyKernelBridge,
   type EmbeddedPartAttachments, type FailureText, type JointCoordinate, type JointFramePair, type JointOccurrenceInputs,
   type MateDiagnosis, type MateResidualTargetPair, type PartDocument, type PartLibrary, type ResolvedAssembly,
@@ -47,6 +47,7 @@ import type { AppState, DocumentStateUpdate } from './appState.js';
 import { documentSessionId, type PreparedDocumentSession } from './documentIdentity.js';
 import type { AppearanceInput } from '../viewport/buildSolidGeometry.js';
 import type { AssemblyMeshOwnership } from '../viewport/assemblyMeshAdmission.js';
+import type { WorkerFigureRefusal } from '../viewport/createWorkerLayer.js';
 import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
 import type { AssemblyDimensionDraft } from '../assembly/assemblyDimensionCommands.js';
 import type { AssemblyDragState, AssemblyDragOverlay, AssemblyDragNotice } from '../assembly/dragComponentActions.js';
@@ -166,7 +167,7 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
       readonly analysisResultsDropped?: boolean }) => void;
   /** 配置・固定・表示・抑制・部品更新の確定操作。1 回が Undo の 1 段。 */
   readonly applyAssembly: (document: AssemblyDocument, library?: PartLibrary, adopt?: AssemblyPartAdoption) => void;
-  readonly setAssemblyMechanismCouplings: (couplings: readonly MechanismGearCoupling[]) => boolean;
+  readonly setAssemblyMechanismCouplings: (couplings: readonly MechanismCoupling[]) => boolean;
   /** Cam-follower relations; same admission and one Undo step as the gear setter. False keeps the document. */
   readonly setAssemblyCamCouplings: (couplings: readonly MechanismCamCoupling[]) => boolean;
   /** 共通入口が部品へ切り替えるとき、文書更新と同時に添付・履歴・IDを初期化する。 */
@@ -191,6 +192,8 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   readonly assemblyInterferenceSelectedKey: string | null;
   readonly assemblyInterferenceProgress: AssemblyInterferenceProgress | null;
   readonly assemblyInterferenceRequestId: string | null;
+  /** Physical checks still holding their worker resources, even after the panel or document changes. */
+  readonly assemblyInterferenceInFlightRequests: ReadonlySet<string>;
   readonly assemblyGapRequestId: string | null;
   readonly isCheckingAssemblyInterference: boolean;
   readonly assemblyInterferenceError: string | null;
@@ -210,6 +213,8 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   /** 「部品を配置」の一時状態。取消・文書切替・確定編集で必ず消える。 */
   readonly assemblyPlacement: AssemblyPlacementState | null;
   readonly workerPoseDraft: WorkerPoseDraft | null;
+  /** 表示の予算で描けなかった作業員(X-12)。3D の画面が作業員を描くたびに書き、状態の行が知らせる。保存・Undo へは入れない。 */
+  readonly workerFigureRefusals: readonly WorkerFigureRefusal[];
   /** 合致コマンドの打ちかけ。文書の寿命に結び、保存・Undoへは入れない。 */
   /** 合致・ジョイント・3D 寸法のうち、今ピックを受け取る道具の打ちかけ。 */
   readonly assemblyMateDraft: AssemblyMateDraft | AssemblyDimensionDraft | null;
@@ -223,6 +228,11 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   readonly assemblyMotionPlacements: ReadonlyMap<string, RigidPlacement> | null;
   readonly assemblyMotionSourceDocument: AssemblyDocument | null;
   readonly assemblyPresentationPose: AssemblyPresentationPose | null;
+  readonly assemblyRendering?: {
+    readonly documentId: string;
+    readonly all: 'real' | 'simple';
+    readonly overrides: ReadonlyMap<string, 'real' | 'simple'>;
+  };
   readonly assemblyMotionJointValues: ReadonlyMap<string, number>;
   readonly assemblyMotionNotice: AssemblyMotionNotice | null;
   /** 待ちの関節の駆動。持ち主は要求の世代・文書・文書の番号。文書・保存・Undo には含めない。 */
@@ -342,23 +352,51 @@ function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: (
   const input = { requestId, components: [...components], resolved: { ...view.resolved, partKeys },
     bodies: new Map(view.bodies), placements: new Map(placements) };
   const target = { pair, displayIds, names: new Map(components.map((component) => [component.id, component.name] as const)) };
-  set({ assemblyInterferenceOpen: true, assemblyInterferenceTarget: target, assemblyInterferenceResult: null,
+  const inFlight = new Set(state.assemblyInterferenceInFlightRequests);
+  inFlight.add(requestId);
+  set({ assemblyInterferenceInFlightRequests: inFlight, assemblyInterferenceOpen: true, assemblyInterferenceTarget: target, assemblyInterferenceResult: null,
     assemblyInterferenceSelectedKey: null, assemblyInterferenceProgress: null,
     assemblyInterferenceRequestId: requestId, isCheckingAssemblyInterference: true,
     assemblyInterferenceError: null });
-  void runner.check(input, {
-    ...(pair === null ? {} : { pairs: [pair] }),
-    onProgress: (progress) => {
-      const current = get();
-      if (current.assemblyInterferenceRequestId === requestId && inputsCurrent(current)) {
-        set({ assemblyInterferenceProgress: progress });
-      }
-    },
-    shouldCancel: () => {
-      const current = get();
-      return current.assemblyInterferenceRequestId !== requestId || !inputsCurrent(current);
-    },
-  }).then((result) => {
+  const fail = (error: unknown): void => {
+    const current = get();
+    if (current.assemblyInterferenceRequestId !== requestId) return;
+    const stillCurrent = inputsCurrent(current);
+    if (stillCurrent) console.error('PointerCAD assembly interference', error);
+    set({ assemblyInterferenceProgress: null, assemblyInterferenceRequestId: null,
+      isCheckingAssemblyInterference: false,
+      assemblyInterferenceError: t(stillCurrent ? 'assembly.error.internal' : 'assembly.interference.inputsChanged') });
+  };
+  const release = (): void => {
+    // The bridge settles after the Worker returns its cache lease. Closing the panel only cancels the UI result.
+    const remaining = new Set(get().assemblyInterferenceInFlightRequests);
+    if (remaining.delete(requestId)) set({ assemblyInterferenceInFlightRequests: remaining });
+  };
+  let pending: ReturnType<AssemblyInterferenceRunner['check']>;
+  try {
+    pending = runner.check(input, {
+      ...(pair === null ? {} : { pairs: [pair] }),
+      onProgress: (progress) => {
+        const current = get();
+        if (current.assemblyInterferenceRequestId === requestId && inputsCurrent(current)) {
+          set({ assemblyInterferenceProgress: progress });
+        }
+      },
+      shouldCancel: () => {
+        const current = get();
+        return current.assemblyInterferenceRequestId !== requestId || !inputsCurrent(current);
+      },
+    });
+  } catch (error: unknown) {
+    try {
+      fail(error);
+    } finally {
+      release();
+    }
+    return null;
+  }
+  // Publish in the original Promise's first reaction, including for an already-resolved check.
+  void pending.then((result) => {
     const current = get();
     if (current.assemblyInterferenceRequestId !== requestId) return;
     if (!inputsCurrent(current)) {
@@ -377,15 +415,7 @@ function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: (
       assemblyInterferenceProgress: null, assemblyInterferenceRequestId: null,
       isCheckingAssemblyInterference: false,
       assemblyInterferenceError: errorKey === null ? null : t(errorKey) });
-  }).catch((error: unknown) => {
-    const current = get();
-    if (current.assemblyInterferenceRequestId !== requestId) return;
-    const stillCurrent = inputsCurrent(current);
-    if (stillCurrent) console.error('PointerCAD assembly interference', error);
-    set({ assemblyInterferenceProgress: null, assemblyInterferenceRequestId: null,
-      isCheckingAssemblyInterference: false,
-      assemblyInterferenceError: t(stillCurrent ? 'assembly.error.internal' : 'assembly.interference.inputsChanged') });
-  });
+  }).catch(fail).finally(release);
   return null;
 }
 
@@ -463,16 +493,20 @@ export const createAssemblySlice: StateCreator<
 > = (set, get) => {
   return {
     ...createAssemblyInitialState(),
+    // Store lifetime only. The document initializer is also used by open/reset while the Worker is still busy.
+    assemblyInterferenceInFlightRequests: new Set<string>(),
     partEdit: null,
     ...createCircularWeldActions(set, get), ...createFrameEdgePickActions(set, get), ...createFrameStrokeActions(set, get), ...createFrameSlotFasteningActions(set, get), ...createFrameJointCheckActions(set, get), ...createFrameJointBracketActions(set, get), ...createMemberStretchActions(set, get), ...createDriveBeltActions(set, get), ...createDimensionMoveActions(set, get), ...createComponentPickActions(set, get), ...createBoltedJointActions(set, get),
     recoveryRecord: null,
+    workerFigureRefusals: [],
     ...createAssemblyDocumentActions(set, get, createAssemblyInitialState),
     setAssemblyMechanismCouplings: (couplings) => {
       const state = get(), document = state.assembly;
       if (document === null) return false;
       if (couplings.length === 0 && (document.mechanismCouplings?.length ?? 0) === 0) return true;
-      const next: AssemblyDocument = { ...document, mechanismCouplings: couplings.map(c => ({ ...c,
-        ratio: { ...c.ratio }, phaseDeg: { ...c.phaseDeg } })) };
+      const next: AssemblyDocument = { ...document, mechanismCouplings: couplings.map(c => c.kind === 'gear'
+        ? { ...c, ratio: { ...c.ratio }, phaseDeg: { ...c.phaseDeg } }
+        : { ...c, pitchOrRadiusMm: { ...c.pitchOrRadiusMm }, offsetMm: { ...c.offsetMm } }) };
       const evaluated = evaluateMechanismCouplings(next);
       if (!evaluated.ok) return false;
       // Nor may the cam joint of a cross-level cam (the file reader refuses that document too).

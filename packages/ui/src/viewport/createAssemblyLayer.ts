@@ -32,8 +32,11 @@ import {
   type ResolvedAssembly,
   type RigidPlacement,
   type SolidBody,
+  type Vec3,
 } from '@pointercad/model';
 import * as THREE from 'three';
+import { assemblyProxyGeometry } from './assemblyRenderProxy.js';
+import type { AssemblyRenderPrimitive } from './assemblyRenderProxy.js';
 
 import {
   createAppearanceMaterialStore,
@@ -63,6 +66,8 @@ import { assemblyUiBackings, type AssemblyUiBackingLedger } from './assemblyMesh
  * 描き直しでは `BufferGeometry` に 1 バイトも触らない(NFR-PF-1)。
  */
 export interface AssemblyPartShape {
+  readonly sourcePartKey?: string;
+  readonly proxy?: AssemblyRenderPrimitive;
   readonly partKey: string;
   readonly bodies: readonly SolidBody[];
   readonly appearances?: AppearanceInput;
@@ -147,6 +152,7 @@ export type AssemblyOccurrencePath = readonly [string, ...string[]];
 
 /** 仕分けの材料。`resolveAssembly` の結果と、部品ごとに 1 回だけ計算した形を並べる。 */
 export interface AssemblyGeometryInput {
+  readonly simpleComponents?: ReadonlySet<string>;
   readonly sourceDocument?: AssemblyDocument;
   /** 文書の部品の並び(`AssemblyDocument.components`)。順序はそのまま保つ。 */
   readonly components: readonly AssemblyComponent[];
@@ -299,6 +305,14 @@ export function flattenAssemblyGeometry(
   return { components, placements, partKeys, sourceDocument: document, occurrencePaths };
 }
 
+const CYLINDRICAL_DISPLAY_FAMILIES = new Set(['linear-shaft-specified',
+  'wrapped-bush', 'angular-contact-ball-bearing', 'cylindrical-roller-bearing-nu', 'shaft-collar-specified']);
+
+function proxyForCatalog(catalog: string, family: string | undefined): AssemblyRenderPrimitive {
+  return catalog === 'deepGrooveBallBearing' || (family !== undefined && CYLINDRICAL_DISPLAY_FAMILIES.has(family))
+    ? 'cylinder' : 'box';
+}
+
 /**
  * 文書と解決結果から、描くための一式を組み立てる(three.js に触れない純関数)。
  *
@@ -332,16 +346,20 @@ export function buildAssemblyGeometry(input: AssemblyGeometryInput): AssemblyGeo
     if (bodies === undefined) {
       continue;
     }
-    if (!placed.has(partKey)) {
-      placed.add(partKey);
-      parts.push({ partKey, bodies, appearances: input.appearances?.get(partKey) });
+    const proxy = input.simpleComponents?.has(component.id) === true && component.source.kind === 'standardPart'
+      ? proxyForCatalog(component.source.catalog, component.source.options.family) : undefined;
+    const drawKey = proxy === undefined ? partKey : `display-${proxy}:${partKey}`;
+    if (!placed.has(drawKey)) {
+      placed.add(drawKey);
+      parts.push({ partKey: drawKey, bodies, appearances: input.appearances?.get(partKey),
+        ...(proxy === undefined ? {} : { sourcePartKey: partKey, proxy }) });
     }
     const subSelected = selectedTargets.filter((target) => target.componentId === component.id).map((target) => target.elementId);
     const subHovered = hoveredTarget?.componentId === component.id ? hoveredTarget.elementId : null;
     const occurrencePath = input.occurrencePaths?.get(component.id);
     instances.push({
       componentId: component.id,
-      partKey,
+      partKey: drawKey,
       placement,
       visible: component.visible,
       // 強調の決め方は立体と同じ(選択がホバーより強い)。判定を 2 通りに割らない。
@@ -381,6 +399,7 @@ const ASSEMBLY_EDGE_RENDER_ORDER = ASSEMBLY_RENDER_ORDER + 0.25;
  * 形と extent は登録前に埋め、登録後に形を変えるときは必ず新しい entry を作る。
  */
 interface PartShapeEntry {
+  readonly proxy?: AssemblyRenderPrimitive;
   bodies: readonly SolidBody[];
   appearances: AppearanceInput | undefined;
   readonly meshAppearances: (readonly AppearanceSpec[])[];
@@ -569,11 +588,21 @@ export interface AssemblyLayer {
    */
   pickComponent(raycaster: THREE.Raycaster): string | null;
   /** 面合致に使う、インスタンスと部品内の面。 */
-  pickMateFace(raycaster: THREE.Raycaster): AssemblyMateFaceHit | null;
+  pickMateFace(raycaster: THREE.Raycaster, ignoredComponent?: string): AssemblyMateFaceHit | null;
   dispose(): void;
 }
 
+export interface AssemblyMountDrop {
+  readonly worldPoint: Vec3;
+  readonly sourceDocument: AssemblyDocument;
+  readonly sourceBodies: ReadonlyMap<string, readonly SolidBody[]>;
+  readonly current: () => boolean;
+  readonly nearPointer: (point: Vec3) => boolean;
+}
+
 export interface AssemblyMateFaceHit {
+  readonly rayPoint?: Vec3;
+  readonly mountDrop?: AssemblyMountDrop;
   readonly componentId: string;
   readonly partKey: string;
   readonly bodyFeatureId: string;
@@ -588,7 +617,8 @@ function fillGeometries(entry: PartShapeEntry, bodies: readonly SolidBody[], cop
     readonly sourceBackings?: ReadonlySet<ArrayBufferLike> },
   attribute: (array: Float32Array | Uint32Array, itemSize: number) => THREE.BufferAttribute,
   keepGeometry: (geometry: THREE.BufferGeometry) => THREE.BufferGeometry,
-  allocated: (buffer: ArrayBufferLike) => void): void {
+  { allocated, buildProxy }: { readonly allocated: (buffer: ArrayBufferLike) => void;
+    readonly buildProxy: (body: SolidBody, kind: AssemblyRenderPrimitive) => boolean }): void {
   /*
     強調はインスタンスごと。部品の外観は共有形の面グループに反映する。**立体になっていないボディを外す
     判定と、柄のための箱投影 UV の控え**をそのまま使えるのが、この関数を通す理由である。
@@ -603,7 +633,9 @@ function fillGeometries(entry: PartShapeEntry, bodies: readonly SolidBody[], cop
       throw new RangeError('Invalid local assembly coordinate frame');
     }
   }
-  const bundle = buildSolidGeometry(bodies, null, [], entry.appearances, undefined,
+  const proxy = entry.proxy;
+  const detailed = proxy === undefined ? bodies : bodies.filter(body => !buildProxy(body, proxy));
+  const bundle = buildSolidGeometry(detailed, null, [], entry.appearances, undefined,
     { cache: copies, budget, allocated });
   for (const draw of bundle.entries) {
     const extent = new THREE.Vector3();
@@ -984,12 +1016,13 @@ class AssemblyLayerRenderSession {
         if (previous?.bodies === part.bodies && previous.appearances === part.appearances) continue;
         if (previous !== undefined) this.releaseShape(part.partKey, previous);
         const shape: PartShapeEntry = {
-          bodies: part.bodies, appearances: part.appearances, meshAppearances: [],
+          bodies: part.bodies, appearances: part.appearances, proxy: part.proxy, meshAppearances: [],
           generation: (previous?.generation ?? 0) + 1, meshGeometries: [], edgeGeometries: [],
           bodyOrigins: [], bodyExtents: [], batchOrigins: [], meshSubShapes: [],
         };
         fillGeometries(shape, part.bodies, this.copies, { limitBytes: this.limitBytes, baselineBytes: this.baselineBytes + this.pendingCpuBytes,
-          retained: this.copies.buffers(), sourceBackings: this.sourceUiBackings }, this.attribute, this.keepGeometry, buffer => this.uiBackings.allocated(buffer));
+          retained: this.copies.buffers(), sourceBackings: this.sourceUiBackings }, this.attribute, this.keepGeometry, {
+            allocated: buffer => this.uiBackings.allocated(buffer), buildProxy: (body, primitive) => this.fillProxy(shape, body, primitive) });
         this.partShapes.set(part.partKey, shape);
       }
       for (const [partKey, shape] of this.partShapes) {
@@ -998,6 +1031,41 @@ class AssemblyLayerRenderSession {
           this.partShapes.delete(partKey);
         }
       }
+    };
+
+  private readonly fillProxy = (entry: PartShapeEntry, body: SolidBody, primitive: AssemblyRenderPrimitive): boolean => {
+      if (body.mesh.triangleCount <= (primitive === 'cylinder' ? 48 : 12)) return false;
+      // At most a 12-segment cylinder and its edges, including the staging index copy.
+      this.admitCpu(16 * 1024);
+      const candidate = assemblyProxyGeometry(body, primitive);
+      if (candidate === null) return false;
+      const mesh = this.keepGeometry(candidate);
+      const edges = this.keepGeometry(new THREE.EdgesGeometry(mesh));
+      const index = mesh.getIndex();
+      if (index === null) return false;
+      for (const name of ['position', 'normal', 'uv']) {
+        const value = mesh.getAttribute(name);
+        if (!(value.array instanceof Float32Array)) throw new TypeError('Unexpected proxy attribute');
+        mesh.setAttribute(name, this.attribute(value.array, value.itemSize));
+      }
+      mesh.setIndex(this.attribute(Uint32Array.from(index.array), 1));
+      const vertices = edges.getAttribute('position');
+      if (!(vertices.array instanceof Float32Array)) throw new TypeError('Unexpected proxy edge attribute');
+      edges.setAttribute('position', this.attribute(vertices.array, 3));
+      mesh.computeBoundingSphere();
+      mesh.computeBoundingBox();
+      edges.computeBoundingSphere();
+      edges.computeBoundingBox();
+      const bounds = mesh.boundingBox;
+      if (bounds === null) throw new RangeError('The proxy has no bounds');
+      entry.meshGeometries.push(mesh);
+      entry.edgeGeometries.push(edges);
+      entry.meshSubShapes.push({ bodyFeatureId: body.featureId, faces: [] });
+      entry.meshAppearances.push([DEFAULT_APPEARANCE]);
+      entry.bodyOrigins.push(new THREE.Vector3().fromArray(body.coordinateFrame?.origin ?? [0, 0, 0]));
+      entry.bodyExtents.push(bounds.max.clone().max(bounds.min.clone().multiplyScalar(-1)));
+      entry.batchOrigins.push(null);
+      return true;
     };
 
   private readonly syncPlacement = (draw: AssemblyInstanceDraw): InstanceEntry => {
@@ -1697,18 +1765,20 @@ class AssemblyLayerRenderSession {
         }
         return nearest;
       },
-      pickMateFace: (raycaster): AssemblyMateFaceHit | null => {
+      pickMateFace: (raycaster, ignoredComponent): AssemblyMateFaceHit | null => {
         let nearest: AssemblyMateFaceHit | null = null;
         let distance = Infinity;
         for (const hit of raycaster.intersectObjects(this.pickTargets, false)) {
           if (hit.distance > distance) break;
           const componentId = this.idsByObject.get(hit.object)?.[hit.instanceId ?? 0];
           const shape = this.shapeByObject.get(hit.object);
-          if (componentId === undefined || shape === undefined || hit.faceIndex === undefined || hit.faceIndex === null) continue;
+          if (componentId === undefined || componentId === ignoredComponent || shape === undefined
+            || hit.faceIndex === undefined || hit.faceIndex === null) continue;
           const faceIndex = faceIndexOfTriangle(shape.faces, hit.faceIndex);
           if (faceIndex !== null && (nearest === null || (this.pickOrder.get(componentId) ?? Infinity) < (this.pickOrder.get(nearest.componentId) ?? Infinity))) {
             const occurrencePath = this.lastBundle?.instances.find((instance) => instance.componentId === componentId)?.occurrencePath;
             nearest = { componentId, partKey: shape.partKey, bodyFeatureId: shape.bodyFeatureId, faceIndex,
+              ...(ignoredComponent === undefined ? {} : { rayPoint: [hit.point.x, hit.point.y, hit.point.z] }),
               ...(occurrencePath === undefined ? {} : { occurrencePath }) };
             distance = hit.distance;
           }

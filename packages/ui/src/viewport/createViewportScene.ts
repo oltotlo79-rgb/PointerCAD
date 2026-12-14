@@ -27,7 +27,7 @@ import type { MemberStretchMarkers } from '../assembly/memberStretchDraft.js';
 import type { BoltedJointHoleHint } from '../assembly/boltedJointHoleHints.js';
 import type { FrameStroke } from '../assembly/frameStroke.js';
 import type { FrameStrokeView } from './createFrameStrokeLayer.js';
-import type { WorkerFigureView } from './createWorkerLayer.js';
+import type { WorkerFigureLayerView, WorkerFigureRefusal, WorkerFigureView } from './createWorkerLayer.js';
 import type { PlacementGhost, PlacementGhostView } from './createPlacementGhostLayer.js';
 import { HOME_ORBIT, type OrbitState } from './cameraMath.js';
 import type { ConstraintMark } from '../sketch/constraintPicking.js';
@@ -220,7 +220,10 @@ export interface ViewportScene {
   setPlacementGhost(ghost: PlacementGhost | null): void;
   /** 検査専用の口が読む、今描いている仮の姿(箱が実線か見積もりの破線か、部品の座標の箱の中心と大きさ)。 */
   placementGhostView(): PlacementGhostView;
-  setWorkerFigures?(figures: readonly WorkerFigureView[]): void;
+  /** 作業員を描き、表示の予算で描けなかった作業員を返す(X-12。知らせは viewportCanvasInputs.ts がストアへ渡す)。 */
+  setWorkerFigures?(figures: readonly WorkerFigureView[]): readonly WorkerFigureRefusal[];
+  /** 検査専用の口が読む、描いている作業員と、最後の更新で表示の予算で描けなかった作業員(X-12)。 */
+  workerFigureView(): WorkerFigureLayerView;
   /**
    * 外観の割り当てを差し替える(FR-1106〜1109)。文書の割り当てと、
    * カーネルが選び直した面の対応から `createSolidLayer.ts` の `buildAppearanceInput` が
@@ -312,7 +315,7 @@ export interface ViewportScene {
   pickComponent(screenX: number, screenY: number, observation?: AssemblyComponentPickObservation): string | null;
   /** 「全体を表示」「選択に合わせる」(B-08c)が収める描画の一式。組立の画面は組立、部品の画面は立体とスケッチ。 */
   viewFitSource(kind: 'part' | 'assembly'): ViewFitSource;
-  pickAssemblyFace(screenX: number, screenY: number, observation?: AssemblyFacePickObservation): TypeAssemblyMateFaceHit | null;
+  pickAssemblyFace(screenX: number, screenY: number, observation?: AssemblyFacePickObservation, ignoredComponent?: string): TypeAssemblyMateFaceHit | null;
   /**
    * 部品の表示を、持ち主の失効(store に出ない台帳の受領の失効を含む)で片付けたまま、まだ作り直していないか。
    * 真の間の拾いの null は、片付いた空の層に当てただけで「何も無い所」の証拠にならない。
@@ -488,8 +491,12 @@ export function createViewportScene(canvas: HTMLCanvasElement, options: Viewport
         : { kind, solid: solid.bundle(), sketch: sketch.bundle() };
     },
 
-    setWorkerFigures(figures): void {
-      if (!isDisposed()) layers.workerLayer.update(figures, options.gpuMeshBudget);
+    setWorkerFigures(figures): readonly WorkerFigureRefusal[] {
+      return isDisposed() ? [] : layers.workerLayer.update(figures, options.gpuMeshBudget);
+    },
+
+    workerFigureView(): WorkerFigureLayerView {
+      return layers.workerLayer.view();
     },
 
     setThemeColors(next): void {

@@ -42,6 +42,9 @@ import { uiMessage } from './uiMessages.js';
  * もう一度押す)では部品が増えず、仮の姿も消える。調整の頼みの間に 3D の画面で押した点は欄へ入るだけで置かない(componentPickActions.ts:513-519)。
  * 規格部品は置いた後も窓が開いたまま(standardPartPlacementActions.ts:75-80)で、調整の釦を押し直して続けて置ける。保存して開き直しても、
  * 置いた部品は同じ id・同じ点と向き。
+ * X-13 と R-02 の重ね: 「位置と向きを調整」の頼みも点で置く頼みなので、置く前に回すキーが効く(R-02 と同じく案内の帯が出る)。
+ * 角度の欄はキーで回した向きの後から掛かる(componentPickActions.ts の adjustedPlacementPose が placementRotationWithAngles を呼ぶ)。
+ * X の後に Z 90 を打つと、仮の姿も置いた部品も Rz90·Rx90 の向き。
  */
 const pickerOf = (page: Page): Locator =>
   page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.standardPart.title'), exact: true });
@@ -262,6 +265,30 @@ export function registerPlacePointTests(test: typeof base,
       expectVectorClose((await readAssemblyStats(page)).components[3]?.resolved?.rotation ?? [], [0, 0, 0, 1]);
       expect(errors).toEqual([]);
     });
+
+    test('「位置と向きを調整」で X で回してから角度の欄に Z 90 を打つと、X の回しの後に Z 90° を掛けた向きで仮の姿が出て、その向きで置く(X-13・R-02)',
+      async ({ page }, info: TestInfo) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const dialog = await openPickerOnFixedGrid(page, info, appForPage(page));
+        const adjust = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.place.adjust'), exact: true });
+        await adjust.click();
+        await expect(adjust).toHaveAttribute('aria-pressed', 'true');
+        // 焦点は調整の釦(R-02 の「3D で置く所を押す」と同じく窓の釦)。案内の帯に今効くキーが出てから X を押し、その後に角度の欄を打つ。
+        await expect(dialog.getByText(defaultTurnHint(), { exact: true })).toBeVisible();
+        await page.keyboard.press('x');
+        await fillPlacementAngles(dialog, ['', '', '90']);
+        await fillPlacementPosition(dialog, ['-20', '20', '0']);
+        // X で +90° (√½, 0, 0, √½) の後に、角度の Z +90° (0, 0, √½, √½) を左から掛ける: Rz90·Rx90 = (½, ½, ½, ½)。
+        // 角度だけで X 90・Z 90 を打った向き(下の X-13 の検査の 1)と同じ。
+        const turned = [0.5, 0.5, 0.5, 0.5];
+        const ghost = await settledGhostPose(page, [-20, 20, 0]);
+        expectVectorClose(ghost.rotation ?? [], turned);
+        const placed = await placeAdjusted(page, dialog, adjust, 3);
+        expectPlacedAsGhost(placed, ghost);
+        expectVectorClose(placed?.rotation ?? [], turned);
+        expect(errors).toEqual([]);
+      });
 
     test('置く途中に右クリックの輪で Z +90° 回し、輪の「角度を数で」の欄で X と 15*2 を打って Enter で決めると、その向きで格子点に置く(R-03)',
       async ({ page }, info: TestInfo) => {

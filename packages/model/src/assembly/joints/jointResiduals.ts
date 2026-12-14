@@ -12,7 +12,7 @@ import {
   rotationDerivativeAxes, scaledResidual, type TrialGeometry,
 } from '../constraints/rigidResidualGeometry.js';
 import { DEFAULT_RIGID_CHARACTERISTIC_LENGTH } from '../constraints/solveRigid.js';
-import { validJointFrame, validJointPlacement, type JointFrame, type JointFramePair } from './jointFrames.js';
+import { FIXED_JOINT_PLACEMENT, validJointFrame, validJointPlacement, type JointFrame, type JointFramePair } from './jointFrames.js';
 
 export interface JointResidualRow extends LinearizedRow {
   readonly jointId: string;
@@ -77,8 +77,8 @@ export function prepareJointResiduals(input: JointResidualPreparationInput): Joi
   for (const joint of input.joints) {
     if (joint.suppressed) continue;
     const a = input.placements.get(joint.a.componentId);
-    const b = input.placements.get(joint.b.componentId);
     const frames = input.frames.get(joint.id);
+    const b = frames?.fixedB === true ? FIXED_JOINT_PLACEMENT : input.placements.get(joint.b.componentId);
     const error = a === undefined || b === undefined ? 'dangling' : frames === undefined ? 'missingFrame'
       : !validJointFrame(frames.a) || !validJointFrame(frames.b) || !validJointPlacement(a) || !validJointPlacement(b)
         ? 'invalidFrame' : null;
@@ -87,7 +87,7 @@ export function prepareJointResiduals(input: JointResidualPreparationInput): Joi
       continue;
     }
     joints.push({ jointId: joint.id, kind: joint.kind, componentA: joint.a.componentId,
-      componentB: joint.b.componentId, frames: { a: copy(frames.a), b: copy(frames.b) } });
+      componentB: joint.b.componentId, frames: { ...frames, a: copy(frames.a), b: copy(frames.b) } });
   }
   return { joints, skipped };
 }
@@ -199,7 +199,7 @@ export function jointTrialFrames(input: JointResidualInput, joint: PreparedJoint
   if (input.increments !== undefined && !validIncrements(input.increments, input.variableSet.variables.length)) {
     return { ok: false, reason: 'invalidIncrement' };
   }
-  const a = input.placements.get(joint.componentA), b = input.placements.get(joint.componentB);
+  const a = input.placements.get(joint.componentA), b = joint.frames.fixedB === true ? FIXED_JOINT_PLACEMENT : input.placements.get(joint.componentB);
   if (a === undefined || b === undefined) return { ok: false, reason: 'dangling' };
   if (!validJointPlacement(a) || !validJointPlacement(b)
     || !validJointFrame(joint.frames.a) || !validJointFrame(joint.frames.b)) return { ok: false, reason: 'invalidFrame' };
@@ -216,7 +216,7 @@ export function buildJointResidualReport(input: JointResidualInput): JointResidu
     : input.increments !== undefined && !validIncrements(input.increments, input.variableSet.variables.length)
       ? 'invalidIncrement' : null;
   for (const joint of input.joints) {
-    const pa = input.placements.get(joint.componentA), pb = input.placements.get(joint.componentB);
+    const pa = input.placements.get(joint.componentA), pb = joint.frames.fixedB === true ? FIXED_JOINT_PLACEMENT : input.placements.get(joint.componentB);
     const error = invalid ?? (pa === undefined || pb === undefined ? 'dangling'
       : !validJointPlacement(pa) || !validJointPlacement(pb) || !validJointFrame(joint.frames.a)
         || !validJointFrame(joint.frames.b) ? 'invalidFrame' : null);

@@ -83,7 +83,8 @@ export function FilletWeldPopover(): React.JSX.Element | null {
   if (draft === null) return null;
   const store = useAppStore.getState;
   const planned = preview?.kind === 'plan' && preview.result.ok;
-  const ready = planned && (childEdit === null || definitionConfirmed);
+  const sharedEdit = childEdit !== null && childEdit.occurrenceEndpoints === undefined;
+  const ready = planned && (!sharedEdit || definitionConfirmed);
   const editing = draft.weldId !== null;
   // 入れ子の葉を選んだ溶接では、選んだものは入れ子の下書きにある(平らな picks は空)。
   const prompt = editing ? undefined : PICK_PROMPTS[weldPickCount(draft, nested)];
@@ -114,6 +115,8 @@ export function FilletWeldPopover(): React.JSX.Element | null {
         store().cancelFilletWeld();
       }}>
       <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
+      {/* 題の下から答えの枠の上までは中の枠。窓が区画より高い時はここだけが縮んで巻き取り、答えの枠と確定・取消は下に見えたまま残る(板金の窓と同じ形)。 */}
+      <div className="pcad-popover__body">
       <p role="status" data-testid="fillet-weld-prompt">
         {prompt === undefined ? t(editing ? 'assembly.filletWeld.editPrompt' : 'assembly.filletWeld.picked') : t(prompt)}
       </p>
@@ -162,7 +165,17 @@ export function FilletWeldPopover(): React.JSX.Element | null {
           </select>
         </label>
       </div>
-      {childEdit === null ? null : <div className="pcad-popover__fields" data-testid="fillet-weld-shared-definition">
+      </div>
+      {/* 予告の計算の答えで入れ替わる所(待ち・断りの行、まとめの表、抑制を外す釦)は、高さを先に取った枠の中に置く(答えが来ても、下の確定・削除・取り消しを動かさない)。 */}
+      <div className="pcad-result-slot pcad-result-slot--stack" role="group" aria-label={t('assembly.answerArea')} data-scroll-frame="">
+        <PreviewView preview={preview} />
+        <SuppressedJointActions joint="filletWeld" />
+      </div>
+      {/* 子の定義の直しの確かめは確定を押せる条件(ready)なので、中の枠の外の確定・取消のすぐ上に置く(中の枠が巻き取っても見え、押せる)。
+          下書きと同時に置かれ(store の beginChildFilletWeldEdit)、直す間は消えないので、高さは開いた時に取り、答えが来ても釦は動かない。 */}
+      {childEdit?.occurrenceEndpoints === undefined ? null
+        : <p role="status">{t('assembly.filletWeld.editSelectedOccurrence')}</p>}
+      {!sharedEdit ? null : <div className="pcad-popover__fields" data-testid="fillet-weld-shared-definition">
         <p role="status" data-testid="fillet-weld-affected-placements">
           {`${t('assembly.filletWeld.sharedDefinition')} ${String(childEdit.affectedPlacements)}`}</p>
         <label className="pcad-field">
@@ -171,8 +184,6 @@ export function FilletWeldPopover(): React.JSX.Element | null {
           <span className="pcad-field__label">{t('assembly.filletWeld.sharedDefinitionConfirm')}</span>
         </label>
       </div>}
-      <PreviewView preview={preview} />
-      <SuppressedJointActions joint="filletWeld" />
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button" disabled={!ready} title={t('assembly.filletWeld.commitTooltip')}
           data-testid="fillet-weld-commit">{t('assembly.filletWeld.commit')}</button>

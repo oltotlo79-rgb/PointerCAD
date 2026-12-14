@@ -1,0 +1,58 @@
+import { jointOccurrencePath, resolveJointOccurrence } from '../jointOccurrence.js';
+import { relativePlacement } from '../rigidGroups.js';
+import { detectSubAssemblyProblem } from '../subAssembly.js';
+import type { JointOccurrenceCommandContext } from '../jointOccurrenceSelection.js';
+import type { AssemblyDocument } from '../types.js';
+import type { ResolvedAssembly } from '../resolveAssembly.js';
+import type { RigidPlacement } from '../placementMath.js';
+import type { PartLibrary } from '../partLibrary.js';
+import { writeScopedAssembly, type ScopeBranch } from './scopedAssemblyCommit.js';
+
+function localView(resolved: ResolvedAssembly, origin: RigidPlacement): ResolvedAssembly {
+  const placements = new Map([...resolved.placements].map(([id, value]) => [id, relativePlacement(origin, value)]));
+  const subAssemblies = new Map([...resolved.subAssemblies ?? []].map(([id, nested]) => [id, {
+    ...nested, placement: relativePlacement(origin, nested.placement), resolved: localView(nested.resolved, origin),
+  }]));
+  return { ...resolved, placements, subAssemblies };
+}
+
+export function occurrenceEditScope(
+  context: JointOccurrenceCommandContext, first: readonly string[], second: readonly string[],
+) {
+  const { inputs, view } = context;
+  if (inputs.document !== view.source.document || inputs.library !== view.source.library
+    || inputs.subAssemblies !== view.source.subAssemblies) return null;
+  if (first[0] !== second[0] || JSON.stringify(first) === JSON.stringify(second)
+    || !resolveJointOccurrence(inputs, first, view).ok || !resolveJointOccurrence(inputs, second, view).ok) return null;
+  let resolved = view.resolved;
+  let document = inputs.document;
+  let origin: RigidPlacement | undefined;
+  const branches: ScopeBranch[] = [];
+  for (const [index, id] of first.slice(0, -1).entries()) {
+    if (index >= second.length - 1 || id !== second[index]) break;
+    const nested = resolved.subAssemblies?.get(id);
+    const rows = document.components.filter(component => component.id === id);
+    const component = rows[0];
+    if (rows.length !== 1 || component?.source.kind !== 'subAssembly' || component.suppressed
+      || nested?.assemblyRef !== component.source.assemblyRef || resolved.errors.length > 0
+      || inputs.subAssemblies.get(nested.assemblyRef) !== nested.assembly
+      || inputs.library.assemblies?.get(nested.assemblyRef) !== nested.assembly) return null;
+    branches.push({ parent: document, componentId: id });
+    origin = nested.placement;
+    document = nested.assembly;
+    resolved = nested.resolved;
+  }
+  if (origin === undefined || resolved.errors.length > 0) return null;
+  const localInputs = { ...inputs, document };
+  return {
+    worldAnchor: origin, ownerPath: branches.map(branch => branch.componentId),
+    localPath: (path: readonly string[]) => branches.every((branch, index) => path[index] === branch.componentId)
+      ? jointOccurrencePath(path.slice(branches.length)) : null,
+    context: { ...context, inputs: localInputs, view: { source: localInputs, resolved: localView(resolved, origin) } },
+    commit: (updated: AssemblyDocument): { readonly document: AssemblyDocument; readonly library: PartLibrary } | null => {
+      // 1 か所だけから指される階は同じ ref を書き換える(確定をくり返しても使われない写しを library に溜めない)。
+      const { document: next, assemblies } = writeScopedAssembly(inputs.document, inputs.library, branches, updated);
+      return detectSubAssemblyProblem(next, assemblies) === null ? { document: next, library: { ...inputs.library, assemblies } } : null;
+    },
+  };
+}

@@ -26,7 +26,7 @@ import { nextSerialId, nextSerialName } from '@pointercad/model/sketch-document'
  */
 
 import { exactExpressionValueFromNumber, type ExpressionValue } from '@pointercad/expression';
-import {
+import { isFullCircle,
   baseWorkPlane,
   buildResidualReport,
   collectVariables,
@@ -85,6 +85,12 @@ export const CONSTRAINT_KIND_LABEL_KEYS: Readonly<Record<SketchConstraintKind, M
   angle: 'constraint.kind.angle',
   radius: 'constraint.kind.radius',
   diameter: 'constraint.kind.diameter',
+  collinear: 'constraint.kind.collinear',
+  curvatureJoin: 'constraint.kind.curvatureJoin',
+  arcTangent: 'constraint.kind.arcTangent',
+  horizontalPoints: 'constraint.kind.horizontalPoints',
+  verticalPoints: 'constraint.kind.verticalPoints',
+  arcLength: 'constraint.kind.arcLength',
 };
 
 /** 種類の見出しの鍵。ツールバーの一覧もこれを引く。 */
@@ -98,7 +104,7 @@ export function constraintKindLabel(kind: SketchConstraintKind): string {
 }
 
 /** 数値を聞く拘束(寸法拘束 6 種)。その他は選んだ瞬間に付く。 */
-const VALUE_KINDS: readonly SketchConstraintKind[] = ['distance', 'horizontalDistance', 'verticalDistance', 'angle', 'radius', 'diameter'];
+const VALUE_KINDS: readonly SketchConstraintKind[] = ['distance', 'horizontalDistance', 'verticalDistance', 'angle', 'radius', 'diameter', 'arcLength'];
 
 /** その拘束は数値を聞くか(段を開くかどうかの判断)。 */
 export function constraintNeedsValue(kind: SketchConstraintKind): boolean {
@@ -113,6 +119,7 @@ export function constraintValueUnit(kind: SketchConstraintKind): FieldUnit | nul
     case 'distance':
     case 'radius':
     case 'diameter':
+    case 'arcLength':
       return 'mm';
     case 'angle':
       return 'degree';
@@ -134,6 +141,9 @@ export type ConstraintCommandRejectionReason =
   /** 面・オフセット・矩形など、拘束の対象にできない要素。 */
   | 'unsupportedElement'
   | 'needTwoPoints'
+  | 'needCurvatureEnds'
+  | 'needArcEnds'
+  | 'needArc'
   | 'needPointAndLine'
   | 'needPointAndCurve'
   | 'needOneLine'
@@ -165,6 +175,9 @@ const REJECTION_MESSAGE_KEYS: Readonly<Record<ConstraintCommandRejectionReason, 
   otherSketch: 'constraint.error.otherSketch',
   unsupportedElement: 'constraint.error.unsupportedElement',
   needTwoPoints: 'constraint.error.needTwoPoints',
+  needArcEnds: 'constraint.error.needArcEnds',
+  needArc: 'constraint.error.needArc',
+  needCurvatureEnds: 'constraint.error.needCurvatureEnds',
   needPointAndLine: 'constraint.error.needPointAndLine',
   needPointAndCurve: 'constraint.error.needPointAndCurve',
   needOneLine: 'constraint.error.needOneLine',
@@ -321,6 +334,17 @@ interface ConstraintElement {
   readonly target: ConstraintTarget;
   /** その要素が 3D スケッチ(作図面を持たない)のものか。 */
   readonly free: boolean;
+  readonly openArc: boolean;
+}
+
+/** 円弧の接続・円弧の長さ・曲率の接続が求める円弧(全周の円でない)。選ぶ道・押して拾う道・確定の判定がここを使う。 */
+export function isOpenArcCurve(arc: ResolvedSketch['arcs'][number]): boolean {
+  return !isFullCircle(arc);
+}
+
+/** 曲率の接続が求めるスプライン(閉じておらず、点が 3 つ以上)。選ぶ道・押して拾う道・確定の判定がここを使う。 */
+export function isOpenJoinSplineCurve(spline: ResolvedSketch['splines'][number]): boolean {
+  return !spline.closed && spline.points.length >= 3;
 }
 
 /**
@@ -334,24 +358,27 @@ function classifyElement(
   resolved: ResolvedSketch,
   elementId: string,
 ): ConstraintElement {
-  const ref = toElementRef(elementId);
+  const resolvedPoint = resolved.points.find((point) => point.id === elementId);
+  const ref = resolvedPoint === undefined ? toElementRef(elementId) : { featureId: resolvedPoint.featureId };
   const feature = document.features.find((candidate) => candidate.id === ref.featureId);
   const free = feature !== undefined && isFreeWorkPlaneId(feature.planeId);
+  const arc = resolved.arcs.find((entry) => entry.featureId === ref.featureId);
+  const openArc = arc !== undefined && isOpenArcCurve(arc);
   const curveTarget: ConstraintTarget = { kind: 'curve', element: ref };
-  if (resolved.points.some((point) => point.id === elementId)) {
+  if (resolvedPoint !== undefined) {
     return {
       elementId,
       featureId: ref.featureId,
       kind: 'point',
       target: { kind: 'point', pointId: elementId },
-      free,
+      free, openArc,
     };
   }
   if (feature === undefined) {
-    return { elementId, featureId: ref.featureId, kind: 'missing', target: curveTarget, free };
+    return { elementId, featureId: ref.featureId, kind: 'missing', target: curveTarget, free, openArc };
   }
   const kind = curveKindOf(resolved, ref.featureId);
-  return { elementId, featureId: ref.featureId, kind, target: curveTarget, free };
+  return { elementId, featureId: ref.featureId, kind, target: curveTarget, free, openArc };
 }
 
 function curveKindOf(resolved: ResolvedSketch, featureId: string): ConstraintElementKind {
@@ -402,7 +429,10 @@ export function vertexPositionOf(
         ? curveStart(ellipse)
         : curveEnd(ellipse);
   }
-  return null;
+  if (vertex === 'center') return null;
+  const spline = resolved.splines.find((candidate) => candidate.featureId === featureId);
+  return spline === undefined || spline.closed || spline.points.length < 3 ? null
+    : vertex === 'start' ? curveStart(spline) : curveEnd(spline);
 }
 
 /** 指し先のワールド座標。曲線そのものを指しているときは null。 */
@@ -516,6 +546,10 @@ export function measuredConstraintValue(
       const dot = first[0] * second[0] + first[1] * second[1];
       return exactExpressionValueFromNumber((Math.atan2(cross, dot) * 180) / Math.PI);
     }
+    case 'arcLength': {
+      const arc = targets.length === 1 ? resolved.arcs.find((entry) => entry.featureId === featureIdOfTarget(targets[0])) : undefined;
+      return arc === undefined ? null : exactExpressionValueFromNumber(arc.radius * Math.abs(arc.endAngle - arc.startAngle));
+    }
     case 'radius':
     case 'diameter': {
       if (targets.length !== 1) {
@@ -575,6 +609,19 @@ function selectionTargets(
   const lines = elements.filter((element) => element.kind === 'line');
   const circles = elements.filter((element) => element.kind === 'circle');
   switch (kind) {
+    case 'collinear':
+      return elements.length === 2 && lines.length === 2 ? { ok: true, targets: targetsOf(lines) } : needs('needTwoLines');
+    case 'horizontalPoints':
+    case 'verticalPoints':
+      return elements.length === 2 && points.length === 2 ? { ok: true, targets: targetsOf(points) } : needs('needTwoPoints');
+    // 端は選択では指せない(選択に入るのは点・曲線・立体の頂点)。押して拾う道(pickCurveJoinEndpoint)で選ぶ。
+    case 'curvatureJoin':
+      return needs('needCurvatureEnds');
+    case 'arcTangent':
+      return needs('needArcEnds');
+    case 'arcLength':
+      return elements.length === 1 && elements[0].openArc && elements[0].target.kind === 'curve'
+        ? { ok: true, targets: [elements[0].target] } : needs('needArc');
     case 'coincident':
       return elements.length === 2 && points.length === 2
         ? { ok: true, targets: targetsOf(points) }
@@ -662,17 +709,28 @@ function targetShapeReason(
     case 'pointOnCurve':
       return targets.length === 2 && isPoint(targets[0]) && targets[1].kind === 'curve' ? null
         : kind === 'midpoint' ? 'needPointAndLine' : 'needPointAndCurve';
+    case 'horizontalPoints':
+    case 'verticalPoints':
     case 'coincident':
       return targets.length === 2 && targets.every(isPoint) ? null : 'needTwoPoints';
     case 'horizontal':
     case 'vertical':
       return targets.length === 1 ? null : 'needOneLine';
+    case 'collinear':
     case 'parallel':
     case 'perpendicular':
     case 'angle':
       return targets.length === 2 ? null : 'needTwoLines';
     case 'equal':
       return targets.length === 2 ? null : 'needTwoSameKind';
+    case 'curvatureJoin':
+      return targets.length === 2 && targets.every((target) => target.kind === 'vertex' && target.vertex !== 'center')
+        ? null : 'needCurvatureEnds';
+    case 'arcTangent':
+      return targets.length === 2 && targets.every((target) => target.kind === 'vertex' && target.vertex !== 'center')
+        ? null : 'needArcEnds';
+    case 'arcLength':
+      return targets.length === 1 && targets[0].kind === 'curve' ? null : 'needArc';
     case 'tangent':
       return targets.length === 2 ? null : 'needLineAndCircle';
     case 'concentric':
@@ -760,10 +818,39 @@ function valueReason(
   if (!Number.isFinite(value.value)) {
     return 'invalidValue';
   }
-  if ((kind === 'distance' || kind === 'radius' || kind === 'diameter') && value.value <= 0) {
+  if ((kind === 'distance' || kind === 'radius' || kind === 'diameter' || kind === 'arcLength') && value.value <= 0) {
     return 'invalidSize';
   }
   return null;
+}
+
+/**
+ * 円弧の長さ・円弧の接続・曲率の接続の指し先が、求める形(開いた円弧・点 3 つ以上の開いたスプライン)かを見る。
+ * 選ぶ道も押して拾う道も確定でここを通るので、入口によって同じ拘束が付いたり付かなかったりしない。
+ * 曲率の接続は並べ直しの後(orderConstraintTargets: 円弧の端 → 相手の端)を受ける。
+ */
+function arcJoinReason(kind: SketchConstraintKind, targets: readonly ConstraintTarget[],
+  resolved: ResolvedSketch): ConstraintCommandRejectionReason | null {
+  const openArc = (featureId: string): boolean => {
+    const arc = resolved.arcs.find((entry) => entry.featureId === featureId);
+    return arc !== undefined && isOpenArcCurve(arc);
+  };
+  const openJoinSpline = (featureId: string): boolean => {
+    const spline = resolved.splines.find((entry) => entry.featureId === featureId);
+    return spline !== undefined && isOpenJoinSplineCurve(spline);
+  };
+  const endOf = (target: ConstraintTarget | undefined, accepts: (featureId: string) => boolean): boolean =>
+    target?.kind === 'vertex' && target.vertex !== 'center' && accepts(target.featureId);
+  switch (kind) {
+    case 'arcLength':
+      return targets.length === 1 && targets[0].kind === 'curve' && openArc(targets[0].element.featureId) ? null : 'needArc';
+    case 'arcTangent':
+      return targets.length === 2 && endOf(targets[0], openArc) && endOf(targets[1], openArc) ? null : 'needArcEnds';
+    case 'curvatureJoin':
+      return targets.length === 2 && endOf(targets[0], openArc) && endOf(targets[1], openJoinSpline) ? null : 'needCurvatureEnds';
+    default:
+      return null;
+  }
 }
 
 /** Reuse the actual residual admission so UI cannot accept a spline chord or an ellipse as a circle. */
@@ -907,6 +994,11 @@ function buildConstraint(
   value: ExpressionValue | null,
 ): SketchConstraint | null {
   switch (kind) {
+    case 'curvatureJoin':
+    case 'collinear':
+    case 'arcTangent':
+    case 'horizontalPoints':
+    case 'verticalPoints':
     case 'coincident':
     case 'midpoint':
     case 'pointOnCurve':
@@ -938,6 +1030,7 @@ function buildConstraint(
       return value === null ? null : { id, name, kind, a: targets[0], b: targets[1], angle: value };
     case 'radius':
     case 'diameter':
+    case 'arcLength':
       return value === null ? null : { id, name, kind, target: targets[0], size: value };
   }
 }
@@ -982,6 +1075,8 @@ export function commitAddConstraint(
   }
   const geometryReason = pointCurveReason(kind, targets, context);
   if (geometryReason !== null) return reject(geometryReason);
+  const joinReason = arcJoinReason(kind, targets, context.resolved);
+  if (joinReason !== null) return reject(joinReason);
   if (context.variableSet === null) {
     return reject('freeSketch');
   }
@@ -1088,6 +1183,7 @@ export function constraintValueOf(constraint: SketchConstraint): ExpressionValue
       return constraint.angle;
     case 'radius':
     case 'diameter':
+    case 'arcLength':
       return constraint.size;
     default:
       return null;
@@ -1105,6 +1201,7 @@ function withValue(constraint: SketchConstraint, value: ExpressionValue): Sketch
       return { ...constraint, angle: value };
     case 'radius':
     case 'diameter':
+    case 'arcLength':
       return { ...constraint, size: value };
     default:
       return null;

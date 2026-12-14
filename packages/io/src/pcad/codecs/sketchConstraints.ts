@@ -55,6 +55,11 @@ function serializeConstraintTarget(target: ConstraintTarget): ConstraintTarget {
 export function serializeConstraint(constraint: SketchConstraint): SketchConstraint {
   const base = { id: constraint.id, name: constraint.name };
   switch (constraint.kind) {
+    case 'curvatureJoin':
+    case 'collinear':
+    case 'arcTangent':
+    case 'horizontalPoints':
+    case 'verticalPoints':
     case 'coincident':
     case 'midpoint':
     case 'pointOnCurve':
@@ -119,6 +124,7 @@ export function serializeConstraint(constraint: SketchConstraint): SketchConstra
         angle: serializeExpression(constraint.angle),
       };
     case 'radius':
+    case 'arcLength':
     case 'diameter':
       return {
         ...base,
@@ -211,6 +217,11 @@ function readConstraint(value: unknown, path: string): Checked<SketchConstraint>
   }
   const base = { id: id.value, name: name.value };
   switch (kind.value) {
+    case 'curvatureJoin':
+    case 'collinear':
+    case 'arcTangent':
+    case 'horizontalPoints':
+    case 'verticalPoints':
     case 'coincident':
     case 'midpoint':
     case 'pointOnCurve': {
@@ -329,6 +340,7 @@ function readConstraint(value: unknown, path: string): Checked<SketchConstraint>
       return { ok: true, value: { ...base, kind: 'angle', a: a.value, b: b.value, angle: angle.value } };
     }
     case 'radius':
+    case 'arcLength':
     case 'diameter': {
       const target = readConstraintTarget(record.value, 'target', path);
       if (!target.ok) {

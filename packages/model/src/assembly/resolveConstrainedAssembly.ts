@@ -1,8 +1,8 @@
 import { RigidWorkSequence } from './constraints/cooperativeRigid.js';
 import { drainRigidSteps, UNLIMITED_RIGID_WORK, type RigidWorkBudget, type RigidWorkPoint } from './constraints/solveRigid.js';
 import { createSubShapeReferenceResolver, type SolidBody } from '../kernelBridge.js';
-import { jointFramePairFromTargets, type JointFramePair } from './joints/jointFrames.js';
-import { resolveMateTarget, type MateTargetOutcome, type ResolveMateTargetOptions } from './constraints/mateTargets.js';
+import { fixedDatumJointFrames, jointFramePairFromTargets, type JointFramePair } from './joints/jointFrames.js';
+import { resolveMatePair, resolveMateTarget, type MateTargetOutcome, type ResolveMateTargetOptions } from './constraints/mateTargets.js';
 import type { MateResidualTargetPair } from './constraints/mateResiduals.js';
 import { diagnoseMatesSteps, solveMatesSteps } from './constraints/solveMates.js';
 import { resolveAssembly, type ResolveAssemblyOptions, type ResolvedAssembly, type ResolvedSubAssembly } from './resolveAssembly.js';
@@ -70,13 +70,19 @@ function* resolveConstrainedAssemblySteps(document: AssemblyDocument,
   const resolveTarget = createBodyMateTargetResolver(resolved, bodies);
   const messages: string[] = [];
   for (const mate of document.mates.filter((item) => !item.suppressed)) {
-    const a = resolveTarget(mate.a), b = resolveTarget(mate.b);
+    const { a, b } = resolveMatePair(mate, resolveTarget);
     if (!a.ok) messages.push(a.message);
     if (!b.ok) messages.push(b.message);
     if (a.ok && b.ok) targets.set(mate.id, { a: a.target, b: b.target });
     yield* work.checkpoint();
   }
   for (const joint of document.joints.filter((item) => !item.suppressed)) {
+    if (joint.fixedDatumId !== undefined) {
+      const frame = fixedDatumJointFrames(document, joint);
+      if (frame !== null) jointFrames.set(joint.id, frame);
+      yield* work.checkpoint();
+      continue;
+    }
     const a = resolveTarget(joint.a), b = resolveTarget(joint.b);
     if (!a.ok) messages.push(a.message);
     if (!b.ok) messages.push(b.message);

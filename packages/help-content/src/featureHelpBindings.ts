@@ -151,4 +151,6 @@ export const FEATURE_HELP_BINDINGS: readonly FeatureHelpBinding[] = [
   { featureId: 'FR-1179', topicIds: ['standard-parts'] },
   { featureId: 'FR-1183', topicIds: ['assembly-place'] },
   { featureId: 'FR-1184', topicIds: ['assembly-place', 'standard-parts'] },
+  { featureId: 'FR-1185', topicIds: ['assembly'] },
+  { featureId: 'FR-1186', topicIds: ['assembly-place', 'mate'] },
 ];

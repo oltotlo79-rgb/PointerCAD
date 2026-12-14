@@ -30,6 +30,12 @@ function decorateValue(kind: DimensionKind, value: string): string {
       return `⌒${value}`;
     case 'angle':
       return `${value}°`;
+    case 'slope':
+    case 'taper':
+    case 'keywayDepth':
+    case 'keyway':
+    case 'symmetricHalf':
+    case 'chordLength':
     case 'length':
     case 'coordinate':
       return value;
@@ -44,10 +50,12 @@ export function formatDimension(input: FormatDimensionInput): string {
   const decimals = dimensionDecimals(input.decimals);
   const tolerance = input.tolerance === undefined ? undefined : resolveDimensionTolerance(input.tolerance);
   if (tolerance === null) return '？';
-  let text = `${input.prefix ?? ''}${decorateValue(
-    input.kind,
-    roundedText(input.value, decimals),
-  )}${input.fitSymbol ?? ''}`;
+  const ratio = input.kind === 'slope' || input.kind === 'taper';
+  if (ratio && (input.value <= 0 || !Number.isFinite(1 / input.value))) return '？';
+  const valueText = ratio
+    ? input.value > 1 ? `${roundedText(input.value, decimals)}:1` : `1:${roundedText(1 / input.value, decimals)}`
+    : decorateValue(input.kind, roundedText(input.value, decimals));
+  let text = `${input.prefix ?? ''}${valueText}${input.fitSymbol ?? ''}`;
   if (tolerance?.kind === 'symmetric') {
     text += `±${roundedText(tolerance.value, decimals)}`;
   } else if (tolerance?.kind === 'deviation') {

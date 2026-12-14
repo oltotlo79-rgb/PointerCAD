@@ -103,7 +103,7 @@ import {
   DEFAULT_SWEEP_END_SCALE,
   DEFAULT_SWEEP_TWIST_DEGREES,
   DEFAULT_SWEEP_WALL_THICKNESS_MM,
-  extrudeShapingOf,
+  extrudeShapingOf, extrudeSpanRange,
   filletRadiusOf,
   holeEntryOf,
   isPatternSource,
@@ -550,6 +550,7 @@ function resolveExtrudeEnd(
   switch (end.kind) {
     case 'distance':
     case 'symmetric':
+    case 'twoDistances':
       return { ok: true, value: { end: null, distance, targetKey: null } };
     case 'toFace': {
       const outcome = resolveExtrudeToFace(feature.id, end.face, profilePoint, direction, context);
@@ -640,13 +641,20 @@ function planExtrude(
     return failWith(feature.id, 'invalidValue', { key: 'partError.extrude.thinWithHoles', parameters: {} });
   }
 
-  // 面の平面上の 1 点。断面は平らなのでどの点で測っても同じ距離になる(標本点の先頭を使う)。
+  const span = extrudeSpanRange(feature);
+  if (span === null) return failWith(feature.id, 'invalidValue', { key: 'partError.extrude.span', parameters: {} });
+  const { start, distance: spanDistance } = span;
+  const shift = scaleVec3(direction, start);
+  const profilePoint = addVec3(samples[0] ?? ORIGIN, shift);
+  if (!profilePoint.every(Number.isFinite)) {
+    return failWith(feature.id, 'invalidValue', { key: 'partError.extrude.span', parameters: {} });
+  }
   const endOutcome = resolveExtrudeEnd(
     feature,
     shaping.end,
-    samples[0] ?? ORIGIN,
+    profilePoint,
     direction,
-    entered,
+    spanDistance,
     bodyKeys,
     consumed,
     context,
@@ -671,17 +679,13 @@ function planExtrude(
     thin = { thickness: shaping.thickness.value, side: shaping.thicknessSide };
   }
 
-  // 「両側へ」は、断面を逆向きへ距離の半分だけ動かしてから距離ぶん押し出す。
-  // 平行移動を model 側で行うので、カーネルへは断面・向き・長さだけを渡せる。
-  const profile =
-    shaping.end.kind === 'symmetric'
-      ? face.curves.map((curve) =>
-          translateCurve(curve, scaleVec3(negateVec3(direction), entered / 2)),
-        )
-      : face.curves;
-  const holes = (face.holes ?? []).map(loop => shaping.end.kind === 'symmetric'
-    ? loop.map(curve => translateCurve(curve, scaleVec3(negateVec3(direction), entered / 2))) : loop);
+  // Shift the entire section, including its inner loops, before creating the existing prism plan.
+  const moveLoop = (loop: typeof face.curves) =>
+    start === 0 ? loop : loop.map(curve => translateCurve(curve, shift));
+  const profile = moveLoop(face.curves);
+  const holes = (face.holes ?? []).map(moveLoop);
   const profileOrigin = shaping.end.kind === 'toNext' || shaping.end.kind === 'throughTarget'
+    || feature.startOffset !== undefined || shaping.end.kind === 'twoDistances'
     || taperDegrees !== 0 || thin !== null
     ? null
     : independentProfileOrigin(

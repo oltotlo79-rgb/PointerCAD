@@ -109,6 +109,8 @@ export interface BeamSession {
   readonly diagnostic: string | null;
 }
 export type BeamEdit =
+  | { readonly kind: 'transmission-force'; readonly memberId: string; readonly end: 'start' | 'end';
+      readonly force: readonly [number, number, number] }
   | { readonly kind: 'friction-coefficient'; readonly contactId: string; readonly source: string }
   | { readonly kind: 'friction-solver'; readonly value: 'newton' | 'nsgs' }
   | { readonly kind: 'friction-iteration-limit'; readonly source: string }
@@ -303,6 +305,17 @@ export function editBeamSession(session: BeamSession, edit: BeamEdit): BeamSessi
   const next = { ...invalidateBeamSession(session), revision: session.revision + 1,
     weldSpanLayers: session.weldSpanLayers === null ? null
       : { ...session.weldSpanLayers, analysisRevision: session.revision + 1 } };
+  if (edit.kind === 'transmission-force') {
+    if (session.analysisType !== 'static' || !edit.force.every(Number.isFinite)
+      || !session.members.some(member => member.id === edit.memberId)) return session;
+    const exact = (value: number): string => exactExpressionValueFromNumber(value).source;
+    const [forceX, forceY, forceZ] = edit.force;
+    const forces = edit.end === 'start'
+      ? { startFx: exact(forceX), startFy: exact(forceY), startFz: exact(forceZ) }
+      : { endFx: exact(forceX), endFy: exact(forceY), endFz: exact(forceZ) };
+    return { ...next, members: session.members.map(member => member.id === edit.memberId
+      ? { ...member, values: { ...member.values, ...forces } } : member) };
+  }
   if (edit.kind === 'initial-strain') return { ...next, initialStrain: edit.value };
   if (edit.kind === 'axial-bolts') return { ...next, axialBolts: edit.bolts,
     initialStrain: session.initialStrain === null ? null : { ...session.initialStrain,

@@ -51,14 +51,15 @@ function absoluteCosine(a: readonly [number, number, number], b: readonly [numbe
 }
 
 export function resolveMachiningAnnotation(document: DrawingDocument, library: DrawingSourceLibrary,
-  target: DimensionTarget, source: DrawingSourceResolution, featureId?: string,
-  expectedKind?: Annotation['machiningNoteKind']): (MachiningNote & Pick<Annotation, 'machiningNoteKind'>) | null {
+  target: DimensionTarget, source: DrawingSourceResolution, { featureId, expectedKind, requireTypedOrigin = false }: {
+    readonly featureId?: string | undefined; readonly expectedKind?: Annotation['machiningNoteKind']; readonly requireTypedOrigin?: boolean;
+  } = {}): (MachiningNote & Pick<Annotation, 'machiningNoteKind'>) | null {
   if (target.kind !== 'subShape' || target.sourceRef !== document.source.sourceRef || target.componentId !== undefined) return null;
   const embedded = library.sources.find((entry) => entry.metadata.sourceRef === target.sourceRef
     && entry.metadata.contentHash === document.source.contentHash);
   if (embedded === undefined || !('sketches' in embedded.document)) return null;
   const selected = machiningTarget(target, source);
-  if (selected === null || selected.ambiguous
+  if (selected === null || selected.ambiguous || (requireTypedOrigin && selected.id === undefined)
     || (featureId !== undefined && selected.id !== undefined && selected.id !== featureId)) return null;
   const id = selected.id ?? featureId ?? target.ref.bodyFeatureId;
   const analysis = analyzeParameters(embedded.document.parameters, []);
@@ -68,6 +69,7 @@ export function resolveMachiningAnnotation(document: DrawingDocument, library: D
   if (feature?.kind !== 'hole' && feature?.kind !== 'threadHole' && feature?.kind !== 'threadShaft' && feature?.kind !== 'chamfer') return null;
   if (selected.id === undefined && feature.kind !== 'threadShaft' && (featureId === undefined || selected.tracked)) return null;
   const machiningNoteKind = feature.kind === 'chamfer' ? 'chamfer' : feature.kind === 'threadShaft' ? undefined : 'hole';
+  if (requireTypedOrigin && machiningNoteKind === undefined) return null;
   if (expectedKind !== undefined && (machiningNoteKind !== expectedKind || selected.id === undefined)) return null;
   const note = machiningSymbols(feature, selected.chamferAngleDegrees === undefined ? {} : { chamferAngleDegrees: selected.chamferAngleDegrees });
   if (note === null) return null;
@@ -106,7 +108,8 @@ export function displayDrawingAnnotations(document: DrawingDocument, source: Dra
         { ...common, curves: symbol.arcs.map((arc) => ({ kind: 'arc', ...arc })) }];
     }
     if (annotation.machiningFeatureId !== undefined) {
-      const note = resolveMachiningAnnotation(document, library, annotation.sourceTarget, source, annotation.machiningFeatureId, annotation.machiningNoteKind);
+      const note = resolveMachiningAnnotation(document, library, annotation.sourceTarget, source,
+        { featureId: annotation.machiningFeatureId, expectedKind: annotation.machiningNoteKind });
       if (note === null) return unresolved();
       const curves: DrawingRenderCurve[] = [{ kind: 'segment', from: target, to: annotation.position }];
       const texts: NonNullable<DrawingRenderElement['texts']>[number][] = [];

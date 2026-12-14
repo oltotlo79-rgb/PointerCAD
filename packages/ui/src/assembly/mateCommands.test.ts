@@ -27,20 +27,21 @@ describe('合致コマンド', () => {
       expect(literals, file).toEqual([]);
     }
   });
+  // 直角(perpendicular)は、向きを持つ対象どうし(面・軸・円柱)の組で選べる。点を含む組では選べない。
   it.each([
     ['point', 'point', ['coincident', 'distance']],
     ['point', 'plane', ['coincident', 'distance']],
     ['plane', 'point', ['coincident', 'distance']],
-    ['plane', 'plane', ['coincident', 'parallel', 'distance', 'angle']],
-    ['axis', 'axis', ['concentric', 'parallel', 'angle']],
-    ['cylinder', 'cylinder', ['concentric', 'parallel', 'angle']],
-    ['cylinder', 'plane', ['tangent']],
-    ['plane', 'cylinder', ['tangent']],
+    ['plane', 'plane', ['coincident', 'parallel', 'distance', 'angle', 'perpendicular']],
+    ['axis', 'axis', ['concentric', 'parallel', 'angle', 'perpendicular']],
+    ['cylinder', 'cylinder', ['concentric', 'parallel', 'angle', 'perpendicular']],
+    ['cylinder', 'plane', ['tangent', 'perpendicular']],
+    ['plane', 'cylinder', ['tangent', 'perpendicular']],
     ['point', 'axis', []],
     ['axis', 'point', []], ['point', 'cylinder', []], ['cylinder', 'point', []],
-    ['plane', 'axis', ['parallel', 'angle']], ['axis', 'plane', ['parallel', 'angle']],
-    ['axis', 'cylinder', ['concentric', 'parallel', 'angle']],
-    ['cylinder', 'axis', ['concentric', 'parallel', 'angle']],
+    ['plane', 'axis', ['parallel', 'angle', 'perpendicular']], ['axis', 'plane', ['parallel', 'angle', 'perpendicular']],
+    ['axis', 'cylinder', ['concentric', 'parallel', 'angle', 'perpendicular']],
+    ['cylinder', 'axis', ['concentric', 'parallel', 'angle', 'perpendicular']],
   ] as const)('%s と %s の実solver対応候補だけを返す', (a, b, expected) => {
     expect(availableMateKinds(a, b)).toEqual(expected);
   });

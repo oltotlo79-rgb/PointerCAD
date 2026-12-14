@@ -49,7 +49,7 @@ export type CatalogLoadState = 'none' | 'loading' | 'ready' | 'failed' | 'intern
  */
 export async function loadRegisteredCatalogFamilies(registry: CatalogRegistry,
   report: (state: CatalogLoadState) => void, alive: () => boolean, group: string | null): Promise<void> {
-  const ids = registry.entries.filter((entry) => group === null || entry.group === group).map((entry) => entry.id);
+  const ids = registry.entries.filter((entry) => entry.commandOnly !== true && (group === null || entry.group === group)).map((entry) => entry.id);
   if (ids.length === 0) { report('none'); return; }
   if (ids.every((id) => registry.loaded(id) !== undefined)) { report('ready'); return; }
   report('loading');

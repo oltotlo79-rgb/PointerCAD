@@ -63,7 +63,8 @@ function trapezoidOutline(tooth: Extract<DriveToothShape, { readonly type: 'trap
 }
 
 function segmentDepth(segment: SteelProfileSegment): number {
-  return segment.kind === 'arc' ? segment.center[1] + segment.radius : Math.max(segment.from[1], segment.to[1]);
+  return segment.kind === 'arc' && sweeps(segment, Math.PI / 2)
+    ? segment.center[1] + segment.radius : Math.max(segment.from[1], segment.to[1]);
 }
 
 function generalOutline(segments: readonly SteelProfileSegment[]): ToothOutline | null {

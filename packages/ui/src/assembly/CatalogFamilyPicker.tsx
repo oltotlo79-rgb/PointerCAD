@@ -21,7 +21,7 @@ import { StandardPartVariant, standardKindForFamily } from './StandardPartVarian
 import type { CatalogLoadState } from './catalogFamilyLoading.js';
 import { entryKeyOf, FAMILY_PICKER_CATEGORY_LABELS, type CatalogFamilyStart, type PickerJumpTarget } from './catalogSearch.js';
 import { CatalogDimensionFields } from './CatalogDimensionFields.js';
-import { CatalogLoadStatus } from './CatalogLoadStatus.js';
+import { CatalogLoadLine } from './CatalogLoadStatus.js';
 import { filterRowsByDimensions, type DimensionDraft } from './catalogRowFilter.js';
 import { catalogFamilyOptions } from './catalogFamilyGroups.js';
 import { CatalogSizeTable } from './CatalogSizeTable.js';
@@ -112,6 +112,36 @@ function pipingSteelPipeJump(group: FamilyPickerCategory, onJump: (target: Picke
   }}>{t('catalog.piping.steelPipeJump')}</button>;
 }
 
+function SideSeatMountFields({ familyId, rowKey, sideDistanceText, sideDistance, sideMount, setSideDistanceText, onMount }:
+{ readonly familyId: string; readonly rowKey: string; readonly sideDistanceText: string; readonly sideDistance: number | null;
+  readonly sideMount: ReturnType<typeof activeComponentPick>; readonly setSideDistanceText: (value: string) => void;
+  readonly onMount: (distance: number) => void }): React.JSX.Element | null {
+  if (!supportsSideSeat(familyId, rowKey)) return null;
+  return <>
+        <label className="pcad-field">
+          <span className="pcad-field__label">{t('assembly.sideSeat.distance')}</span>
+          <input className="pcad-field__input" inputMode="decimal" value={sideDistanceText} title={t('assembly.sideSeat.distance')}
+            onChange={(event) => { setSideDistanceText(event.currentTarget.value); }} />
+        </label>
+        <button type="button" className="pcad-button" disabled={sideDistance === null} aria-pressed={sideMount !== null} title={t('assembly.sideSeat.start')}
+          onClick={() => { if (sideDistance !== null) onMount(sideDistance); }}>{t('assembly.sideSeat.start')}</button>
+        {sideMount === null ? null : <>
+          <p className="pcad-popover__hint" aria-live="polite">
+            {sideMount.notice === 'notPlaced' ? t('assembly.sideSeat.invalid') :
+              sideMount.mountSideOrigin !== undefined
+                ? t(supportsFixedSideSeat(familyId, rowKey) ? 'assembly.sideSeat.fixedPreview' : 'assembly.sideSeat.preview')
+                  .replace('{position}', sideMount.mountSideOrigin.map((mm) => displayNumber(mm).text).join(', '))
+                : t(sideMount.mountSeat === undefined ? 'assembly.sideSeat.seat' : 'assembly.sideSeat.end')}
+          </p>
+          <button type="button" className="pcad-button"
+            disabled={sideMount.mountSideOrigin === undefined || sideMount.notice !== null} title={t('assembly.sideSeat.confirm')}
+            onClick={() => { useAppStore.getState().confirmSideSeatMount(); }}>{t('assembly.sideSeat.confirm')}</button>
+          <button type="button" className="pcad-button"
+            onClick={() => { useAppStore.getState().cancelComponentPick(); }} title={t('assembly.sideSeat.cancel')}>{t('assembly.sideSeat.cancel')}</button>
+        </>}
+      </>;
+}
+
 export function CatalogFamilyPicker({ group, firstRef, catalogState, onCategory, categoryOptions, start, scopedKind, onVariant, onJump, gallery, onGallery }:
 CatalogFamilyPickerProps): React.JSX.Element {
   const entries = catalogFamilyEntries(group).filter(({ id }) => standardKindForFamily(id) === scopedKind);
@@ -171,6 +201,11 @@ CatalogFamilyPickerProps): React.JSX.Element {
   };
   const sideMount = mount?.placement?.kind === 'catalogItem' && mount.placement.mountSideDistance !== undefined ? mount : null;
   const choose = (setter: (value: string) => void, value: string): void => { setter(value); setItemKey(''); setError(null); };
+  const chooseRow = (key: string): void => {
+    cancelPickerPlacementPoint();
+    setItemKey(key);
+    setError(null);
+  };
   return (
     <form className="pcad-popover pcad-popover--standard-part pcad-popover--catalog-family" role="dialog"
       aria-label={t('assembly.standardPart.title')} {...pickerFormProps({ composing, compositionKey }, submit)}>
@@ -181,7 +216,8 @@ CatalogFamilyPickerProps): React.JSX.Element {
         cancelPickerPlacementPoint();
         onJump(target, origin);
       }} />
-      <CatalogLoadStatus state={catalogState} />
+      <CatalogLoadLine state={catalogState} />
+      <div className="pcad-catalog-family__body">
       {gallery !== null ? gallery(currentFamilyName(group, entry, family, row)) : <>
       <PartGalleryButton onClick={onGallery} />
       <div className="pcad-popover__fields">
@@ -223,7 +259,7 @@ CatalogFamilyPickerProps): React.JSX.Element {
           <select data-standard-part-field="size" title={t('catalog.mechanical.sizeGuide')} className="pcad-field__input" value={row.key}
             onChange={(event) => {
               if (!rows.some((candidate) => candidate.key === event.currentTarget.value)) return;
-              setItemKey(event.currentTarget.value); setError(null);
+              chooseRow(event.currentTarget.value);
             }}>
             {rows.map((candidate) => <option key={candidate.key} value={candidate.key}>
               {catalogRowLabel(family, candidate)}</option>)}
@@ -231,9 +267,11 @@ CatalogFamilyPickerProps): React.JSX.Element {
         </label>}
         {family === undefined || row === undefined ? null : <CatalogSizeTable key={family.id} family={family}
           rows={rows} selectedKey={row.key} onDimensionFocus={focusDimension}
-          focusableDimensions={figurePart?.outlineDimensions?.filter(({ source }) => source === 'row').map(({ key }) => key) ?? []} onSelect={(key) => { cancelPickerPlacementPoint(); setItemKey(key); setError(null); }} />}
+          focusableDimensions={figurePart?.outlineDimensions?.filter(({ source }) => source === 'row').map(({ key }) => key) ?? []} onSelect={chooseRow} />}
         {family === undefined ? null : optionFields(family, row, values, error === 'invalidOption', (key, value) => {
-          setValues({ ...values, [key]: value }); setError(null);
+          cancelPickerPlacementPoint();
+          setValues({ ...values, [key]: value });
+          setError(null);
         }, focusDimension)}
       </div>
       <AccessoryFields options={accessory.options} lengthMm={accessory.lengthMm} showEnds />
@@ -245,12 +283,8 @@ CatalogFamilyPickerProps): React.JSX.Element {
         : <FrameMemberTools member={{ kind: 'catalogItem', familyId: family.id, itemKey: row.key, values }} />}
       {family !== undefined && FRAME_PANEL_FAMILIES.includes(family.id) && row !== undefined
         ? <FramePanelDetails key={row.key} catalogItemKey={row.key} catalogFamilyId={family.id} /> : null}
-      </>}
-      {error === null ? null : <p className="pcad-field__message" role="alert">
-        {t(error === 'invalidOption' ? 'catalog.mechanical.invalidOption' : 'assembly.standardPart.unknownChoice')}</p>}
-      {gallery !== null ? null : <>
       <p className="pcad-popover__hint">{t('assembly.standardPart.hint')}</p>
-      <PlacePointButton placement={family === undefined || row === undefined ? null : () => catalogItemPlacement(family.id, row.key, values,
+      <PlacePointButton onError={setError} placement={family === undefined || row === undefined ? null : () => catalogItemPlacement(family.id, row.key, values,
         pickedAccessory(accessory.options), { kind: 'family', group, start: { familyId: family.id,
           material: materials.length >= 2 ? activeMaterial ?? '' : '', itemKey: row.key, values } })} />
       {family === undefined || row === undefined || !supportsMechanicalMount(family.id, row.key) ? null : <>
@@ -280,30 +314,13 @@ CatalogFamilyPickerProps): React.JSX.Element {
             {t('assembly.sideSeat.confirm')}
           </button> : null}
       </>}
-      {family === undefined || row === undefined || !supportsSideSeat(family.id, row.key) ? null : <>
-        <label className="pcad-field">
-          <span className="pcad-field__label">{t('assembly.sideSeat.distance')}</span>
-          <input className="pcad-field__input" inputMode="decimal" value={sideDistanceText} title={t('assembly.sideSeat.distance')}
-            onChange={(event) => { setSideDistanceText(event.currentTarget.value); }} />
-        </label>
-        <button type="button" className="pcad-button" disabled={sideDistance === null} aria-pressed={sideMount !== null} title={t('assembly.sideSeat.start')}
-          onClick={() => { if (sideDistance !== null) beginMount(false, sideDistance); }}>{t('assembly.sideSeat.start')}</button>
-        {sideMount === null ? null : <>
-          <p className="pcad-popover__hint" aria-live="polite">
-            {sideMount.notice === 'notPlaced' ? t('assembly.sideSeat.invalid') :
-              sideMount.mountSideOrigin !== undefined
-                ? t(supportsFixedSideSeat(family.id, row.key) ? 'assembly.sideSeat.fixedPreview' : 'assembly.sideSeat.preview')
-                  .replace('{position}', sideMount.mountSideOrigin.map((mm) => displayNumber(mm).text).join(', '))
-                : t(sideMount.mountSeat === undefined ? 'assembly.sideSeat.seat' : 'assembly.sideSeat.end')}
-          </p>
-          <button type="button" className="pcad-button"
-            disabled={sideMount.mountSideOrigin === undefined || sideMount.notice !== null} title={t('assembly.sideSeat.confirm')}
-            onClick={() => { useAppStore.getState().confirmSideSeatMount(); }}>{t('assembly.sideSeat.confirm')}</button>
-          <button type="button" className="pcad-button"
-            onClick={() => { useAppStore.getState().cancelComponentPick(); }} title={t('assembly.sideSeat.cancel')}>{t('assembly.sideSeat.cancel')}</button>
-        </>}
+      {family === undefined || row === undefined ? null : <SideSeatMountFields familyId={family.id} rowKey={row.key}
+        sideDistanceText={sideDistanceText} sideDistance={sideDistance} sideMount={sideMount}
+        setSideDistanceText={setSideDistanceText} onMount={(distance) => beginMount(false, distance)} />}
       </>}
-      </>}
+      </div>
+      {error === null ? null : <p className="pcad-field__message" role="alert">
+        {t(error === 'invalidOption' ? 'catalog.mechanical.invalidOption' : 'assembly.standardPart.unknownChoice')}</p>}
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button pcad-button--action" disabled={row === undefined}
           title={t('catalog.mechanical.placeGuide')}>{t('assembly.standardPart.place')}</button>

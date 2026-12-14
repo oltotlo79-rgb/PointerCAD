@@ -19,7 +19,7 @@ import { DEFAULT_SIX_DOF_MOTION } from './sixDofMotion.js';
 import type { sketchDragTimingForE2E } from './sketchDragTiming.js';
 import type { ViewportAssemblyInput } from './viewportCanvasAssemblyInput.js';
 import type { ViewportLifetime } from './viewportLifetime.js';
-import { workerFigureViews } from './workerFigureViews.js';
+import { attachWorkerFigures } from './workerFigureSync.js';
 import { fitOrbitToBounds, viewFitBounds } from './viewFit.js';
 import { assemblySurfacePoint, boundsCenter, partSurfacePoint, rayPointAtTargetDepth } from './viewCenters.js';
 
@@ -257,23 +257,4 @@ export function attachViewportInputs(deps: ViewportInputDependencies) {
     /** 投影の切り替えなど、視点が変わる操作の前に部品のドラッグを取り消す。 */
     cancelAssemblyDrag: (): void => { assemblyInteraction?.cancelDrag(); },
   };
-}
-
-function attachWorkerFigures(scene: ViewportScene, lifetime: ViewportLifetime, requestDraw: () => void): void {
-  if (scene.setWorkerFigures === undefined) return;
-  let shown = false;
-  const update = (state: ReturnType<typeof useAppStore.getState>): void => {
-    const figures = workerFigureViews(state);
-    if (!shown && figures.length === 0) return;
-    shown = figures.length > 0;
-    scene.setWorkerFigures?.(figures);
-    requestDraw();
-  };
-  update(useAppStore.getState());
-  lifetime.register('worker figures', useAppStore.subscribe((state, previous) => {
-    if (state.assembly !== previous.assembly || state.workerPoseDraft !== previous.workerPoseDraft
-      || state.partEdit !== previous.partEdit || state.drawing !== previous.drawing || state.assemblyView !== previous.assemblyView
-      || state.assemblyDragOverlay !== previous.assemblyDragOverlay || state.assemblyMotionPlacements !== previous.assemblyMotionPlacements
-      || state.assemblyPresentationPose !== previous.assemblyPresentationPose) update(state);
-  }));
 }

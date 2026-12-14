@@ -10,7 +10,7 @@ import { evaluateExpression } from '@pointercad/expression';
 import {
   commitOccurrenceFilletWeld, commitOccurrenceFilletWeldEdit, faceResolverFromBodies, filletWeldSegmentOptions,
   previewOccurrenceFilletWeld, previewOccurrenceFilletWeldEdit, resolveSubShapeReference, weldSegmentsOf,
-  type AssemblyDocument, type CommitJointOccurrenceResult, type CommitOccurrenceWeldEditResult, type FilletWeldEditRequest,
+  type AssemblyDocument, type CommitOccurrenceWeldEditResult, type FilletWeldEditRequest,
   type JointOccurrenceCommandContext, type OccurrenceWeldChoices, type OccurrenceWeldEditPreview,
   type OccurrenceWeldPick, type OccurrenceWeldPicks, type OccurrenceWeldPreview, type PartLibrary, type ResolvedJointOccurrence,
 } from '@pointercad/model';
@@ -100,7 +100,7 @@ export function previewNestedWeld(
 export function commitNestedWeld(
   context: JointOccurrenceCommandContext | null, draft: NestedWeldDraft, choices: OccurrenceWeldChoices,
   previewed: Extract<OccurrenceWeldPreview, { readonly ok: true }>,
-): CommitJointOccurrenceResult | null {
+): ReturnType<typeof commitOccurrenceFilletWeld> | null {
   const picks = weldPicksOf(draft);
   return picks === null || context === null ? null : commitOccurrenceFilletWeld(context, picks, choices, previewed);
 }

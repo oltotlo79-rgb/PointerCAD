@@ -1,6 +1,6 @@
 import { evaluateExpression } from '@pointercad/expression';
 import {
-  ALL_DEEP_GROOVE_BALL_BEARINGS, ALL_STEEL_PRODUCTS, createStandardPartSource, EQUAL_ANGLE_TABLE,
+  LEGACY_DEEP_GROOVE_PICKER_ROWS, ALL_STEEL_PRODUCTS, createStandardPartSource, EQUAL_ANGLE_TABLE,
   type FastenerDimensionSeries, HEX_BOLT_TABLE, HEX_NUT_TABLE, H_BEAM_TABLE, CHANNEL_TABLE,
   PAN_HEAD_SCREW_TABLE, PLAIN_WASHER_TABLE, SOCKET_HEAD_CAP_SCREW_TABLE,
   SPRING_WASHER_TABLE, type StandardCatalogId, type StandardPartSource, type ThreadSeries,
@@ -154,7 +154,7 @@ const CHOICES: Readonly<Record<StandardPartCategory, readonly StandardPartChoice
     'socketHeadCapScrew', SOCKET_HEAD_CAP_SCREW_TABLE.filter((row) => row.available), true,
   ),
   panHeadScrew: choicesFromRows('panHeadScrew', PAN_HEAD_SCREW_TABLE, true),
-  deepGrooveBallBearing: choicesFromRows('deepGrooveBallBearing', ALL_DEEP_GROOVE_BALL_BEARINGS, false),
+  deepGrooveBallBearing: choicesFromRows('deepGrooveBallBearing', LEGACY_DEEP_GROOVE_PICKER_ROWS, false),
   structuralSection: [
     ...choicesFromRows('equalAngle', EQUAL_ANGLE_TABLE, true),
     ...choicesFromRows('channel', CHANNEL_TABLE, true),

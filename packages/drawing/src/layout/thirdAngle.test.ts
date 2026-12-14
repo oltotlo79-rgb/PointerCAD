@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { THIRD_ANGLE_DIRECTIONS, thirdAngleLayout } from './thirdAngle.js';
+import { THIRD_ANGLE_DIRECTIONS, orthographicLayout, thirdAngleLayout } from './thirdAngle.js';
 
 describe('第三角法', () => {
   it.each([
@@ -27,6 +27,14 @@ describe('第三角法', () => {
     })).toEqual({ front: [150, 120], top: [150, 190], right: [240, 120] });
   });
 
+  it('第一角法は平面図を正面図の下、右側面図を正面図の左へ、第三角法と同じ間隔で置く(S-02)', () => {
+    const layout = (method: 'first' | 'third') => orthographicLayout({
+      extents: [100, 40, 60], scale: 1, gap: 20,
+      sheet: { left: 0, bottom: 0, right: 420, top: 297, frontCenter: [150, 120] },
+    }, method);
+    expect(layout('first')).toEqual({ front: [150, 120], top: [150, 50], right: [60, 120] });
+    expect(layout('third')).toEqual({ front: [150, 120], top: [150, 190], right: [240, 120] });
+  });
   it('縮尺1:2でも紙上のgapは20mmのままである', () => {
     const result = thirdAngleLayout({
       extents: [100, 40, 60], scale: 0.5, gap: 20,

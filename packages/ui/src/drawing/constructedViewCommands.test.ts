@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DimensionTarget, DrawingView, DrawingViewConstruction } from '@pointercad/drawing';
+import { parseDrawing, serializeDrawing } from '@pointercad/io';
 import { createDrawingDocument } from '@pointercad/model';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -60,6 +61,21 @@ describe('派生図の作成と再編集', () => {
     useAppStore.setState({ drawingBusy: false });
     useAppStore.getState().openDrawing({ ...saved, name: '別の図面' });
     expect(commitConstructedDrawingView(saved, draft)).toBe(false);
+  });
+  it('分解の段を持つ図を作図の図に置き換えても分解の段は写さず、保存して開き直せる', () => {
+    const side: DrawingView = { ...front, id: 'side', name: '側面', position: [160, 100], explodedStepId: 'step-1' };
+    const saved = { ...setup(), views: [front, side] };
+    useAppStore.getState().openDrawing(saved);
+    useAppStore.setState({ drawingSourceResolution: { bodyIds: ['box'], center: [5, 0, 0], dimensionInstances: [] } });
+    useAppStore.getState().selectDrawingIds(['side']);
+    expect(commitConstructedDrawingView(saved, draft, side)).toBe(true);
+    const after = useAppStore.getState().drawing;
+    if (after == null) throw new Error('drawing missing');
+    expect(after.views[1]).toMatchObject({ id: 'side', kind: 'detail', construction: detail });
+    expect(after.views[1]?.explodedStepId).toBeUndefined();
+    const reopened = parseDrawing(serializeDrawing(after));
+    if (!reopened.ok) throw new Error(reopened.error.message);
+    expect(reopened.document.views[1]).toMatchObject({ id: 'side', kind: 'detail', construction: detail });
   });
   it('元図と事前に選択した3点を作成フォームへ渡し、文書を変えない', () => {
     const saved = setup();

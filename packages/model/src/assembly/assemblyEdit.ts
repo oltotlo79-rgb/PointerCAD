@@ -254,6 +254,14 @@ export function removeComponent(
       (mate) => !targetsComponent(mate.a, removedComponentIds) && !targetsComponent(mate.b, removedComponentIds),
     ),
     joints,
+    ...(document.mechanismCouplings === undefined || !document.joints.some(({ id, fixedDatumId }) =>
+      fixedDatumId !== undefined && removedJointIds.has(id)) ? {} : {
+      mechanismCouplings: document.mechanismCouplings.filter(({ jointAId, jointBId }) =>
+        !removedJointIds.has(jointAId) && !removedJointIds.has(jointBId)),
+    }),
+    ...(document.jointDatums === undefined ? {} : {
+      jointDatums: document.jointDatums.filter(({ id }) => joints.some(({ fixedDatumId }) => fixedDatumId === id)),
+    }),
     presentation,
     ...(removedConnections.size === 0 ? {} : {
       jointOccurrenceConnections: connections.filter((_connection, index) => !removedConnections.has(index)),

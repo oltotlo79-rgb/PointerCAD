@@ -5,7 +5,7 @@ import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { drawingFont } from './drawingFont.js';
 import { isParameterTableScope } from './drawingTableKinds.js';
-import { displayDrawingTables } from './tableDisplay.js';
+import { drawingBomRowsForOccurrences, displayDrawingTables } from './tableDisplay.js';
 
 /**
  * 係数の表(J-05c)を置いた図面の保存形式の版。古い版のアプリは知らない表の種類を断るので、係数の表を初めて置いた時だけ図面の版を
@@ -66,7 +66,8 @@ export function commitDrawingBalloon(position: Point2,
   const target = state.drawingTargets[0];
   if (document === null || source === null || state.drawingBusy || state.drawingTargets.length !== 1
     || target?.kind !== 'subShape' || target.componentId === undefined) return false;
-  const row = source.bomRows?.find((item) => item.componentIds.includes(target.componentId ?? ''));
+  const matches = drawingBomRowsForOccurrences(source, [target.componentId]);
+  const row = matches.length === 1 ? matches[0] : undefined;
   const point = resolveDrawingAnnotationTarget(target, document, drawingDimensionContext(source));
   const layer = document.layers[0];
   if (row === undefined) {

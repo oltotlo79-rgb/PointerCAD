@@ -170,6 +170,8 @@ export interface DrawingView {
   /** 元形状の安定ID。中心線を消した操作を再投影・保存後も保持する(FR-708)。 */
   readonly hiddenCenterMarkIds?: readonly string[];
   readonly construction?: DrawingViewConstruction;
+  /** Stable assembly presentation step, sampled at its end. */
+  readonly explodedStepId?: string;
   readonly section?: {
     readonly cuttingLineId: string;
     readonly direction: 'forward' | 'backward';

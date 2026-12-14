@@ -10,6 +10,7 @@ type Axes = Readonly<Partial<Record<DimensionFigureAxis, string>>>;
 const WIDTH_HEIGHT: Axes = { width: 'width', height: 'height' };
 const WIDTH_DEPTH: Axes = { width: 'width', height: 'depth' };
 const FLATS: Axes = { height: 'acrossFlats' };
+const STEPPED_SHAFT: Axes = { width: 'outerDiameter', height: 'length' };
 const OUTLINE_COMPARISON_TOLERANCE = 1e-7;
 
 // Only generators whose first XY sketch creates these extents are listed. Catalog labels and equal
@@ -35,12 +36,17 @@ const ROW_AXES: ReadonlyMap<string, Axes> = new Map([
   ['t-slot-adjuster', { width: 'padWidth', height: 'padDepth' }],
   ['sheet-fixing-plate', { width: 'length', height: 'width' }],
   ['timing-pulley-trapezoidal', { width: 'outsideDiameter' }],
+  ['keyway-stepped-shaft', STEPPED_SHAFT],
+  ['cold-countersunk-rivet-90', { width: 'headDiameter' }],
+  ['cold-countersunk-rivet-75', { width: 'headDiameter' }],
 ]);
 
 const OPTION_AXES: ReadonlyMap<string, Axes> = new Map([
   ['panel-board-order', WIDTH_HEIGHT], ['t-slot-frame-specified', { width: 'width' }],
   ['join-plate-specified', { width: 'plateLength', height: 'plateWidth' }],
   ['angle-bracket-specified', { width: 'legA', height: 'legB' }],
+  ['cold-countersunk-rivet-90', { height: 'length' }],
+  ['cold-countersunk-rivet-75', { height: 'length' }],
 ]);
 
 export function familyOutlineDimensions(family: Family, row: Row, options: Readonly<Record<string, string>>):
@@ -49,9 +55,10 @@ export function familyOutlineDimensions(family: Family, row: Row, options: Reado
   // Only the 6-sided prism has these flats normal to Y. The 8-sided one has corner extrema on both axes.
   const fittingFlats = (family.id === 'pipe-fitting-nipple' || family.id === 'pipe-fitting-bushing') && row.dims.sides === 6;
   const rowAxes = fittingFlats ? FLATS : ROW_AXES.get(family.id);
+  const dims = rowAxes === STEPPED_SHAFT ? family.dimensionsFor?.(row, options) ?? {} : row.dims;
   for (const axis of ['width', 'height'] as const) {
     const rowKey = rowAxes?.[axis];
-    const value = rowKey === undefined ? undefined : row.dims[rowKey];
+    const value = rowKey === undefined ? undefined : dims[rowKey];
     if (rowKey !== undefined && value !== undefined && Number.isFinite(value) && value > 0) {
       links.push({ axis, key: rowKey, source: 'row', valueMm: value });
     }

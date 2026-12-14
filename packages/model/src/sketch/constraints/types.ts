@@ -52,7 +52,13 @@ export type SketchConstraintKind =
   | 'distance'
   | 'angle'
   | 'radius'
-  | 'diameter';
+  | 'diameter'
+  | 'collinear'
+  | 'arcTangent'
+  | 'horizontalPoints'
+  | 'verticalPoints'
+  | 'arcLength'
+  | 'curvatureJoin';
 
 /**
  * 種類の網羅表。`io` の読み書きと ui の一覧が
@@ -78,7 +84,27 @@ export const SKETCH_CONSTRAINT_KINDS: readonly SketchConstraintKind[] = [
   'angle',
   'radius',
   'diameter',
+  'collinear',
+  'arcTangent',
+  'horizontalPoints',
+  'verticalPoints',
+  'arcLength',
+  'curvatureJoin',
 ];
+
+export function usesExtendedSketchConstraint(constraint: SketchConstraint): boolean {
+  switch (constraint.kind) {
+    case 'curvatureJoin':
+    case 'collinear':
+    case 'arcTangent':
+    case 'horizontalPoints':
+    case 'verticalPoints':
+    case 'arcLength':
+      return true;
+    default:
+      return false;
+  }
+}
 
 interface ConstraintBase {
   readonly id: string;
@@ -88,7 +114,7 @@ interface ConstraintBase {
 
 export type SketchConstraint =
   | (ConstraintBase & {
-      readonly kind: 'coincident' | 'midpoint' | 'pointOnCurve';
+      readonly kind: 'coincident' | 'midpoint' | 'pointOnCurve' | 'collinear' | 'arcTangent' | 'horizontalPoints' | 'verticalPoints' | 'curvatureJoin';
       readonly a: ConstraintTarget;
       readonly b: ConstraintTarget;
     })
@@ -131,7 +157,7 @@ export type SketchConstraint =
       readonly angle: ExpressionValue;
     })
   | (ConstraintBase & {
-      readonly kind: 'radius' | 'diameter';
+      readonly kind: 'radius' | 'diameter' | 'arcLength';
       readonly target: ConstraintTarget;
       readonly size: ExpressionValue;
     });
@@ -163,6 +189,12 @@ export const CONSTRAINT_EQUATION_COUNTS: Readonly<Record<SketchConstraintKind, n
   angle: 1,
   radius: 1,
   diameter: 1,
+  collinear: 2,
+  arcTangent: 3,
+  horizontalPoints: 1,
+  verticalPoints: 1,
+  arcLength: 1,
+  curvatureJoin: 4,
 };
 
 /** その拘束が出す残差の本数。 */
@@ -182,11 +214,17 @@ export function constraintTargets(constraint: SketchConstraint): readonly Constr
       return [constraint.target];
     case 'radius':
     case 'diameter':
+    case 'arcLength':
       return [constraint.target];
     case 'tangent':
       return [constraint.line, constraint.circle];
     case 'symmetric':
       return [constraint.a, constraint.b, { kind: 'curve', element: constraint.axis }];
+    case 'curvatureJoin':
+    case 'collinear':
+    case 'arcTangent':
+    case 'horizontalPoints':
+    case 'verticalPoints':
     case 'coincident':
     case 'midpoint':
     case 'pointOnCurve':

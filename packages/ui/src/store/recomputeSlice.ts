@@ -470,6 +470,7 @@ function completionPatch(
 
 /** 段階計算を出した時点の所有。どれか 1 つでも変われば、その計算は採用できない。 */
 export interface StagedSolidOwnership {
+  readonly propertyEdit?: { readonly isCurrent: () => boolean };
   readonly stager: PartStager;
   readonly document: PartDocument;
   /** Undo/Redo で同じ文書へ戻っても、履歴は新しい実体になる(ABA を見分ける)。 */
@@ -493,6 +494,7 @@ export interface StagedSolidOwnership {
 
 /** 段階計算の依頼。`candidate` は `base` から純関数で作った、末尾へ積んだ形の文書。 */
 export interface StagedSolidRequest {
+  readonly propertyEdit?: StagedSolidOwnership['propertyEdit'];
   /** 複数面の押し出しは仮表示せず、新規なら全ボディ、和差なら最終ボディを確かめる。 */
   readonly batchExtrude?: { readonly faceCount: number; readonly resultBodyIds: readonly string[] };
   readonly base: PartDocument;
@@ -572,9 +574,12 @@ export function captureStagedSolidOwnership(
   state: AppState,
   stager: PartStager,
   inputRevision: number,
+  propertyEdit?: StagedSolidOwnership['propertyEdit'],
 ): StagedSolidOwnership | null {
-  if (activePartDocument(state) === null || state.partStager !== stager || state.numericInput === null) return null;
-  return Object.freeze({ stager, document: state.document, undoStack: state.undoStack,
+  const available = propertyEdit === undefined ? state.numericInput !== null
+    : state.numericInput === null && propertyEdit.isCurrent();
+  if (activePartDocument(state) === null || state.partStager !== stager || !available) return null;
+  return Object.freeze({ stager, propertyEdit, document: state.document, undoStack: state.undoStack,
     activeDocumentId: state.activeDocumentId, timelineIndex: state.timelineIndex, selection: state.selection,
     importedShapes: state.importedShapes, importedMeshes: state.importedMeshes,
     cancelRequestCount: state.cancelRequestCount, numericInputRevision: state.numericInputRevision, inputRevision });
@@ -586,7 +591,9 @@ export function captureStagedSolidOwnership(
  * 今のものではない(入力欄の通し番号。焦点の移動だけでは変わらない)。
  */
 export function isStagedSolidOwnershipCurrent(state: AppState, ownership: StagedSolidOwnership): boolean {
-  return activePartDocument(state) !== null && state.partStager === ownership.stager && state.numericInput !== null
+  const available = ownership.propertyEdit === undefined ? state.numericInput !== null
+    : state.numericInput === null && ownership.propertyEdit.isCurrent();
+  return activePartDocument(state) !== null && state.partStager === ownership.stager && available
     && state.document === ownership.document && state.undoStack === ownership.undoStack
     && state.activeDocumentId === ownership.activeDocumentId && state.timelineIndex === ownership.timelineIndex
     && state.selection === ownership.selection && state.importedShapes === ownership.importedShapes

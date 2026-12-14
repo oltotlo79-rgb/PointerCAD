@@ -6,7 +6,7 @@
  * 2 組目からの穴として足し外しする。
  * 確定は全部の組を 1 つの新しい文書にして `applyAssembly` を 1 回だけ呼ぶ(元に戻す 1 回で全部が消える)。
  */
-import { findBoltedJointRecord, isSameSubShape } from '@pointercad/model';
+import { boltedJointRecordForComponent, findBoltedJointRecord, isSameSubShape, occurrenceEditScope, resolveJointOccurrence, type BoltedJointRecord } from '@pointercad/model';
 
 import { boltedJointHoleHints } from '../assembly/boltedJointHoleHints.js';
 import {
@@ -20,13 +20,40 @@ import type { AppState } from './appState.js';
 
 type SetState = (patch: Partial<AppState>) => void;
 
+/** 入れ子の葉の締結を直す時の記録・編集の範囲・葉の組の表示の形(戻り値の型は書く。推し量らせると宣言を書き出せない)。 */
+export function childBoltEditContext(state: AppState, path: readonly string[]): {
+  readonly record: BoltedJointRecord; readonly scope: NonNullable<ReturnType<typeof occurrenceEditScope>>;
+  readonly view: NonNullable<AppState['assemblyView']>;
+} | null {
+  const { assembly, assemblyView } = state;
+  if (assembly === null || assemblyView === null || assemblyView.sourceDocument !== assembly
+    || state.isComputing || state.assemblyDrag !== null || state.assemblyMotionPlaying || state.assemblyMotionPlacements !== null
+    || path.length < 2) return null;
+  const context = nestedBoltedJointCommandContext(assembly, state.assemblyLibrary, assemblyView);
+  if (context === null) return null;
+  const found = resolveJointOccurrence(context.inputs, path, context.view);
+  if (!found.ok) return null;
+  const { leafComponent, leafDocument } = found.occurrence;
+  const record = boltedJointRecordForComponent(leafDocument, leafComponent.id);
+  if (record === undefined || !record.componentIds.includes(leafComponent.id)) return null;
+  const prefix = path.slice(0, -1);
+  const scope = occurrenceEditScope(context, [...prefix, record.first.componentId], [...prefix, record.second.componentId]);
+  if (scope === null || scope.context.inputs.document !== leafDocument
+    || JSON.stringify(scope.ownerPath) !== JSON.stringify(prefix)) return null;
+  return { record, scope, view: { ...assemblyView, sourceDocument: leafDocument,
+    resolved: scope.context.view.resolved, source: scope.context.inputs } };
+}
+
 /** いまの文書・表示の形・部品の一式で締結を予告する。表示が古ければ予告しない。 */
 export function boltedJointPreviewFor(state: AppState, draft: AssemblyBoltedJointDraft): BoltedJointDraftPreview {
   const view = state.assemblyView;
   if (state.assembly === null || view === null || view.sourceDocument !== state.assembly) {
     return { kind: 'issue', issue: { kind: 'stale' } };
   }
-  return previewBoltedJointDraft(state.assembly, view, state.assemblyLibrary, draft);
+  if (draft.editOccurrence === undefined) return previewBoltedJointDraft(state.assembly, view, state.assemblyLibrary, draft);
+  const local = state.assembly === draft.editOccurrence.root ? childBoltEditContext(state, draft.editOccurrence.path) : null;
+  return local === null || local.record.id !== draft.editRecordId ? { kind: 'issue', issue: { kind: 'stale' } }
+    : previewBoltedJointDraft(local.scope.context.inputs.document, local.view, state.assemblyLibrary, draft);
 }
 
 /** 入れ子の葉の穴を選んだ締結: 予告どおりの時だけ model の入れ子の締結で確定する。失敗は文書を変えずに理由を見せる。 */
@@ -42,7 +69,7 @@ function commitNestedBoltedJointDraft(set: SetState, get: () => AppState): boole
     set({ assemblyNestedBoltPreview: again, assemblyBoltedJointPreview: nestedBoltedJointDisplayPreview(again) });
     return false;
   }
-  get().applyAssembly(result.document);
+  get().applyAssembly(result.document, result.library);
   set({ assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null });
   return true;
 }
@@ -94,6 +121,15 @@ Pick<AppState, 'pickBoltedJointFace' | 'commitBoltedJoint' | 'beginBoltedJointRe
       const view = state.assemblyView;
       if (draft === null || draft.documentId !== state.activeDocumentId || state.assembly === null || view === null
         || !boltedJointPreviewReady(preview) || state.isComputing) return false;
+      if (draft.editOccurrence !== undefined) {
+        const local = state.assembly === draft.editOccurrence.root ? childBoltEditContext(state, draft.editOccurrence.path) : null;
+        if (local === null || preview.kind !== 'plan' || local.record.id !== draft.editRecordId) return false;
+        const edited = commitBoltedJointDraft(local.scope.context.inputs.document, local.view, state.assemblyLibrary, draft, preview.result.plan);
+        const applied = edited.ok ? local.scope.commit(edited.document) : null;
+        if (applied === null) { set({ assemblyBoltedJointPreview: boltedJointPreviewFor(state, draft) }); return false; }
+        state.applyAssembly(applied.document, applied.library);
+        return true;
+      }
       const result = preview.kind === 'set'
         ? commitBoltedJointSetDraft(state.assembly, view, state.assemblyLibrary, draft, preview.result.plan)
         : commitBoltedJointDraft(state.assembly, view, state.assemblyLibrary, draft, preview.result.plan);

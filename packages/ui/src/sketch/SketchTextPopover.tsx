@@ -39,8 +39,9 @@ export function SketchTextPopover({ origin, plane, anchor }: {
     <label className="pcad-field">{t('text.input.align')}<select title={t('controlGuide.text.align')} aria-label={t('text.input.align')} value={align} disabled={busy} onChange={(event) => {
       const value = event.target.value; if (value === 'start' || value === 'middle' || value === 'end') setAlign(value);
     }}><option value="start">{t('text.input.start')}</option><option value="middle">{t('text.input.middle')}</option><option value="end">{t('text.input.end')}</option></select></label>
-    {error === null ? null : <p role="status">{error}</p>}
     <div><button title={t('controlGuide.text.apply')} type="submit" className="pcad-button" disabled={busy}>{t('drawing.action.apply')}</button>
       <button title={t('controlGuide.text.close')} type="button" className="pcad-button" onClick={() => useAppStore.getState().setActiveTool('select')}>{t('drawing.action.close')}</button></div>
+    {/* 形の計算の誤り(店の shapeErrorMessage)は計算部の答えで出入りするので、釦より後に置く(押す途中の釦を動かさない)。 */}
+    {error === null ? null : <p role="status">{error}</p>}
   </form>;
 }

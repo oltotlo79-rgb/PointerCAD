@@ -10,6 +10,7 @@ import type {
   ThreadStepSpec,
   Vec3Tuple,
 } from '../types.js';
+import type { CurrentOriginIndex } from '../subShapeOrigin.js';
 import { booleanOp } from './booleanOp.js';
 import { buildBooleanShape } from './buildBooleanShape.js';
 import * as allocationModule from './allocations.js';
@@ -362,6 +363,109 @@ describe('穴あけ(FR-405、FR-504)', () => {
       expect(isValidShape(oc, target.shape)).toBe(true);
     } finally { target.delete(); }
   });
+
+  /** 押出しの板 40×30×10(PLATE と同じ大きさ)。押出しは面の起源だけを作る。S-01 とその同じ型の検査の入力。 */
+  function extrudedPlate(featureId: string) {
+    return makeExtrudeSolid(oc, {
+      kind: 'extrude',
+      profile: [
+        { kind: 'segment', from: [0, 0, 0], to: [40, 0, 0] },
+        { kind: 'segment', from: [40, 0, 0], to: [40, 30, 0] },
+        { kind: 'segment', from: [40, 30, 0], to: [0, 30, 0] },
+        { kind: 'segment', from: [0, 30, 0], to: [0, 0, 0] },
+      ],
+      profileOrigin: { sketchId: 's01-sketch', faceFeatureId: 's01-region',
+        lineFeatureIds: ['s01-line-0', 's01-line-1', 's01-line-2', 's01-line-3'] },
+      direction: [0, 0, 1], distance: 10,
+    }, {}, {}, featureId);
+  }
+
+  /**
+   * 板の外形の辺 12 本と角 8 個が、起源で名指されず、指紋の参照の候補(fingerprintFallback)に 1 回ずつ在る。名指した辺は候補に
+   * 重ねない。画面の subShapeRefOf(subShapeSelection.ts の tracked の分かれ)は、候補に無い辺・頂点の参照を作らない。
+   */
+  function expectPlateRegionsEligible(origins: CurrentOriginIndex, tables: SubShapeTables): SubShapeTables['edges'] {
+    if (origins.state !== 'tracked') throw new Error('起源の表がありません');
+    const claimed = (kind: 'edge' | 'vertex', index: number): boolean => origins.bindings.some(binding =>
+      (binding.state === 'unique' || binding.state === 'merged' ? [binding.current]
+        : binding.state === 'split' ? binding.candidates : []).some(current => current.kind === kind && current.index === index));
+    const eligible = (kind: 'edge' | 'vertex', index: number): number => (origins.fingerprintFallback ?? [])
+      .filter(region => region.current.kind === kind && region.current.index === index).length;
+    const near = (value: number, ends: readonly number[]): boolean => ends.some(end => Math.abs(value - end) < 1e-6);
+    const onCorner = ([x, y, z]: Vec3Tuple): boolean => near(x, [0, 40]) && near(y, [0, 30]) && near(z, [0, 10]);
+    const outer = tables.edges.filter(edge => onCorner(edge.start) && onCorner(edge.end));
+    expect(outer).toHaveLength(12);
+    for (const edge of outer) {
+      expect(claimed('edge', edge.index)).toBe(false);
+      expect(eligible('edge', edge.index)).toBe(1);
+    }
+    const corners = tables.vertices.filter(vertex => onCorner(vertex.position));
+    expect(corners).toHaveLength(8);
+    for (const vertex of corners) {
+      expect(claimed('vertex', vertex.index)).toBe(false);
+      expect(eligible('vertex', vertex.index)).toBe(1);
+    }
+    // 起源で名指しした辺は候補に重ねない。
+    for (const binding of origins.bindings) {
+      if (binding.state === 'unique' && binding.current.kind === 'edge') expect(eligible('edge', binding.current.index)).toBe(0);
+    }
+    return outer;
+  }
+
+  it('押出しの板にざぐりの貫通穴をあけても、穴に触れない板の辺と角の頂点は指紋の参照の候補に残る(S-01)', () => {
+    // 押出しは面の起源だけを作る。穴は縁の辺に起源を足し、fingerprintFallback を持つ表にする。外の辺と角が候補に無いと、
+    // 画面の subShapeRefOf(subShapeSelection.ts の tracked の分かれ)が参照を作れず、面取りも測定もできない。
+    const target = extrudedPlate('s01-plate');
+    try {
+      const origins = target.origins;
+      if (origins?.state !== 'tracked') throw new Error('押出しの起源がありません');
+      expect(origins.bindings.every(binding => binding.origin.shapeKind === 'face')).toBe(true);
+      expect(origins.fingerprintFallback).toBeUndefined();
+      const faces = facesOf(target.shape), top = planeFacing(faces, [0, 0, 1]);
+      const topBinding = origins.bindings.find(item => item.state === 'unique'
+        && item.current.kind === 'face' && item.current.index === top.index);
+      if (topBinding === undefined) throw new Error('上面の起源がありません');
+      const result = makeHole(oc, holeSpec({ face: { ...faceQuery(top), origin: topBinding.origin },
+        centerAnchors: [{ sketchId: 's01-centers', producer: { kind: 'point', featureId: 's01-center' } }], placementRoles: [] }),
+      target.shape, faces, { entry: { kind: 'counterbore', diameter: 11, depth: 4 }, origins, featureId: 's01-hole' });
+      try {
+        // φ6 貫通 90π と、ざぐり φ11 深さ 4 の残り 85π。
+        expectVolume(result.volume, 12000 - 175 * Math.PI);
+        if (result.origins?.state !== 'tracked') throw new Error('穴の後の起源がありません');
+        // 縁の辺は今までどおり起源で名指しされる(ざぐりの貫通は 4 本)。
+        expect(result.origins.bindings.filter(item => item.origin.shapeKind === 'edge'
+          && item.origin.identity.kind === 'face-intersection-edge' && item.state === 'unique')).toHaveLength(4);
+        const outer = expectPlateRegionsEligible(result.origins, subShapesOf(result.shape));
+        expect(outer.filter(edge => Math.hypot(edge.midpoint[0] - 20, edge.midpoint[1], edge.midpoint[2] - 10) < 1e-6)).toHaveLength(1);
+        expect(isValidShape(oc, result.shape)).toBe(true);
+      } finally { result.delete(); }
+    } finally { target.delete(); }
+  });
+
+  // 和: 箱 10×10×10 を z 7〜17 に重ねる(板の中は 10×10×3)。差: 箱 10×10×4(z 7〜11)で上の面から深さ 3 を削る。
+  it.each([
+    { operation: 'union', center: [20, 15, 12], sizeZ: 10, volume: 12_000 + 10 * 10 * 7 },
+    { operation: 'subtract', center: [20, 15, 9], sizeZ: 4, volume: 12_000 - 10 * 10 * 3 },
+  ] as const)('押出しの板と箱の $operation の後も、箱に触れない板の辺と角の頂点は指紋の参照の候補に残る(S-01 と同じ型)',
+    ({ operation, center, sizeZ, volume }) => {
+      // 箱は辺・頂点も名指すので、和・差の表は辺の起源を持つ。押出しの辺と角が候補に無いと、画面が参照を作れない。
+      const owned = allocationModule.createAllocations();
+      try {
+        const plate = owned.keep(extrudedPlate(`s01-${operation}-plate`));
+        const box = owned.keep(makePrimitive(oc, { kind: 'primitive', origin: center, axis: [0, 0, 1],
+          shape: { kind: 'box', sizeX: 10, sizeY: 10, sizeZ }, originQuery: null, targetKey: null }, `s01-${operation}-box`));
+        if (plate.origins?.state !== 'tracked' || box.origins?.state !== 'tracked') throw new Error('入力の起源がありません');
+        expect(plate.origins.bindings.every(binding => binding.origin.shapeKind === 'face')).toBe(true);
+        const result = owned.keep(booleanOp(oc, operation, plate.shape, box.shape,
+          { featureId: `s01-${operation}`, target: plate.origins, tool: box.origins }));
+        expectVolume(result.volume, volume);
+        if (result.origins?.state !== 'tracked') throw new Error('和・差の後の起源がありません');
+        expect(result.origins.bindings.some(binding => binding.state === 'unique' && binding.origin.shapeKind === 'edge'
+          && binding.origin.identity.kind === 'box-edge')).toBe(true);
+        expectPlateRegionsEligible(result.origins, subShapesOf(result.shape));
+        expect(isValidShape(oc, result.shape)).toBe(true);
+      } finally { owned.release(); }
+    });
 
   it('穴Cutの上面originを次の2穴へ継承し、別feature・失効・曖昧を拒否する', () => {
     const primitive = { kind: 'primitive' as const, origin: [20, 15, 5] as Vec3Tuple,

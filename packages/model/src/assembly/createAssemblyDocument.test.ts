@@ -273,6 +273,9 @@ describe('種類の一覧', () => {
       'distance',
       'angle',
       'parallel',
+      'perpendicular',
+      'symmetric',
+      'width',
       'tangent',
     ]);
     expect(new Set(MATE_KINDS).size).toBe(MATE_KINDS.length);

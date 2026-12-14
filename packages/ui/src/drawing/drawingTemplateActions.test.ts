@@ -93,6 +93,13 @@ describe('図面用紙の確定とひな形のファイル操作', () => {
     expect(parseDrawingSheetDraft(document.sheet, { ...expressionDraft, fields: fields.slice(1) }))
       .toMatchObject({ ok: true, sheet: { titleBlockFields: [{ key: 'a', widthWeight: 2, widthExpression: '1+1' }] } });
   });
+  it('表題欄の投影法の欄には固定の文字を保存せず、ほかの欄の固定の文字は保つ(S-02)', () => {
+    const { document } = setup();
+    const fields = [{ key: 'projection', label: '投影法', fixedText: '第三角法' }, { key: 'unit', label: '単位', fixedText: 'mm' }];
+    const parsed = parseDrawingSheetDraft(document.sheet, { ...expressionDraft, fields });
+    expect(parsed.ok ? parsed.sheet.titleBlockFields?.map((field) => [field.key, 'fixedText' in field ? field.fixedText : '(なし)']) : parsed.errors)
+      .toEqual([['projection', '(なし)'], ['unit', 'mm']]);
+  });
   it('用紙・縮尺・表題欄を1操作で確定しUndoする', () => {
     const { document } = setup();
     expect(commitDrawingSheet({ ...document.sheet, paperSizeId: 'A4-landscape', scale: 0.5,

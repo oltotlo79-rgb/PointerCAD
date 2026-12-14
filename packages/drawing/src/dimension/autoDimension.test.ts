@@ -21,12 +21,41 @@ function result(patch: Partial<AutoDimensionInput> = {}) {
   if (value === null) throw new Error('自動寸法が作られなかった');
   return value;
 }
+it('uses one coordinate for concentric machining rims and leaves the legacy circular path available', () => {
+  const pilot = { ...circle('pilot', 20, 15, 4), machining: true as const };
+  const counterbore = { ...circle('counterbore', 20, 15, 7), machining: true as const };
+  const unknown = circle('legacy', 65, 20);
+  const circles = [pilot, counterbore, unknown];
+  const first = result({ circles });
+  expect(first.dimensions.filter((dimension) => dimension.kind === 'coordinate')).toHaveLength(1);
+  expect(first.dimensions.filter((dimension) => dimension.kind === 'diameter')).toMatchObject([{ targets: [unknown.target] }]);
+  expect(result({ circles, existing: first.dimensions })).toEqual(first);
+});
+
 const role = (dimensions: readonly Dimension[], name: string) => dimensions.filter((dimension) => dimension.id.includes(`:${name}:`));
 const span = (dimension: Dimension, axis: 0 | 1): number => {
   const points = dimension.targets.map((target) => target.kind === 'point' ? target.modelPoint : undefined);
   if (points.length !== 2 || points[0] === undefined || points[1] === undefined) throw new Error('2点の対象がない');
   return Math.abs(points[1][axis] - points[0][axis]);
 };
+
+it('measures a machining coordinate from the lower-left corner even when the upper-left corner sorts first', () => {
+  // 左端の点が 2 つ(左上 a・左下 z)。id の順では左上が先だが、Y は下端から測る(穴の並びの寸法と同じ起点)。
+  const boundary = [point('a', 0, 60), point('b', 100, 0), point('c', 100, 60), point('z', 0, 0)];
+  const hole = { ...circle('hole', 20, 15, 4), machining: true as const };
+  const coordinate = result({ boundary, circles: [hole] }).dimensions.filter((dimension) => dimension.kind === 'coordinate');
+  expect(coordinate).toMatchObject([{ targets: [boundary[3].target, hole.target] }]);
+});
+
+it('uses X and Y lengths for a machining hole when no boundary point is the lower-left corner', () => {
+  // 左下の角を落とした形: 左端(x=0)の点は y=10・60 で、下端(y=0)の点は x=10・100。1 点の起点では X と Y を表せない。
+  const boundary = [point('a', 0, 10), point('b', 10, 0), point('c', 100, 0), point('d', 100, 60), point('e', 0, 60)];
+  const hole = { ...circle('hole', 20, 15, 4), machining: true as const };
+  const dimensions = result({ boundary, circles: [hole] }).dimensions;
+  expect(dimensions.filter((dimension) => dimension.kind === 'coordinate')).toEqual([]);
+  expect(role(dimensions, 'holeX').map((dimension) => span(dimension, 0))).toEqual([20]);
+  expect(role(dimensions, 'holeY').map((dimension) => span(dimension, 1))).toEqual([15]);
+});
 
 describe('モデル参照を持つ自動寸法(P8-38)', () => {
   it('100×60の板に全体幅と高さ2本を作る', () => {

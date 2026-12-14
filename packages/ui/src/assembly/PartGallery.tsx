@@ -104,9 +104,11 @@ export function PartGallery({ current, selection, onCategory, onJump, onFields }
     else if (action.kind === 'jump') onJump(action.target);
     onFields();
   };
+  // 今の選択の名前は 1 行に切り詰め、全文を title に出す(族の表を読み終えて名前に呼びが付いても、札の並びを動かさない)。
+  const currentText = t('assembly.standardPart.gallery.current').replace('{name}', current);
   return <div className="pcad-part-gallery" role="group" aria-label={t('assembly.standardPart.gallery.label')}>
     <div className="pcad-part-gallery__head">
-      <span className="pcad-part-gallery__current">{t('assembly.standardPart.gallery.current').replace('{name}', current)}</span>
+      <span className="pcad-part-gallery__current" title={currentText}>{currentText}</span>
       <button type="button" className="pcad-button" title={t('assembly.standardPart.gallery.fieldsGuide')} onClick={onFields}>
         {t('assembly.standardPart.gallery.fields')}</button>
     </div>

@@ -3,9 +3,8 @@ import type { PathCommand, RenderClip, RenderDocument, RenderPrimitive, RenderSt
 import { bezierArc } from './bezierArc.js';
 import { paperSizeOf, UnknownDrawingPaperError } from '../paper/paperSize.js';
 import { createPaperFrame } from '../paper/frame.js';
-import { createTitleBlock, formatDrawingScale } from '../paper/titleBlock.js';
+import { createTitleBlock, formatDrawingScale, TITLE_BLOCK_PROJECTION_FIELD_KEY, titleBlockProjectionSymbol } from '../paper/titleBlock.js';
 import { generalToleranceNote } from '../annotation/generalTolerance.js';
-import { drawingSymbol } from '../annotation/symbols.js';
 import { resolveStyle } from '../style/layers.js';
 import { LINE_DASH_PATTERNS } from '../style/jisStyle.js';
 import type { OutlinedText } from '../text/fontStore.js';
@@ -38,6 +37,8 @@ export interface DrawingRenderView {
   readonly breakCurves?: readonly DrawingRenderCurve[];
   readonly hatchCurves?: readonly DrawingRenderCurve[];
   readonly centerCurves?: readonly DrawingRenderCurve[];
+  readonly threadCurves?: readonly DrawingRenderCurve[];
+  readonly hiddenThreadCurves?: readonly DrawingRenderCurve[];
   /** 切断線と詳細範囲の符号。ownerIdは対応する派生図のID。 */
   readonly decorations?: readonly DrawingRenderElement[];
 }
@@ -127,7 +128,7 @@ export function renderDrawing(input: {
   const append = (element: DrawingRenderElement): void => appendDrawingElement(element, drawing, options, primitives, issues);
   const frameLayerId = options.frameLayerId ?? 'layer-7';
   const frame = createPaperFrame(paper);
-  const title = createTitleBlock({ paper, projectionMethod: drawing.sheet.projectionMethod, fields: drawing.sheet.titleBlockFields });
+  const title = createTitleBlock({ paper, fields: drawing.sheet.titleBlockFields });
   const titleTextHeight = drawing.sheet.textHeight ?? 3.5;
   if (drawing.sheet.frame.visible) append({ ownerId: `${drawing.id}:frame`, layerId: frameLayerId,
     curves: [...frame.border, ...frame.centerMarks].map((line) => ({ kind: 'segment', from: line.from, to: line.to })) });
@@ -164,21 +165,16 @@ export function renderDrawing(input: {
           sizeMm, anchor: 'middle', baseline: 'middle' }));
       };
       fitText(cell.field.label, cell.bottom + title.height * 0.75);
-      if (cell.field.key !== 'projection') fitText(cell.field.fixedText ?? values[cell.field.key] ?? '', cell.bottom + title.height * 0.25);
+      if (cell.field.key !== TITLE_BLOCK_PROJECTION_FIELD_KEY) fitText(cell.field.fixedText ?? values[cell.field.key] ?? '', cell.bottom + title.height * 0.25);
     }
     append({ ownerId, layerId: frameLayerId, curves: lines, texts });
-    const projectionCell = title.fields.find((cell) => cell.field.key === 'projection');
-    if (projectionCell !== undefined) {
-      const size = 3.5 * Math.min(1, (projectionCell.right - projectionCell.left - 2) / 20);
-      const symbol = drawingSymbol(drawing.sheet.projectionMethod === 'first' ? 'firstAngle' : 'thirdAngle', size,
-        [(projectionCell.left + projectionCell.right) / 2, projectionCell.bottom + title.height * 0.25]);
-      if (symbol !== null) {
-        append({ ownerId: `${ownerId}:projection`, layerId: frameLayerId,
-          curves: [...symbol.lines.map((line): DrawingRenderCurve => ({ kind: 'segment', ...line })),
-            ...symbol.arcs.map((arc): DrawingRenderCurve => ({ kind: 'arc', ...arc }))] });
-        append({ ownerId: `${ownerId}:projection`, layerId: frameLayerId, style: { lineType: 'chain', lineWidth: 0.25 },
-          curves: symbol.centerLines.map((line): DrawingRenderCurve => ({ kind: 'segment', ...line })) });
-      }
+    const symbol = titleBlockProjectionSymbol(title, drawing.sheet.projectionMethod);
+    if (symbol !== null) {
+      append({ ownerId: `${ownerId}:projection`, layerId: frameLayerId,
+        curves: [...symbol.lines.map((line): DrawingRenderCurve => ({ kind: 'segment', ...line })),
+          ...symbol.arcs.map((arc): DrawingRenderCurve => ({ kind: 'arc', ...arc }))] });
+      append({ ownerId: `${ownerId}:projection`, layerId: frameLayerId, style: { lineType: 'chain', lineWidth: 0.25 },
+        curves: symbol.centerLines.map((line): DrawingRenderCurve => ({ kind: 'segment', ...line })) });
     }
     const grade = drawing.sheet.generalTolerance;
     if (grade !== undefined && ['f', 'm', 'c', 'v'].includes(grade)) {
@@ -205,6 +201,14 @@ export function renderDrawing(input: {
       layerId: options.centerLayerId ?? (drawing.layers.some((layer) => layer.id === 'layer-3') ? 'layer-3' : source.layerId), curves: view.centerCurves });
     if (source.showHidden) for (const item of view.hidden) appendView({ ownerId: item.ownerId ?? view.viewId,
       layerId: options.hiddenLayerId ?? 'layer-2', curves: [item.curve] });
+    if (view.threadCurves !== undefined && view.threadCurves.length > 0) appendView({
+      ownerId: view.viewId, layerId: source.layerId,
+      style: { ...source.style, lineType: 'solid', lineWidth: Math.min(0.25, sourceStyle.lineWidth / 2) }, curves: view.threadCurves,
+    });
+    if (source.showHidden && view.hiddenThreadCurves !== undefined && view.hiddenThreadCurves.length > 0) appendView({
+      ownerId: view.viewId, layerId: options.hiddenLayerId ?? 'layer-2',
+      style: { lineWidth: Math.min(0.25, sourceStyle.lineWidth / 2) }, curves: view.hiddenThreadCurves,
+    });
     for (const decoration of view.decorations ?? []) {
       const owner = drawing.views.find((candidate) => candidate.id === decoration.ownerId);
       const ownerStyle = owner === undefined ? null : resolveStyle(owner, drawing.layers);

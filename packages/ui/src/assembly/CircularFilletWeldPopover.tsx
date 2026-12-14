@@ -108,6 +108,8 @@ export function CircularFilletWeldPopover({ draft, preview, onChange, onCommit, 
       invalidate(); onCommit(draft, preview);
     }}>
     <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
+    {/* 題の下から答えの枠の上までは中の枠。窓が区画より高い時はここだけが縮んで巻き取り、答えの枠と確定・取消は下に見えたまま残る(板金の窓と同じ形)。 */}
+    <div className="pcad-popover__body">
     {draft.operation === 'replace' && draft.picks.length === 0 ? <p role="status" data-testid="circular-weld-edit-guide">{t('assembly.circularFilletWeld.editGuide')}</p> : null}
     <p role="status" data-testid="circular-weld-prompt">{t(prompt)}</p>
     <div className="pcad-popover__fields">
@@ -156,8 +158,12 @@ export function CircularFilletWeldPopover({ draft, preview, onChange, onCommit, 
         </select>
       </label>
     </div>
-    {bound && !editing ? <PlanSummary preview={preview} /> : preview?.ok === false ? <p role="status">{issueText(preview.reason)}</p>
-      : <p role="status">{t('assembly.circularFilletWeld.issue.stale')}</p>}
+    </div>
+    {/* 予告の計算の答えで入れ替わる所(まとめの表・断りの行・古い予告の行)は、高さを先に取った枠の中に置く(答えが来ても、下の確定・選び直し・取り消しを動かさない)。 */}
+    <div className="pcad-result-slot pcad-result-slot--stack" role="group" aria-label={t('assembly.answerArea')} data-scroll-frame="">
+      {bound && !editing ? <PlanSummary preview={preview} /> : preview?.ok === false ? <p role="status">{issueText(preview.reason)}</p>
+        : <p role="status">{t('assembly.circularFilletWeld.issue.stale')}</p>}
+    </div>
     <div className="pcad-popover__actions">
       <button type="submit" className="pcad-button" data-testid="circular-weld-commit" disabled={!ready} title={t('assembly.filletWeld.commitTooltip')}>{t('assembly.filletWeld.commit')}</button>
       <button type="button" className="pcad-button" data-testid="circular-weld-reselect" title={t('assembly.circularFilletWeld.reselectHint')}

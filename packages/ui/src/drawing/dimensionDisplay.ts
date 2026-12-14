@@ -4,7 +4,7 @@ import { createAngleDimensionGeometry, createDiameterDimensionGeometry, createLi
   type ArrowTriangle, type DrawingDocument, type DrawingRenderCurve, type DrawingRenderElement,
   type InkBounds, type OutlinedText, type Point2, type Vector3,
 } from '@pointercad/drawing';
-import { belowMagnitude, dimensionAngleDirections, drawingDimensionPaperEnds as endpoints, resolvedDimensionView, type DimensionResolveContext, type ResolvedDimensionTarget, type ResolvedDrawingDimension } from '@pointercad/model';
+import { belowMagnitude, magnitudeAtLeast, withinMagnitude, dimensionAngleDirections, drawingDimensionPaperEnds as endpoints, resolvedDimensionView, type DimensionResolveContext, type ResolvedDimensionTarget, type ResolvedDrawingDimension } from '@pointercad/model';
 import { arcLengthDisplayGeometry } from './arcLengthDisplay.js';
 
 export interface DimensionDisplay {
@@ -46,6 +46,35 @@ function arrowFill(arrow: ArrowTriangle): NonNullable<DrawingRenderElement['fill
   return { fillRule: 'nonzero', subpaths: [{ commands: [
     { kind: 'M', to: arrow.points[0] }, { kind: 'L', to: arrow.points[1] }, { kind: 'L', to: arrow.points[2] }, { kind: 'Z' },
   ] }] };
+}
+
+function ratioGeometry(kind: 'slope' | 'taper', first: ResolvedDimensionTarget | undefined,
+  second: ResolvedDimensionTarget | undefined, textWidth: number, placed: Point2 | null) {
+  if (first?.kind !== 'line' || second?.kind !== 'line') return null;
+  const a = subtract(first.paperTo, first.paperFrom), b = subtract(second.paperTo, second.paperFrom);
+  const det = a[0] * b[1] - a[1] * b[0];
+  if (withinMagnitude(det, 1e-9)) return null;
+  const anchor = center(second);
+  const position: Point2 = placed ?? [anchor[0] + 14, anchor[1] + 8];
+  const left = position[0] - textWidth / 2;
+  const start: Point2 = [left - 8, position[1] - 1];
+  const end: Point2 = [position[0] + textWidth / 2 + 1, start[1]];
+  const relative = subtract(second.paperFrom, first.paperFrom);
+  const t = (relative[0] * b[1] - relative[1] * b[0]) / det;
+  const apex: Point2 = [first.paperFrom[0] + t * a[0], first.paperFrom[1] + t * a[1]];
+  const firstCenter = center(first);
+  const openingX = (firstCenter[0] + anchor[0]) / 2 - apex[0];
+  const openingY = (firstCenter[1] + anchor[1]) / 2 - apex[1];
+  const ascending = kind === 'slope' ? det * (a[0] * b[0] + a[1] * b[1]) > 0
+    : magnitudeAtLeast(openingX, Math.abs(openingY)) ? openingX >= 0 : openingY >= 0;
+  const x1 = left - 1, x0 = x1 - 5, base = position[1];
+  const thin = ascending ? x0 : x1, thick = ascending ? x1 : x0;
+  const symbol: readonly Point2[] = kind === 'slope'
+    ? [[thin, base], [thick, base + 2], [thick, base], [thin, base]]
+    : [[thin, base + 1], [thick, base + 2], [thick, base], [thin, base + 1]];
+  const curves: readonly DrawingRenderCurve[] = [{ kind: 'segment', from: anchor, to: start },
+    { kind: 'segment', from: start, to: end }, { kind: 'polyline', points: symbol, closed: false }];
+  return { curves, arrow: createArrowTriangle(anchor, subtract(anchor, start)), position };
 }
 
 type DimensionDisplayContext = Pick<DimensionResolveContext, 'viewFrames'> & {
@@ -132,6 +161,14 @@ export function displayDrawingDimension(document: DrawingDocument, resolved: Res
       curves.push({ kind: 'segment', from: point, to: end }, { kind: 'segment', from: end, to: [end[0] + textWidth, end[1]] });
       arrows.push(createArrowTriangle(point, [-direction[0], -direction[1]]));
     }
+  } else if (geometryValid && (dimension.kind === 'slope' || dimension.kind === 'taper')) {
+    const geometry = ratioGeometry(dimension.kind, first, resolved.targets[1], textWidth, dimension.placement.textPosition);
+    if (geometry === null) geometryValid = false;
+    else {
+      textPosition = geometry.position;
+      curves.push(...geometry.curves);
+      arrows.push(geometry.arrow);
+    }
   } else if (geometryValid && dimension.kind === 'arcLength') {
     const geometry = first?.kind === 'circle' || first?.kind === 'arc' ? arcLengthDisplayGeometry(document, resolved, first, textWidth, context) : null;
     if (geometry === null) geometryValid = false;
@@ -177,7 +214,7 @@ export function displayDrawingDimension(document: DrawingDocument, resolved: Res
       }
     }
   } else if (geometryValid) {
-    const ends = endpoints(resolved.targets);
+    const ends = endpoints(resolved.targets, dimension.kind);
     if (ends === null) geometryValid = false;
     else {
       const direction: Point2 = dimension.measurement === 'horizontal' ? [1, 0] : dimension.measurement === 'vertical' ? [0, 1]
@@ -187,9 +224,17 @@ export function displayDrawingDimension(document: DrawingDocument, resolved: Res
         commonNormalCoordinate: dimension.placement.commonNormalCoordinate, textWidth, textMargin: 1 });
       if (geometry === null) geometryValid = false;
       else {
-        curves.push({ kind: 'segment', ...geometry.dimensionLine }, ...geometry.extensionLines.map((line): DrawingRenderCurve => ({ kind: 'segment', ...line })));
-        arrows.push(...geometry.arrows); textPosition = geometry.textPosition;
-        sizeDimensionLine = geometry.dimensionLine;
+        if (dimension.kind === 'symmetricHalf') {
+          const throughAxis: Point2 = [geometry.dimensionLine.from[0] - direction[0] * 3, geometry.dimensionLine.from[1] - direction[1] * 3];
+          curves.push({ kind: 'segment', from: throughAxis, to: geometry.dimensionLine.to },
+            { kind: 'segment', ...geometry.extensionLines[1] });
+          arrows.push(geometry.arrows[1]);
+        } else {
+          curves.push({ kind: 'segment', ...geometry.dimensionLine }, ...geometry.extensionLines.map((line): DrawingRenderCurve => ({ kind: 'segment', ...line })));
+          arrows.push(...geometry.arrows);
+          sizeDimensionLine = geometry.dimensionLine;
+        }
+        textPosition = geometry.textPosition;
       }
     }
   }

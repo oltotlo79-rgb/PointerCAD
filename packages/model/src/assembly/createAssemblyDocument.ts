@@ -71,6 +71,9 @@ export const MATE_KINDS: readonly MateKind[] = [
   'distance',
   'angle',
   'parallel',
+  'perpendicular',
+  'symmetric',
+  'width',
   'tangent',
 ];
 

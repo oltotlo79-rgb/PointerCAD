@@ -3,7 +3,7 @@ import { expressionValueFromNumber } from '@pointercad/expression';
 import type { DrawingDocument, DrawingView } from '@pointercad/drawing';
 
 import { createDrawingDocument } from './createDrawingDocument.js';
-import { resolveDrawing, type DrawingProjectionRequest, type DrawingResolveKernel, type DrawingResolutionOptions } from './resolveDrawing.js';
+import { resolveDrawing, type DrawingProjectionRequest, type DrawingResolveKernel, type DrawingResolutionOptions, type DrawingSourceResolution } from './resolveDrawing.js';
 
 const source = { sourceRef: 'source-1', sourceKind: 'part', fileName: 'part.pcad', path: '', contentHash: 'hash-1', importedAt: '2026-09-09T00:00:00.000Z' } as const;
 const baseView: DrawingView = {
@@ -52,6 +52,25 @@ function fakeKernel(bodyIds: readonly string[] = ['body-1']) {
 }
 
 describe('resolveDrawing', () => {
+  it('uses distinct actual placements for exploded and ordinary views of the same body, and preserves a missing view reference', async () => {
+    const fake = fakeKernel();
+    const ordinary = { bodyId: 'body-1', occurrenceId: 'A', placement: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } } as const;
+    const twin = { ...ordinary, occurrenceId: 'B' } as const;
+    const moved = { ...ordinary, placement: { ...ordinary.placement, position: [30, 0, 0] } } as const;
+    const kernel: DrawingResolveKernel = { ...fake.kernel, prepareDrawingSource() {
+      return Promise.resolve<DrawingSourceResolution>({ bodyIds: ['body-1'], center: [0, 0, 0], instances: [ordinary, twin],
+        explosionForStep: (id) => id === 'step-1'
+          ? { center: [15, 0, 0], instances: [moved, twin], dimensionInstances: [] } : null });
+    } };
+    const normal = documentWith([baseView, { ...baseView, id: 'split', explodedStepId: 'step-1' },
+      { ...baseView, id: 'removed', explodedStepId: 'step-2' }]);
+    const drawing = { ...normal, source: { ...normal.source, sourceKind: 'assembly' as const } };
+    const result = await resolveDrawing(drawing, kernel);
+    expect(result).toMatchObject({ ok: true, explosionMissing: true, views: [{ viewId: 'front' }, { viewId: 'split' }] });
+    expect(fake.calls.map((call) => call.instances)).toEqual([[ordinary, twin], [moved, twin]]);
+    expect(drawing.views[2].explodedStepId).toBe('step-2');
+  });
+
   it('三面図を1回のカーネル呼び出しで解決する', async () => {
     const fake = fakeKernel();
     const views = [

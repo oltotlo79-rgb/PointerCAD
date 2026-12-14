@@ -41,7 +41,7 @@ import {
   DEFAULT_SCALE_FACTOR,
   DEFAULT_THICKNESS_SIDE,
   DEFAULT_TRANSFORM_ROTATION_DEGREES,
-  extrudeShapingOf,
+  extrudeShapingOf, usesExtrudeSpan,
   filletRadiusOf,
   findSolid,
   holeEntryOf,
@@ -106,6 +106,7 @@ export { selectionKindLabelKeys, buildTreeSections, buildSketchGroups, renameSke
 export type { TreeSectionKey, TreeRow, TreeSection, SketchTreeGroup } from './treeSummary.js';
 import { setSheetField, sheetFieldValues } from '../sheetMetal/sheetFields.js';
 import {
+  POSITIVE,
   TOGGLE_LABEL_KEYS,
   type NumericToggleKey,
 } from '../sketch/numericInput.js';
@@ -446,6 +447,7 @@ function isPairedProfileCut(document: PartDocument, feature: BooleanFeature): bo
 function extrudeEndChoice(end: ExtrudeEnd): SolidChoiceSummary {
   const options: SolidChoiceSummary['options'] = [
     { value: 'distance', labelKey: 'numericInput.extrudeEnd.distance' },
+    { value: 'twoDistances', labelKey: 'numericInput.extrudeEnd.twoDistances' },
     { value: 'symmetric', labelKey: 'numericInput.toggle.symmetric' },
     ...(end.kind === 'toFace'
       ? [{ value: 'toFace', labelKey: 'numericInput.extrudeEnd.toFace' } as const]
@@ -817,7 +819,12 @@ function summarizeProfileAndBooleanSolid(document: PartDocument, feature: Extrac
       return {
         ...base,
         fields: [
-          fieldSummary('distance', feature.distance),
+          // 範囲を使う押し出しの距離と反対側の距離は正(その場入力の同じ 2 欄と同じ範囲)。0 以下は入力の段で理由つきで断る。
+          usesExtrudeSpan(feature)
+            ? { ...fieldSummary('distance', feature.distance), range: POSITIVE } : fieldSummary('distance', feature.distance),
+          ...(shaping.end.kind === 'twoDistances'
+            ? [{ ...fieldSummary('oppositeDistance', shaping.end.oppositeDistance), range: POSITIVE }] : []),
+          ...(feature.startOffset === undefined ? [] : [fieldSummary('extrudeStartOffset', feature.startOffset)]),
           fieldSummary('taperAngle', shaping.taperAngle),
           ...(shaping.thickness === null ? [] : [fieldSummary('extrudeThickness', shaping.thickness)]),
         ],
@@ -825,6 +832,8 @@ function summarizeProfileAndBooleanSolid(document: PartDocument, feature: Extrac
           toggleSummary('reversed', feature.reversed),
           toggleSummary('taperOutward', shaping.taperOutward),
           toggleSummary('thinWalled', thin),
+          ...(shaping.end.kind === 'throughTarget' ? []
+            : [toggleSummary('offsetExtrudeStart', feature.startOffset !== undefined)]),
         ],
         choices: [
           extrudeEndChoice(shaping.end),
@@ -1441,6 +1450,12 @@ function setExtrudeField(
   switch (key) {
     case 'distance':
       return { ...feature, distance: value };
+    case 'oppositeDistance':
+      return feature.end?.kind === 'twoDistances'
+        ? { ...feature, end: { ...feature.end, oppositeDistance: value } } : feature;
+    case 'extrudeStartOffset':
+      return feature.startOffset !== undefined
+        ? { ...feature, startOffset: value } : feature;
     case 'taperAngle':
       return { ...feature, taperAngle: value };
     case 'extrudeThickness':
@@ -1669,6 +1684,10 @@ function setExtrudeEnd(feature: SolidFeature, value: string): SolidFeature {
   if (feature.kind !== 'extrude') {
     return feature;
   }
+  if (value === 'twoDistances') {
+    return feature.end?.kind === 'twoDistances' ? feature
+      : { ...feature, symmetric: false, end: { kind: value, oppositeDistance: feature.distance } };
+  }
   const end: ExtrudeEnd | null =
     value === 'distance'
       ? { kind: 'distance' }
@@ -1867,6 +1886,9 @@ function setExtrudeToggle(
       return { ...feature, reversed: value };
     case 'taperOutward':
       return { ...feature, taperOutward: value };
+    case 'offsetExtrudeStart':
+      if (feature.end?.kind === 'throughTarget') return feature;
+      return { ...feature, startOffset: value ? feature.startOffset ?? expressionValueFromNumber(0) : undefined };
     case 'thinWalled': {
       const shaping = extrudeShapingOf(feature);
       if (value === (shaping.thickness !== null)) {

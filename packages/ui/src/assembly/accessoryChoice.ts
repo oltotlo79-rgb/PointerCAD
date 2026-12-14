@@ -94,6 +94,36 @@ export function standardAccessoryOptionsFor(category: StandardPartCategory, choi
   return category === 'hexBolt' ? boltAccessoryOptions(committed.value.source) : bearingRingOptions(committed.value.source);
 }
 
+/** 止め輪・継手の組の model の答え(候補か、付けられない理由)。 */
+type RegistrySetAnswer = { readonly ok: true; readonly value: readonly AccessoryCandidate[] } | { readonly ok: false; readonly reason: string };
+/** 組の族を読む前の理由(読み終えると候補か、合う行が無いに変わる)。本体が当てはまらない理由(notBearing・notPipe)は族を読む前に決まる。 */
+const LOADING_REASONS: ReadonlySet<string> = new Set(['ringsNotLoaded', 'fittingsNotLoaded']);
+/** 族を読み終えて、本体の呼びに合う止め輪・継手の行が無い理由。 */
+const NO_MATCH_REASONS: ReadonlySet<string> = new Set(['noMatchingRing', 'noMatchingFitting']);
+
+/**
+ * 8 分類の窓の組の欄の元: 当てはまる組と、組を選べない理由(組の族を読む前は loading、読み終えて合う行が無い時は noMatch)。
+ * 深溝玉軸受・SGP の鋼管は、組の族を読む前と後で欄の行の数を変えないために、選べない間も理由を返す(欄を押せない形で 1 行置く)。
+ * 選べる組がある時と、本体が当てはまらない時(ほかの分類・SGP でない鋼材・置けない指定)は null。
+ */
+export function standardAccessoryState(category: StandardPartCategory, choiceKey: string, lengthSource: string,
+  dimensionSeries: 'annexJA' | 'main', threadSeries: 'coarse' | 'fine'):
+{ readonly options: readonly AccessoryOption[]; readonly blocked: 'loading' | 'noMatch' | null } {
+  const options = standardAccessoryOptionsFor(category, choiceKey, lengthSource, dimensionSeries, threadSeries);
+  if (options.length > 0 || (category !== 'deepGrooveBallBearing' && category !== 'structuralSection')) return { options, blocked: null };
+  const committed = commitStandardPartChoice(category, choiceKey, lengthSource, dimensionSeries, threadSeries);
+  if (!committed.ok) return { options, blocked: null };
+  const { source } = committed.value;
+  const answers: readonly RegistrySetAnswer[] = category === 'structuralSection'
+    ? [accessoryCandidatesForSource(source, 'pipe-end-fittings', PRODUCT_CATALOG_REGISTRY)]
+    : [bearingRingCandidates(source, 'bearing-shaft-rings', PRODUCT_CATALOG_REGISTRY),
+      bearingRingCandidates(source, 'bearing-bore-rings', PRODUCT_CATALOG_REGISTRY)];
+  const reasons = answers.flatMap((answer) => (answer.ok ? [] : [answer.reason]));
+  const blocked = reasons.some((reason) => LOADING_REASONS.has(reason)) ? 'loading'
+    : reasons.some((reason) => NO_MATCH_REASONS.has(reason)) ? 'noMatch' : null;
+  return { options, blocked };
+}
+
 /** ボルトの組の今の指定(締め付ける厚さは欄の数、無ければ既定)。組を選んでいない・当てはまらない時は null。 */
 export function effectiveBoltAccessory(options: readonly AccessoryOption[], selection: AccessorySelection):
 { readonly gripMm: number; readonly springWasher: boolean } | null {

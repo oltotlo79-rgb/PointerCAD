@@ -64,6 +64,24 @@ describe('寸法の前後の文字への係数の差し込み', () => {
 });
 
 describe('寸法の画面とSVGに共通する表示', () => {
+  it('uses distinct vector slope and taper marks and retains one arrow on a symmetry half-view', () => {
+    const slopeBase: ResolvedDimensionTarget = { ...line, paperFrom: [0, 0], paperTo: [40, 0] };
+    const incline: ResolvedDimensionTarget = { ...line, paperFrom: [0, 5], paperTo: [40, 15] };
+    const slope = displayDrawingDimension(document, resolved([slopeBase, incline], { kind: 'slope', measurement: 'angle' }, 0.25), outline);
+    const taper = displayDrawingDimension(document, resolved([slopeBase, incline], { kind: 'taper', measurement: 'angle' }, 0.2), outline);
+    expect(slope.element.texts?.[0].text).toBe('1:4');
+    expect(taper.element.texts?.[0].text).toBe('1:5');
+    expect(slope.element.curves?.at(-1)).toMatchObject({ kind: 'polyline' });
+    expect(slope.element.curves?.at(-1)).not.toEqual(taper.element.curves?.at(-1));
+    const half = displayDrawingDimension(document, resolved([
+      { kind: 'point', point: [0, 0, 0], paperPoint: [0, 0] },
+      { kind: 'point', point: [20, 0, 0], paperPoint: [40, 0] },
+    ], { kind: 'symmetricHalf' }, 40), outline);
+    expect(half.element.texts?.[0].text).toBe('40');
+    expect(half.element.fills).toHaveLength(1);
+    expect(half.element.curves?.[0]).toMatchObject({ from: [-3, 10], to: [40, 10] });
+  });
+
   it.each([2.5, 3.5, 5])('基本寸法は文字高%sでも四辺に紙面1mmの余白を取り、実測値とサイズ寸法線を保つ', (textHeight) => {
     const paper = { ...document, sheet: { ...document.sheet, textHeight } };
     const ordinary = displayDrawingDimension(paper, resolved([line], { prefix: '2×', suffix: ' 通し' }), outline);

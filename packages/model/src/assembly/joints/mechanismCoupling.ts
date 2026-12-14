@@ -28,6 +28,16 @@ export interface GearRatioCoupling {
   readonly referenceAngleA: number;
   readonly suppressed: boolean;
 }
+type EvaluatedLinearCoupling = Omit<GearRatioCoupling, 'kind' | 'phaseDeg'> & {
+  readonly kind: 'rackPinion' | 'leadScrew';
+  readonly offsetMm: number;
+};
+
+type EvaluatedCoupling = GearRatioCoupling | EvaluatedLinearCoupling;
+
+const offsetOf = (coupling: EvaluatedCoupling): number =>
+  coupling.kind === 'gear' ? coupling.phaseDeg : coupling.offsetMm;
+
 export type MechanismCouplingFailureReason = JointResidualSkipReason | 'missingJoint' | 'suppressedJoint'
   | 'duplicateJoint' | 'duplicateCoupling' | 'duplicateReference' | 'unsupportedJoint'
   | 'invalidRatio' | 'invalidPhase' | 'invalidReference' | 'contradictoryLoop' | 'unrepresentableCoupling' | 'invalidExpression';
@@ -37,7 +47,7 @@ export interface MechanismCouplingFailure {
   readonly reason: MechanismCouplingFailureReason;
 }
 export interface PreparedGearRatioCoupling {
-  readonly definition: GearRatioCoupling;
+  readonly definition: EvaluatedCoupling;
   readonly a: PreparedJointResidual;
   readonly b: PreparedJointResidual;
 }
@@ -58,26 +68,33 @@ const refusal = (couplingId: string, reason: MechanismCouplingFailureReason): Me
 
 /** Evaluate authored expressions; never fall back to stale cached numeric values. */
 export function evaluateMechanismCouplings(assembly: AssemblyDocument): MechanismCouplingFailure | {
-  readonly ok: true; readonly couplings: readonly GearRatioCoupling[];
+  readonly ok: true; readonly couplings: readonly EvaluatedCoupling[];
 } {
-  const context = assemblyExpressionContext(assembly), couplings: GearRatioCoupling[] = [];
+  const context = assemblyExpressionContext(assembly), couplings: EvaluatedCoupling[] = [];
   for (const c of assembly.mechanismCouplings ?? []) {
-    const ratio = evaluateExpression(c.ratio.source, context), phase = evaluateExpression(c.phaseDeg.source, context);
-    if (!ratio.ok || !phase.ok || !finite(ratio.value.value) || !finite(phase.value.value))
+    const quantity = evaluateExpression((c.kind === 'gear' ? c.ratio : c.pitchOrRadiusMm).source, context);
+    const offset = evaluateExpression((c.kind === 'gear' ? c.phaseDeg : c.offsetMm).source, context);
+    if (!quantity.ok || !offset.ok || !finite(quantity.value.value) || !finite(offset.value.value))
       return refusal(c.id, 'invalidExpression');
-    couplings.push({ ...c, ratio: ratio.value.value, phaseDeg: phase.value.value });
+    if (c.kind === 'gear') {
+      couplings.push({ ...c, ratio: quantity.value.value, phaseDeg: offset.value.value });
+      continue;
+    }
+    if ((c.direction !== 1 && c.direction !== -1) || quantity.value.value <= 0) return refusal(c.id, 'invalidRatio');
+    const turnFactor = c.kind === 'rackPinion' ? Math.PI / 180 : 1 / 360;
+    couplings.push({ ...c, ratio: c.direction * quantity.value.value * turnFactor, offsetMm: offset.value.value });
   }
   return { ok: true, couplings };
 }
 
 /** Affine cycles can be redundant, lock an angle, or contradict each other.
  * A nonunit ratio product alone is not proof of contradiction. */
-function inspectLoops(couplings: readonly GearRatioCoupling[]): MechanismCouplingFailure | null {
+function inspectLoops(couplings: readonly EvaluatedCoupling[]): MechanismCouplingFailure | null {
   const edges = new Map<string, { to: string; ratio: number; phase: number; id: string }[]>();
   for (const c of couplings) {
     const forward = edges.get(c.jointAId) ?? [], inverse = edges.get(c.jointBId) ?? [];
-    forward.push({ to: c.jointBId, ratio: c.ratio, phase: c.phaseDeg, id: c.id });
-    inverse.push({ to: c.jointAId, ratio: 1 / c.ratio, phase: -c.phaseDeg / c.ratio, id: c.id });
+    forward.push({ to: c.jointBId, ratio: c.ratio, phase: offsetOf(c), id: c.id });
+    inverse.push({ to: c.jointAId, ratio: 1 / c.ratio, phase: -offsetOf(c) / c.ratio, id: c.id });
     edges.set(c.jointAId, forward); edges.set(c.jointBId, inverse);
   }
   const visited = new Set<string>();
@@ -112,19 +129,19 @@ function inspectLoops(couplings: readonly GearRatioCoupling[]): MechanismCouplin
 }
 
 /** Geometry-free loop admission for already evaluated and structurally checked persisted relations. */
-export function mechanismCouplingLoopFailure(couplings: readonly GearRatioCoupling[]): MechanismCouplingFailure | null {
+export function mechanismCouplingLoopFailure(couplings: readonly EvaluatedCoupling[]): MechanismCouplingFailure | null {
   return inspectLoops(couplings.filter(c => !c.suppressed));
 }
 
 /** Validate the complete active relation set before returning any prepared rows.
  * Original definitions, frames, document and placements are never mutated. */
 export function prepareMechanismCouplings(input: {
-  readonly couplings: readonly GearRatioCoupling[];
+  readonly couplings: readonly EvaluatedCoupling[];
   readonly joints: readonly Joint[];
   readonly frames: ReadonlyMap<string, JointFramePair>;
   readonly placements: ReadonlyMap<string, RigidPlacement>;
 }): MechanismCouplingFailure | { readonly ok: true; readonly prepared: PreparedMechanismCouplings } {
-  const ids = new Set<string>(), pairs = new Set<string>(), active: GearRatioCoupling[] = [];
+  const ids = new Set<string>(), pairs = new Set<string>(), active: EvaluatedCoupling[] = [];
   const joints = new Map<string, Joint>(), duplicates = new Set<string>();
   for (const joint of input.joints) { if (joints.has(joint.id)) duplicates.add(joint.id); joints.set(joint.id, joint); }
   const prepared: PreparedGearRatioCoupling[] = [], references = new Map<string, number>();
@@ -133,10 +150,10 @@ export function prepareMechanismCouplings(input: {
   for (const c of input.couplings) {
     if (ids.has(c.id)) return refusal(c.id, 'duplicateCoupling'); ids.add(c.id);
     if (!finite(c.ratio) || c.ratio === 0) return refusal(c.id, 'invalidRatio');
-    if (!finite(c.phaseDeg)) return refusal(c.id, 'invalidPhase');
+    if (!finite(offsetOf(c))) return refusal(c.id, 'invalidPhase');
     if (!finite(c.referenceAngleA)) return refusal(c.id, 'invalidReference');
-    if (!finite(1 / c.ratio) || !finite(-c.phaseDeg / c.ratio)
-        || !finite(c.ratio * c.referenceAngleA + c.phaseDeg)) return refusal(c.id, 'unrepresentableCoupling');
+    if (!finite(1 / c.ratio) || !finite(-offsetOf(c) / c.ratio)
+        || !finite(c.ratio * c.referenceAngleA + offsetOf(c))) return refusal(c.id, 'unrepresentableCoupling');
     if (c.suppressed) continue;
     if (c.jointAId === c.jointBId) return refusal(c.id, 'duplicateReference');
     const pair = JSON.stringify([c.jointAId, c.jointBId].sort());
@@ -147,14 +164,16 @@ export function prepareMechanismCouplings(input: {
       const joint = joints.get(id);
       if (joint === undefined) return refusal(c.id, 'missingJoint');
       if (joint.suppressed) return refusal(c.id, 'suppressedJoint');
-      if (joint.kind !== 'revolute') return refusal(c.id, 'unsupportedJoint');
+      if (joint.kind !== (id === c.jointAId || c.kind === 'gear' ? 'revolute' : 'slider')) return refusal(c.id, 'unsupportedJoint');
       originals.push(joint);
     }
     const report = prepareJointResiduals({ joints: originals, frames: input.frames, placements: input.placements });
     if (report.skipped.length > 0) return refusal(c.id, report.skipped[0].reason);
     const [a, b] = report.joints;
     if (a === undefined || b === undefined) return refusal(c.id, 'missingFrame');
-    for (const [joint, reference] of [[a, c.referenceAngleA], [b, c.ratio * c.referenceAngleA + c.phaseDeg]] as const) {
+    const angularReferences: readonly (readonly [PreparedJointResidual, number])[] = c.kind === 'gear'
+      ? [[a, c.referenceAngleA], [b, c.ratio * c.referenceAngleA + c.phaseDeg]] : [[a, c.referenceAngleA]];
+    for (const [joint, reference] of angularReferences) {
       const current = jointValue({ joint, coordinate: 'angle', referenceAngle: reference,
         placements: input.placements, variableSet: noVariables });
       if (!current.ok) return refusal(c.id, current.reason === 'invalidReference' ? 'invalidReference' : 'invalidFrame');
@@ -176,21 +195,27 @@ export function mechanismCouplingRows(input: Omit<JointResidualInput, 'joints'> 
 }): MechanismCouplingFailure | { readonly ok: true; readonly rows: readonly MechanismCouplingRow[] } {
   const rows: MechanismCouplingRow[] = [];
   for (const c of input.prepared.couplings) {
-    const read = (joint: PreparedJointResidual) => driveJointRows({ ...input, joint, coordinate: 'angle',
-      referenceAngle: input.references.get(joint.jointId), target: 0 });
-    const a = read(c.a), b = read(c.b);
+    const gear = c.definition.kind === 'gear';
+    const a = driveJointRows({ ...input, joint: c.a, coordinate: 'angle',
+      referenceAngle: input.references.get(c.a.jointId), target: 0 });
+    const b = driveJointRows({ ...input, joint: c.b, coordinate: gear ? 'angle' : 'translation',
+      characteristicLength: gear ? input.characteristicLength : 1,
+      referenceAngle: input.references.get(c.b.jointId), target: 0 });
     if (!a.ok || !b.ok) return refusal(c.definition.id, (!a.ok ? a.reason : !b.ok ? b.reason : 'invalidFrame') === 'invalidReference'
       ? 'invalidReference' : 'rotationBranch');
-    const denominator = Math.hypot(1, c.definition.ratio), scale = 1 / denominator;
-    const weightA = -c.definition.ratio / denominator;
-    const value = b.rows[0].value * scale + a.rows[0].value * weightA - c.definition.phaseDeg * Math.PI / 180 * scale;
+    const ratio = c.definition.ratio * (gear ? 1 : 180 / Math.PI);
+    const denominator = Math.hypot(1, ratio), scale = 1 / denominator;
+    const weightA = -ratio / denominator;
+    const offset = offsetOf(c.definition) * (gear ? Math.PI / 180 : 1);
+    const value = b.rows[0].value * scale + a.rows[0].value * weightA - offset * scale;
     const gradient = new Map<number, number>();
     for (const [column, v] of a.rows[0].gradient) gradient.set(column, v * weightA);
     for (const [column, v] of b.rows[0].gradient) gradient.set(column, (gradient.get(column) ?? 0) + v * scale);
     if (!finite(value) || !finite(scale) || scale <= 0 || [...gradient.values()].some(v => !finite(v)))
       return refusal(c.definition.id, 'unrepresentableCoupling');
     rows.push({ couplingId: c.definition.id, jointAId: c.a.jointId, jointBId: c.b.jointId,
-      value, gradient, scale, unit: 'angle', tolerance: ANGLE_EPSILON_DEG * Math.PI / 180, constant: a.rows[0].constant === true && b.rows[0].constant === true });
+      value, gradient, scale, unit: gear ? 'angle' : 'length',
+      ...(gear ? { tolerance: ANGLE_EPSILON_DEG * Math.PI / 180 } : {}), constant: a.rows[0].constant === true && b.rows[0].constant === true });
   }
   if (input.prepared.cams !== undefined && input.prepared.cams.length > 0) {
     const cams = camFollowerRows({ ...input, prepared: input.prepared.cams });
@@ -206,7 +231,7 @@ export function advanceMechanismReferences(input: Omit<JointResidualInput, 'join
   readonly references: ReadonlyMap<string, number>;
 }): MechanismCouplingFailure | { readonly ok: true; readonly references: ReadonlyMap<string, number> } {
   const references = new Map(input.references);
-  for (const c of input.prepared.couplings) for (const joint of [c.a, c.b]) {
+  for (const c of input.prepared.couplings) for (const joint of c.definition.kind === 'gear' ? [c.a, c.b] : [c.a]) {
     const value = jointValue({ ...input, joint, coordinate: 'angle', referenceAngle: input.references.get(joint.jointId) });
     if (!value.ok) return refusal(c.definition.id, value.reason === 'invalidReference' ? 'invalidReference' : 'invalidFrame');
     references.set(joint.jointId, value.value);

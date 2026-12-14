@@ -22,8 +22,9 @@ export function sheetCheckbox(label: string, checked: boolean, change: (next: bo
   }} />{label}</label>;
 }
 
-export function sheetSelect(label: keyof typeof SHEET_SELECT_HINTS, value: string, change: (value: string) => void, options: readonly { key: string; name: string }[]): JSX.Element {
-  return <label className="pcad-field"><span>{t(label)}</span><select title={t(SHEET_SELECT_HINTS[label])} value={value} onChange={(event) => {
+/** disabled は選べる物がまだ無い時(元の板金を計算している間など)に真。欄は描いたまま押せなくし、答えの前後で欄の高さを変えない。 */
+export function sheetSelect(label: keyof typeof SHEET_SELECT_HINTS, value: string, change: (value: string) => void, options: readonly { key: string; name: string }[], disabled = false): JSX.Element {
+  return <label className="pcad-field"><span>{t(label)}</span><select title={t(SHEET_SELECT_HINTS[label])} value={value} disabled={disabled} onChange={(event) => {
     useAppStore.getState().clearSheetMetalPreview(); change(event.target.value);
   }}>
     {options.some((option) => option.key === value) ? null : <option value={value} disabled>{t('sheetMetal.chooseReference')}</option>}

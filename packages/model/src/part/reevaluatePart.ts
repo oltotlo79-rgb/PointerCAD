@@ -244,6 +244,9 @@ function rebuildSolidFeature(feature: SolidFeature, map: ValueMapper): SolidFeat
       return {
         ...feature,
         distance: map(feature.distance),
+        ...(feature.startOffset === undefined ? {} : { startOffset: map(feature.startOffset) }),
+        ...(feature.end?.kind === 'twoDistances'
+          ? { end: { ...feature.end, oppositeDistance: map(feature.end.oppositeDistance) } } : {}),
         taperAngle: feature.taperAngle === undefined ? undefined : map(feature.taperAngle),
         thickness:
           feature.thickness === undefined || feature.thickness === null

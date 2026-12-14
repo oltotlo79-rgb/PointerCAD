@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyPlacementToPoint } from './placementMath.js';
-import { workerMeshes } from './workerGeometry.js';
+import { WORKER_COLORS, workerMeshes } from './workerGeometry.js';
 import { neutralWorkerPose, workerSegmentPlacements, WORKER_HEIGHTS_MM, type WorkerPose } from './workerPose.js';
 
 describe('作業員の局所姿勢', () => {
@@ -34,5 +34,20 @@ describe('作業員の局所姿勢', () => {
     const lower = workerSegmentPlacements({ ...neutral, lowerBody: { bend: Math.PI / 4, twist: -Math.PI / 3 } });
     expect(lower?.get('leftAnkle')).not.toEqual(base?.get('leftAnkle'));
     expect(lower?.get('neck')).toEqual(base?.get('neck'));
+  });
+});
+
+describe('作業員の色', () => {
+  it('上着の色は青の色相(195〜255°)にある', () => {
+    // '#rrggbb' の色相(度)。シアンが 180°、青が 240°、紫が 270° 付近なので、その間の 195〜255° を青とする。
+    const hueDegrees = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+      const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+      const sector = max === r ? (g - b) / chroma : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+      return (60 * sector + 360) % 360;
+    };
+    expect(WORKER_COLORS.jacket).toMatch(/^#[0-9a-f]{6}$/iu);
+    expect(hueDegrees(WORKER_COLORS.jacket)).toBeGreaterThanOrEqual(195);
+    expect(hueDegrees(WORKER_COLORS.jacket)).toBeLessThanOrEqual(255);
   });
 });

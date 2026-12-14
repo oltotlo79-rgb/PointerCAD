@@ -135,6 +135,22 @@ describe('平行と一致(P7の検証表、L₀=1mmで生の値を照合)', () =
   });
 });
 
+describe('追加の合致における自由度と境界', () => {
+  const limits = { min: expressionValueFromNumber(2), max: expressionValueFromNumber(5) };
+  it.each([[0, -2], [2, 0], [4, 0], [5, 0], [6, 1]])('符号付き面間距離 %s mm の範囲残差', (distance, expected) => {
+    const { value: ignored, ...base } = mate('distance');
+    expect(ignored?.value).toBe(0);
+    const rows = buildMateResidualReport(prepared(preparation({ ...base, limits }, plane([0, 0, distance]), plane()))).rows;
+    expect(rows[0].value).toBe(expected);
+    if (expected === 0) expect(rows[0].gradient.size).toBe(0);
+  });
+  it('直角は離れた二面の方向だけを制約する', () => {
+    const rows = buildMateResidualReport(input('perpendicular', plane([9, 3, 4], [1, 0, 0]), plane())).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].value).toBeCloseTo(0, 12);
+  });
+});
+
 describe('同心・距離・角度・接線', () => {
   it('同心は4本、軸方向のずれは残さない', () => {
     expect(values(input('concentric', cylinder([0, 0, 5]), cylinder()))).toEqual([0, 0, 0, 0]);

@@ -12,18 +12,19 @@ type Row = Family['rows'][number];
 interface Column { readonly key: string; readonly label: MessageKey; readonly unit: string }
 interface Sort { readonly field: 'size' | 'standard' | Column; readonly increasing: boolean }
 
-function columnsOf(family: Family): readonly Column[] {
-  if (family.filterFields !== undefined && family.filterFields.length !== 0) {
-    return family.filterFields.map(({ key, labelKey, unit }) => ({
-      key, label: messageKeyOr(labelKey, dimensionTableColumn(key)?.label ?? 'catalog.dimensionFigure.name'), unit,
-    }));
-  }
+function columnsOf(family: Family, rows: readonly Row[]): readonly Column[] {
   const columns = new Map<string, Column>();
-  for (const row of family.rows) {
-    if (row.listed === false) continue;
-    for (const key of Object.keys(row.dims)) {
+  for (const { key, labelKey, unit } of family.filterFields ?? []) {
+    if (!rows.some(({ dims }) => Number.isFinite(dims[key]))) continue;
+    columns.set(key, { key, label: messageKeyOr(labelKey, dimensionTableColumn(key)?.label ?? 'catalog.dimensionFigure.name'), unit });
+  }
+  for (const row of rows) {
+    for (const [key, value] of Object.entries(row.dims)) {
+      if (!Number.isFinite(value)) continue;
       const metadata = dimensionTableColumn(key);
-      if (metadata !== undefined && !columns.has(key)) columns.set(key, { key, ...metadata });
+      if (metadata !== undefined && !columns.has(key)) {
+        columns.set(key, { key, ...metadata, label: key === 'appliedDiameter' ? 'catalog.dimension.grooveSeatMinimum' : metadata.label });
+      }
     }
   }
   return [...columns.values()];
@@ -74,7 +75,7 @@ export function CatalogSizeTable({ family, rows, selectedKey, onSelect, onDimens
   readonly focusableDimensions?: readonly string[];
 }): React.JSX.Element {
   const [sort, setSort] = useState<Sort | null>(null);
-  const columns = columnsOf(family);
+  const columns = columnsOf(family, rows);
   const heading = (field: Sort['field'], name: string): React.JSX.Element => {
     const id = sortKey(field);
     const same = sort !== null && sortKey(sort.field) === id;
@@ -88,21 +89,21 @@ export function CatalogSizeTable({ family, rows, selectedKey, onSelect, onDimens
       </button>
     </th>;
   };
-  return <div className="pcad-catalog-size" role="region" aria-label={t('catalog.sizeTable.caption')}>
+  return <div className="pcad-catalog-size" role="region" tabIndex={0} aria-label={t('catalog.sizeTable.caption')}>
     <table>
       <caption>{t('catalog.sizeTable.caption')}</caption>
       <thead><tr>
         {heading('size', t('assembly.standardPart.size'))}
-        {columns.map((column) => heading(column, column.unit === '' ? t(column.label) : `${t(column.label)} (${column.unit})`))}
         {heading('standard', t('catalog.sizeTable.standard'))}
+        {columns.map((column) => heading(column, column.unit === '' ? t(column.label) : `${t(column.label)} (${column.unit})`))}
       </tr></thead>
       <tbody>{sortedRows(rows, sort).map((row) => <tr key={row.key}>
         <th scope="row"><button type="button" className="pcad-button" aria-pressed={row.key === selectedKey}
           title={t('catalog.sizeTable.selectGuide').replace('{size}', row.size)}
           onClick={() => onSelect(row.key)}>{catalogRowLabel(family, row)}</button></th>
+        <td>{row.standardLabel || t('catalog.sizeTable.unset')}</td>
         {columns.map((column) => dimensionCell(row, column,
           row.key === selectedKey && focusableDimensions?.includes(column.key) && column.unit === 'mm' ? onDimensionFocus : undefined))}
-        <td>{row.standardLabel || t('catalog.sizeTable.unset')}</td>
       </tr>)}</tbody>
     </table>
   </div>;

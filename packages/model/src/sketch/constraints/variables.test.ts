@@ -67,13 +67,13 @@ function keysOf(set: VariableSet): string[] {
 }
 
 describe('拘束の型(FR-313、P4b タスク4)', () => {
-  it('種類は 18 で、寸法 6 種と幾何 11 種に「固定」を足したもの', () => {
-    expect(SKETCH_CONSTRAINT_KINDS).toHaveLength(18);
-    // 寸法拘束 6 種(従来の4種と符号付きの横距離・縦距離)。
+  it('種類は 24 で、寸法 7 種と幾何 16 種に「固定」を足したもの', () => {
+    expect(SKETCH_CONSTRAINT_KINDS).toHaveLength(24);
+    // 寸法拘束 7 種(従来の4種と符号付きの横距離・縦距離、円弧の長さ)。
     expect(SKETCH_CONSTRAINT_KINDS).toEqual(
-      expect.arrayContaining(['horizontalDistance', 'verticalDistance', 'distance', 'angle', 'radius', 'diameter']),
+      expect.arrayContaining(['horizontalDistance', 'verticalDistance', 'distance', 'angle', 'radius', 'diameter', 'arcLength']),
     );
-    // 幾何拘束 11 種。
+    // 幾何拘束 16 種(11 種と、一直線・円弧どうしの接線・2 点の水平・2 点の垂直・曲率の連続)。
     expect(SKETCH_CONSTRAINT_KINDS).toEqual(
       expect.arrayContaining([
         'coincident',
@@ -87,6 +87,11 @@ describe('拘束の型(FR-313、P4b タスク4)', () => {
         'concentric',
         'equal',
         'symmetric',
+        'collinear',
+        'arcTangent',
+        'horizontalPoints',
+        'verticalPoints',
+        'curvatureJoin',
       ]),
     );
     // ソルバーの基準になる「固定」(§0.a-0.2)。
@@ -118,6 +123,12 @@ describe('拘束の型(FR-313、P4b タスク4)', () => {
       angle: 1,
       radius: 1,
       diameter: 1,
+      collinear: 2,
+      arcTangent: 3,
+      horizontalPoints: 1,
+      verticalPoints: 1,
+      arcLength: 1,
+      curvatureJoin: 4,
     });
   });
 

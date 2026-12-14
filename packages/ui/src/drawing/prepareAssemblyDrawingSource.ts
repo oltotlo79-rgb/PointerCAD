@@ -1,7 +1,7 @@
-import { buildSteelStockList, buildBom, buildStandardPartFromSource, drawingSourceCenter, EMPTY_PART_LIBRARY, resolveConstrainedAssembly,
+import { buildSteelStockList, buildBom, buildStandardPartFromSource, createBodyMateTargetResolver, resolveMatePair, drawingSourceCenter, EMPTY_PART_LIBRARY, resolveConstrainedAssembly,
   type AssemblyDocument, type AssemblyKernelBridge, type BomResolvedData, type DrawingDimensionInstance,
   type DrawingSourceInput, type DrawingSourceResolution, type ResolvedAssembly, type ResolvedPart,
-  type FailureText, type PartDocument, type SolidBody } from '@pointercad/model';
+  type FailureText, type MateResidualTargetPair, type PartDocument, type RigidPlacement, type SolidBody } from '@pointercad/model';
 import { collectLoadedAssemblyPartSources } from '../assembly/attachAssembly.js';
 import { flattenAssemblyGeometry } from '../viewport/createAssemblyLayer.js';
 import { failureMessage, mixedFailureMessages } from '../i18n/failureMessage.js';
@@ -9,6 +9,7 @@ import { t } from '../i18n/t.js';
 import { DrawingCreationError } from './drawingCreationError.js';
 import type { DrawingPartRecomputer } from './attachDrawing.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
+import { assemblyMotionPlacements } from '../assembly/animation.js';
 import { frameDimensionGroups } from './insideDimensionSeries.js';
 
 export interface PreparedAssemblyDrawing {
@@ -62,24 +63,56 @@ export async function prepareAssemblyDrawingSource(source: Extract<DrawingSource
   const resolved = resolveConstrainedAssembly(source.document, bodies, { library, resolvedParts,
     standardPart: buildStandardPartFromSource, subAssemblies: library.assemblies });
   if (!resolved.ok) throw new Error(resolved.messages.length > 0 ? mixedFailureMessages(resolved.messages).join('\n') : t('drawing.error.assemblyConstraints'));
-  const flat = flattenAssemblyGeometry(source.document, resolved.resolved);
-  const dimensionInstances: DrawingDimensionInstance[] = [];
-  for (const component of flat.components) {
-    if (!component.visible) continue;
-    const ref = flat.partKeys.get(component.id), placement = flat.placements.get(component.id);
-    if (ref === undefined || placement === undefined) throw new Error(t('drawing.error.viewFailed'));
-    for (const body of bodies.get(ref) ?? []) {
-      const step = resolvedParts.get(ref)?.steps.find((entry) => entry.visible && entry.featureId === body.featureId);
-      if (step === undefined) throw new Error(t('drawing.error.viewFailed'));
-      dimensionInstances.push({ sourceRef, componentId: component.id, bodyId: step.key, body, placement });
+  const solved = resolved.resolved;
+  const toDimensionInstances = (pose: ReadonlyMap<string, RigidPlacement>): readonly DrawingDimensionInstance[] => {
+    const flat = flattenAssemblyGeometry(source.document, solved, pose);
+    const instances: DrawingDimensionInstance[] = [];
+    for (const component of flat.components) {
+      if (!component.visible) continue;
+      const ref = flat.partKeys.get(component.id), placement = flat.placements.get(component.id);
+      if (ref === undefined || placement === undefined) throw new Error(t('drawing.error.viewFailed'));
+      for (const body of bodies.get(ref) ?? []) {
+        const step = resolvedParts.get(ref)?.steps.find((entry) => entry.visible && entry.featureId === body.featureId);
+        if (step === undefined) throw new Error(t('drawing.error.viewFailed'));
+        instances.push({ sourceRef, componentId: component.id, bodyId: step.key, body, placement });
+      }
     }
-  }
+    return instances;
+  };
+  const toProjection = (instances: readonly DrawingDimensionInstance[]) => instances.map((instance) => ({
+    bodyId: instance.bodyId, occurrenceId: instance.componentId ?? '', placement: instance.placement,
+  }));
+  const frameCache = new Map<string, ReturnType<NonNullable<DrawingSourceResolution['explosionForStep']>>>();
+  const explosionForStep: NonNullable<DrawingSourceResolution['explosionForStep']> = (id) => {
+    const cached = frameCache.get(id);
+    if (cached !== undefined) return cached;
+    const step = source.document.presentation.find((entry) => entry.id === id && entry.body.kind === 'explode');
+    if (step === undefined) return null;
+    const resolveTarget = createBodyMateTargetResolver(solved, bodies);
+    const mateTargets = new Map<string, MateResidualTargetPair>();
+    const jointFrames = solved.solvedJointFrames;
+    if (jointFrames === undefined) return null;
+    for (const mate of source.document.mates) {
+      if (mate.suppressed) continue;
+      const { a, b } = resolveMatePair(mate, resolveTarget);
+      if (!a.ok || !b.ok) return null;
+      mateTargets.set(mate.id, { a: a.target, b: b.target });
+    }
+    const placed = assemblyMotionPlacements({ document: source.document, resolved: solved, time: step.end, mateTargets, jointFrames });
+    if (!placed.ok) return null;
+    const dimensionInstances = toDimensionInstances(placed.placements);
+    const center = drawingSourceCenter(dimensionInstances);
+    const frame = center === null ? null : { center, dimensionInstances, instances: toProjection(dimensionInstances) };
+    frameCache.set(id, frame);
+    return frame;
+  };
+  const dimensionInstances = toDimensionInstances(solved.placements);
   const center = drawingSourceCenter(dimensionInstances);
   if (center === null) throw new DrawingCreationError('drawing.error.noSolid');
-  return { owners, result: { dimensionInstances, center,
+  return { owners, result: { dimensionInstances, center, explosionForStep,
     frameDimensionGroups: frameDimensionGroups(source.document, resolved.resolved),
     bodyIds: [...new Set(dimensionInstances.map((instance) => instance.bodyId))],
-    instances: dimensionInstances.map((instance) => ({ bodyId: instance.bodyId, occurrenceId: instance.componentId ?? '', placement: instance.placement })),
+    instances: toProjection(dimensionInstances),
     steelStockList: buildSteelStockList(source.document, library.assemblies, library.parts),
     bomRows: buildBom(source.document, bomData(resolved.resolved, bodies, documents), source.document.bom) } };
 }

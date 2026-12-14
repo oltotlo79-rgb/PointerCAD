@@ -17,7 +17,8 @@ const names = [
   'ZmFzdGVuYWw=', 'aGVscC5zb2xpZHdvcmtzLmNvbQ==', 'c29saWR3b3Jrc+WFrOW8j+ODmOODq+ODlw==', 'cnVsZXMuZG52LmNvbQ==', 'd3d3Lm5hc2EuZ292L3dwLWNvbnRlbnQvdXBsb2Fkcy8yMDE4LzAxL25hc2Etc3Rk',
   'cmFub2Jsb2c=',
 ].map(decode);
-const shortNames = ['anNh', 'bmJr', 'b3Nn'].map(decode);
+// 2026-12-13: 軸受の寸法の資料の発行元 3 つ(束 A の名前の洗い出しで見つかった)。
+const shortNames = ['anNh', 'bmJr', 'b3Nn', 'bnRu', 'dGhr', 'c2tm'].map(decode);
 // Match short initialisms as independent words or identifier prefixes. Preserve unrelated mixed-case API names.
 const shortPatterns = shortNames.map(word => new RegExp(`(?<![a-z0-9])${word}(?![a-z0-9])`, 'iu'));
 const textFile = (file: string): boolean => /\.(?:[cm]?[jt]sx?|json|mdx?|css|html|svg|py|rs|cpp|h|ya?ml|txt)$/iu.test(file);

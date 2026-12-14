@@ -15,6 +15,7 @@ import { currentShortcutAssignments } from '../settings/shortcutSettings.js';
 import { activeComponentPick, canTurnPlacement, type ComponentPickSlice } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { pickedAccessory, standardAccessoryOptionsFor } from './accessoryChoice.js';
+import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
 import { standardPlacedTarget, type PickerJumpTarget } from './catalogSearch.js';
 import { useCatalogPlacementShape } from './usePlacementPreviewGeometry.js';
 import { PlacementPoseFields } from './PlacementPoseFields.js';
@@ -23,7 +24,10 @@ import { commitStandardPartChoice, type StandardPartCategory, type StructuralMat
 
 type Placement = NonNullable<NonNullable<ComponentPickSlice['assemblyComponentPick']>['placement']>;
 /** 置く物の指定を作った結果(規格部品は長さなどの指定が読めない時に断る)。 */
-type PlacementResult = { readonly ok: true; readonly value: Placement } | { readonly ok: false; readonly reason: 'unknownChoice' | 'invalidLength' };
+type PlacementError = 'unknownChoice' | 'invalidLength' | 'invalidOption';
+type PlacementResult<Reason extends PlacementError = 'unknownChoice' | 'invalidLength'> =
+  | { readonly ok: true; readonly value: Placement }
+  | { readonly ok: false; readonly reason: Reason };
 
 /** 規格部品(今の 8 分類と鋼材)の置く物。選ぶ窓の「置く」と同じ確かめ(commitStandardPartChoice)を先にする。 */
 export function standardPartPlacement(category: StandardPartCategory, choiceKey: string, lengthSource: string,
@@ -38,7 +42,9 @@ export function standardPartPlacement(category: StandardPartCategory, choiceKey:
 
 /** 族の行(アルミフレーム・形材・族の機械要素)の置く物。 */
 export function catalogItemPlacement(familyId: string, itemKey: string, values: Readonly<Record<string, string>> | undefined,
-  accessory: Extract<Placement, { readonly kind: 'catalogItem' }>['accessory'], recent: PickerJumpTarget): PlacementResult {
+  accessory: Extract<Placement, { readonly kind: 'catalogItem' }>['accessory'], recent: PickerJumpTarget): PlacementResult<'unknownChoice' | 'invalidOption'> {
+  const committed = commitCatalogItemChoice(familyId, itemKey, values);
+  if (!committed.ok) return committed;
   return { ok: true, value: { kind: 'catalogItem', familyId, itemKey, values, accessory, recent } };
 }
 
@@ -52,15 +58,15 @@ function copyPlacement(componentId: string): PlacementResult {
   return { ok: true, value: { kind: 'copy', componentId } };
 }
 
-interface PlacePointButtonProps {
+interface PlacePointButtonProps<Reason extends PlacementError> {
   /** 置く物の指定を作る口(押した時に呼ぶ)。null の時は釦を出さない(曲げ・編集できる部品など、押した所に置けない置き方)。 */
-  readonly placement: (() => PlacementResult) | null;
+  readonly placement: (() => PlacementResult<Reason>) | null;
   /** 部品のファイルの配置の窓(欄へ入れる。釦の名前と説明が替わる)。 */
   readonly file?: boolean;
   /** 右の欄の部品の節の複写して置く釦(R-05。釦の名前と説明が替わる)。 */
   readonly copy?: boolean;
   /** 置く物の指定が読めない時(選ぶ窓の「置く」と同じ理由を窓に出す)。 */
-  readonly onError?: (reason: 'unknownChoice' | 'invalidLength') => void;
+  readonly onError?: (reason: Reason) => void;
 }
 
 /** 釦の名前と説明の鍵(部品のファイル・複写・規格部品と族の行)。 */
@@ -70,7 +76,9 @@ const BUTTON_TEXT: Readonly<Record<'file' | 'copy' | 'part', { readonly label: M
   part: { label: 'assembly.placePoint.label', guide: 'assembly.placePoint.guide' },
 };
 
-export function PlacePointButton({ placement, file = false, copy = false, onError }: PlacePointButtonProps): React.JSX.Element | null {
+export function PlacePointButton<Reason extends PlacementError>({
+  placement, file = false, copy = false, onError,
+}: PlacePointButtonProps<Reason>): React.JSX.Element | null {
   useCatalogPlacementShape(placement !== null && !file && !copy);
   const pick = useAppStore((state) => activeComponentPick(state));
   const assembly = useAppStore((state) => state.assembly);

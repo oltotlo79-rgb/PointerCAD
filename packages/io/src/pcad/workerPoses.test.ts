@@ -1,5 +1,5 @@
 import {
-  addComponent, assemblySchemaWithoutWorkerPoses, createAssemblyDocument, createAssemblyDocumentBundle,
+  addComponent, ASSEMBLY_FEATURE_SCHEMA, assemblySchemaWithoutWorkerPoses, createAssemblyDocument, createAssemblyDocumentBundle,
   createComponentFor, DRIVE_RECORDS_SCHEMA, EMPTY_PART_LIBRARY, neutralWorkerPose, WORKER_POSES_SCHEMA,
   type AssemblyDocument, type DriveRecord, type WorkerPoseRecord,
 } from '@pointercad/model';
@@ -26,7 +26,7 @@ describe('作業員の保存版', () => {
     const parsed = readAssemblyDocument(text);
     expect(JSON.parse(text)).toMatchObject({ schema: WORKER_POSES_SCHEMA, workerBaseSchemaVersion: PCAD_SCHEMA_VERSION,
       document: { schemaVersion: WORKER_POSES_SCHEMA, workerPoses: [FIRST, SECOND] } });
-    expect(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION).toBe(WORKER_POSES_SCHEMA);
+    expect(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION).toBe(ASSEMBLY_FEATURE_SCHEMA);
     expect(parsed).toMatchObject({ ok: true, document: draft });
     if (!parsed.ok) throw new Error(parsed.error.message);
     expect(writeAssemblyDocument(parsed.document, OPTIONS)).toBe(text);

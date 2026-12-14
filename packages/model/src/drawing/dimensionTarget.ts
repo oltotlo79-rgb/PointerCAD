@@ -1,10 +1,10 @@
-import { withinMagnitude } from '../numericTolerance.js';
+import { exceedsMagnitude, withinMagnitude } from '../numericTolerance.js';
 import {
   dimensionSeries, drawingViewBasis, fitTolerance, formatDimension, movePointAcrossBreak, normalizedDrawingDirection, resolveDimensionTolerance,
-  type Dimension, type DimensionSeriesResult, type DimensionTarget, type DimensionTolerance, type DrawingDocument, type DrawingView, type DrawingViewBasis, type Point2, type Vector3,
+  type Dimension, type DimensionKind, type DimensionSeriesResult, type DimensionTarget, type DimensionTolerance, type DrawingDocument, type DrawingView, type DrawingViewBasis, type Point2, type Vector3,
 } from '@pointercad/drawing';
 import { evaluateExpression } from '@pointercad/expression';
-import { dotVec3, subVec3 } from '../sketch/vec3.js';
+import { crossVec3, dotVec3, subVec3 } from '../sketch/vec3.js';
 import { analyzeParameters } from '../parameters/parameterTable.js';
 import { resolveSubShapeReference, type SolidBody } from '../kernelBridge.js';
 import { createSubShapeReference } from '../kernelBridge/createSubShapeReference.js';
@@ -77,7 +77,8 @@ export function drawingDimensionContext(source: DrawingSourceResolution): Dimens
 }
 
 export function resolvedDimensionView(id: string, document: DrawingDocument, context: Pick<DimensionResolveContext, 'viewFrames'>): DrawingView | undefined {
-  return context.viewFrames?.get(id)?.view ?? document.views.find((view) => view.id === id);
+  const frame = context.viewFrames?.get(id);
+  return frame?.explosionMissing === true ? undefined : frame?.view ?? document.views.find((view) => view.id === id);
 }
 
 /** 見る向き・原点・縮尺・破断後の配置は、モデルの測定座標とは別に扱う。 */
@@ -105,9 +106,10 @@ export interface ResolvedDrawingDimension {
 }
 
 /** 線間距離の初期配置と描画で、2本目の終点への対角方向を誤って使わない。 */
-export function drawingDimensionPaperEnds(targets: readonly ResolvedDimensionTarget[]): readonly [Point2, Point2] | null {
+export function drawingDimensionPaperEnds(targets: readonly ResolvedDimensionTarget[], kind?: DimensionKind): readonly [Point2, Point2] | null {
   const [first, second] = targets;
   if (first === undefined) return null;
+  if (kind === 'chordLength') return targets.length === 1 && first.kind === 'arc' ? [first.paperFrom, first.paperTo] : null;
   if (second === undefined) return first.kind === 'line' ? [first.paperFrom, first.paperTo] : null;
   if (first.kind === 'line' && second.kind === 'line') {
     const dx = first.paperTo[0] - first.paperFrom[0], dy = first.paperTo[1] - first.paperFrom[1], squared = dx * dx + dy * dy;
@@ -149,7 +151,8 @@ export function resolveDimensionTarget(
       : { kind: 'point', point: target.modelPoint, paperPoint: paper(target.modelPoint) };
   }
   if (target.sourceRef !== document.source.sourceRef) return null;
-  const matches = context.instances.filter((item) => item.sourceRef === target.sourceRef && item.componentId === target.componentId
+  const matches = (context.viewFrames?.get(target.viewId)?.explosion?.dimensionInstances ?? context.instances)
+    .filter((item) => item.sourceRef === target.sourceRef && item.componentId === target.componentId
     && item.body.featureId === target.ref.bodyFeatureId);
   if (matches.length !== 1) return null;
   const instance = matches[0];
@@ -198,7 +201,8 @@ export function resolveDrawingAnnotationTarget(target: DimensionTarget, document
     if (view === undefined) return null;
     const basis = drawingViewBasis({ normal: view.direction, xDir: view.xDir });
     const scale = view.scale ?? document.sheet.scale;
-    const matches = context.instances.filter((item) => item.sourceRef === target.sourceRef && item.componentId === target.componentId
+    const matches = (context.viewFrames?.get(target.viewId)?.explosion?.dimensionInstances ?? context.instances)
+      .filter((item) => item.sourceRef === target.sourceRef && item.componentId === target.componentId
       && item.body.featureId === target.ref.bodyFeatureId);
     if (basis === null || !Number.isFinite(scale) || scale <= 0 || matches.length !== 1) return null;
     const instance = matches[0], resolution = resolveSubShapeReference(instance.body, target.ref);
@@ -238,6 +242,45 @@ function measure(dimension: Dimension, targets: readonly ResolvedDimensionTarget
     if (targets.length !== 1 || (sphere ? first.kind !== 'sphere' : first.kind !== 'circle' && first.kind !== 'arc')) return null;
     if (!('radius' in first)) return null;
     return first.radius * (dimension.kind === 'diameter' || dimension.kind === 'sphereDiameter' ? 2 : 1);
+  }
+  if (dimension.kind === 'chordLength') {
+    if (targets.length !== 1 || first.kind !== 'arc' || dimension.measurement !== 'trueDistance'
+      || Math.hypot(first.paperTo[0] - first.paperFrom[0], first.paperTo[1] - first.paperFrom[1]) <= GEOMETRY_TOLERANCE) return null;
+    const length = Math.hypot(...subVec3(first.to, first.from));
+    return length > GEOMETRY_TOLERANCE ? length : null;
+  }
+  if (dimension.kind === 'slope' || dimension.kind === 'taper') {
+    const second = targets[1];
+    if (dimension.measurement !== 'angle' || targets.length !== 2 || first.kind !== 'line' || second.kind !== 'line') return null;
+    const a = normalizedDrawingDirection(subVec3(first.to, first.from));
+    const b = normalizedDrawingDirection(subVec3(second.to, second.from));
+    if (a === null || b === null) return null;
+    const paperA = [first.paperTo[0] - first.paperFrom[0], first.paperTo[1] - first.paperFrom[1]];
+    const paperB = [second.paperTo[0] - second.paperFrom[0], second.paperTo[1] - second.paperFrom[1]];
+    if (withinMagnitude(paperA[0] * paperB[1] - paperA[1] * paperB[0], GEOMETRY_TOLERANCE)) return null;
+    const n = crossVec3(a, b);
+    const sine = Math.hypot(...n), cosine = Math.abs(dotVec3(a, b));
+    if (sine <= GEOMETRY_TOLERANCE || cosine <= GEOMETRY_TOLERANCE
+      || exceedsMagnitude(dotVec3(subVec3(second.from, first.from), n), GEOMETRY_TOLERANCE * sine)) return null;
+    const angle = Math.atan2(sine, cosine);
+    return dimension.kind === 'slope' ? Math.tan(angle) : 2 * Math.tan(angle / 2);
+  }
+  if (dimension.kind === 'symmetricHalf') {
+    if (dimension.measurement !== 'trueDistance' || targets.length !== 2 || first.kind !== 'point' || targets[1].kind !== 'point') return null;
+    const second = targets[1];
+    if (Math.hypot(second.paperPoint[0] - first.paperPoint[0], second.paperPoint[1] - first.paperPoint[1]) <= GEOMETRY_TOLERANCE) return null;
+    const full = 2 * Math.hypot(...subVec3(second.point, first.point));
+    return full > GEOMETRY_TOLERANCE ? full : null;
+  }
+  if (dimension.kind === 'keyway' || dimension.kind === 'keywayDepth') {
+    const second = targets[1];
+    if (dimension.measurement !== 'trueDistance' || targets.length !== 2 || first.kind !== 'line' || second.kind !== 'line') return null;
+    const along = normalizedDrawingDirection(subVec3(first.to, first.from));
+    if (along === null || !parallel(along, subVec3(second.to, second.from))) return null;
+    const width = Math.hypot(...crossVec3(subVec3(second.from, first.from), along));
+    const projected = drawingDimensionPaperEnds(targets);
+    return width > GEOMETRY_TOLERANCE && projected !== null
+      && Math.hypot(projected[1][0] - projected[0][0], projected[1][1] - projected[0][1]) > GEOMETRY_TOLERANCE ? width : null;
   }
   if (dimension.kind === 'arcLength') return targets.length === 1 && (first.kind === 'circle' || first.kind === 'arc') ? first.length : null;
   if (dimension.kind === 'angle') {

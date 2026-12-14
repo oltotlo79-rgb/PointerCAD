@@ -15,7 +15,8 @@
 .pcad-help__header h2 { margin: 0; font-size: calc(var(--pcad-font-size) * 16 / 13); }
 .pcad-help__volume h3 { margin: 18px 0 6px; font-size: var(--pcad-font-size); }
 .pcad-help__history { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-.pcad-help__adjacent { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--pcad-border); }
+/* 前後の章の釦は本文の枠の外の下の端に置く(本文の読み込みで動かさない)。本文と同じ左右の余白にする。 */
+.pcad-help__adjacent { display: flex; flex: none; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--pcad-border); }
 .pcad-help__adjacent button { max-width: 48%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .pcad-help__body { display: grid; grid-template-columns: minmax(180px, 28%) minmax(0, 1fr); flex: 1; min-height: 0; }
 .pcad-help__nav { min-width: 0; padding: 12px; overflow-y: auto; border-right: 1px solid var(--pcad-border); }
@@ -24,7 +25,9 @@
 .pcad-help__topic { display: block; width: 100%; padding: 8px; font: inherit; line-height: 1.5; color: var(--pcad-text); text-align: left; background: transparent; border: 0; border-radius: var(--pcad-radius); cursor: pointer; }
 .pcad-help__topic[aria-current="page"] { background: var(--pcad-bg); color: var(--pcad-accent-text); font-weight: 600; }
 .pcad-help__topic:hover { background: var(--pcad-bg); }
-.pcad-help__article { min-width: 0; padding: 16px 24px; overflow: auto; line-height: 1.8; overflow-wrap: anywhere; }
+/* 読み物の列: 本文(残りの高さで巻き取る)と、その下の前後の章の釦。列の高さは窓の高さ(.pcad-help の height)で決まる。 */
+.pcad-help__reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pcad-help__article { flex: 1 1 0; min-width: 0; min-height: 0; padding: 16px 24px; overflow: auto; line-height: 1.8; overflow-wrap: anywhere; }
 .pcad-help__article > :first-child { margin-top: 0; }
 .pcad-help__image { display: block; width: 100%; height: auto; margin-block: 12px; border: 1px solid var(--pcad-border); border-radius: 4px; }
 .pcad-help__article h1 { font-size: calc(var(--pcad-font-size) * 24 / 13); }
@@ -45,5 +48,6 @@
 @media (max-width: 650px) {
   .pcad-help__body { grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); }
   .pcad-help__article { padding: 12px; }
+  .pcad-help__adjacent { padding: 12px; }
 }
 @media print { .pcad-help[open] { display: none; } }

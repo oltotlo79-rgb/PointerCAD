@@ -378,6 +378,15 @@ function canPreviewSolidInput(store: ReturnType<typeof useAppStore.getState>): b
       && (tool !== 'extrude' || selectedExtrudeProfiles(store.document, store.selection).length < 2)));
 }
 
+/**
+ * 平面の穴の置き方で、部品座標の基準(PlanarHoleBasisInfo)を見せる段か。基準は形の計算と面の受け入れの答えで出入りするので、
+ * 窓の一番下(釦と答えの行より後)に置く。辺からの穴の案内とは同時に出ない(下の 2 か所で同じ判定を使う)。
+ */
+function showsPlanarHoleBasis(state: NumericInputState): boolean {
+  return (state.step === 'holeSize' || state.step === 'threadSize')
+    && state.choices.some(choice => choice.key === 'holePlacement' && choice.value === 'plane-face');
+}
+
 type NumericInputLengthUnit = ReturnType<typeof useAppStore.getState>['displaySettings']['lengthUnit'];
 
 function renderNumericExpressionFields(state: NumericInputState, evaluation: ReturnType<typeof evaluateNumericInput>,
@@ -611,14 +620,7 @@ export function NumericInputPopover({
       }}
     >
       <DraggableWindowTitle className="pcad-popover__title">{t(STEP_TITLE_KEYS[state.step])}</DraggableWindowTitle>
-      {(state.step === 'holeSize' || state.step === 'threadSize')
-        && state.choices.some(choice => choice.key === 'holePlacement' && choice.value === 'plane-face')
-        ? <PlanarHoleBasisInfo /> : picksHoleEdges(state) ? <EdgeDistanceHoleInfo key={`${state.toolId}:${state.step}`} /> : null}
-      {evaluation.carriedError === undefined ? null : (
-        <p className={isPendingFieldError(evaluation.carriedError) ? 'pcad-field__message' : 'pcad-field__error'}
-          role={isPendingFieldError(evaluation.carriedError) ? 'status' : 'alert'}>{evaluation.carriedErrorText === undefined ? evaluation.carriedError.message : failureMessage(evaluation.carriedErrorText)}
-        </p>
-      )}
+      {!showsPlanarHoleBasis(state) && picksHoleEdges(state) ? <EdgeDistanceHoleInfo key={`${state.toolId}:${state.step}`} /> : null}
       {state.previousStage === undefined ? null : (
         <button title={t('controlGuide.button.numericPrevious')} type="button" className="pcad-button"
           onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
@@ -706,12 +708,19 @@ export function NumericInputPopover({
       )}
 
       {state.step === 'sweepOptions' ? <SweepOptionsHints state={state} /> : null}
-      <SolidStageMessages input={state} />
       <p className="pcad-popover__hint">{t('numericInput.keyHint')}</p>
 
       {renderNumericInputActions({ state, canPreview, canCommit: evaluation.canCommit, update, handleKey, keepFocus,
         preview: () => { previewExtrudeTransition(applyNumericInputKey(state, 'Enter', { ...analysis, lengthUnit })); },
       })}
+      {/* 計算部の答えで出入りする行(計算待ちの変数の印・予告の計算中と結果・提案・平面の穴の基準)は、釦より後に置く(予告を押した直後と答えが来た時に、予告・確定・取り消しを動かさない)。 */}
+      {evaluation.carriedError === undefined ? null : (
+        <p className={isPendingFieldError(evaluation.carriedError) ? 'pcad-field__message' : 'pcad-field__error'}
+          role={isPendingFieldError(evaluation.carriedError) ? 'status' : 'alert'}>{evaluation.carriedErrorText === undefined ? evaluation.carriedError.message : failureMessage(evaluation.carriedErrorText)}
+        </p>
+      )}
+      <SolidStageMessages input={state} />
+      {showsPlanarHoleBasis(state) ? <PlanarHoleBasisInfo /> : null}
     </div>
     {mathTarget === null ? null : <NumericMathDialog target={mathTarget} onClose={() => setMathTarget(null)} />}</>
   );

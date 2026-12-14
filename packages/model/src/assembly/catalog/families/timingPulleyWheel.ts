@@ -1,5 +1,6 @@
 /**
- * 歯付きプーリー(台形歯形)の族の、輪としての約束(P-07)。族の id・行の歯数の読み方・部品の座標の輪の中心と軸を 1 か所に置く。
+ * 歯付きプーリー(台形歯形)の族の、輪としての約束(P-07)。族の id・行の歯数の読み方・歯形ごとの最初の行の歯数・部品の座標の
+ * 輪の中心と軸を 1 か所に置く。
  * 族の表(`timingPulley.ts`)と、ベルト・チェーンの命令の口(`drive/driveCatalog.ts` の `wheel`)が共に読む。このファイルは族の表を
  * 読み込まない(命令の口が、族の表を起動の時に読まないため)。
  *
@@ -12,6 +13,9 @@ import type { CatalogItemRow } from '../types.js';
 
 /** 族の id(保存される)。登録の一覧(`registry/p07.ts`)の id の文字と同じ。 */
 export const TIMING_PULLEY_FAMILY_ID = 'timing-pulley-trapezoidal';
+
+/** 歯形ごとの、表 5 の最初の行の歯数。族の表(各歯形の先頭の行)と、歯付きベルトの族の輪の歯数の初めの値が読む。 */
+export const TIMING_PULLEY_FIRST_TEETH = { MXL: 11, XL: 10, L: 10, H: 14 } as const;
 
 /** 輪の中心と軸(部品の座標)。 */
 export const TIMING_PULLEY_WHEEL_FRAME: { readonly center: Vec3; readonly axis: Vec3 } = { center: [0, 0, 0], axis: [0, 0, 1] };

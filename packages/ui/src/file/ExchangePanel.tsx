@@ -19,7 +19,7 @@ import {
 } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
-import { useIgesSupport } from './useIgesSupport.js';
+import { igesBlockedGuide, useIgesSupport } from './useIgesSupport.js';
 import { useMountedPanelFit } from '../sketch/useViewportFit.js';
 import { featureIdOf } from '../sketch/featureSummary.js';
 import { resolveWorkPlaneOf } from '../sketch/referenceCommands.js';
@@ -561,22 +561,25 @@ function useExportCommands(
   return submit;
 }
 
-function renderExportFormats(igesAvailable: boolean, {
+/** 形式の釦。IGES は扱えるかを確かめている間・扱えない時も同じ所に押せない形で置く(理由は title。答えが来た時に後ろの釦を動かさない)。 */
+function renderExportFormats(igesGuide: string | undefined, {
   format, invalidateSettings, setFormat,
 }: Pick<ReturnType<typeof useExportPanelState>, 'format' | 'invalidateSettings' | 'setFormat'>): React.JSX.Element {
   return (
     <div className="pcad-exchange__group">
       <span className="pcad-exchange__label">{t('exchange.format')}</span>
       <div className="pcad-exchange__choices" role="radiogroup" aria-label={t('exchange.format')}>
-        {EXPORT_PANEL_FORMAT_ORDER.filter(candidate => candidate !== 'iges' || igesAvailable).map((candidate) => (
-          <button title={t('controlGuide.exchange.format')}
+        {EXPORT_PANEL_FORMAT_ORDER.map((candidate) => (
+          <button title={candidate === 'iges' && igesGuide !== undefined ? igesGuide : t('controlGuide.exchange.format')}
             key={`format-${candidate}`}
             type="button"
             className="pcad-exchange__choice"
             role="radio"
             aria-checked={candidate === format}
+            aria-disabled={candidate === 'iges' && igesGuide !== undefined ? true : undefined}
             tabIndex={candidate === format ? 0 : -1}
             onClick={() => {
+              if (candidate === 'iges' && igesGuide !== undefined) return;
               invalidateSettings({ format: candidate });
               setFormat(candidate);
             }}
@@ -597,7 +600,8 @@ export function ExchangePanel({
   abortAttemptRef,
 }: ExchangePanelProps): React.JSX.Element {
   const state = useExportPanelState(onClose);
-  const igesAvailable = useIgesSupport() === 'supported';
+  const igesSupport = useIgesSupport();
+  const igesAvailable = igesSupport === 'supported';
   const formRef = useMountedPanelFit<HTMLFormElement>(); // 画面の中へ収める(X-11)
   const exportRequest = exportPanelRequest(state, igesAvailable);
   const submit = useExportCommands({ deps, onFinished, onFailed, abortAttemptRef }, state, exportRequest);
@@ -629,7 +633,7 @@ export function ExchangePanel({
     >
       <span className="pcad-exchange__title">{t('exchange.exportTitle')}</span>
 
-      {renderExportFormats(igesAvailable, state)}
+      {renderExportFormats(igesBlockedGuide(igesSupport), state)}
 
       {/*
         「対象」の欄は必ず 1 つ出る。立体の形式では 2 択、DXF では「いま編集している

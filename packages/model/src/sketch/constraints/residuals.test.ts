@@ -1,4 +1,4 @@
-import { expressionValueFromNumber as num } from '@pointercad/expression';
+import { exactExpressionValueFromNumber, expressionValueFromNumber as num } from '@pointercad/expression';
 import { expectWithinBudget } from '@pointercad/test-utils';
 import { describe, expect, it } from 'vitest';
 
@@ -106,6 +106,89 @@ function columnOf(variableSet: VariableSet, key: string): number {
 function slopeOf(variableSet: VariableSet, row: ResidualRow, key: string): number {
   return row.gradient.get(columnOf(variableSet, key)) ?? 0;
 }
+
+describe('FR-1175 sketch constraints in the actual plane variables', () => {
+  it('keeps collinear segments independent along their shared line and aligns point coordinates', () => {
+    const sketch = documentOf([segmentOf('a', 1, 3, 9, 3), segmentOf('b', 20, 3, 29, 3),
+      pointOf('p', 2, 3), pointOf('q', 7, 3), pointOf('r', 2, 8)]);
+    const set = variablesOf(sketch);
+    const conditions: SketchConstraint[] = [
+      { id: 'c', name: '同一直線上', kind: 'collinear', a: curveTarget('a'), b: curveTarget('b') },
+      { id: 'h', name: '水平', kind: 'horizontalPoints', a: pointTarget('p'), b: pointTarget('q') },
+      { id: 'v', name: '垂直', kind: 'verticalPoints', a: pointTarget('p'), b: pointTarget('r') },
+    ];
+    expect(valuesOf(buildResiduals(conditions, set, set.initial))).toEqual([0, 0, 0, 0]);
+    // Both perpendicular ties use the branch on the side of positive end U.
+    for (const endV of [5, -5]) {
+      const perpendicular = variablesOf(documentOf([segmentOf('a', 0, 0, 8, 0), segmentOf('b', 0, 0, 0, endV)]));
+      const [angle, offset] = buildResiduals(conditions.slice(0, 1), perpendicular, perpendicular.initial);
+      expect(angle.value).toBeCloseTo(Math.sign(endV) * Math.PI / 2, 12);
+      expect(offset.value).toBeCloseTo(0, 12);
+      const column = columnOf(perpendicular, 'b:end.u');
+      const derivative = -1 / endV;
+      expect(angle.gradient.get(column)).toBeCloseTo(derivative, 12);
+      const moved = perpendicular.initial.map((value, index) => index === column ? value + 0.0001 : value);
+      const [after] = buildResiduals(conditions.slice(0, 1), perpendicular, moved);
+      expect((after.value - angle.value) / 0.0001).toBeCloseTo(derivative, 8);
+    }
+    const reversed = variablesOf(documentOf([segmentOf('a', 0, 0, 8, 0), segmentOf('b', 1, 0, -4, 0)]));
+    expect(valuesOf(buildResiduals(conditions.slice(0, 1), reversed, reversed.initial))).toEqual([0, 0]);
+  });
+  it('uses a clockwise major arc for its real length and the two actual endpoints for tangency', () => {
+    const set = variablesOf(documentOf([arcOf('a', 0, 0, 2, 0, -270), arcOf('b', 4, 0, 2, 180, 270)]));
+    const conditions: SketchConstraint[] = [
+      { id: 'l', name: '弧長', kind: 'arcLength', target: curveTarget('a'), size: exactExpressionValueFromNumber(3 * Math.PI) },
+      { id: 't', name: '接線', kind: 'arcTangent',
+        a: { kind: 'vertex', featureId: 'a', vertex: 'start' }, b: { kind: 'vertex', featureId: 'b', vertex: 'start' } },
+    ];
+    const report = buildResidualReport(conditions, set, set.initial);
+    expect(report.skipped).toEqual([]);
+    const rows = report.rows.filter((row) => row.constraintId === 'l' || row.constraintId === 't');
+    expect(rows).toHaveLength(4);
+    for (const actual of valuesOf(rows)) expect(actual).toBeCloseTo(0, 12);
+    const rightAngle = variablesOf(documentOf([arcOf('a', 0, -2, 2, 90, 180), arcOf('b', -2, 0, 2, 0, 90)]));
+    const tangent = buildResiduals(conditions.slice(1), rightAngle, rightAngle.initial)
+      .filter(row => row.constraintId === 't');
+    expect(tangent[2].value).toBeCloseTo(-Math.PI / 2, 12);
+    expect(slopeOf(rightAngle, tangent[2], 'b:start.v')).toBeCloseTo(0.5, 12);
+  });
+  it('joins a through-point spline using changing chord lengths', () => {
+    const spline: SketchFeature = { id: 's', kind: 'spline', name: 'S', mode: 'interpolate', planeId: 'xy',
+      points: [absoluteCoordinate(0, 0, 0), absoluteCoordinate(1, 0, 0), absoluteCoordinate(1, 1, 0)],
+      closed: false, construction: false };
+    // The independently interpolated poles are (0,0), (1.5,-0.5), (1,1).
+    // Hence the starting derivatives are (3,-1), (-4,4) and curvature 8/(10 sqrt(10)).
+    const endAngle = Math.atan2(-3, -1) * 180 / Math.PI;
+    const set = variablesOf(documentOf([arcOf('a', 1.25, 3.75, 10 * Math.sqrt(10) / 8, endAngle - 90, endAngle), spline]));
+    const join: SketchConstraint = { id: 'g', name: 'G2', kind: 'curvatureJoin',
+      a: { kind: 'vertex', featureId: 'a', vertex: 'end' }, b: { kind: 'vertex', featureId: 's', vertex: 'start' } };
+    const report = buildResidualReport([join], set, set.initial);
+    expect(report.skipped).toEqual([]);
+    const rows = report.rows.filter(row => row.constraintId === join.id);
+    expect(rows).toHaveLength(4);
+    for (const actual of valuesOf(rows)) expect(actual).toBeCloseTo(0, 9);
+    expectGradientMatchesFiniteDifference([join], set, set.initial);
+    const duplicate = set.initial.map((value, index) => index === columnOf(set, 's#1.u') ? 0 : value);
+    expect(buildResidualReport([join], set, duplicate).skipped).toContainEqual(expect.objectContaining({ constraintId: join.id, reason: 'degenerate' }));
+  });
+
+  it('uses the actual clamped quadratic endpoint derivatives and signed arc curvature', () => {
+    const spline: SketchFeature = { id: 's', kind: 'spline', name: 'S', mode: 'control', planeId: 'xy',
+      points: [absoluteCoordinate(0, 0, 0), absoluteCoordinate(-0.5, 0, 0), absoluteCoordinate(-1, 0.5, 0)],
+      closed: false, construction: false };
+    const set = variablesOf(documentOf([arcOf('a', 0, 1, 1, -90, 0), spline]));
+    const join: SketchConstraint = { id: 'g', name: 'G2', kind: 'curvatureJoin',
+      a: { kind: 'vertex', featureId: 'a', vertex: 'start' }, b: { kind: 'vertex', featureId: 's', vertex: 'start' } };
+    const report = buildResidualReport([join], set, set.initial);
+    expect(report.skipped).toEqual([]);
+    const rows = report.rows.filter((row) => row.constraintId === join.id);
+    expect(rows).toHaveLength(4);
+    for (const actual of valuesOf(rows)) expect(actual).toBeCloseTo(0, 12);
+    const modified = set.initial.map((value, index) => index === columnOf(set, 's#2.v') ? value + 0.25 : value);
+    const curvature = buildResidualReport([join], set, modified).rows.filter((row) => row.constraintId === join.id)[3];
+    expect(curvature.value).toBeCloseTo(-0.5, 12);
+  });
+});
 
 function valuesOf(rows: readonly ResidualRow[]): number[] {
   return rows.map((row) => row.value);

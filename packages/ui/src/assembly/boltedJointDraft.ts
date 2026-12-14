@@ -65,10 +65,11 @@ export interface AssemblyBoltedJointDraft {
   readonly nutWashers: readonly FasteningWasherKind[];
   /** 直す時だけ: 直す締結の記録の id(面は選び直さない)。新しい締結では無い。 */
   readonly editRecordId?: string;
+  readonly editOccurrence?: { readonly path: readonly string[]; readonly root: AssemblyDocument };
 }
 
 /** 欄の変更。選んだ面・足した穴と文書の id は変更できない(選び直しは取消から、穴の足し外しは Shift の選択から)。 */
-export type BoltedJointDraftPatch = Partial<Omit<AssemblyBoltedJointDraft, 'documentId' | 'picks' | 'extraHoles'>>;
+export type BoltedJointDraftPatch = Partial<Omit<AssemblyBoltedJointDraft, 'documentId' | 'picks' | 'extraHoles' | 'editRecordId' | 'editOccurrence'>>;
 
 export type BoltedJointDraftIssue =
   | { readonly kind: 'needPicks'; readonly count: number }

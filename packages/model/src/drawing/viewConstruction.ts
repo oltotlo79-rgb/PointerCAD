@@ -9,11 +9,13 @@ import type { ResolvedPlane } from '../geometry/planeSpec.js';
 import { resolveDrawingPlane } from './resolveDrawingPlane.js';
 import { auxiliaryDirectionFromPlane } from './viewDirection.js';
 import { validateSectionBoundary, type SectionSpec } from './sectionSpec.js';
-import type { DrawingSourceResolution } from './resolveDrawing.js';
+import type { DrawingExplosionFrame, DrawingSourceResolution } from './resolveDrawing.js';
 
 export interface ConstructedDrawingView {
   readonly view: DrawingView;
   readonly modelCenter: Vector3;
+  readonly explosion?: DrawingExplosionFrame;
+  readonly explosionMissing?: true;
   readonly clips?: readonly ClipRegion[];
   readonly breakSpec?: BreakSpec;
   readonly section?: { readonly plane: ResolvedPlane; readonly kind: SectionSpec['kind']; readonly keepSide: SectionSpec['keepSide']; readonly boundary?: readonly Point2[] };
@@ -53,17 +55,23 @@ export function resolveViewConstructions(document: DrawingDocument, source: Draw
       ...('plane' in definition ? planeDependencies(definition.plane) : []),
     ];
     for (const dependency of dependencies) if (visit(dependency) === null) return null;
-    let frame: ConstructedDrawingView = { view: original, modelCenter: source.center };
+    const explosion = original.explodedStepId === undefined ? undefined : source.explosionForStep?.(original.explodedStepId);
+    let frame: ConstructedDrawingView = { view: original, modelCenter: explosion?.center ?? source.center,
+      ...(explosion === undefined || explosion === null ? {} : { explosion }),
+      ...(original.explodedStepId !== undefined && explosion == null ? { explosionMissing: true as const } : {}),
+    };
     const parent = definition !== undefined && 'sourceViewId' in definition ? complete.get(definition.sourceViewId) : undefined;
     if (parent !== undefined) frame = { ...frame, modelCenter: parent.modelCenter,
       view: { ...original, direction: parent.view.direction, xDir: parent.view.xDir },
+      ...(parent.explosion === undefined ? {} : { explosion: parent.explosion }),
+      ...(parent.explosionMissing === undefined ? {} : { explosionMissing: parent.explosionMissing }),
       ...(parent.section === undefined ? {} : { section: parent.section }),
       // 補助投影は新しい投影面。親図の二次元切り抜き領域を異なる面へ流用しない。
       ...(parent.clips === undefined || definition?.kind === 'auxiliary' ? {} : { clips: parent.clips }) };
     if (definition?.kind === 'section' || definition?.kind === 'auxiliary') {
       const views = document.views.map((view) => complete.get(view.id)?.view ?? view);
       const contextCenter = definition.plane.kind === 'viewLine' ? complete.get(definition.plane.sourceViewId)?.modelCenter ?? source.center : source.center;
-      const plane = resolveDrawingPlane(definition.plane, { ...document, views }, { instances: source.dimensionInstances ?? [], modelCenter: contextCenter }, true);
+      const plane = resolveDrawingPlane(definition.plane, { ...document, views }, { instances: source.dimensionInstances ?? [], modelCenter: contextCenter, viewFrames: complete }, true);
       if (!plane.ok) return fail(id, 'text' in plane ? plane : plane.message);
       if (definition.kind === 'section') {
         // 境界の個数・切り方は既存の切断契約で検証する。面の値は既に上で再評価済み。

@@ -35,6 +35,8 @@ export function DrawingStatusBar(): React.JSX.Element {
   const notices = [
     projection?.sectionMissing === true ? t('drawing.error.noSection') : null,
     projection?.sectionFailed === true ? t('drawing.error.viewFailed') : null,
+    projection?.views.some((view) => (view.threadOmitted ?? 0) > 0) ? t('drawing.thread.omitted') : null,
+    projection?.explosionMissing === true ? t('drawing.view.explosion.missing') : null,
     !busy && scaleOverflow ? t('drawing.error.scaleOverflow') : null,
   ].filter((notice) => notice !== null);
   const geometry = drawingStatusGeometry(drawing, resolution, selected);

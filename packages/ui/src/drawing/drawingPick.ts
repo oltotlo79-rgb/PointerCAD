@@ -60,11 +60,12 @@ export function pickDrawingGeometry(document: DrawingDocument, source: DrawingSo
       }
     }
   }
-  return vertexTarget ?? nearest ?? pickDrawingFace(document, source, views, point);
+  return vertexTarget ?? nearest ?? pickDrawingFace(document, source, views, point, annotation);
 }
 
 /** 実メッシュの三角形を紙面へ写し、視線の手前の面を選ぶ。輪郭の矩形で穴を埋めない。 */
-export function pickDrawingFace(document: DrawingDocument, source: DrawingSourceResolution, views: readonly ResolvedDrawingView[], point: Point2): DimensionTarget | null {
+export function pickDrawingFace(document: DrawingDocument, source: DrawingSourceResolution, views: readonly ResolvedDrawingView[],
+  point: Point2, requireFrontReference = false): DimensionTarget | null {
   const context = drawingDimensionContext(source);
   for (const projected of views) {
     const view = resolvedDimensionView(projected.viewId, document, context);
@@ -74,7 +75,7 @@ export function pickDrawingFace(document: DrawingDocument, source: DrawingSource
     const hit = unfoldDrawingPick(point, projected.viewId, document, context); if (hit === null) continue;
     const frame = source.viewFrames?.get(projected.viewId), center = frame?.modelCenter ?? source.center;
     const scale = view.scale ?? document.sheet.scale;
-    let nearest: DimensionTarget | null = null, depth = Infinity;
+    let nearest: DimensionTarget | null = null, depth = Infinity, hitFrontFace = false;
     const originCoordinate = (axis: number): number => center[axis]
       + (hit[0] - view.position[0]) / scale * basis.x[axis] + (hit[1] - view.position[1]) / scale * basis.y[axis];
     const origin: Vector3 = [originCoordinate(0), originCoordinate(1), originCoordinate(2)];
@@ -107,22 +108,28 @@ export function pickDrawingFace(document: DrawingDocument, source: DrawingSource
           const u = cross(hit, b.point, c.point) / area, v = cross(hit, c.point, a.point) / area, w = 1 - u - v;
           if (Math.min(u, v, w) < -1e-9) continue;
           const currentDepth = u * a.depth + v * b.depth + w * c.depth;
-          if (currentDepth >= depth) continue;
+          // Keep the first valid reference at the same depth. A tied physical surface can
+          // supply a reference for an unbindable foreground, but a farther surface cannot.
+          const missingReferenceAtSameDepth = requireFrontReference && hitFrontFace && nearest === null && currentDepth === depth;
+          if (currentDepth >= depth && !missingReferenceAtSameDepth) continue;
           const coordinate = (axis: number): number => u * a.world[axis] + v * b.world[axis] + w * c.world[axis];
           const world: Vector3 = [coordinate(0), coordinate(1), coordinate(2)];
           if (!drawingSectionRetainsPoint(world, frame?.section)) continue;
           const ref = instance.body.origins?.state === 'tracked' ? createSubShapeReference(instance.body, 'face', face.index)
             : { bodyFeatureId: instance.body.featureId, index: face.index, fingerprint: { kind: 'face' as const, surfaceKind: face.surfaceKind,
               area: face.area, position: face.centroid, axis: face.axis, radius: face.radius } };
-          if (ref === null) continue;
+          if (ref === null && !requireFrontReference) continue;
+          // Annotation ownership belongs to the physical front face even when that face cannot issue a reference.
+          // An unbindable foreground can obscure a valid hole or other feature farther along the same ray.
+          hitFrontFace = true;
           depth = currentDepth;
-          nearest = { kind: 'subShape', viewId: view.id, sourceRef: instance.sourceRef,
+          nearest = ref === null ? null : { kind: 'subShape', viewId: view.id, sourceRef: instance.sourceRef,
             ...(instance.componentId === undefined ? {} : { componentId: instance.componentId }),
             ref };
         }
       }
     }
-    if (nearest !== null) return nearest;
+    if (hitFrontFace) return nearest;
   }
   return null;
 }

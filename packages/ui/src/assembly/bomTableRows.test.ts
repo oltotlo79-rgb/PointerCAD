@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { BomRow } from '@pointercad/model';
 
-import { t } from '../i18n/t.js';
+import { t, type MessageKey } from '../i18n/t.js';
 import { bomSelectionIds, bomTableRows, formatBomMass } from './bomTableRows.js';
+
+type StandardConfirmation = NonNullable<BomRow['standardDetails']>['confirmation'];
 
 function row(extra: Partial<BomRow> = {}): BomRow {
   return {
@@ -107,6 +109,28 @@ describe('bomTableRows', () => {
   it('対応部品のどれかが選択中なら行を選択状態にする', () => {
     expect(bomTableRows([row()], ['component-2'])[0]?.active).toBe(true);
     expect(bomTableRows([row()], ['component-9'])[0]?.active).toBe(false);
+  });
+
+  it('規格の行は規格番号と確かめの印の文を2つの欄に持ち、規格でない行は持たない(V-04)', () => {
+    // 確かめの印の6通りそれぞれが、自分の文の鍵へ写る事(鍵の取り違えを止める。印が増えたら型で止まる)。
+    const labels = {
+      table: 'assembly.bom.source.table',
+      'final-standard': 'assembly.bom.source.standard',
+      'manufacturer-catalog': 'assembly.bom.source.manufacturer',
+      draft: 'assembly.bom.source.draft',
+      'tool-screen': 'assembly.bom.source.tool',
+      unverified: 'assembly.bom.source.unverified',
+    } as const satisfies Record<StandardConfirmation, MessageKey>;
+    const kinds: readonly StandardConfirmation[] = ['table', 'final-standard', 'manufacturer-catalog', 'draft', 'tool-screen', 'unverified'];
+    expect(kinds).toHaveLength(Object.keys(labels).length);
+    const rows = kinds.map((confirmation, index) => row({
+      rowKey: `bom:root:standard-${String(index)}:steel`, standardDetails: { number: 'JIS B 1180:2014', confirmation },
+    }));
+    expect(bomTableRows(rows, []).map((tableRow) => tableRow.standardCells))
+      .toEqual(kinds.map((kind) => ['JIS B 1180:2014', t(labels[kind])]));
+    expect(bomTableRows([row({ standardDetails: { number: '', confirmation: 'unverified' } })], [])[0]?.standardCells)
+      .toEqual(['', t('assembly.bom.source.unverified')]);
+    expect(bomTableRows([row()], [])[0]?.standardCells).toBeUndefined();
   });
 
   it('入力行と選択を変更せず同じ結果を返す', () => {

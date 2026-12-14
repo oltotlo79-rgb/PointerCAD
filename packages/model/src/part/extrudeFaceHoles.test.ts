@@ -41,6 +41,23 @@ describe('穴つきの面の押し出し計画', () => {
     expect(sketchProfileFeatureIds(document.sketches[0], 'face')).toEqual(new Set(['face', 'outer', 'inner']));
   });
 
+  it.each([false, true])('符号反転%jでも異なる両側距離と開始位置を外周と穴に適用する', reversed => {
+    const step = resolvePart(documentWith(5, { ...extrude, reversed, startOffset: num(2),
+      end: { kind: 'twoDistances', oppositeDistance: num(3) } })).steps[0];
+    if (step?.plan.kind !== 'extrude') throw new Error('押し出しの計画がありません');
+    expect(step.plan.distance).toBe(11);
+    expect(step.plan.direction[2]).toBe(reversed ? -1 : 1);
+    expect(step.plan.profile[0]).toMatchObject({ from: [0, 0, reversed ? 1 : -1] });
+    expect(step.plan.holes).toMatchObject([[{ center: [30, 20, reversed ? 1 : -1] }]]);
+    expect(toSolidStepRequest(step).step).toMatchObject({ kind: 'extrude', distance: 11 });
+  });
+
+  it('両側距離の一方が不正な時は押し出し段を作らない', () => {
+    const resolved = resolvePart(documentWith(5, { ...extrude, end: { kind: 'twoDistances', oppositeDistance: num(0) } }));
+    expect(resolved.steps).toEqual([]);
+    expect(resolved.errors[0]?.text).toMatchObject({ key: 'partError.extrude.span' });
+  });
+
   it('穴だけの変更で鍵が変わり、穴なしの依頼には欄を足さない', () => {
     const first = resolvePart(documentWith(5)).steps[0], second = resolvePart(documentWith(6)).steps[0];
     expect(first.key).not.toBe(second.key);

@@ -230,6 +230,34 @@ describe('nested joint commands: zero-motion adapter', () => {
     expect(inputs.document.components).toHaveLength(2);
   });
 
+  it('stores a weld inside only the selected occurrence of a repeated child at a rotated pose', async () => {
+    const rootPlacement = weldTestPlacement([30, 20, 10], [0.5, 0.5, 0.5, 0.5]);
+    const { context, child, picks, choices } = await fixture(rootPlacement);
+    const siblings: OccurrenceWeldPicks = { ...picks, second: { ...picks.second, path: [A, 'base'] } };
+    const preview = previewOccurrenceFilletWeld(context, siblings, choices);
+    if (!preview.ok) throw new Error(JSON.stringify(preview));
+    const result = commitOccurrenceFilletWeld(context, siblings, choices, preview);
+    if (!result.ok || result.library === undefined) throw new Error('expected an isolated child assembly');
+    expect(result.document.components).toHaveLength(2);
+    expect(result.document.components[1]).toBe(context.inputs.document.components[1]);
+    const origin = result.document.components[0];
+    expect(origin.placement).toBe(rootPlacement);
+    if (origin.source.kind !== 'subAssembly') throw new Error('selected occurrence must remain a subassembly');
+    expect(origin.source.assemblyRef).not.toBe('child');
+    expect(result.library.assemblies?.get('child')).toBe(child);
+    const updated = result.library.assemblies?.get(origin.source.assemblyRef);
+    expect(updated?.jointOccurrenceConnections).toEqual([
+      { kind: 'weld', firstPath: ['standing'], secondPath: ['base'], componentIds: result.componentIds },
+    ]);
+    const bead = updated?.components.find(component => component.id === result.componentIds[0]);
+    expect(bead?.source.kind).toBe('standardPart');
+    expect(bead?.placement.position.map(value => value.value)).toEqual([10, 34, 10]);
+    expect(updated?.components.slice(0, 2).map(component => component.rigidGroupId)).toEqual([bead?.rigidGroupId, bead?.rigidGroupId]);
+    const stale = replaceRoot(context, { ...context.inputs.document });
+    expect(commitOccurrenceFilletWeld(stale, siblings, choices, preview))
+      .toEqual({ ok: false, document: stale.inputs.document, reason: 'preview-changed' });
+  });
+
   it('refuses same-owner leaves, suppression and a root solved pose its child solve does not match', async () => {
     const f = await fixture();
     expect(prepareJointOccurrencePair(f.context, [A, 'standing'], [A, 'base']))

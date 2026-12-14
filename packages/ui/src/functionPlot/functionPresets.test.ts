@@ -27,14 +27,18 @@ describe('式の例は全XYZの指定を代用しない', () => {
     const expected=id==='torus'?[0,2,1]:[0,1,id==='helix'?0.25:0];
     expect(point).not.toBeNull();for(let axis=0;axis<3;axis++) expect(point?.[axis]).toBeCloseTo(expected[axis],12);
   });
-  it.each(FUNCTION_PRESETS)('$idを選んでも6境界は空のままで、精度も勝手に変えない', preset => {
+  it.each(FUNCTION_PRESETS)('$idは定義した場合だけ6境界を入れ、精度を保つ', preset => {
     const draft=functionPlotDraft(undefined,preset.geometry), result=applyFunctionPreset(draft,preset);
     for (const axis of FUNCTION_AXES) for (const side of ['min','max'] as const) {
-      expect(result.scalars[`${axis}.${side}`]).toBe(draft.scalars[`${axis}.${side}`]);
-      expect(result.scalars[`${axis}.${side}`].source).toBe('');
+      if ('bounds' in preset) {
+        expect(result.scalars[`${axis}.${side}`].source).toBe(String(preset.bounds[axis][side === 'min' ? 0 : 1]));
+      } else {
+        expect(result.scalars[`${axis}.${side}`]).toBe(draft.scalars[`${axis}.${side}`]);
+        expect(result.scalars[`${axis}.${side}`].source).toBe('');
+      }
     }
     expect(result.scalars.tolerance).toBe(draft.scalars.tolerance);
-    expect(result.outputs.Z.angleUnit).toBe('degree'); expect(result.form).toBe(preset.form);
+    expect(result.outputs.Z.angleUnit).toBe('angleUnit' in preset ? preset.angleUnit : 'degree'); expect(result.form).toBe(preset.form);
   });
   it('入力済みの範囲を保持し、別の形の例で既存の履歴を変えない', () => {
     const initial=functionPlotDraft(undefined,'surface'), draft={...initial,scalars:{...initial.scalars,'Z.max':{source:'coef("上限")',angleUnit:'degree' as const}}};

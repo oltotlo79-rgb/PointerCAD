@@ -4,6 +4,7 @@ import { DEFAULT_DRAWING_LAYERS } from '../style/layers.js';
 import type { DrawingDocument, DrawingView } from '../types.js';
 import type { OutlinedText } from '../text/fontStore.js';
 import { toSvg } from './toSvg.js';
+import type { RenderPath } from './types.js';
 
 function document(patch: Partial<DrawingDocument> = {}): DrawingDocument {
   return { id: 'drawing', name: '図面', schemaVersion: 9,
@@ -196,5 +197,31 @@ describe('用紙と解決済みの形状を同じ中間表現へ写す(P8-41)', 
     expect(svg).toContain('width="420mm"');
     expect(svg).toContain('height="297mm"');
     expect(svg).not.toContain('<text');
+  });
+});
+
+describe('表題欄の投影法の欄へ用紙の投影法の記号を描く(S-02)', () => {
+  const symbolPaths = (projectionMethod: 'first' | 'third'): RenderPath[] => render(document({
+    sheet: { ...document().sheet, projectionMethod } }), []).document.primitives
+    .filter((primitive): primitive is RenderPath => primitive.kind === 'path' && primitive.ownerId === 'drawing:title:projection');
+  const onCurveX = (paths: readonly RenderPath[]): number[] => paths.flatMap(({ subpaths }) =>
+    subpaths.flatMap(({ commands }) => commands.flatMap((command) => command.kind === 'Z' ? [] : [command.to[0]])));
+  // 円は3次曲線(C)で描かれ、円錐台は実線の4本、中心線は一点鎖線で描かれる(renderDrawing.ts の投影法の欄の記号)。
+  const parts = (projectionMethod: 'first' | 'third') => {
+    const paths = symbolPaths(projectionMethod);
+    const circles = paths.filter(({ subpaths }) => subpaths.some(({ commands }) => commands.some(({ kind }) => kind === 'C')));
+    const cone = paths.filter((path) => !circles.includes(path) && path.stroke?.dashMm.length === 0);
+    return { circles: onCurveX(circles), cone: onCurveX(cone), counts: [circles.length, cone.length] };
+  };
+  it('第一角法の用紙は円錐台を左、同心円を右へ描く', () => {
+    const { circles, cone, counts } = parts('first');
+    expect(counts).toEqual([4, 4]);
+    expect(Math.max(...cone)).toBeLessThan(Math.min(...circles));
+  });
+  it('第三角法の用紙は同心円を左、円錐台を右へ描き、第一角法と記号が変わる', () => {
+    const { circles, cone, counts } = parts('third');
+    expect(counts).toEqual([4, 4]);
+    expect(Math.max(...circles)).toBeLessThan(Math.min(...cone));
+    expect(symbolPaths('first')).not.toEqual(symbolPaths('third'));
   });
 });

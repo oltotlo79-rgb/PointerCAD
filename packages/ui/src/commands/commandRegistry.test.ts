@@ -182,6 +182,14 @@ class FocusedElement {
   }
 }
 
+/** 印の枠の中の子(印の closest は枠を返す。ほかの選び方は自分の matches で答える)。 */
+class FrameChild extends FocusedElement {
+  constructor(tagName: string, matches: readonly string[], private readonly frame: FocusedElement) { super(tagName, matches); }
+  override closest(selector: string): FocusedElement | null {
+    return selector === '[data-scroll-frame]' ? this.frame : super.closest(selector);
+  }
+}
+
 class HomeKeyEvent extends Event implements KeyboardEvent {
   readonly keyCode = 0;
   readonly which = 0;
@@ -249,6 +257,53 @@ describe('ホーム視点の Home キー(全体のキーの入口)', () => {
       expect(home.toolbarCommand).not.toHaveBeenCalled();
       expect(event.defaultPrevented).toBe(prevented);
     }
+  });
+
+  it('印(data-scroll-frame)の枠そのものでは修飾の無い送りのキーだけを取らず、Ctrl+Z・Ctrl+Y・印の無い枠・枠の中の釦は今までどおり取る', () => {
+    const frame = new FocusedElement('DIV', ['[data-scroll-frame]']);
+    for (const key of [' ', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown']) {
+      const stopped = homeEnvironment();
+      const event = new HomeKeyEvent(key, frame);
+      expect(dispatchCommandKey(event, 'bubble', stopped.value)).toEqual({ status: 'unmatched' });
+      expect(event.defaultPrevented).toBe(false);
+      expect(stopped.toolbarCommand).not.toHaveBeenCalled();
+      expect(stopped.value.actions.focusCommandLine).not.toHaveBeenCalled();
+    }
+    const history = environment({ canUndo: true, canRedo: true });
+    for (const [key, commandId, action] of [['z', 'history.undo', history.actions.undo],
+      ['y', 'history.redo', history.actions.redo]] as const) {
+      const event = new HomeKeyEvent(key, frame);
+      Object.defineProperty(event, 'ctrlKey', { value: true });
+      expect(dispatchCommandKey(event, 'bubble', history.value)).toEqual({ status: 'executed', commandId, ready: true, reasonKey: null });
+      expect(event.defaultPrevented).toBe(true);
+      expect(action).toHaveBeenCalledOnce();
+    }
+    for (const [key, focused] of [['Home', new FocusedElement('DIV')], [' ', new FocusedElement('DIV')],
+      ['Home', new FrameChild('BUTTON', ['button'], frame)]] as const) {
+      const running = homeEnvironment();
+      const event = new HomeKeyEvent(key, focused);
+      expect(dispatchCommandKey(event, 'bubble', running.value)).toEqual({ status: 'executed',
+        commandId: key === 'Home' ? 'toolbar.view.home' : 'commandLine.focus', ready: true, reasonKey: null });
+      expect(event.defaultPrevented).toBe(true);
+    }
+  });
+
+  it('印の枠そのものでも、修飾つきの送りのキー(Ctrl+Home・Shift+Space)に割り当てた命令は、今までどおり全体の操作として走る', () => {
+    const validation = validateShortcutAssignments({
+      'toolbar.view.front': { code: 'Home', label: 'Home', primary: true, shift: false, alt: false },
+      'toolbar.view.top': { code: 'Space', label: 'Space', primary: false, shift: true, alt: false },
+    });
+    if (!validation.ok) throw new Error('Ctrl+Home and Shift+Space must be accepted');
+    const frame = new FocusedElement('DIV', ['[data-scroll-frame]']);
+    const assigned = homeEnvironment('part', validation.assignments);
+    const control = new HomeKeyEvent('Home', frame, false, 'Home');
+    Object.defineProperty(control, 'ctrlKey', { value: true });
+    const shifted = new HomeKeyEvent(' ', frame, false, 'Space', true);
+    for (const [event, commandId] of [[control, 'toolbar.view.front'], [shifted, 'toolbar.view.top']] as const) {
+      expect(dispatchCommandKey(event, 'bubble', assigned.value)).toEqual({ status: 'executed', commandId, ready: true, reasonKey: null });
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(assigned.toolbarCommand.mock.calls).toEqual([['toolbar.view.front'], ['toolbar.view.top']]);
   });
 
   it('ホーム視点を別のキーへ割り当てると Home では動かず割り当てたキーで動き、ほかの割当は消えない', () => {

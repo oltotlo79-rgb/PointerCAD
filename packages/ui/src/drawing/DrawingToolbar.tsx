@@ -83,12 +83,13 @@ export function DrawingToolbar(): React.JSX.Element {
       <DraggableWindowTitle as="h3">{t('drawing.print.title')}</DraggableWindowTitle>
       <label title={t('drawing.print.copies.controlHint')}>{t('drawing.print.copies')}<input className="pcad-field__input" aria-label={t('drawing.print.copies')} value={copies} inputMode="numeric"
         onChange={(event) => setCopies(event.target.value)} /></label>
-      {busy ? <p role="status">{t('drawing.status.computing')}</p> : null}
       <div className="pcad-popover__actions">
         <button type="button" className="pcad-button" aria-disabled={busy ? true : undefined} title={t(busy ? 'drawing.status.computing' : 'drawing.toolbar.printHint')}
           onClick={() => { if (!busy) void printDrawing(Number(copies)); }}>{t('drawing.print.title')}</button>
         <button type="button" className="pcad-button" title={t('drawing.action.close')} onClick={() => setPanel(null)}>{t('drawing.action.close')}</button>
       </div>
+      {/* 図面の再計算の途中の 1 行は釦より後に置く(再計算が終わって行が消えても、印刷・閉じるを動かさない)。 */}
+      {busy ? <p role="status">{t('drawing.status.computing')}</p> : null}
     </section> : null}
   </>;
 }

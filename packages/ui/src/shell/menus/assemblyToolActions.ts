@@ -21,6 +21,9 @@ export function isMateMenuAction(id: MateMenuAction): id is MateKind {
     case 'distance':
     case 'angle':
     case 'parallel':
+    case 'perpendicular':
+    case 'symmetric':
+    case 'width':
     case 'tangent':
       return true;
     case 'revolute':

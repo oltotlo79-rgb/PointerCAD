@@ -158,8 +158,11 @@ React.JSX.Element {
       onChange={(holderKey) => { update({ holderKey }); }} />
     <PanelFittingField label="catalog.framePanel.connector" prefix={DOOR_CONNECTOR_PREFIX} value={draft.connectorKey}
       onChange={(connectorKey) => { update({ connectorKey }); }} />
-    {catalogStatus === 'failed' ? <p role="alert" className="pcad-field__message">{framePanelReasonText('unavailable')}</p>
-      : plan.ok ? <PanelPlanPreview plan={plan} flip={draft.flip} /> : <p className="pcad-field__message">{framePanelReasonText(plan.reason)}</p>}
+    {/* 族の表の読み込みの答えで入れ替わる所(断り・予告の図と文・理由の 1 行)は、高さを先に取った枠の中に置く(読み終えても、下の置く・取り消しと続く道具を動かさない)。 */}
+    <div className="pcad-result-slot" role="group" aria-label={t('catalog.answerArea')} data-scroll-frame="">
+      {catalogStatus === 'failed' ? <p role="alert" className="pcad-field__message">{framePanelReasonText('unavailable')}</p>
+        : plan.ok ? <PanelPlanPreview plan={plan} flip={draft.flip} /> : <p className="pcad-field__message">{framePanelReasonText(plan.reason)}</p>}
+    </div>
     <button type="button" className="pcad-button pcad-button--action" disabled={catalogStatus !== 'ready' || !plan.ok} title={t('catalog.framePanel.placeGuide')}
       onClick={place}>{t('catalog.framePanel.place')}</button>
     <button type="button" className="pcad-button" title={t('catalog.framePanel.cancelGuide')} onClick={(event) => {

@@ -51,6 +51,7 @@ import {
 } from '@pointercad/model';
 import { describe, expect, it } from 'vitest';
 import { unzipSync, zipSync, strToU8 } from 'fflate';
+import { restoreExtrudeSpanDocument } from './codecs/extrudeSpanSchema.js';
 import { readPcadFile, writePcadFile, type PcadAttachments } from './pcadFile.js';
 
 import {
@@ -4380,6 +4381,59 @@ describe('押し出しの終端・傾き・薄板と穴の入口の読み書き(
     }
   });
 
+  it('両側の別距離と開始オフセットは部品専用版で元の式を往復する', () => {
+    const ordinary = documentWithSolid({
+      id: 'extrude-1', kind: 'extrude', name: '押し出し1', suppressed: false,
+      profile: { sketchId: 'sketch-1', faceFeatureId: 'face-1' },
+      distance: ev('2*4', 8), reversed: true, symmetric: false,
+    });
+    const [extrude] = ordinary.solids;
+    if (extrude?.kind !== 'extrude') throw new Error('Missing extrusion fixture');
+    const extended = { ...ordinary, solids: [{ ...extrude,
+      end: { kind: 'twoDistances' as const, oppositeDistance: ev('6/2', 3) }, startOffset: ev('1+1', 2),
+    }] };
+    expect(JSON.parse(serializeDocument(extended))).toMatchObject({
+      schema: 32, document: { schemaVersion: 32, priorExtrudeSchemaVersion: ordinary.schemaVersion },
+    });
+    expect(roundTrip(extended)).toEqual(extended);
+    expect(JSON.parse(serializeDocument(ordinary))).toMatchObject({
+      schema: ordinary.schemaVersion, document: { schemaVersion: ordinary.schemaVersion },
+    });
+  });
+
+  it.each([['0', 0], ['-3', -3], ['5', 5]] as const)(
+    '反対側の距離 %s は書いた物をそのまま読める(0 以下は再計算の段の失敗で、ファイルは断らない)', (source, value) => {
+      const ordinary = documentWithSolid({
+        id: 'extrude-1', kind: 'extrude', name: '押し出し1', suppressed: false,
+        profile: { sketchId: 'sketch-1', faceFeatureId: 'face-1' },
+        distance: ev('8', 8), reversed: false, symmetric: false,
+      });
+      const [extrude] = ordinary.solids;
+      if (extrude?.kind !== 'extrude') throw new Error('Missing extrusion fixture');
+      const written = { ...ordinary, solids: [{ ...extrude, end: { kind: 'twoDistances' as const, oppositeDistance: ev(source, value) } }] };
+      expect(roundTrip(written)).toEqual(written);
+    });
+
+  it('版 32 の文書は欄の版の門を元の版で通す(元の版 22 の穴つきの面は、保存の時と同じく断る)', () => {
+    const ordinary = documentWithSolid({
+      id: 'extrude-1', kind: 'extrude', name: '押し出し1', suppressed: false,
+      profile: { sketchId: 'sketch-1', faceFeatureId: 'face-1' },
+      distance: ev('8', 8), reversed: false, symmetric: false,
+    });
+    const [extrude] = ordinary.solids;
+    if (extrude?.kind !== 'extrude') throw new Error('Missing extrusion fixture');
+    const spanned = { ...ordinary, solids: [{ ...extrude, end: { kind: 'twoDistances' as const, oppositeDistance: ev('3', 3) } }] };
+    const raw = JSON.parse(serializeDocument(spanned)) as
+      { schema: number; document: { priorExtrudeSchemaVersion: number; sketches: { features: unknown[] }[] } };
+    expect(raw.schema).toBe(32);
+    const [sketch] = raw.document.sketches;
+    if (sketch === undefined) throw new Error('Missing sketch fixture');
+    sketch.features.push({ kind: 'face', holes: [] });
+    raw.document.priorExtrudeSchemaVersion = 22;
+    const error = expectError(parseDocument(JSON.stringify(raw)));
+    expect(error.message).toBe('穴つきの面を読むには保存形式の版23が必要です。');
+  });
+
   it('欄の無い古い押し出しは欄の無いまま読め、既定は extrudeShapingOf が与える', () => {
     // 版 6 までのファイルはこの 5 欄を 1 つも持たない。**読んだあとも増やさない**
     // (増やすと同じファイルを開いて保存しただけで中身が変わってしまう)。
@@ -7038,6 +7092,61 @@ describe('schema22 signed axis constraint persistence', () => {
     if (!result.ok) throw new Error('legacy21 rejected');
     expect(result.document.schemaVersion).toBe(22);
     expect(result.document.sketches).toEqual(old.sketches);
+  });
+});
+
+describe('restoreExtrudeSpanDocument が断る 3 つの枝', () => {
+  const ordinary = createEmptyPartDocument();
+  const plain = documentWithSolid({
+    id: 'extrude-1', kind: 'extrude', name: '押し出し1', suppressed: false,
+    profile: { sketchId: 'sketch-1', faceFeatureId: 'face-1' },
+    distance: ev('8', 8), reversed: false, symmetric: false,
+  });
+  const [extrude] = plain.solids;
+  if (extrude?.kind !== 'extrude') throw new Error('Missing extrusion fixture');
+  const spanned: PartDocument = { ...plain, schemaVersion: 32,
+    solids: [{ ...extrude, end: { kind: 'twoDistances', oppositeDistance: ev('3', 3) } }] };
+  it('範囲の指定の有無と封筒の版が合わない時は断る', () => {
+    expect(restoreExtrudeSpanDocument({ priorExtrudeSchemaVersion: 22 }, { ...ordinary, schemaVersion: 32 }, 32)).toBeNull();
+    expect(restoreExtrudeSpanDocument({ priorExtrudeSchemaVersion: 22 }, { ...spanned, schemaVersion: 22 }, 22)).toBeNull();
+  });
+  it('範囲の指定が無いのに元の版の記録が在る時は断る', () => {
+    expect(restoreExtrudeSpanDocument({ priorExtrudeSchemaVersion: 22 }, ordinary, ordinary.schemaVersion)).toBeNull();
+  });
+  it.each<unknown>([undefined, '22', 22.5, PCAD_SCHEMA_VERSION - 1, PCAD_MAX_SCHEMA_VERSION + 1])(
+    '範囲の指定が在り、元の版の記録 %s が使えない時は断る', (prior) => {
+      const raw = prior === undefined ? {} : { priorExtrudeSchemaVersion: prior };
+      expect(restoreExtrudeSpanDocument(raw, spanned, 32)).toBeNull();
+    });
+  it('合う時は元の版へ戻す', () => {
+    expect(restoreExtrudeSpanDocument({ priorExtrudeSchemaVersion: 22 }, spanned, 32)).toEqual({ ...spanned, schemaVersion: 22 });
+    expect(restoreExtrudeSpanDocument({}, ordinary, ordinary.schemaVersion)).toBe(ordinary);
+  });
+});
+
+describe('T-01 の拘束 6 種の保存と開き直し', () => {
+  it('6 種を書いて読むと同じ拘束に戻り、封筒は版 32 で元の版を残す', () => {
+    const base = createEmptyPartDocument();
+    const constraints: SketchConstraint[] = [
+      { id: 'c1', name: 'c1', kind: 'collinear', a: { kind: 'curve', element: { featureId: 'l' } }, b: { kind: 'curve', element: { featureId: 'm' } } },
+      { id: 'c2', name: 'c2', kind: 'arcTangent', a: { kind: 'vertex', featureId: 'l', vertex: 'end' }, b: { kind: 'vertex', featureId: 'm', vertex: 'start' } },
+      { id: 'c3', name: 'c3', kind: 'horizontalPoints', a: { kind: 'point', pointId: 'p' }, b: { kind: 'point', pointId: 'q' } },
+      { id: 'c4', name: 'c4', kind: 'verticalPoints', a: { kind: 'point', pointId: 'p' }, b: { kind: 'point', pointId: 'q' } },
+      { id: 'c5', name: 'c5', kind: 'curvatureJoin', a: { kind: 'vertex', featureId: 'l', vertex: 'end' }, b: { kind: 'vertex', featureId: 'm', vertex: 'start' } },
+      { id: 'c6', name: 'c6', kind: 'arcLength', target: { kind: 'curve', element: { featureId: 'l' } }, size: ev('5', 5) },
+    ];
+    const document = replaceSketch(base, { ...base.sketches[0], constraints, features: [
+      { id: 'p', name: 'p', kind: 'point', planeId: 'xy', at: absoluteCoordinate(1, 2, 0) },
+      { id: 'q', name: 'q', kind: 'point', planeId: 'xy', at: absoluteCoordinate(3, 2, 0) },
+      { id: 'l', name: 'l', kind: 'line', planeId: 'xy', from: absoluteCoordinate(0, 0, 0),
+        to: absoluteCoordinate(2, 0, 0), construction: false },
+      { id: 'm', name: 'm', kind: 'line', planeId: 'xy', from: absoluteCoordinate(2, 0, 0),
+        to: absoluteCoordinate(4, 0, 0), construction: false },
+    ] });
+    expect(JSON.parse(serializeDocument(document))).toMatchObject({
+      schema: 32, document: { schemaVersion: 32, priorExtrudeSchemaVersion: document.schemaVersion },
+    });
+    expect(roundTrip(document)).toEqual(document);
   });
 });
 

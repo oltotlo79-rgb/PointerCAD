@@ -42,6 +42,11 @@ afterEach(async () => {
 });
 const render = (): string => renderToStaticMarkup(createElement(AssemblyPropertyPanel));
 
+function currentGearRatioSource(): string | undefined {
+  const coupling = useAppStore.getState().assembly?.mechanismCouplings?.[0];
+  return coupling?.kind === 'gear' ? coupling.ratio.source : undefined;
+}
+
 interface GearFormHandlers {
   readonly onSubmit: (event: { readonly preventDefault: () => void }) => void;
   readonly children?: React.ReactNode;
@@ -101,7 +106,7 @@ describe('EX12 actual property form handlers and immutable operations', () => {
     expect(preventDefault).toHaveBeenCalledOnce();
     const created = useAppStore.getState().assembly;
     const coupling = created?.mechanismCouplings?.[0];
-    if (created === null || coupling === undefined) throw new Error('actual form commit failed');
+    if (created === null || coupling?.kind !== 'gear') throw new Error('actual form commit failed');
     expect(coupling).toMatchObject({ jointAId: 'ja', jointBId: 'jb', ratio: { source: '-2', value: -2 },
       phaseDeg: { source: '0', value: 0 }, referenceAngleA: 0 });
     expect(f.document.mechanismCouplings).toBeUndefined();
@@ -115,16 +120,16 @@ describe('EX12 actual property form handlers and immutable operations', () => {
     gearHandlers(coupling).onSubmit({ preventDefault: vi.fn() });
     const edited = useAppStore.getState().assembly;
     const editedCoupling = edited?.mechanismCouplings?.[0];
-    if (edited === null || editedCoupling === undefined) throw new Error('actual edit failed');
+    if (edited === null || editedCoupling?.kind !== 'gear') throw new Error('actual edit failed');
     expect(editedCoupling.ratio).toMatchObject({ source: '-3', value: -3 });
     expect(editedCoupling.id).toBe(coupling.id);
     useAppStore.setState({ assemblyView: { ...f.view, sourceDocument: edited } });
     removeGear(gearHandlers(editedCoupling));
     expect(useAppStore.getState().assembly?.mechanismCouplings).toEqual([]);
     useAppStore.getState().undo();
-    expect(useAppStore.getState().assembly?.mechanismCouplings?.[0].ratio.source).toBe('-3');
+    expect(currentGearRatioSource()).toBe('-3');
     useAppStore.getState().undo();
-    expect(useAppStore.getState().assembly?.mechanismCouplings?.[0].ratio.source).toBe('-2');
+    expect(currentGearRatioSource()).toBe('-2');
     useAppStore.getState().undo();
     expect(useAppStore.getState().assembly).toBe(f.document);
   });
@@ -139,8 +144,9 @@ describe('EX12 actual property form handlers and immutable operations', () => {
     gearHandlers().onSubmit({ preventDefault: vi.fn() });
     const coupling = useAppStore.getState().assembly?.mechanismCouplings?.[0];
     expect(coupling).toBeDefined();
-    expect(coupling?.referenceAngleA).toBeCloseTo(30, 10);
-    expect(coupling?.ratio.source).toBe('-2');
+    if (coupling?.kind !== 'gear') throw new Error('actual form did not create a gear coupling');
+    expect(coupling.referenceAngleA).toBeCloseTo(30, 10);
+    expect(coupling.ratio.source).toBe('-2');
     expect(useAppStore.getState().assemblyUndoStack).not.toBe(before);
     expect(f.document.mechanismCouplings).toBeUndefined();
   });

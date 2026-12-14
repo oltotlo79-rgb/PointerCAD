@@ -6,10 +6,10 @@ import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
 import { ASSEMBLY_JOINT_TOOLS, ASSEMBLY_MATE_TOOLS } from '../shell/menus/AssemblyGroup.js';
-import { addSelectedOriginTarget, cancelMate, commitJointDraft, commitMateDraft, handleMateKey, jointDraftReady,
+import { addSelectedOriginTarget, cancelMate, commitJointDraft, commitMateDraft, guidedMateStatus, handleMateKey, jointDraftReady,
   jointDraftCheck, jointFailureText, mateDraftCheck, mateFailureText, mateKindChoices, mateKindReadiness, removeDraftTarget,
   startJoint, startMate, toggleDraftFlipped, updateJointRangeSource, updateMateSource } from './mateActions.js';
-import { assemblyTargetId, mateKindNeedsValue } from './mateCommands.js';
+import { assemblyTargetId, hasRequiredMateTargets, mateKindNeedsValue, mateTargetGuideKey } from './mateCommands.js';
 import { addSelectedDimensionOrigin, cancelDimensionDraft, changeDimensionKind, commitDimensionDraft,
   dimensionDraftCheck, handleDimensionDraftKey, removeDimensionTarget } from './assemblyDimensionActions.js';
 import { ASSEMBLY_DIMENSION_KIND_KEYS, assemblyDimensionDraftHint } from './assemblyDimensionCommands.js';
@@ -40,10 +40,12 @@ export function MatePopover(): React.JSX.Element | null {
   const check = jointKind === undefined ? mateDraftCheck(state) : null;
   const jointCheck = jointKind === undefined ? null : jointDraftCheck(state, jointKind);
   const ready = jointKind === undefined ? check?.ok === true : jointDraftReady(state, jointKind);
-  const error = draft.issue ?? (draft.targets.length >= 2
-    ? jointKind === undefined ? mateFailureText(check) : jointFailureText(jointCheck)
-    : null);
-  const needsValue = jointKind === undefined && mateKindNeedsValue(draft.kind, draft.targetKinds);
+  const guidance = guidedMateStatus(draft, check);
+  const error = guidance !== null ? guidance.failed ? guidance.text : null
+    : draft.issue ?? (hasRequiredMateTargets(draft) ? jointKind === undefined ? mateFailureText(check) : jointFailureText(jointCheck) : null);
+  const mateLimits = jointKind === undefined && (draft.kind === 'angle' || draft.kind === 'distance');
+  const needsValue = jointKind === undefined && mateKindNeedsValue(draft.kind, draft.targetKinds)
+    && !(mateLimits && (draft.minSource.trim() !== '' || draft.maxSource.trim() !== ''));
   const choices = jointKind === undefined ? mateKindChoices(state) : undefined;
   const candidates = choices?.kinds ?? [];
   const titleKey = jointKind === undefined
@@ -61,10 +63,9 @@ export function MatePopover(): React.JSX.Element | null {
         }
       }}>
       <DraggableWindowTitle className="pcad-popover__title">{t(titleKey)}</DraggableWindowTitle>
-      <p className="pcad-popover__hint">
-        {t(draft.targets.length === 0 ? 'assembly.mate.pickFirst' : draft.targets.length === 1 ? 'assembly.mate.pickSecond'
-          : draft.targets.length === 2 ? 'assembly.mate.ready' : 'assembly.mate.needTwo')}
-      </p>
+      {guidance?.failed === true ? null : <p className="pcad-popover__hint">
+        {guidance?.text ?? t(mateTargetGuideKey(draft))}
+      </p>}
       {jointKind === undefined ? <label className="pcad-field">
         <span className="pcad-field__label">{t('assembly.mate.kind')}</span>
         <select className="pcad-field__input" title={t('assembly.guide.mateKind')} value={draft.kind} onChange={(event) => {
@@ -115,7 +116,7 @@ export function MatePopover(): React.JSX.Element | null {
           const component = state.assembly?.components.find((item) => item.id === target.componentId);
           const element = target.kind === 'origin' ? t(`assembly.mate.origin.${target.element}`)
             : t(`selection.kind.${target.ref.fingerprint.kind}`);
-          return <li key={target.componentId}>
+          return <li key={assemblyTargetId(target)}>
             {t('assembly.mate.target').replace('{count}', String(index + 1)).replace('{name}', (component?.name ?? target.componentId) + ' / ' + element)}
             <button type="button" className="pcad-button" title={t('assembly.guide.removeTarget')}
               onClick={() => { removeDraftTarget(index); }}>{t('assembly.mate.removeTarget')}</button>
@@ -139,13 +140,13 @@ export function MatePopover(): React.JSX.Element | null {
           <span className="pcad-field__unit">{t(draft.kind === 'angle' ? 'numericInput.unit.degree' : 'numericInput.unit.mm')}</span>
         </label>
       ) : null}
-      {jointKind !== undefined && jointKind !== 'ball' ? <>
-        <p className="pcad-popover__hint">{t('assembly.joint.rangeHint')}</p>
+      {mateLimits || (jointKind !== undefined && jointKind !== 'ball') ? <>
+        <p className="pcad-popover__hint">{t(mateLimits ? 'assembly.mate.limitsHint' : 'assembly.joint.rangeHint')}</p>
         {(['min', 'max'] as const).map((bound) => <label className="pcad-field" key={bound}>
           <span className="pcad-field__label">{t(bound === 'min' ? 'assembly.joint.rangeMinimum' : 'assembly.joint.rangeMaximum')}</span>
-          <input title={t('assembly.joint.rangeHint')} className="pcad-field__input" value={bound === 'min' ? draft.minSource : draft.maxSource}
+          <input title={t(mateLimits ? 'assembly.mate.limitsHint' : 'assembly.joint.rangeHint')} className="pcad-field__input" value={bound === 'min' ? draft.minSource : draft.maxSource}
             aria-invalid={error !== null} onChange={(event) => { updateJointRangeSource(bound, event.target.value); }} />
-          <span className="pcad-field__unit">{t(jointKind === 'slider' ? 'numericInput.unit.mm' : 'numericInput.unit.degree')}</span>
+          <span className="pcad-field__unit">{t((mateLimits ? draft.kind === 'distance' : jointKind === 'slider') ? 'numericInput.unit.mm' : 'numericInput.unit.degree')}</span>
         </label>)}
       </> : null}
       {error === null ? null : <p role="status" className="pcad-field__message pcad-field__message--error">{error}</p>}

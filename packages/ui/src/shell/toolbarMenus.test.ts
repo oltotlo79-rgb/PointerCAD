@@ -144,7 +144,7 @@ describe('畳んだ一覧の中身(FR-904、NFR-UX-7)', () => {
   });
   const renderCurrent = (component: Parameters<typeof renderCurrentStore>[0]) => renderCurrentStore(component);
 
-  it('実ツールバーは合わせるを1つのmenu triggerに畳み、6道具へ説明と図柄を接続する', () => {
+  it('実ツールバーは合わせるを1つのmenu triggerに畳み、9道具へ説明と図柄を接続する', () => {
     resetTestStore();
     useAppStore.getState().openAssembly(createAssemblyDocument('組立'));
     const markup = renderCurrent(AssemblyGroup);
@@ -215,11 +215,11 @@ describe('畳んだ一覧の中身(FR-904、NFR-UX-7)', () => {
     expect(markup).toContain('>未解決</span>');
     expect(markup).toContain('pcad-tree__row--suppressed');
   });
-  it('アセンブリの合わせる入口はmodelの6種類を重複なく全部出す', () => {
+  it('アセンブリの合わせる入口はmodelの9種類を重複なく全部出す', () => {
     expect(ASSEMBLY_MATE_TOOLS.map((item) => item.kind)).toEqual([
-      'coincident', 'concentric', 'distance', 'angle', 'parallel', 'tangent',
+      'coincident', 'concentric', 'distance', 'angle', 'parallel', 'perpendicular', 'symmetric', 'width', 'tangent',
     ]);
-    expect(new Set(ASSEMBLY_MATE_TOOLS.map((item) => item.labelKey)).size).toBe(6);
+    expect(new Set(ASSEMBLY_MATE_TOOLS.map((item) => item.labelKey)).size).toBe(9);
   });
 
   it.each([
@@ -324,12 +324,12 @@ describe('アセンブリのツールバー(P7 タスク45)', () => {
     expect(t(ASSEMBLY_MENU_ITEMS[9].tooltipKey)).toBe('接合する板の平らな面を選んでください。');
   });
 
-  it('「合わせる」は合致6種とジョイント4種の10項目である', () => {
+  it('「合わせる」は合致9種とジョイント4種の13項目である', () => {
     expect(MATE_MENU_ITEMS.map((item) => item.id)).toEqual([
-      'coincident', 'concentric', 'distance', 'angle', 'parallel', 'tangent',
+      'coincident', 'concentric', 'distance', 'angle', 'parallel', 'perpendicular', 'symmetric', 'width', 'tangent',
       'revolute', 'slider', 'cylindrical', 'ball',
     ]);
-    expect(ASSEMBLY_MATE_TOOLS).toHaveLength(6);
+    expect(ASSEMBLY_MATE_TOOLS).toHaveLength(9);
     expect(ASSEMBLY_JOINT_TOOLS).toHaveLength(4);
   });
 
@@ -520,7 +520,7 @@ describe('区画の幅の見積もり(1440 画素の窓で 1 段、§0.a-0.14)',
     expect(flat).toBeGreaterThan(folded);
   });
 
-  it('拘束の一覧は 14 種すべてを図柄と名前つきで持つ(FR-313、P4b タスク13)', () => {
+  it('拘束の一覧は 24 種すべてを図柄と名前つきで持つ(FR-313、P4b タスク13)', () => {
     expect(CONSTRAINT_MENU_ITEMS.map((item) => item.id)).toEqual(SKETCH_CONSTRAINT_KINDS);
     for (const item of CONSTRAINT_MENU_ITEMS) {
       expect(t(item.labelKey).length, item.id).toBeGreaterThan(0);

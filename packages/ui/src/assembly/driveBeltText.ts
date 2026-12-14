@@ -17,6 +17,7 @@ const FAILURE_KEYS: Readonly<Record<DriveCommandFailureCode, MessageKey>> = {
   suppressedComponent: 'assembly.drive.failure.suppressedComponent', noPlacement: 'assembly.drive.failure.noPlacement',
   notCatalogWheel: 'assembly.drive.failure.notCatalogWheel', noWheelSize: 'assembly.drive.failure.noWheelSize',
   axisNotSupported: 'assembly.drive.failure.axisNotSupported', profilePitchMismatch: 'assembly.drive.failure.profilePitchMismatch',
+  beltWiderThanPulley: 'assembly.drive.failure.beltWiderThanPulley',
   sameGroup: 'assembly.drive.failure.sameGroup', fixed: 'assembly.drive.failure.fixed', referenced: 'assembly.drive.failure.referenced',
   drivenElsewhere: 'assembly.drive.failure.drivenElsewhere', placementFailed: 'assembly.drive.failure.placementFailed',
   wheelKindMismatch: 'assembly.drive.failure.wheelKindMismatch', invalidWheelSize: 'assembly.drive.failure.invalidWheelSize',

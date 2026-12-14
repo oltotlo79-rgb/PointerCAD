@@ -279,6 +279,19 @@ export function isInsideDialog(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('dialog[open]') !== null;
 }
 
+/** 巻き取りの枠をブラウザーの既定で縦に送るキー(修飾の無い時)。 */
+const FRAME_SCROLL_KEYS: ReadonlySet<string> = new Set([' ', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown']);
+
+/**
+ * 焦点を受ける巻き取りの枠(印 data-scroll-frame)そのものに焦点があり、修飾の無い送りのキー(Space・Home・End・PageUp・PageDown・
+ * 上下の矢印)を押したか。その時だけ全体の操作に取らず、ブラウザーの既定どおり枠を送る。ほかのキー(Ctrl+Z・Ctrl+Y・Delete ほか)と、
+ * 枠の中の欄や釦で押したキーは、今までどおり全体の操作に取る。
+ */
+function scrollsMarkedFrame(event: KeyboardEvent): boolean {
+  return FRAME_SCROLL_KEYS.has(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+    && event.target instanceof HTMLElement && event.target.closest('[data-scroll-frame]') === event.target;
+}
+
 function keyInput(event: KeyboardEvent): CommandKeyInput {
   return { key: event.key, code: event.code, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey,
     shift: event.shiftKey, repeat: event.repeat };
@@ -310,7 +323,7 @@ export function dispatchCommandKey(
   phase: CommandPhase,
   environment: CommandEnvironment = browserCommandEnvironment,
 ): CommandExecutionResult {
-  if (event.getModifierState('AltGraph')) return { status: 'unmatched' };
+  if (event.getModifierState('AltGraph') || scrollsMarkedFrame(event)) return { status: 'unmatched' };
   const runtime = environment.state();
   const resolved = resolveAssignedShortcut(keyInput(event), keyContext(event, phase, runtime),
     runtime.shortcutAssignments ?? EMPTY_SHORTCUT_ASSIGNMENTS, (definition) =>

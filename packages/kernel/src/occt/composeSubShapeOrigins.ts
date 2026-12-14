@@ -1,4 +1,4 @@
-import type { CurrentOriginIndex, OriginBinding, OriginLookup, ShapeAddress,
+import type { CurrentOriginIndex, OriginBinding, OriginLookup, OriginShapeKind, ShapeAddress,
   SubShapeOrigin } from '../subShapeOrigin.js';
 import type { SubShapeHistoryEntry } from './subShapeHistory.js';
 
@@ -47,6 +47,39 @@ export function withinOriginLimits(origin: SubShapeOrigin): boolean {
   return new TextEncoder().encode(JSON.stringify(origin)).length <= 64 * 1024;
 }
 
+/**
+ * Input sub-shapes of the kinds a tracked input names nowhere (an extrude or a sphere names faces only). Before the step
+ * such a kind is a plain fingerprint region of the whole body; a partial output table must keep it so.
+ */
+function unnamedKindAddresses(input: SemanticStepInput, history: readonly SubShapeHistoryEntry[]): ShapeAddress[] {
+  if (input.origins.state !== 'tracked' || input.origins.fingerprintFallback !== undefined) return [];
+  const named = new Set(input.origins.bindings.map(binding => binding.origin.shapeKind));
+  return history.filter(entry => entry.sourceId === input.sourceId && !named.has(entry.input.kind)).map(entry => entry.input);
+}
+
+/** Every kind a sub-shape has. A kind that no input names is a plain fingerprint region of the whole output. */
+const ORIGIN_KINDS: Readonly<Record<OriginShapeKind, OriginShapeKind>> = { face: 'face', edge: 'edge', vertex: 'vertex' };
+
+/**
+ * The output table is partial (the UI then needs every unnamed region listed): a native-proved hole/thread cut, or
+ * tracked inputs without unnamed regions that name different kinds while every kind is named by some input (an extrude
+ * joined with a box). Without the listed regions such an output has no fallback and a binding of every kind, so the UI
+ * refuses bare fingerprints of every kind there; listing regions only adds references.
+ * Otherwise no region is added: a kind named nowhere (a sheet naming faces and edges joined with an extrude) would lose
+ * its whole-output fingerprints to a fallback, and a second producer of an output already listed by an input's unnamed
+ * regions would drop that region.
+ */
+function partialOutput(context: SemanticStepContext): boolean {
+  if (context.allowUntrackedRegions === true) return true;
+  if (context.inputs.some(input => input.origins.state !== 'tracked' || input.origins.fingerprintFallback !== undefined)) {
+    return false;
+  }
+  const kinds = context.inputs.map(input => new Set(input.origins.state === 'tracked'
+    ? input.origins.bindings.map(binding => binding.origin.shapeKind) : []));
+  const all = new Set(kinds.flatMap(set => [...set]));
+  return Object.values(ORIGIN_KINDS).every(kind => all.has(kind)) && kinds.some(set => set.size < all.size);
+}
+
 /** Carries original identities through one native builder without using Generated as a continuation. */
 export function composeSubShapeOrigins(context: SemanticStepContext,
   history: readonly SubShapeHistoryEntry[]): CurrentOriginIndex {
@@ -81,6 +114,7 @@ export function composeSubShapeOrigins(context: SemanticStepContext,
     anonymousPaths.push({ source: input.aliasOf ?? input.sourceId, input: region.current,
       addresses: [...candidates.values()], reason: region.reason });
   };
+  const partial = partialOutput(context);
   for (const input of context.inputs) {
     if (input.origins.state === 'untracked') {
       const reason = input.origins.reason;
@@ -96,6 +130,9 @@ export function composeSubShapeOrigins(context: SemanticStepContext,
       hasAnonymousBoundary = true;
       for (const region of input.origins.fingerprintFallback) carryRegion(input, region);
     }
+    const unnamed = partial ? unnamedKindAddresses(input, history) : [];
+    if (unnamed.length > 0) hasAnonymousBoundary = true;
+    for (const current of unnamed) carryRegion(input, { current, reason: 'unsupported-producer' });
     for (const binding of input.origins.bindings) {
       if (!withinOriginLimits(binding.origin)) return { version: 1, state: 'untracked', reason: 'limit' };
       if (binding.state === 'untracked' || binding.state === 'missing') {

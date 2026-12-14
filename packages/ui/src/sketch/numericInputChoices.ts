@@ -398,15 +398,8 @@ function referencePointKindChoice(): NumericChoice {
  * 「距離と角度」だけを外す(`SKETCH_CHAMFER_FIELDS` の注釈)。
  */
 function sketchChamferModeChoice(): NumericChoice {
-  return {
-    key: 'chamferMode',
-    labelKey: 'numericInput.choice.chamferMode',
-    value: 'equal',
-    options: [
-      { value: 'equal', labelKey: 'numericInput.chamferMode.equal' },
-      { value: 'twoDistances', labelKey: 'numericInput.chamferMode.twoDistances' },
-    ],
-  };
+  const solid = chamferModeChoice();
+  return { ...solid, options: solid.options.filter((option) => option.value !== 'distanceAngle') };
 }
 
 /* ---- Should / Could 群の選択肢 ---- */
@@ -425,6 +418,7 @@ function extrudeEndChoice(): NumericChoice {
     value: DEFAULT_EXTRUDE_END.kind,
     options: [
       { value: 'distance', labelKey: 'numericInput.extrudeEnd.distance' },
+      { value: 'twoDistances', labelKey: 'numericInput.extrudeEnd.twoDistances' },
       { value: 'toFace', labelKey: 'numericInput.extrudeEnd.toFace' },
       { value: 'toNext', labelKey: 'numericInput.extrudeEnd.toNext' },
     ],

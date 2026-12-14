@@ -11,6 +11,16 @@ export const BASIC_FIELD_DEFINITIONS = {
     tooltipKey: 'numericInput.tooltip.extrudeDistance',
     unit: 'mm',
   },
+  oppositeDistance: {
+    labelKey: 'numericInput.field.extrudeOppositeDistance',
+    tooltipKey: 'numericInput.tooltip.extrudeOppositeDistance',
+    unit: 'mm',
+  },
+  extrudeStartOffset: {
+    labelKey: 'numericInput.field.extrudeStartOffset',
+    tooltipKey: 'numericInput.tooltip.extrudeStartOffset',
+    unit: 'mm',
+  },
   angle: {
     labelKey: 'numericInput.field.angle',
     tooltipKey: 'numericInput.tooltip.angle',

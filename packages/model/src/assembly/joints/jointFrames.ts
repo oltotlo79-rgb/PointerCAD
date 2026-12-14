@@ -8,7 +8,7 @@ import {
   type Quaternion, type RigidPlacement,
 } from '../placementMath.js';
 import type { ResolvedMateTarget } from '../constraints/mateTargets.js';
-import type { Joint, JointCoordinate, JointKind } from '../types.js';
+import type { AssemblyDocument, Joint, JointCoordinate, JointKind } from '../types.js';
 import { createMateFrame, mateUnitDirection } from '../constraints/mateFrames.js';
 
 export interface JointFrame {
@@ -17,7 +17,27 @@ export interface JointFrame {
   readonly y: Vec3;
   readonly z: Vec3;
 }
-export interface JointFramePair { readonly a: JointFrame; readonly b: JointFrame }
+export interface JointFramePair {
+  readonly a: JointFrame;
+  readonly b: JointFrame;
+  readonly fixedB?: true;
+}
+
+export const FIXED_JOINT_PLACEMENT: RigidPlacement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+
+export function fixedDatumJointFrames(document: Pick<AssemblyDocument, 'jointDatums' | 'components'>,
+  joint: Joint): JointFramePair | null {
+  if (joint.fixedDatumId === undefined || joint.kind !== 'revolute'
+    || joint.a.kind !== 'origin' || joint.a.element !== 'z'
+    || joint.b.kind !== 'origin' || joint.b.element !== 'z' || joint.b.componentId !== joint.fixedDatumId
+    || document.components.some(({ id }) => id === joint.fixedDatumId)
+    || !document.components.some(({ id }) => id === joint.a.componentId)) return null;
+  const datum = document.jointDatums?.find(({ id }) => id === joint.fixedDatumId);
+  if (datum === undefined) return null;
+  const member = createJointFrame([0, 0, 0], [0, 0, 1], [1, 0, 0]);
+  const fixed = createJointFrame(datum.origin, datum.axis, datum.tangent);
+  return member === null || fixed === null ? null : { a: member, b: fixed, fixedB: true };
+}
 export type { JointCoordinate } from '../types.js';
 
 export const JOINT_FRAME_TOLERANCE = 1e-12;

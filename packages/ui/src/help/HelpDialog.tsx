@@ -87,15 +87,17 @@ export function HelpDialog({ topicId }: { readonly topicId: string }): React.JSX
       {query.trim() !== '' && searchMatches && search.failed > 0 ? <p role="alert">{t('help.searchIncomplete')}
         <button title={t('controlGuide.help.retrySearch')} type="button" onClick={() => { setSearch(null); setRetry((value) => value + 1); }}>{t('help.retry')}</button></p> : null}
       <HelpTableOfContents topics={topics} topicId={topicId} searching={query.trim() !== ''} onChoose={choose} />
-    </nav><article ref={article} className="pcad-help__article" aria-label={t('help.article')}
+    </nav><div className="pcad-help__reader"><article ref={article} className="pcad-help__article" aria-label={t('help.article')}
       data-help-topic={topicId} aria-busy={content?.id !== topicId} tabIndex={0}>
       {content?.id !== topicId ? <p role="status">{t('help.loading')}</p> : content.failed ? <p role="alert">{t('help.loadFailed')}
         <button title={t('controlGuide.help.retryChapter')} type="button" onClick={() => { setContent(null); setRetry((value) => value + 1); }}>{t('help.retry')}</button></p>
         : <HelpMarkdown source={resolveShortcutTable(content.body ?? '', assignments)} onTopic={choose} onAnchor={anchor => choose(topicId, anchor)} images={HELP_IMAGES} />}
+    </article>
+      {/* 前後の章の釦は章の並び(:73)だけで決まり、本文の読み込みに依らない。本文の後ろに置くと、読み終えた時に本文の高さぶん下へ動くので、本文の枠の外(高さの決まった読み物の列の下の端)に置く。 */}
       <nav className="pcad-help__adjacent" aria-label={t('help.chapters')}>
         {previousChapter ? <button title={t('controlGuide.help.previousChapter')} type="button" onClick={() => choose(previousChapter.id)}>{t('help.previousChapter')}: {previousChapter.title}</button> : <span />}
         {nextChapter ? <button title={t('controlGuide.help.nextChapter')} type="button" onClick={() => choose(nextChapter.id)}>{t('help.nextChapter')}: {nextChapter.title}</button> : null}
       </nav>
-    </article></div>
+    </div></div>
   </dialog>;
 }

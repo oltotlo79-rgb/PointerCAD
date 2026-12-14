@@ -102,6 +102,7 @@ export {
 export {
   DEFAULT_TITLE_BLOCK_FIELDS,
   DEFAULT_TITLE_BLOCK_HEIGHT_MM,
+  TITLE_BLOCK_PROJECTION_FIELD_KEY,
   formatDrawingScale,
 } from './paper/titleBlock.js';
 export {

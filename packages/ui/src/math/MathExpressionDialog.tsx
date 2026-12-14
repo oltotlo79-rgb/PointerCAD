@@ -198,20 +198,27 @@ export function MathExpressionDialog(props: MathExpressionDialogProps | Function
   return <dialog ref={dialog} className="pcad-math-dialog" aria-labelledby={`${id}-title`} data-help-topic="math-input"
     onCancel={event => { event.preventDefault(); owner.onClose(); }} onKeyDown={event => event.stopPropagation()}>
     <DraggableWindowTitle as="h2" id={`${id}-title`}>{t('math.title')}</DraggableWindowTitle>
-    <p>{t(owner.kind === 'function' ? 'math.functionOutput' : owner.kind === 'problem' ? 'math.problem.hint' : 'math.valueUnit')} {owner.unitLabel}</p>
-    {owner.kind === 'function' ? <p>{t('math.functionRangeHint')}</p> : null}
-    {problem === null ? null : <p role="alert">{problem}</p>}
-    {ready === null ? <div><p role="status">{problem === null ? t(geometryPending ? 'mathGeometry.editor.pending' : 'math.loading') : t('math.loadFailed')}</p>
-      {problem === null ? null : <button type="button" className="pcad-button" title={t('math.guide.retry')} onClick={() => { setProblem(null); setAttempt(value => value + 1); }}>{t('math.retry')}</button>}
-    </div> : <>
-      {ready.coefficientProblem === null ? null : <p role="status">{t('math.coefficientsUnavailable')} {ready.coefficientProblem}</p>}
-      {owner.kind !== 'function' && owner.kind !== 'problem' && owner.geometry !== undefined
-        ? <GeometryEditorFeedback ready={ready} target={owner.geometry} /> : null}
-      <MathEditorPanel {...ready} acceptLabel={owner.kind === 'problem' ? t('math.problem.apply') : undefined} palette={MATH_INPUT_PALETTE} readOnly={busy} onHelp={() => useAppStore.getState().openHelpTopic('math-input')}
-        applyBlockedReason={output => applyBlockedReason(owner, output)} />
-    </>}
+    {/* 題と取消の間の中身(案内・断り・準備の 1 行・編集)は、この枠の中で巻き取る。窓の高さは中身に依らない(mathEditor.css の
+        .pcad-math-dialog)ので、準備の 1 行が編集に入れ替わっても、断りが出ても、題の帯と取消は動かない(利用者が押していないのに、
+        取消へ向かった押下が別の物に当たる事が無い)。枠は Tab で止まり矢印のキーで巻き取れるが、tabIndex は編集が出てから付ける
+        (準備の間に付けると、showModal の最初の焦点が取消からこの枠へ移る)。 */}
+    <div className="pcad-math-dialog__body" role="group" aria-label={t('math.editArea')} tabIndex={ready === null ? undefined : 0}>
+      <p>{t(owner.kind === 'function' ? 'math.functionOutput' : owner.kind === 'problem' ? 'math.problem.hint' : 'math.valueUnit')} {owner.unitLabel}</p>
+      {owner.kind === 'function' ? <p>{t('math.functionRangeHint')}</p> : null}
+      {problem === null ? null : <p role="alert">{problem}</p>}
+      {ready === null ? <div><p role="status">{problem === null ? t(geometryPending ? 'mathGeometry.editor.pending' : 'math.loading') : t('math.loadFailed')}</p>
+        {problem === null ? null : <button type="button" className="pcad-button" title={t('math.guide.retry')} onClick={() => { setProblem(null); setAttempt(value => value + 1); }}>{t('math.retry')}</button>}
+      </div> : <>
+        {ready.coefficientProblem === null ? null : <p role="status">{t('math.coefficientsUnavailable')} {ready.coefficientProblem}</p>}
+        {owner.kind !== 'function' && owner.kind !== 'problem' && owner.geometry !== undefined
+          ? <GeometryEditorFeedback ready={ready} target={owner.geometry} /> : null}
+        <MathEditorPanel {...ready} acceptLabel={owner.kind === 'problem' ? t('math.problem.apply') : undefined} palette={MATH_INPUT_PALETTE} readOnly={busy} onHelp={() => useAppStore.getState().openHelpTopic('math-input')}
+          applyBlockedReason={output => applyBlockedReason(owner, output)} />
+      </>}
+    </div>
     {/* Same button in the same place whether the editor is still preparing or ready, so a click or Esc that
-        lands during the preparation-to-ready transition still closes the dialog (regression guard). */}
+        lands during the preparation-to-ready transition still closes the dialog (regression guard). The dialog's
+        height does not follow its contents, so the button's position does not change either. */}
     <div className="pcad-math-dialog__actions">
       <button type="button" className="pcad-button" title={t('math.guide.cancel')}
         onClick={() => { if (ready === null) owner.onClose(); else ready.controller.cancel(); }}>{t('math.cancel')}</button>

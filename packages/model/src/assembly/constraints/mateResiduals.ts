@@ -3,9 +3,10 @@
  * prepareMateResiduals は初期の世界幾何を部品局所へ固定する。build は受理済み配置と
  * 増分だけを読み、配置を更新しない。受理・棄却と再パラメータ化はソルバーの責務。
  */
+import { belowMagnitude } from '../../numericTolerance.js';
 import type { LinearizedRow } from '../../sketch/constraints/solve.js';
 import {
-  addVec3, dotVec3, lengthVec3, scaleVec3, subVec3, type Vec3,
+  addVec3, crossVec3, dotVec3, lengthVec3, scaleVec3, subVec3, type Vec3,
 } from '../../sketch/vec3.js';
 import {
   exponentialMap, rotateVector, type Quaternion, type RigidPlacement,
@@ -69,6 +70,8 @@ export interface PreparedMateResidual {
   readonly b: LocalMateResidualTarget;
   /** 長さmm、角度rad。式評価/度→rad変換は準備時の1回だけ。 */
   readonly value: number;
+  readonly limits?: readonly [number, number];
+  readonly distanceSign?: 1 | -1;
   readonly alignmentSign: 1 | -1;
   readonly tangentSide: 1 | -1;
 }
@@ -163,9 +166,12 @@ function localTarget(target: MateResidualTarget, placement: RigidPlacement): Loc
 function supported(kind: MateKind, a: ResolvedMateTarget, b: ResolvedMateTarget): boolean {
   switch (kind) {
     case 'parallel':
+    case 'perpendicular':
     case 'angle': return a.kind !== 'point' && b.kind !== 'point';
     case 'concentric': return axisTarget(a) && axisTarget(b);
     case 'tangent': return a.kind === 'cylinder' && b.kind === 'plane';
+    case 'symmetric':
+    case 'width':
     case 'coincident':
     case 'distance': return (a.kind === 'point' && b.kind === 'point')
       || ((a.kind === 'point' || a.kind === 'plane') && b.kind === 'plane');
@@ -200,7 +206,7 @@ export function prepareMateResiduals(input: MateResidualPreparationInput): MateR
       skipped.push(refusal(mate.id, 'unsupportedTarget'));
       continue;
     }
-    const needsValue = mate.kind === 'angle' || mate.kind === 'distance'
+    const needsValue = (mate.kind === 'angle' || mate.kind === 'distance') && mate.limits === undefined
       || (mate.kind === 'coincident' && a.kind === 'plane' && mate.value !== undefined);
     const rawValue = needsValue ? mateValueOf(mate.value, input.parameters ?? new Map(), input) : 0;
     if (rawValue === null) {
@@ -211,10 +217,23 @@ export function prepareMateResiduals(input: MateResidualPreparationInput): MateR
       skipped.push(refusal(mate.id, 'negativeDistance'));
       continue;
     }
-    if (mate.kind === 'angle' && (rawValue <= 1 || rawValue >= 179)) {
+    if (mate.kind === 'angle' && mate.limits === undefined && (rawValue <= 1 || rawValue >= 179)) {
       skipped.push(refusal(mate.id, 'angleNearParallel'));
       continue;
     }
+    const evaluateBound = (bound: Mate['value']): number | null =>
+      mateValueOf(bound, input.parameters ?? new Map(), input);
+    const lowest = 0;
+    const highest = mate.kind === 'angle' ? 180 : Infinity;
+    const minimum = mate.limits?.min === undefined ? lowest : evaluateBound(mate.limits.min);
+    const maximum = mate.limits?.max === undefined ? highest : evaluateBound(mate.limits.max);
+    if (mate.limits !== undefined && ((mate.kind !== 'angle' && mate.kind !== 'distance')
+      || (mate.limits.min === undefined && mate.limits.max === undefined)
+      || minimum === null || maximum === null || minimum < lowest || maximum > highest || minimum > maximum)) {
+      skipped.push(refusal(mate.id, 'invalidValue'));
+      continue;
+    }
+    const bound = (value: number): number => mate.kind === 'angle' ? value * Math.PI / 180 : value;
     const explicitSign = mate.alignmentSign;
     if (explicitSign !== undefined && ((mate.kind !== 'concentric'
       && !(mate.kind === 'coincident' && a.kind === 'plane' && b.kind === 'plane'))
@@ -232,7 +251,12 @@ export function prepareMateResiduals(input: MateResidualPreparationInput): MateR
       componentA: swap ? mate.b.componentId : mate.a.componentId,
       componentB: swap ? mate.a.componentId : mate.b.componentId,
       a: localTarget(a, swap ? pb : pa), b: localTarget(b, swap ? pa : pb),
-      value: mate.kind === 'angle' ? rawValue * Math.PI / 180 : rawValue * (mate.flipped ? -1 : 1),
+      value: mate.kind === 'perpendicular' ? Math.PI / 2
+        : mate.kind === 'angle' ? rawValue * Math.PI / 180 : rawValue * (mate.flipped ? -1 : 1),
+      ...(mate.limits === undefined || minimum === null || maximum === null ? {} : {
+        limits: [bound(minimum), bound(maximum)] as const,
+        distanceSign: mate.flipped ? -1 as const : 1 as const,
+      }),
       alignmentSign,
       tangentSide: mate.flipped ? (side === 1 ? -1 : 1) : side,
     });
@@ -308,10 +332,18 @@ function parallelRows(mate: PreparedMateResidual, a: TrialTarget, b: TrialTarget
     direction, b, v, 0, variables));
 }
 
+function limitedRow(row: MateResidualRow, minimum: number, maximum: number): MateResidualRow {
+  if (row.value < minimum) return { ...row, value: row.value - minimum };
+  if (row.value > maximum) return { ...row, value: row.value - maximum };
+  return { ...row, value: 0, gradient: new Map() };
+}
+
 function mateRows(mate: PreparedMateResidual, a: TrialTarget, b: TrialTarget,
   variables: MateVariableSet, scale: number): readonly MateResidualRow[] | MateResidualSkipReason {
   switch (mate.kind) {
     case 'parallel': return parallelRows(mate, a, b, variables);
+    case 'symmetric':
+    case 'width':
     case 'coincident': {
       if (a.kind === 'point' && b.kind === 'point') {
         return pointCoincidenceResiduals(a, b, variables, scale)
@@ -331,6 +363,7 @@ function mateRows(mate: PreparedMateResidual, a: TrialTarget, b: TrialTarget,
         const span = pointSpan(a, b);
         const length = lengthVec3(span);
         // 重なった点のノルムは微分不能。架空の向きを選んで解法へ渡さない。
+        if (length <= 1e-12 && mate.limits?.[0] === 0) return [rowOf(mate.mateId, 0, new Map(), scale)];
         if (length <= 1e-12 || !Number.isFinite(length)) return 'degenerate';
         const unit = scaleVec3(span, 1 / length);
         const gradient = new Map<number, number>();
@@ -338,13 +371,24 @@ function mateRows(mate: PreparedMateResidual, a: TrialTarget, b: TrialTarget,
         pointTerms(gradient, b, scaleVec3(unit, -1), variables);
         const row = rowOf(mate.mateId, 0, gradient, scale);
         // ノルムを尺度化してから取る。大きなmm値で丸めてから割る二重丸めを避ける。
-        return [{ ...row, value: lengthVec3(scaleVec3(span, scale)) - Math.abs(mate.value) * scale }];
+        const actual = lengthVec3(scaleVec3(span, scale));
+        return [mate.limits === undefined ? { ...row, value: actual - Math.abs(mate.value) * scale }
+          : limitedRow({ ...row, value: actual }, mate.limits[0] * scale, mate.limits[1] * scale)];
       }
-      return b.direction === null ? 'degenerate'
-        : [projectedRow(mate.mateId, a, b, b.direction, mate.value, variables, scale)];
+      if (b.direction === null) return 'degenerate';
+      if (mate.limits === undefined) return [projectedRow(mate.mateId, a, b, b.direction, mate.value, variables, scale)];
+      const sign = mate.distanceSign ?? 1;
+      const row = projectedRow(mate.mateId, a, b, b.direction, 0, variables, scale);
+      const gradient = sign === 1 ? row.gradient : new Map([...row.gradient].map(([column, coefficient]) => [column, -coefficient]));
+      return [limitedRow({ ...row, value: row.value * sign, gradient }, mate.limits[0] * scale, mate.limits[1] * scale)];
     }
-    case 'angle': return a.direction === null || b.direction === null ? 'degenerate'
-      : [directionRow(mate.mateId, a, a.direction, b, b.direction, Math.cos(mate.value), variables)];
+    case 'perpendicular':
+    case 'angle': {
+      if (a.direction === null || b.direction === null) return 'degenerate';
+      const row = directionRow(mate.mateId, a, a.direction, b, b.direction,
+        mate.limits === undefined ? Math.cos(mate.value) : 0, variables);
+      return [mate.limits === undefined ? row : limitedRow(row, Math.cos(mate.limits[1]), Math.cos(mate.limits[0]))];
+    }
     case 'tangent': {
       if (a.direction === null || b.direction === null || a.radius === null) return 'degenerate';
       return [directionRow(mate.mateId, a, a.direction, b, b.direction, 0, variables),
@@ -398,7 +442,10 @@ export function buildMateResidualReport(input: MateResidualInput): MateResidualR
       continue;
     }
     rows.push(...result);
-    if ((mate.kind === 'parallel' || mate.kind === 'concentric'
+    if ((mate.kind === 'perpendicular' || (mate.kind === 'angle' && mate.limits !== undefined))
+      && result[0].value !== 0 && a.direction !== null && b.direction !== null
+      && belowMagnitude(lengthVec3(crossVec3(a.direction, b.direction)), 1e-8)) branchViolations.push(mate.mateId);
+    if ((mate.kind === 'parallel' || mate.kind === 'concentric' || mate.kind === 'width' || mate.kind === 'symmetric'
       || (mate.kind === 'coincident' && a.kind === 'plane'))
       && a.direction !== null && b.direction !== null
       && mate.alignmentSign * dotVec3(a.direction, b.direction) < 0) {

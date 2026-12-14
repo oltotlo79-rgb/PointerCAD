@@ -162,6 +162,29 @@ describe('元の3D形状から解決する寸法(P8-25)', () => {
     expect(result.value).toBeCloseTo(20, 10);
     expect(result.targets[0]).toMatchObject({ paperFrom: [130, 140] });
   });
+  it('distinguishes slope, half-angle taper, parallel keyway distance and the full symmetry dimension', () => {
+    const base = edge([40, 0, 0], { index: 0, start: [0, 0, 0], midpoint: [20, 0, 0], length: 40 });
+    const diagonal = edge([40, 0, 20], { index: 1, start: [0, 0, 10], midpoint: [20, 0, 15], length: Math.hypot(40, 10) });
+    const wall = edge([40, 0, 6], { index: 2, start: [0, 0, 6], midpoint: [20, 0, 6], length: 40 });
+    const world = [instance(body([base, diagonal, wall]))];
+    const measured = (kind: Dimension['kind'], measurement: Dimension['measurement'], refs: readonly DimensionTarget[]) =>
+      resolve(document([dimension(refs, { kind, measurement })]), world)[0];
+    expect(measured('slope', 'angle', [target(base), target(diagonal)]).value).toBeCloseTo(0.25);
+    expect(measured('taper', 'angle', [target(base), target(diagonal)]).value).toBeCloseTo(2 * Math.tan(Math.atan(0.25) / 2));
+    expect(measured('keyway', 'trueDistance', [target(base), target(wall)]).value).toBeCloseTo(6);
+    expect(measured('keywayDepth', 'trueDistance', [target(base), target(diagonal)]).status).toBe('unresolved');
+    const point = (x: number): DimensionTarget => ({ kind: 'point', viewId: 'front', paperPoint: [100 + x, 100], modelPoint: [x, 0, 0] });
+    expect(measured('symmetricHalf', 'trueDistance', [point(0), point(9)]).value).toBeCloseTo(18);
+  });
+  it('measures the verified chord between arc endpoints and rejects a closed circle or coincident projection', () => {
+    const arc = edge([0, 0, 8], { curveKind: 'circle', start: [8, 0, 0], length: 4 * Math.PI, radius: 8, axis: [0, 1, 0], axisOrigin: [0, 0, 0] });
+    const circle = { ...arc, length: 16 * Math.PI, end: arc.start };
+    const edgeOn = { ...arc, end: [8, 8, 0] as const, axis: [0, 0, 1] as const, axisOrigin: [4, 4, 0] as const, radius: Math.SQRT2 * 4 };
+    const drawChord = (current: SolidEdgeEntry) => resolve(document([dimension([target(current)], { kind: 'chordLength' })]), [instance(body([current]))])[0];
+    expect(drawChord(arc).value).toBeCloseTo(8 * Math.SQRT2);
+    expect(drawChord(circle).status).toBe('unresolved');
+    expect(drawChord(edgeOn).status).toBe('unresolved');
+  });
   it.each([['diameter', 16], ['radius', 8]] as const)('φ16の円を%sで%sと測る', (kind, expected) => {
     const round = edge([8, 0, 0], { curveKind: 'circle', start: [8, 0, 0], length: 16 * Math.PI, radius: 8, axis: [0, 1, 0], axisOrigin: [0, 0, 0] });
     expect(resolve(document([dimension([target(round)], { kind, measurement: 'radius' })]), [instance(body([round]))])[0].value).toBe(expected);

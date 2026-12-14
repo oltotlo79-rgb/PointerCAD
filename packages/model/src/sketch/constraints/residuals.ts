@@ -18,6 +18,8 @@
 
 import type { FailureText } from '../../failureText.js';
 import { sketchConstraintText } from '../sketchDiagnostics.js';
+import { openInterpolatedEndpoint, splineDegree } from '../../kernelBridge/splineMath.js';
+import { openControlSplineEndpointWeights } from '../splineMath.js';
 import { vertexKey } from '../resolveCoordinate.js';
 import { SKETCH_TOLERANCE_MM } from '../vec3.js';
 import type { ConstraintTarget, SketchConstraint } from './types.js';
@@ -473,6 +475,165 @@ function directionPairOutcome(
   return ok([rowOf(id, value, gradient)]);
 }
 
+/** 無向の二方向を最も近い平行枝に寄せる。直交位置でも角度のヤコビアンを保つ。 */
+function undirectedAngleRow(id: string, first: LineRef, second: LineRef): ResidualRow {
+  const cross = first.unitU * second.unitV - first.unitV * second.unitU;
+  const dot = first.unitU * second.unitU + first.unitV * second.unitV;
+  let angle = Math.atan2(cross, dot);
+  if (angle > Math.PI / 2) angle -= Math.PI;
+  else if (angle < -Math.PI / 2) angle += Math.PI;
+  const gradient = new Map<number, number>();
+  addDirectionTerms(gradient, first, first.unitV, -first.unitU);
+  addDirectionTerms(gradient, second, -second.unitV, second.unitU);
+  return rowOf(id, angle === 0 ? 0 : angle, gradient);
+}
+
+function collinearOutcome(variableSet: VariableSet, x: readonly number[], id: string,
+  a: ConstraintTarget, b: ConstraintTarget): ResidualOutcome {
+  const first = readLine(variableSet, x, a), second = readLine(variableSet, x, b);
+  if (first === null || second === null) return skip('unsupportedTarget');
+  if (first.length <= SKETCH_TOLERANCE_MM || second.length <= SKETCH_TOLERANCE_MM) return skip('degenerate');
+  const offsetU = second.start.u - first.start.u, offsetV = second.start.v - first.start.v;
+  const gradient = new Map<number, number>();
+  addPointTerm(gradient, second.start, first.unitV, -first.unitU);
+  addPointTerm(gradient, first.start, -first.unitV, first.unitU);
+  addDirectionTerms(gradient, first, -offsetV, offsetU);
+  return ok([undirectedAngleRow(id, first, second),
+    rowOf(id, offsetU * first.unitV - offsetV * first.unitU, gradient)]);
+}
+
+function arcEndpoint(variableSet: VariableSet, x: readonly number[], target: ConstraintTarget) {
+  if (target.kind !== 'vertex' || target.vertex === 'center' || !variableSet.arcDirections?.has(target.featureId)) return null;
+  const center = readPoint(variableSet, x, vertexKey(target.featureId, 'center'));
+  const endpoint = readPoint(variableSet, x, vertexKey(target.featureId, target.vertex));
+  if (center === null || endpoint === null) return null;
+  return { endpoint, radial: makeLine(center, endpoint), featureId: target.featureId };
+}
+
+function tangentArcs(variableSet: VariableSet, x: readonly number[], id: string,
+  a: ConstraintTarget, b: ConstraintTarget): ResidualOutcome {
+  const first = arcEndpoint(variableSet, x, a), second = arcEndpoint(variableSet, x, b);
+  if (first === null || second === null || first.featureId === second.featureId) return skip('unsupportedTarget');
+  const p = first.radial, q = second.radial;
+  if (p.length <= SKETCH_TOLERANCE_MM || q.length <= SKETCH_TOLERANCE_MM) return skip('degenerate');
+  return ok([...samePointRows(id, first.endpoint, second.endpoint), undirectedAngleRow(id, p, q)]);
+}
+
+function curvatureJoinOutcome(variableSet: VariableSet, x: readonly number[], id: string,
+  arc: ConstraintTarget, spline: ConstraintTarget): ResidualOutcome {
+  const start = arcEndpoint(variableSet, x, arc);
+  if (start === null || arc.kind !== 'vertex' || arc.vertex === 'center' || spline.kind !== 'vertex' || spline.vertex === 'center') return skip('unsupportedTarget');
+  const interpolating = variableSet.openInterpolatingSplineCounts?.get(spline.featureId);
+  if (interpolating !== undefined) return interpolatingJoinOutcome(variableSet, x, id, { arc: start, vertex: arc.vertex, spline }, interpolating);
+  const count = variableSet.openControlSplineCounts?.get(spline.featureId);
+  const orientation = variableSet.arcDirections?.get(start.featureId);
+  if (count === undefined || orientation === undefined) return skip('unsupportedTarget');
+  const weights = openControlSplineEndpointWeights(count);
+  const radius = readRadius(variableSet, x, start.featureId);
+  if (weights === null || radius === null) return skip('dangling');
+  const indices = spline.vertex === 'start' ? [0, 1, 2] : [count - 1, count - 2, count - 3];
+  const rawPoles = indices.map(index => readPoint(variableSet, x, `${spline.featureId}#${String(index)}`));
+  const poles = rawPoles.filter((point): point is PointRef => point !== null);
+  if (poles.length !== 3) return skip('dangling');
+  // Relative pole coordinates avoid cancellation far from the work-plane origin.
+  const derivatives = (coefficients: readonly number[]) => poles.reduce(
+    ([u, v], point, index) => [u + coefficients[index] * (point.u - poles[0].u),
+      v + coefficients[index] * (point.v - poles[0].v)], [0, 0]);
+  const [du, dv] = derivatives(weights.first), [ddu, ddv] = derivatives(weights.second);
+  const speed = Math.hypot(du, dv);
+  if (speed <= SKETCH_TOLERANCE_MM || start.radial.length <= SKETCH_TOLERANCE_MM || radius.value <= SKETCH_TOLERANCE_MM) return skip('degenerate');
+  const tangentU = du / speed, tangentV = dv / speed;
+  const sign = arc.vertex === 'start' ? orientation : -orientation;
+  const continuationU = sign * start.radial.unitV, continuationV = -sign * start.radial.unitU;
+  const difference = Math.atan2(continuationU * tangentV - continuationV * tangentU,
+    continuationU * tangentU + continuationV * tangentV);
+  const inverseSquaredSpeed = 1 / (speed * speed);
+  const signedCurvature = (tangentU * ddv - tangentV * ddu) * inverseSquaredSpeed;
+  const angleGradient = new Map<number, number>(), curvatureGradient = new Map<number, number>();
+  addDirectionTerms(angleGradient, start.radial, start.radial.unitV, -start.radial.unitU);
+  for (const [index, pole] of poles.entries()) {
+    const first = weights.first[index], second = weights.second[index];
+    addPointTerm(angleGradient, pole, -first * tangentV / speed, first * tangentU / speed);
+    const curvatureU = (first * ddv - second * dv) * inverseSquaredSpeed / speed
+      - 3 * signedCurvature * first * tangentU / speed;
+    const curvatureV = (second * du - first * ddu) * inverseSquaredSpeed / speed
+      - 3 * signedCurvature * first * tangentV / speed;
+    addPointTerm(curvatureGradient, pole, curvatureU, curvatureV);
+  }
+  addTerm(curvatureGradient, radius.column, -sign / (radius.value * radius.value));
+  return ok([...samePointRows(id, start.endpoint, poles[0]),
+    rowOf(id, difference, angleGradient), rowOf(id, signedCurvature + sign / radius.value, curvatureGradient)]);
+}
+
+/** 円弧の端と、通る点のスプラインの頂点の継ぎ目。 */
+interface InterpolatingJoin {
+  readonly arc: NonNullable<ReturnType<typeof arcEndpoint>>;
+  readonly vertex: 'start' | 'end';
+  readonly spline: Extract<ConstraintTarget, { readonly kind: 'vertex' }>;
+}
+
+function interpolatingJoinOutcome(variableSet: VariableSet, x: readonly number[], id: string,
+  { arc, vertex, spline }: InterpolatingJoin, count: number): ResidualOutcome {
+  const orientation = variableSet.arcDirections?.get(arc.featureId);
+  if (orientation === undefined) return skip('unsupportedTarget');
+  const radius = readRadius(variableSet, x, arc.featureId);
+  const points = Array.from({ length: count }, (_, index) => readPoint(variableSet, x, `${spline.featureId}#${String(index)}`))
+    .filter((point): point is PointRef => point !== null);
+  if (radius === null || points.length !== count) return skip('dangling');
+  const end = spline.vertex === 'end', endpoint = points[end ? count - 1 : 0];
+  const jet = openInterpolatedEndpoint(points.map(({ u, v }) => [u, v, 0]), splineDegree(count), end);
+  if (jet === null) return skip('degenerate');
+  const [du, dv] = jet.first, [ddu, ddv] = jet.second;
+  const speed = Math.hypot(du, dv);
+  if (speed <= SKETCH_TOLERANCE_MM || arc.radial.length <= SKETCH_TOLERANCE_MM || radius.value <= SKETCH_TOLERANCE_MM) return skip('degenerate');
+  const tangentU = du / speed, tangentV = dv / speed;
+  const sign = vertex === 'start' ? orientation : -orientation;
+  const continuationU = sign * arc.radial.unitV, continuationV = -sign * arc.radial.unitU;
+  const difference = Math.atan2(continuationU * tangentV - continuationV * tangentU,
+    continuationU * tangentU + continuationV * tangentV);
+  const inverseSpeedSquared = 1 / (speed * speed);
+  const signedCurvature = (tangentU * ddv - tangentV * ddu) * inverseSpeedSquared;
+  const angleGradient = new Map<number, number>(), curvatureGradient = new Map<number, number>();
+  addDirectionTerms(angleGradient, arc.radial, arc.radial.unitV, -arc.radial.unitU);
+  for (const [index, point] of points.entries()) {
+    const angle: number[] = [], curvature: number[] = [];
+    for (const axis of [0, 1] as const) {
+      const { first: [a, b], second: [c, d] } = jet.jacobian[index][axis];
+      angle.push((tangentU * b - tangentV * a) / speed);
+      curvature.push((a * ddv - b * ddu + du * d - dv * c) * inverseSpeedSquared / speed
+        - 3 * signedCurvature * (tangentU * a + tangentV * b) / speed);
+    }
+    addPointTerm(angleGradient, point, angle[0], angle[1]);
+    addPointTerm(curvatureGradient, point, curvature[0], curvature[1]);
+  }
+  addTerm(curvatureGradient, radius.column, -sign / (radius.value * radius.value));
+  return ok([...samePointRows(id, arc.endpoint, endpoint),
+    rowOf(id, difference, angleGradient), rowOf(id, signedCurvature + sign / radius.value, curvatureGradient)]);
+}
+
+function arcLengthOutcome(variableSet: VariableSet, x: readonly number[], id: string,
+  target: ConstraintTarget, length: number): ResidualOutcome {
+  if (target.kind !== 'curve' || target.element.index !== undefined) return skip('unsupportedTarget');
+  const featureId = target.element.featureId;
+  const direction = variableSet.arcDirections?.get(featureId);
+  if (direction === undefined) return skip('unsupportedTarget');
+  const start = arcEndpoint(variableSet, x, { kind: 'vertex', featureId, vertex: 'start' });
+  const end = arcEndpoint(variableSet, x, { kind: 'vertex', featureId, vertex: 'end' });
+  const radius = readRadius(variableSet, x, featureId);
+  if (start === null || end === null || radius === null) return skip('dangling');
+  const first = start.radial, last = end.radial;
+  if (first.length <= SKETCH_TOLERANCE_MM || last.length <= SKETCH_TOLERANCE_MM
+    || radius.value <= SKETCH_TOLERANCE_MM || !(length > 0) || !Number.isFinite(length)) return skip('degenerate');
+  const difference = direction * Math.atan2(first.unitU * last.unitV - first.unitV * last.unitU,
+    first.unitU * last.unitU + first.unitV * last.unitV);
+  const sweep = difference < 0 ? difference + 2 * Math.PI : difference;
+  const gradient = new Map<number, number>();
+  addDirectionTerms(gradient, first, direction * radius.value * first.unitV, -direction * radius.value * first.unitU);
+  addDirectionTerms(gradient, last, -direction * radius.value * last.unitV, direction * radius.value * last.unitU);
+  addTerm(gradient, radius.column, sweep);
+  return ok([rowOf(id, radius.value * sweep - length, gradient)]);
+}
+
 /**
  * 接線。中心から直線までの符号つき距離 − 半径。
  * 符号つき距離は `cross(中心 − 始点, û)` で、直線のどちら側にあるかを符号で持つ。
@@ -714,6 +875,19 @@ function constraintOutcome(
     case 'midpoint':
     case 'pointOnCurve':
       return pointCurveOutcome(variableSet, x, id, constraint.a, constraint.b, constraint.kind === 'midpoint');
+    case 'horizontalPoints':
+    case 'verticalPoints': {
+      const pair = coincidentOutcome(variableSet, x, id, constraint.a, constraint.b);
+      return pair.ok ? ok([pair.rows[constraint.kind === 'horizontalPoints' ? 1 : 0]]) : pair;
+    }
+    case 'collinear':
+      return collinearOutcome(variableSet, x, id, constraint.a, constraint.b);
+    case 'arcTangent':
+      return tangentArcs(variableSet, x, id, constraint.a, constraint.b);
+    case 'curvatureJoin':
+      return curvatureJoinOutcome(variableSet, x, id, constraint.a, constraint.b);
+    case 'arcLength':
+      return arcLengthOutcome(variableSet, x, id, constraint.target, constraint.size.value);
     case 'horizontal':
     case 'vertical':
       return axisAlignedOutcome(variableSet, x, id, constraint.target, constraint.kind);

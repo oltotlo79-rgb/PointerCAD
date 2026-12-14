@@ -2,9 +2,10 @@ import { PcadWriteError, pcadVersionError } from './writeDiagnostic.js';
 import { parseFailure as fail } from './codedFailure.js';
 import { readOptionalBeamAnalysisInputs, serializeBeamAnalysisInputs } from './codecs/beamAnalysis.js';
 import { readComponentSource } from './codecs/componentSource.js';
-import { findSteelProduct, steelLength } from '@pointercad/model';
+import { findSteelProduct, PART_EXTRUDE_SPAN_SCHEMA, steelLength } from '@pointercad/model';
 import { readUnresolvedMathProblems, readPatternSlotHighWater, retainPatternSlotHighWater } from '@pointercad/model';
 import { missingHistoryTarget } from './codecs/historyTargets.js';
+import { extrudeSpanSavedDocument, extrudeSpanFieldSchema, restoreExtrudeSpanDocument } from './codecs/extrudeSpanSchema.js';
 import { readFeatureFolders, serializeFeatureFolders } from './codecs/featureFolders.js';
 import { readFeatureNotes, serializeFeatureNotes } from './codecs/featureNotes.js';
 import { readMathGeometry, serializeMathGeometry } from './codecs/mathGeometry.js';
@@ -317,9 +318,10 @@ function serializeToolDefaults(toolDefaults: PcadToolDefaults): PcadToolDefaults
 export function serializeDocument(document: PartDocument, options: SerializeOptions = {}): string {
   assertReferenceOriginVersion(document, document.schemaVersion);
   assertSketchFaceHolesVersion(document);
+  const saved = extrudeSpanSavedDocument(document, serializePartDocument(document));
   const envelope: PcadEnvelope = {
     // 封筒の版は文書の版と同じ値を書く。
-    schema: document.schemaVersion,
+    schema: saved.schema,
     // 既定は部品(要件§8)。ひな形のときだけ呼び出し側が種別を渡す。
     kind: options.kind ?? PCAD_DOCUMENT_KIND,
     app: PCAD_APP_NAME,
@@ -334,7 +336,7 @@ export function serializeDocument(document: PartDocument, options: SerializeOpti
     lengthUnit: options.lengthUnit,
     toolDefaults:
       options.toolDefaults === undefined ? undefined : serializeToolDefaults(options.toolDefaults),
-    document: serializePartDocument(document),
+    document: saved.document,
   };
   return `${JSON.stringify(envelope, null, 2)}\n`;
 }
@@ -667,6 +669,10 @@ function readEnvelope(raw: Record<string, unknown>, schema: number): ParseDocume
       `ファイルの版の記録が食い違っています(封筒 ${String(schema)} / 文書 ${String(decoded.value.schemaVersion)})。`,
     );
   }
+  const restored = restoreExtrudeSpanDocument(document.value, decoded.value, schema);
+  if (restored === null) {
+    return fail('invalidField', '押し出しの開始・終端指定またはスケッチ拘束と部品の保存形式が一致しません。');
+  }
   const duplicateConstraintId = findDuplicateConstraintId(decoded.value.sketches);
   if (duplicateConstraintId !== null) {
     return fail(
@@ -699,7 +705,7 @@ function readEnvelope(raw: Record<string, unknown>, schema: number): ParseDocume
   }
   return {
     ok: true,
-    document: decoded.value,
+    document: restored,
     savedAt: savedAt.value,
     kind: kind.value,
     lengthUnit: lengthUnit.value,
@@ -809,7 +815,9 @@ function decodeFile(raw: unknown): ParseDocumentResult {
   if (!schema.ok) {
     return fail('notPcad', NOT_PCAD_MESSAGE);
   }
-  if (schema.value < 22 && isRecord(raw['document'])) {
+  // 版 32 の文書は、欄の版の門を元の版で通す(書く時の照らしと同じ版)。
+  const fieldSchema = extrudeSpanFieldSchema(raw, schema.value);
+  if (fieldSchema < 22 && isRecord(raw['document'])) {
     const sketches = raw['document']['sketches'];
     if (Array.isArray(sketches) && sketches.some((sketch: unknown) => {
       if (!isRecord(sketch) || !Array.isArray(sketch['constraints'])) return false;
@@ -818,16 +826,16 @@ function decodeFile(raw: unknown): ParseDocumentResult {
           || constraint['kind'] === 'midpoint' || constraint['kind'] === 'pointOnCurve'));
     })) return fail('notPcad', 'Extended sketch constraints require document schema22');
   }
-  if (schema.value > PCAD_MAX_SCHEMA_VERSION) {
+  if (schema.value > PCAD_MAX_SCHEMA_VERSION && schema.value !== PART_EXTRUDE_SPAN_SCHEMA) {
     return fail(
       'unsupportedNewVersion',
       `このファイルは新しい版の PointerCAD で保存されています(版 ${String(schema.value)})。アプリを更新してください。`,
     );
   }
-  if (schema.value < 23 && hasSketchFaceHolesField(raw['document'])) {
+  if (fieldSchema < 23 && hasSketchFaceHolesField(raw['document'])) {
     return fail('notPcad', '穴つきの面を読むには保存形式の版23が必要です。');
   }
-  const version24Message = schema.value < 24 ? version24FieldMessage(raw['document']) : null;
+  const version24Message = fieldSchema < 24 ? version24FieldMessage(raw['document']) : null;
   if (version24Message !== null) {
     return fail('notPcad', version24Message);
   }

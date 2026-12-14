@@ -2,12 +2,14 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { startAssembly } from './aluminumFrameCatalogFlow.js';
+import { expectHoveredRow } from './assemblyCoupledDragFlow.js';
 import {
   boxPartFile, chooseToolMenuItem, fastenedBoxesAssemblyFile, installAssemblyFileGateway, readAssemblyStats, resetAssemblyFileGateway,
   showStandardPartFields, twoBoxAssemblyFile, type AssemblyBrowserStats,
 } from './assemblyTestSupport.js';
-import { componentRows, placeQueuedPart } from './boltedJointTestSupport.js';
-import { beginRecompute, waitForRecompute } from './recompute.js';
+import { componentRows, goHome, homeViewPagePoint, placeQueuedPart, statusText } from './boltedJointTestSupport.js';
+import { fillPlacementAngles, fillPlacementPosition } from './placementPoseFields.js';
+import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
 import { openSaveFlowFile } from './saveResponsivenessFlow.js';
 import { uiMessage, uiMessagePattern } from './uiMessages.js';
 
@@ -27,6 +29,14 @@ import { uiMessage, uiMessagePattern } from './uiMessages.js';
  * 「動かす」と「取り消す」の後は見出しに焦点が戻る。確定は文書を 1 回だけ入れ(元に戻す 1 回で戻る)、締結の組は同じ相対の
  * 姿勢のまま組ごと動く。組の中のほかの部品が固定の時・動いた後の値が数の範囲を超える時・欄が数の範囲を超える時は、何も変えずに
  * 理由を出す(「動かす」は押せず、Enter でも文書と履歴は変わらない)。期待の配置は手で解いた値。
+ * X-04(3D で掴む): 位置と向きの欄を開いたまま、置いた箱を 3D の画面で掴んで動かすと(attachAssemblyInteraction.ts の押下 →
+ * dragComponentActions.ts の beginComponentDrag・finishComponentDrag)、欄が着いた点で作り直され、元に戻す 1 回で戻る。固定の箱は
+ * 掴めずに理由を出す。掴む前に、その点で木の行に指した印が付く事で 3D の当たりを確かめる(assemblyCoupledDragFlow.ts と同じ)。
+ * X-13(数で置いた部品の置いた後の操作): 規格部品の窓の「位置と向きを調整」と部品のファイルの置く窓で、角度を打って置いた部品
+ * (置く向きは世界の X、Y、Z の順。placementRotation.ts の placementRotationWithAngles)も、名前で選ぶと「位置と向きを打つ」の欄が
+ * 置いた点と角度で出て(componentPose.ts の componentPoseDraft。角度は R = Rz·Ry·Rx の分け方)、両方の入口の部品で「動かす」と
+ * 「部品を回す」が効き、向きの付いた箱は 3D の画面で掴んで動かせて向きが残る(上の X-04 の掴みと同じ道)。回す中心は「部品の原点」
+ * (配置の位置。componentRotation.ts の rotationCenter)にして、点が変わらない事を数の一致で見る。
  */
 const TITLE_KEY = 'propertyPanel.assemblyRotate.title';
 const ROTATE_COMMAND = 'assembly.rotateComponent';
@@ -60,9 +70,9 @@ async function openTwoBoxes(page: Page, info: TestInfo, app: ElectronApplication
   await expect(componentRows(page)).toHaveCount(2);
 }
 
-/** 初めの欄の予告(中心 (x, 0, 0)・部品 1 個。2 つ目の箱は x = 40、固定の 1 つ目は x = 0)。 */
-function initialPreview(x = '40'): string {
-  const center = message('propertyPanel.assemblyRotate.center').replace('{x}', x).replace('{y}', '0').replace('{z}', '0');
+/** 初めの欄の予告(中心 (x, y, 0)・部品 1 個。2 つ目の箱は x = 40、固定の 1 つ目は x = 0。X-13 の 2 つは回す中心を部品の原点にした)。 */
+function initialPreview(x = '40', y = '0'): string {
+  const center = message('propertyPanel.assemblyRotate.center').replace('{x}', x).replace('{y}', y).replace('{z}', '0');
   return `${center} ${message('propertyPanel.assemblyRotate.summary').replace('{count}', '1')}`;
 }
 
@@ -363,6 +373,239 @@ export function registerComponentRotationTests(test: typeof base,
         await poseField(near, POSITION_X).fill(`1${'0'.repeat(308)}`);
         await expect(near.getByRole('status')).toHaveText(message('propertyPanel.assemblyPose.reason.nonFinitePlacement'));
         await expectRefused(page, near, POSITION_X, before);
+        expect(errors).toEqual([]);
+      });
+
+    test('位置と向きの欄を開いたまま固定でない箱を 3D の画面で掴んで動かすと、欄が着いた点で作り直され、元に戻す 1 回で戻る。固定の箱は掴んでも動かずに理由を出し、配置も履歴も変えない(X-04)',
+      async ({ page }, info: TestInfo) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const app = appForPage(page);
+        await openTwoBoxes(page, info, app);
+        await expect(undoButton(page)).toHaveAttribute('aria-disabled', 'true');
+        const opened = await readAssemblyStats(page);
+        const anchor = opened.components.find((component) => component.fixed);
+        const free = opened.components.find((component) => !component.fixed);
+        if (anchor === undefined || free === undefined) throw new Error('固定の箱と固定でない箱がありません。');
+        expectPose(opened, anchor.name, [0, 0, 0], [0, 0, 0, 1]);
+        expectPose(opened, free.name, [40, 0, 0], [0, 0, 0, 1]);
+
+        // 1) 固定でない箱(40, 0, 0)を名前で選んで「位置と向きを打つ」を開き、ホーム視点にする(boltedJointTestSupport.ts の goHome。
+        //    homeViewPagePoint はホーム視点の写し)。掴む点は部品の原点(箱の中心)の写しで、押す前に、その点で木の行(選ぶ釦の親)に
+        //    指した印(AssemblyTree.tsx の pcad-tree__row--hovered)が付く事で、3D の当たりがこの箱である事を確かめる。印は指す前は無い
+        //    (指す前の指し手はホーム視点の釦の上)。
+        const form = await openPose(page, free.name);
+        await expectPoseFields(form, ['40', '0', '0'], ['0', '0', '0']);
+        await goHome(page);
+        const freeRow = componentRow(page, free.name).locator('xpath=..');
+        await expect(freeRow).not.toHaveClass(/pcad-tree__row--hovered/u);
+        await waitForSettledRecompute(page);
+        const grab = await homeViewPagePoint(page, [40, 0, 0]);
+        await page.mouse.move(...grab);
+        await expectHoveredRow(page, info, freeRow, grab, app);
+
+        // 2) 押したまま (50, 10, 0) の写しへ動かして離す。動く面は部品の原点を通り視線に垂直(viewport/dragComponent.ts の
+        //    componentDragPlane)で、(50, 10, 0) − (40, 0, 0) = (10, 10, 0) は視線 (1, −1, 1)/√3(ホーム視点)に垂直なので、狙いは
+        //    (50, 10, 0)(componentDragTarget)。指す点は CSS の画素に丸まるので、着いた点は狙いから 1 mm 以内で照らす(箱の奥行き約
+        //    177 mm で写る高さは約 165 mm、作図領域の高さは 600 画素を超えるので 1 画素は 0.3 mm 未満。始めと終わりで 2 画素まで)。
+        //    確定は文書を 1 回だけ入れる(dragComponentActions.ts の finishComponentDrag → applyAssembly)。
+        const edit = await beginRecompute(page);
+        await page.mouse.down();
+        const end = await homeViewPagePoint(page, [50, 10, 0]);
+        await page.mouse.move(end[0], end[1], { steps: 12 });
+        await page.mouse.up();
+        await waitForRecompute(page, edit);
+        const reached = (await readAssemblyStats(page)).components.find((component) => component.id === free.id)?.resolved;
+        const at = reached?.position ?? [];
+        expect(Math.hypot((at[0] ?? Number.NaN) - 50, (at[1] ?? Number.NaN) - 10, at[2] ?? Number.NaN)).toBeLessThan(1);
+        [0, 0, 0, 1].forEach((value, index) => { expect(reached?.rotation[index], `向き ${String(index)}`).toBeCloseTo(value, 6); });
+
+        //    箱は選んだまま(押下で選び直す。attachAssemblyInteraction.ts の applyPointerDown の setSelection)で、部品の節は部品の id ごと
+        //    (AssemblyPropertyPanel.tsx)なので欄は開いたまま。欄は配置の中身の鍵(ComponentPoseForm.tsx の placementKey)が替わったので
+        //    着いた点で作り直される。欄の文字は有効 6 桁(numericInputPresentation.ts の displayNumber)なので、数にして 3 桁で照らす。
+        await expect(componentRow(page, free.name)).toHaveAttribute('aria-pressed', 'true');
+        for (const [index, key] of POSITION_KEYS.entries()) {
+          await expect.poll(async () => Number(await poseField(form, key).inputValue())).toBeCloseTo(at[index] ?? Number.NaN, 3);
+        }
+        for (const key of ANGLE_KEYS) await expect(poseField(form, key)).toHaveValue('0');
+
+        // 3) 元に戻す 1 回で (40, 0, 0) へ戻り、ほかに戻せる段は無い(ドラッグの確定は 1 段)。
+        await undoOnce(page);
+        expectPose(await readAssemblyStats(page), free.name, [40, 0, 0], [0, 0, 0, 1]);
+        await expect(undoButton(page)).toHaveAttribute('aria-disabled', 'true');
+
+        // 4) 固定の箱(原点)を同じように掴んで (10, 10, 0) の写しへ動かすと、掴めずに理由を出す(dragComponentActions.ts の
+        //    beginComponentDrag が 'fixed' で断り、statusText.ts が assemblyError.fixedComponentDrag の文を出す)。2 つの箱の配置も
+        //    履歴も変わらない。指す前の指し手は元に戻すの釦の上。
+        const anchorRow = componentRow(page, anchor.name).locator('xpath=..');
+        await expect(anchorRow).not.toHaveClass(/pcad-tree__row--hovered/u);
+        await waitForSettledRecompute(page);
+        const press = await homeViewPagePoint(page, [0, 0, 0]);
+        await page.mouse.move(...press);
+        await expectHoveredRow(page, info, anchorRow, press, app);
+        await page.mouse.down();
+        const away = await homeViewPagePoint(page, [10, 10, 0]);
+        await page.mouse.move(away[0], away[1], { steps: 12 });
+        await page.mouse.up();
+        await expect(statusText(page)).toHaveText(uiMessage('assembly', 'assemblyError.fixedComponentDrag'));
+        const refused = await readAssemblyStats(page);
+        expectPose(refused, anchor.name, [0, 0, 0], [0, 0, 0, 1]);
+        expectPose(refused, free.name, [40, 0, 0], [0, 0, 0, 1]);
+        await expect(undoButton(page)).toHaveAttribute('aria-disabled', 'true');
+        expect(errors).toEqual([]);
+      });
+
+    test('数の欄で角度を打って置いた部品(規格部品の「位置と向きを調整」・部品のファイルの置く窓)を名前で選ぶと、位置と向きの欄が置いた点と角度で出て、両方の入口の部品で「動かす」と「部品を回す」が効き、向きの付いた箱は 3D の画面で掴んで動かせて向きが残り、元に戻す 1 回ずつで置いた姿勢へ戻る(X-13)',
+      async ({ page }, info: TestInfo) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const app = appForPage(page);
+        await startAssembly(page, app);
+        // 最初に置いた部品は固定になる(assemblyEdit.ts の createComponentFor)ので、初めの選び方の規格部品を先に 1 つ置き、数で置く 2 つを固定でなくする。
+        await placeDefaultStandardPart(page);
+        const build = uiMessage('assembly', 'assembly.menu.build');
+
+        // 1) 規格部品の窓の「位置と向きを調整」: 角度 Z 90 と位置 30・10・0 を打って窓の「置く」で置く(調整の頼みの間は
+        //    pickerFormHandlers.ts の confirmAdjustedPlacement)。調整の釦は戻り、窓は開いたまま(standardPartPlacementActions.ts)。
+        await chooseToolMenuItem(page, build, uiMessage('assembly', 'assembly.tool.placeStandardPart'));
+        const picker = await showStandardPartFields(page);
+        const adjust = picker.getByRole('button', { name: uiMessage('assembly', 'assembly.place.adjust'), exact: true });
+        await adjust.click();
+        await expect(adjust).toHaveAttribute('aria-pressed', 'true');
+        await fillPlacementAngles(picker, ['', '', '90']);
+        await fillPlacementPosition(picker, ['30', '10', '0']);
+        const adjusted = await beginRecompute(page);
+        await picker.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.place'), exact: true }).click();
+        await waitForRecompute(page, adjusted);
+        await expect(componentRows(page)).toHaveCount(2);
+        await expect(adjust).toHaveAttribute('aria-pressed', 'false');
+        await picker.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+        await expect(picker).toHaveCount(0);
+
+        // 2) 部品のファイルの置く窓: 角度 Y 30 と位置 -40・20・0 を打って「置く」。
+        await installAssemblyFileGateway(page, { parts: [{ fileName: '箱.pcad', bytes: boxPartFile() }] });
+        await chooseToolMenuItem(page, build, uiMessage('assembly', 'assembly.tool.placePart'));
+        const fileDialog = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.place.title'), exact: true });
+        await expect(fileDialog).toBeVisible();
+        await fillPlacementAngles(fileDialog, ['', '30', '']);
+        await fillPlacementPosition(fileDialog, ['-40', '20', '0']);
+        const filed = await beginRecompute(page);
+        await fileDialog.getByRole('button', { name: uiMessage('assembly', 'assembly.place.commit'), exact: true }).click();
+        await expect(fileDialog).toHaveCount(0);
+        await waitForRecompute(page, filed);
+        await expect(componentRows(page)).toHaveCount(3);
+
+        //    置いた向き: Z 90° は (0, 0, √½, √½)、Y 30° は (0, sin15°, 0, cos15°)。
+        const sin15 = Math.sin(Math.PI / 12);
+        const cos15 = Math.cos(Math.PI / 12);
+        const placed = await readAssemblyStats(page);
+        const standard = placed.components.find((component) => component.sourceKind === 'standardPart' && !component.fixed);
+        const box = placed.components.find((component) => component.sourceKind === 'part');
+        if (standard === undefined || box === undefined) throw new Error('数で置いた規格部品と箱がありません。');
+        expect(box.fixed).toBe(false);
+        expectPose(placed, standard.name, [30, 10, 0], [0, 0, HALF, HALF]);
+        expectPose(placed, box.name, [-40, 20, 0], [0, sin15, 0, cos15]);
+
+        // 3) 調整の道で置いた規格部品を名前で選ぶと、欄は置いた点と角度。位置 Z に 15 を打って「動かす」と、向きはそのまま点だけ動く。
+        //    元に戻す 1 回で置いた点へ戻る。
+        const standardForm = await openPose(page, standard.name);
+        await expectPoseFields(standardForm, ['30', '10', '0'], ['0', '0', '90']);
+        await expect(standardForm.getByText(message('propertyPanel.assemblyPose.fixedGuide'), { exact: true })).toHaveCount(0);
+        await poseField(standardForm, POSITION_Z).fill('15');
+        await expect(standardForm.getByRole('status')).toHaveText(moveSummary(1));
+        const moved = await beginRecompute(page);
+        await poseButton(standardForm, POSE_COMMIT_KEY).click();
+        await waitForRecompute(page, moved);
+        await expectPoseFields(standardForm, ['30', '10', '15'], ['0', '0', '90']);
+        expectPose(await readAssemblyStats(page), standard.name, [30, 10, 15], [0, 0, HALF, HALF]);
+        await undoOnce(page);
+        expectPose(await readAssemblyStats(page), standard.name, [30, 10, 0], [0, 0, HALF, HALF]);
+
+        // 4) 部品のファイルで置いた箱を名前で選ぶと、欄は (-40, 20, 0) と Y 30。「部品を回す」で回す中心を「部品の原点」にして
+        //    Z 軸のまわりに 90° 回すと、点はそのまま、向きは Z 90° を左から掛けた (−√½·sin15°, √½·sin15°, √½·cos15°, √½·cos15°) で、
+        //    欄は作り直されて Y 30・Z 90。元に戻す 1 回で置いた向きへ戻る。
+        const boxForm = await openPose(page, box.name);
+        await expectPoseFields(boxForm, ['-40', '20', '0'], ['0', '30', '0']);
+        const rotation = await openRotation(page);
+        await rotation.getByTitle(message('propertyPanel.assemblyRotate.pivotGuide'), { exact: true }).selectOption('origin');
+        await expect(rotation.getByRole('status')).toHaveText(initialPreview('-40', '20'));
+        const turned = await beginRecompute(page);
+        await rotation.getByRole('button', { name: message('propertyPanel.assemblyRotate.commit'), exact: true }).click();
+        await waitForRecompute(page, turned);
+        await expectPoseFields(boxForm, ['-40', '20', '0'], ['0', '30', '90']);
+        expectPose(await readAssemblyStats(page), box.name, [-40, 20, 0], [-HALF * sin15, HALF * sin15, HALF * cos15, HALF * cos15]);
+        await undoOnce(page);
+        expectPose(await readAssemblyStats(page), box.name, [-40, 20, 0], [0, sin15, 0, cos15]);
+
+        // 5) 調整の道で置いた規格部品も「部品を回す」が効く。回す中心を「部品の原点」、角度の欄を 45 にして Z 軸のまわりに回すと、点は
+        //    そのまま、向きは Z 90° に Z 45° を左から掛けた Z 135° の (0, 0, sin67.5°, cos67.5°) で、欄は作り直されて 0・0・135。
+        //    元に戻す 1 回で戻る(元に戻すと選択は外れるので、選び直すと節は閉じた所から始まる)。初めの 90° のままだと Z 180° になり、
+        //    分け方の Z = atan2(R10, R00)(componentPose.ts の angleValues)が R10 の丸めの符号で 180 か −180 になりうるので、45 にした。
+        const standardTurnForm = await openPose(page, standard.name);
+        await expectPoseFields(standardTurnForm, ['30', '10', '0'], ['0', '0', '90']);
+        const standardRotation = await openRotation(page);
+        await standardRotation.getByTitle(message('propertyPanel.assemblyRotate.pivotGuide'), { exact: true }).selectOption('origin');
+        await standardRotation.getByTitle(message('propertyPanel.assemblyRotate.angleGuide'), { exact: true }).fill('45');
+        await expect(standardRotation.getByRole('status')).toHaveText(initialPreview('30', '10'));
+        const standardTurned = await beginRecompute(page);
+        await standardRotation.getByRole('button', { name: message('propertyPanel.assemblyRotate.commit'), exact: true }).click();
+        await waitForRecompute(page, standardTurned);
+        await expectPoseFields(standardTurnForm, ['30', '10', '0'], ['0', '0', '135']);
+        const sin675 = Math.sin((3 * Math.PI) / 8);
+        const cos675 = Math.cos((3 * Math.PI) / 8);
+        expectPose(await readAssemblyStats(page), standard.name, [30, 10, 0], [0, 0, sin675, cos675]);
+        await undoOnce(page);
+        expectPose(await readAssemblyStats(page), standard.name, [30, 10, 0], [0, 0, HALF, HALF]);
+
+        // 6) 部品のファイルで置いた箱も「動かす」が効く。位置 Z に 15 を打って「動かす」と、向き(Y 30)はそのまま点だけ動く。
+        //    元に戻す 1 回で置いた点へ戻る。
+        const boxMoveForm = await openPose(page, box.name);
+        await expectPoseFields(boxMoveForm, ['-40', '20', '0'], ['0', '30', '0']);
+        await poseField(boxMoveForm, POSITION_Z).fill('15');
+        await expect(boxMoveForm.getByRole('status')).toHaveText(moveSummary(1));
+        const boxMoved = await beginRecompute(page);
+        await poseButton(boxMoveForm, POSE_COMMIT_KEY).click();
+        await waitForRecompute(page, boxMoved);
+        await expectPoseFields(boxMoveForm, ['-40', '20', '15'], ['0', '30', '0']);
+        expectPose(await readAssemblyStats(page), box.name, [-40, 20, 15], [0, sin15, 0, cos15]);
+        await undoOnce(page);
+        expectPose(await readAssemblyStats(page), box.name, [-40, 20, 0], [0, sin15, 0, cos15]);
+
+        // 7) 向きの付いた箱(Y 30)を 3D の画面で掴んで動かす(上の X-04 の掴みと同じ道: attachAssemblyInteraction.ts の押下 →
+        //    dragComponentActions.ts の beginComponentDrag・finishComponentDrag)。動く面は部品の原点 (-40, 20, 0) を通り視線
+        //    (1, −1, 1)/√3 に垂直(viewport/dragComponent.ts の componentDragPlane)。掴む点は面の上の (-45, 15, 0)(原点から (−5, −5, 0)。
+        //    箱の中の点なので、視線は箱の面に当たる)。原点そのものを掴まないのは、原点への視線が固定の六角ボルト(原点。仮の姿の
+        //    見積もりの箱 X ±13/√3・Y ±6.5・Z −5.5〜30。placePointFlow.ts の R-06 の注)の箱から 1.4 mm しか離れないため((-45, 15, 0)
+        //    なら 7.0 mm。手で解いた値)。狙いは原点 + (指す点 − 掴んだ点)(componentDragTarget)なので、(-35, 25, 0) の写しへ動かすと
+        //    (-30, 30, 0)。向きは同じなので元の向きが残る(componentDragDocument)。着いた点は X-04 と同じく 1 mm 以内で照らす。
+        //    箱は選んだままで、欄は着いた点で作り直され、角度は Y 30 のまま。元に戻す 1 回で戻る。指す前の指し手はホーム視点の釦の上。
+        const boxGrabForm = await openPose(page, box.name);
+        await expectPoseFields(boxGrabForm, ['-40', '20', '0'], ['0', '30', '0']);
+        await goHome(page);
+        const boxRow = componentRow(page, box.name).locator('xpath=..');
+        await expect(boxRow).not.toHaveClass(/pcad-tree__row--hovered/u);
+        await waitForSettledRecompute(page);
+        const grab = await homeViewPagePoint(page, [-45, 15, 0]);
+        await page.mouse.move(...grab);
+        await expectHoveredRow(page, info, boxRow, grab, app);
+        const dragged = await beginRecompute(page);
+        await page.mouse.down();
+        const end = await homeViewPagePoint(page, [-35, 25, 0]);
+        await page.mouse.move(end[0], end[1], { steps: 12 });
+        await page.mouse.up();
+        await waitForRecompute(page, dragged);
+        const reached = (await readAssemblyStats(page)).components.find((component) => component.id === box.id)?.resolved;
+        const at = reached?.position ?? [];
+        expect(Math.hypot((at[0] ?? Number.NaN) + 30, (at[1] ?? Number.NaN) - 30, at[2] ?? Number.NaN)).toBeLessThan(1);
+        [0, sin15, 0, cos15].forEach((value, index) => { expect(reached?.rotation[index], `向き ${String(index)}`).toBeCloseTo(value, 6); });
+        await expect(componentRow(page, box.name)).toHaveAttribute('aria-pressed', 'true');
+        for (const [index, key] of POSITION_KEYS.entries()) {
+          await expect.poll(async () => Number(await poseField(boxGrabForm, key).inputValue())).toBeCloseTo(at[index] ?? Number.NaN, 3);
+        }
+        const boxAngles = ['0', '30', '0'] as const;
+        for (const [index, key] of ANGLE_KEYS.entries()) await expect(poseField(boxGrabForm, key)).toHaveValue(boxAngles[index] ?? '');
+        await undoOnce(page);
+        expectPose(await readAssemblyStats(page), box.name, [-40, 20, 0], [0, sin15, 0, cos15]);
         expect(errors).toEqual([]);
       });
   });

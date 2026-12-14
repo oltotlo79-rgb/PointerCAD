@@ -17,12 +17,15 @@ const HISTORY: Readonly<Record<PartExampleId, readonly string[]>> = {
   parameterBox: ['extrude', 'hole'],
   saddleSurface: ['functionSurface'],
   shelledBox: ['extrude', 'fillet', 'shell'],
+  involuteCurve: [],
+  cycloidCurve: [],
+  camCurve: [],
 };
 
 describe('作例の集まり(J-06b)', () => {
-  it('設計の 6 本を、一覧に出す順で持つ', () => {
+  it('設計の 9 本を、一覧に出す順で持つ', () => {
     expect(PART_EXAMPLES.map(example => example.id)).toEqual(
-      ['plateWithHole', 'flange', 'spring', 'parameterBox', 'saddleSurface', 'shelledBox']);
+      ['plateWithHole', 'flange', 'spring', 'parameterBox', 'saddleSurface', 'shelledBox', 'involuteCurve', 'cycloidCurve', 'camCurve']);
   });
 
   it.each(PART_EXAMPLES.map(example => [example.id, example] as const))(
@@ -37,7 +40,8 @@ describe('作例の集まり(J-06b)', () => {
       expect(part.schemaVersion).toBe(empty.schemaVersion);
       expect(Object.keys(part).sort()).toEqual(Object.keys(empty).sort());
       expect(part.solids.map(feature => feature.kind)).toEqual(HISTORY[id]);
-      expect(liveBodyIds(part)).toHaveLength(1);
+      expect(liveBodyIds(part)).toHaveLength(HISTORY[id].length === 0 ? 0 : 1);
+      if (HISTORY[id].length === 0) expect(part.sketches[0].features.map(({ kind }) => kind)).toEqual(['functionCurve']);
       const parsed: unknown = JSON.parse(JSON.stringify(part));
       expect(parsed).toStrictEqual(part);
     });

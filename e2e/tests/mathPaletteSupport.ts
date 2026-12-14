@@ -2,6 +2,8 @@ import type { Locator, TestInfo } from '@playwright/test';
 
 /*
  * 数式の窓の「記号と演算を探す」(制御していない details)を開く補助(外部検査 run 43803122461 の調べ)。
+ * 数式の窓の中身は窓の中の枠 .pcad-math-dialog__body が巻き取る(窓そのものは巻き取らない)ので、送りは枠の値を記録する
+ * (枠が無い時は窓の値)。
  * Playwright の click は押下の宛先だけを確かめるので、押下と離しの間に summary が動くと click は details に届かず、
  * 開かないまま成功として先へ進む。押した後に開いた事を確かめ、開いていなければ、押す前と後の窓の送りの位置と大きさ・
  * 結果の欄の状態・summary の位置と、押している間の送りと結果の欄の大きさの変化の記録を添付に出して、その場で失敗にする。
@@ -15,13 +17,14 @@ async function startPaletteWatch(dialog: Locator): Promise<void> {
   await dialog.evaluate(element => {
     const events: { readonly kind: string; readonly at: number; readonly value: number }[] = [];
     const result = element.querySelector('.pcad-math-editor__result');
-    const onScroll = (): void => { events.push({ kind: 'scroll', at: performance.now(), value: element.scrollTop }); };
-    element.addEventListener('scroll', onScroll, { passive: true });
+    const scroller = element.querySelector('.pcad-math-dialog__body') ?? element;
+    const onScroll = (): void => { events.push({ kind: 'scroll', at: performance.now(), value: scroller.scrollTop }); };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
     const observer = new ResizeObserver(entries => {
       for (const entry of entries) events.push({ kind: 'result-height', at: performance.now(), value: entry.contentRect.height });
     });
     if (result !== null) observer.observe(result);
-    Reflect.set(window, '__pcadPaletteWatch', { events, stop: () => { element.removeEventListener('scroll', onScroll); observer.disconnect(); } });
+    Reflect.set(window, '__pcadPaletteWatch', { events, stop: () => { scroller.removeEventListener('scroll', onScroll); observer.disconnect(); } });
   });
 }
 
@@ -46,10 +49,11 @@ async function paletteState(dialog: Locator): Promise<{ readonly open: boolean |
     };
     const details = element.querySelector(selector), summary = details?.querySelector('summary') ?? null;
     const result = element.querySelector('.pcad-math-editor__result');
+    const scroller = element.querySelector('.pcad-math-dialog__body') ?? element;
     return {
       open: details instanceof HTMLDetailsElement ? details.open : null,
       at: performance.now(), viewport: { width: window.innerWidth, height: window.innerHeight },
-      dialog: { ...box(element), scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+      dialog: { ...box(element), scrollTop: scroller.scrollTop, scrollHeight: scroller.scrollHeight, clientHeight: scroller.clientHeight },
       summary: box(summary), result: { ...box(result), text: result?.textContent ?? null,
         busy: element.querySelector('.pcad-math-editor__expression')?.getAttribute('aria-busy') ?? null },
       active: document.activeElement === null ? null : document.activeElement.tagName.toLowerCase(),

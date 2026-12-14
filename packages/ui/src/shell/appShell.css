@@ -3035,6 +3035,51 @@ button.pcad-tree__row:focus-visible {
   flex-wrap: wrap;
 }
 
+/*
+ * 計算や読み込みの答えで中身が入れ替わる所の枠(継ぎ手の板の候補・部材の並べ方の予告・パネルの予告)。
+ * 高さを先に取り、中身が多い時は枠の中で巻き取る。答えが来ても、枠の外の釦(確定・置く・取り消し)の位置を変えない。
+ * 高さは規格部品の窓の一覧(assembly/catalogSizeTable.css の select[size])と同じ min(13rem, 34dvh)。
+ * 中が溢れると枠は Tab の止まりになる(中に焦点を受ける物が無い時)。枠には印 data-scroll-frame を付け、枠に焦点がある間は修飾の無い送りのキーで
+ * 枠を送る(commandRegistry.ts の scrollsMarkedFrame)。印の漏れは test-utils の scrollFrameMarkPolicy.test.ts が、この規則から class を読んで照らす。
+ */
+.pcad-result-slot {
+  box-sizing: border-box;
+  flex: none;
+  height: min(13rem, 34dvh);
+  overflow-y: auto;
+}
+
+/* 窓の中の並び(縦の並びと間隔)を枠の中でも同じにする。中の物は縮めず、足りない分は枠の中で巻き取る。 */
+.pcad-result-slot--stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pcad-space-2);
+}
+
+.pcad-result-slot--stack > * {
+  flex: none;
+}
+
+/*
+ * 確定・取消を持つ組立の窓(締結・すみ肉溶接・円周のすみ肉溶接・継ぎ手の板)の中の枠。題の下から答えの枠(.pcad-result-slot)の上までを入れる。
+ * 窓の高さの上限は区画の高さ(sketch/draggableWindowLayout.ts の attachViewportFit)。窓が区画より高い時は、この枠だけが縮んで中で巻き取り、
+ * 答えの枠と確定・取消は枠の外の下に見えたまま残る(板金の窓 sheetMetal.css の __body と同じ形)。
+ * 区画に収まる時は中身の高さのまま(flex-basis auto)。窓と同じ縦の並び・間隔 var(--pcad-space-2) を枠の中でも使い、中の物は縮めないので、並びと間隔は今までと同じ。
+ * 枠の下限(6rem)と枠の外の物も入らない低い区画では、今までどおり窓ごと巻き取る(attachViewportFit の overflow)。
+ */
+.pcad-popover__body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--pcad-space-2);
+  min-height: 6rem;
+  overflow-y: auto;
+}
+
+.pcad-popover__body > * {
+  flex: none;
+}
+
 .pcad-tree__branch-toggle {
   display: inline-flex;
   flex: none;

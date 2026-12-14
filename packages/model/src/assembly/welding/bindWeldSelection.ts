@@ -14,6 +14,8 @@ import { componentSourceKey } from '../fastening/frames.js';
 import type { FilletWeldRejection, WeldEdgeSelection, WeldFaceSelection } from './types.js';
 import type { FilletWeldPlan, FilletWeldRequest } from './types.js';
 import type { JointOccurrencePath } from '../jointOccurrence.js';
+import type { PartLibrary } from '../partLibrary.js';
+import { occurrenceEditScope } from './isolatedWeldScope.js';
 import { appendJointOccurrenceComponents, jointOccurrenceStamp, occurrenceForGeometryComponent,
   prepareJointOccurrencePair, sameJointOccurrencePreview, type CommitJointOccurrenceResult,
   type JointOccurrenceCommandContext, type JointOccurrenceCommandFailure,
@@ -125,7 +127,7 @@ export type OccurrenceWeldPreview =
   | { readonly ok: false; readonly reason: JointOccurrenceCommandFailure | 'invalid-pick' | 'geometry-rejected';
       readonly rejections: readonly FilletWeldRejection[] };
 
-export function previewOccurrenceFilletWeld(context: JointOccurrenceCommandContext,
+function previewInWeldOwner(context: JointOccurrenceCommandContext,
   picks: OccurrenceWeldPicks, choices: OccurrenceWeldChoices): OccurrenceWeldPreview {
   if (JSON.stringify(picks.edge.path) !== JSON.stringify(picks.first.path)) {
     return { ok: false, reason: 'invalid-pick', rejections: [] };
@@ -152,14 +154,49 @@ export function previewOccurrenceFilletWeld(context: JointOccurrenceCommandConte
   return { ok: true, plan, stamp: jointOccurrenceStamp(context, pair, plan) };
 }
 
+function scopedWeld(context: JointOccurrenceCommandContext, picks: OccurrenceWeldPicks) {
+  if (JSON.stringify(picks.edge.path) !== JSON.stringify(picks.first.path)) return null;
+  const scope = occurrenceEditScope(context, picks.first.path, picks.second.path);
+  if (scope === null) return null;
+  const first = scope.localPath(picks.first.path);
+  const second = scope.localPath(picks.second.path);
+  if (first === null || second === null) return null;
+  return { scope, picks: { first: { ...picks.first, path: first }, edge: { ...picks.edge, path: first },
+    second: { ...picks.second, path: second } } };
+}
+
+export function previewOccurrenceFilletWeld(context: JointOccurrenceCommandContext,
+  picks: OccurrenceWeldPicks, choices: OccurrenceWeldChoices): OccurrenceWeldPreview {
+  const scoped = scopedWeld(context, picks);
+  if (scoped === null) return previewInWeldOwner(context, picks, choices);
+  const preview = previewInWeldOwner(scoped.scope.context, scoped.picks, choices);
+  if (!preview.ok) return preview;
+  return { ...preview, stamp: { source: context.inputs,
+    identity: JSON.stringify([picks.first.path, picks.second.path, scoped.scope.worldAnchor, preview.stamp.identity]) } };
+}
+
+type CommitOccurrenceWeldResult = Extract<CommitJointOccurrenceResult, { readonly ok: false }>
+  | (Extract<CommitJointOccurrenceResult, { readonly ok: true }> & { readonly library?: PartLibrary });
+
 export function commitOccurrenceFilletWeld(context: JointOccurrenceCommandContext,
   picks: OccurrenceWeldPicks, choices: OccurrenceWeldChoices,
-  previewed: Extract<OccurrenceWeldPreview, { readonly ok: true }>): CommitJointOccurrenceResult {
+  previewed: Extract<OccurrenceWeldPreview, { readonly ok: true }>): CommitOccurrenceWeldResult {
   const current = previewOccurrenceFilletWeld(context, picks, choices);
-  const document = context.inputs.document;
   if (!current.ok || !sameJointOccurrencePreview(current.stamp, previewed.stamp)) {
-    return { ok: false, document, reason: 'preview-changed' };
+    return { ok: false, document: context.inputs.document, reason: 'preview-changed' };
   }
+  const scoped = scopedWeld(context, picks);
+  if (scoped === null) return commitInWeldOwner(context, picks, current);
+  const local = commitInWeldOwner(scoped.scope.context, scoped.picks, current);
+  if (!local.ok) return { ...local, document: context.inputs.document };
+  const applied = scoped.scope.commit(local.document);
+  return applied === null ? { ok: false, document: context.inputs.document, reason: 'owner-unavailable' }
+    : { ...local, ...applied };
+}
+
+function commitInWeldOwner(context: JointOccurrenceCommandContext,
+  picks: OccurrenceWeldPicks, current: Extract<OccurrenceWeldPreview, { readonly ok: true }>): CommitJointOccurrenceResult {
+  const document = context.inputs.document;
   const prepared = prepareJointOccurrencePair(context, picks.first.path, picks.second.path);
   if (!prepared.ok) return { ok: false, document, reason: prepared.reason };
   const pair = prepared.pair;

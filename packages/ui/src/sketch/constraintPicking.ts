@@ -21,6 +21,7 @@ import {
   type Vec3,
 } from '@pointercad/model';
 
+import { isOpenArcCurve, isOpenJoinSplineCurve } from './constraintCommands.js';
 import type { ConstraintSummary } from './constraintSummary.js';
 import { pickSketchElement } from './pickMath.js';
 import type { ProjectToScreen } from './snapMath.js';
@@ -64,7 +65,32 @@ export function sketchVertices(resolved: ResolvedSketch): readonly SketchVertex[
   return vertices;
 }
 
+/** Endpoints supported by the open spline curvature constraint and its drag path. */
+export function openSplineEndpointVertices(resolved: ResolvedSketch): readonly SketchVertex[] {
+  return resolved.splines.flatMap((spline): SketchVertex[] => {
+    if (!isOpenJoinSplineCurve(spline)) return [];
+    return [{ featureId: spline.featureId, vertex: 'start', position: curveStart(spline) },
+      { featureId: spline.featureId, vertex: 'end', position: curveEnd(spline) }];
+  });
+}
+
 /** 押した場所が指すもの 1 つ。 */
+export function pickCurveJoinEndpoint(resolved: ResolvedSketch, project: ProjectToScreen,
+  pointer: readonly [number, number], kind: 'arcTangent' | 'curvatureJoin', first: ConstraintTarget | undefined): ConstraintPick | null {
+  const already = first?.kind === 'vertex' ? first.featureId : undefined;
+  const firstIsArc = resolved.arcs.some((arc) => arc.featureId === already);
+  const arcs = new Set(resolved.arcs.filter(isOpenArcCurve).map((arc) => arc.featureId));
+  const candidates = kind === 'arcTangent' || !firstIsArc ? sketchVertices(resolved)
+    .filter((vertex) => vertex.vertex !== 'center' && vertex.featureId !== already && arcs.has(vertex.featureId)) : [];
+  if (kind === 'curvatureJoin' && (already === undefined || firstIsArc)) {
+    candidates.push(...openSplineEndpointVertices(resolved));
+  }
+  const vertex = vertexAt(resolved, project, pointer, CONSTRAINT_PICK_RADIUS_PIXELS, candidates);
+  return vertex === null ? null : {
+    target: { kind: 'vertex', featureId: vertex.featureId, vertex: vertex.vertex }, elementId: vertex.featureId, vertex,
+  };
+}
+
 export interface ConstraintPick {
   /** model へ渡す指し先。 */
   readonly target: ConstraintTarget;
@@ -93,10 +119,11 @@ export function vertexAt(
   project: ProjectToScreen,
   pointer: readonly [number, number],
   radiusPixels: number = CONSTRAINT_PICK_RADIUS_PIXELS,
+  candidates = sketchVertices(resolved),
 ): SketchVertex | null {
   let best: SketchVertex | null = null;
   let bestDistance = radiusPixels;
-  for (const vertex of sketchVertices(resolved)) {
+  for (const vertex of candidates) {
     const screen = project(vertex.position);
     if (screen === null) {
       continue;
@@ -178,6 +205,12 @@ export const CONSTRAINT_TARGET_COUNTS: Readonly<Record<SketchConstraintKind, num
   angle: 2,
   radius: 1,
   diameter: 1,
+  collinear: 2,
+  arcTangent: 2,
+  horizontalPoints: 2,
+  verticalPoints: 2,
+  arcLength: 1,
+  curvatureJoin: 2,
 };
 
 /** その種類に要る指し先の数。 */
@@ -202,10 +235,12 @@ function isSegmentTarget(resolved: ResolvedSketch, target: ConstraintTarget): bo
 /**
  * 押した順を、種類が求める並びへ直す。
  *
- * **順序に意味があるのは 3 つだけ**で、それ以外は押した順のまま渡す。
+ * **順序に意味があるのは次の物だけ**で、それ以外は押した順のまま渡す。
  * ① 接線は「線分 → 円」の順(model の `tangent` は `line` / `circle` の欄を持つ)。
  * ② 対称は「点・点 → 軸の線」の順(軸は `SketchElementRef` の欄)。
  * ③ 角度は「1 本目から 2 本目へ測る」ので**押した順を保つ**(直さない)。
+ * ④ 中点・曲線上の点は「点 → 曲線」の順。
+ * ⑤ 曲率の接続は「円弧の端 → 相手の端」の順(model の残差は a を円弧の端として読む)。
  *
  * 並べ直せない組(接線なのに線分が無い等)はそのまま返し、断りは
  * `commitAddConstraint` の検査に任せる。判定を 2 か所に置かないため。
@@ -221,6 +256,11 @@ export function orderConstraintTargets(
   if (kind === 'tangent' && targets.length === 2) {
     const lineFirst = isSegmentTarget(resolved, targets[0]);
     return lineFirst ? targets : [targets[1], targets[0]];
+  }
+  if (kind === 'curvatureJoin' && targets.length === 2) {
+    const first = targets[0];
+    return first.kind === 'vertex' && resolved.arcs.some((entry) => entry.featureId === first.featureId)
+      ? targets : [targets[1], targets[0]];
   }
   if (kind === 'symmetric' && targets.length === 3) {
     const points = targets.filter((target) => !isCurveTarget(target));

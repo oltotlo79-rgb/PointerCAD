@@ -8,6 +8,12 @@ export type DimensionKind =
   | 'sphereDiameter'
   | 'sphereRadius'
   | 'arcLength'
+  | 'chordLength'
+  | 'slope'
+  | 'taper'
+  | 'symmetricHalf'
+  | 'keyway'
+  | 'keywayDepth'
   | 'thickness'
   | 'coordinate';
 

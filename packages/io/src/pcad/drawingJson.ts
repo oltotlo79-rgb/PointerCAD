@@ -480,6 +480,8 @@ function isView(value: unknown): value is DrawingView {
     || (value['hiddenCenterMarkIds'] !== undefined && !isStringArray(value['hiddenCenterMarkIds']))
     || !hasString(value, 'layerId')
     || !hasOptionalStyle(value)) return false;
+  if (value['explodedStepId'] !== undefined && (typeof value['explodedStepId'] !== 'string'
+    || value['explodedStepId'].trim() === '' || value['construction'] !== undefined)) return false;
   const section = value['section'];
   if (value['construction'] !== undefined && (!isDrawingConstruction(value['construction'], isDimensionTarget)
     || value['construction'].kind !== value['kind'])) return false;
@@ -523,13 +525,28 @@ function isDimension(value: unknown): value is Dimension {
     || !hasString(value, 'id')
     || !isLiteral(value['kind'], [
       'length', 'diameter', 'radius', 'angle', 'sphereDiameter', 'sphereRadius', 'arcLength',
-      'thickness', 'coordinate',
+      'thickness', 'coordinate', 'chordLength', 'slope', 'taper', 'symmetricHalf', 'keyway', 'keywayDepth',
     ])
     || !isLiteral(value['measurement'], [
       'horizontal', 'vertical', 'trueDistance', 'angle', 'radius', 'coordinate',
     ])
     || !isUnknownArray(value['targets'])
     || !value['targets'].every(isDimensionTarget)
+    || ((value['kind'] === 'slope' || value['kind'] === 'taper' || value['kind'] === 'keyway' || value['kind'] === 'keywayDepth')
+      && (value['measurement'] !== (value['kind'] === 'keyway' || value['kind'] === 'keywayDepth' ? 'trueDistance' : 'angle')
+        || value['targets'].length !== 2 || !value['targets'].every((entry) => isRecord(entry)
+          && entry['kind'] === 'subShape' && isRecord(entry['ref']) && isRecord(entry['ref']['fingerprint'])
+          && entry['ref']['fingerprint']['kind'] === 'edge' && entry['ref']['fingerprint']['curveKind'] === 'line')))
+    || (value['kind'] === 'symmetricHalf' && (value['targets'].length !== 2 || value['measurement'] !== 'trueDistance'
+      || !value['targets'].every((entry) => isRecord(entry) && (entry['kind'] === 'point'
+        || (isRecord(entry['ref']) && isRecord(entry['ref']['fingerprint'])
+          && entry['ref']['fingerprint']['kind'] === 'vertex')))))
+    || (value['kind'] === 'chordLength' && (value['measurement'] !== 'trueDistance'
+      || value['targets'].length !== 1 || !isRecord(value['targets'][0])
+      || value['targets'][0]['kind'] !== 'subShape' || !isRecord(value['targets'][0]['ref'])
+      || !isRecord(value['targets'][0]['ref']['fingerprint'])
+      || value['targets'][0]['ref']['fingerprint']['kind'] !== 'edge'
+      || value['targets'][0]['ref']['fingerprint']['curveKind'] !== 'circle'))
     || !isRecord(value['placement'])
     || !hasNumber(value['placement'], 'commonNormalCoordinate')
     || !(value['placement']['textPosition'] === null || isPoint2(value['placement']['textPosition']))
@@ -666,6 +683,7 @@ function isDrawingDocument(value: unknown): value is DrawingDocument {
     && isSource(value['source'])
     && isSheet(value['sheet'])
     && isUnknownArray(value['views']) && value['views'].every(isView)
+    && (value['source'].sourceKind === 'assembly' || value['views'].every((view) => view.explodedStepId === undefined))
     && isUnknownArray(value['dimensions']) && value['dimensions'].every(isDimension)
     && isUnknownArray(value['annotations']) && value['annotations'].every(isAnnotation)
     && isUnknownArray(value['tables']) && value['tables'].every(isTable)
@@ -697,7 +715,7 @@ function readCurrentEnvelope(raw: Record<string, unknown>): DrawingReadResult {
     );
   }
   if (!drawingFeatureSchemaMatches(raw['document'], raw['kind'])) {
-    return failure('invalidField', 'Drawing schema32 requires first-angle projection or a typed machining note');
+    return failure('invalidField', 'Drawing schema32 requires a supported new drawing feature');
   }
   const numberIssue = drawingNumberIssue(raw['document'], true);
   if (numberIssue !== null) {

@@ -16,6 +16,14 @@ describe('図面の共通記号(P8-32)', () => {
     expect(geometry.lines[0]).toEqual({ from: [0, -2], to: [0, 2] });
     expect(geometry.lines[2]).toEqual({ from: [10, 4], to: [10, -4] });
   });
+  it('第一角法は小径端を左にした円錐台が左、同心円が右になる(S-02)', () => {
+    const geometry = drawingSymbol('firstAngle');
+    expect(geometry?.arcs.map((arc) => arc.center)).toEqual([[6, 0], [6, 0], [6, 0], [6, 0]]);
+    expect(geometry?.arcs.map((arc) => arc.radius)).toEqual([2, 2, 4, 4]);
+    expect(geometry?.lines[0]).toEqual({ from: [-10, -2], to: [-10, 2] });
+    expect(geometry?.lines[2]).toEqual({ from: [0, 4], to: [0, -4] });
+    expect(geometry?.centerLines).toEqual([{ from: [-10, 0], to: [10, 0] }, { from: [6, -4], to: [6, 4] }]);
+  });
   it('第三角法は20×8mmの枠内に収まる', () => {
     const geometry = drawingSymbol('thirdAngle')!;
     const left = Math.min(...geometry.arcs.map((arc) => arc.center[0] - arc.radius));
@@ -55,7 +63,7 @@ describe('図面の共通記号(P8-32)', () => {
     expect(drawingSymbol('sphere')?.texts[0].text).toBe('S');
     expect(drawingSymbol('sphere')?.lines).toEqual([]);
   });
-  it.each(['thirdAngle', 'depth', 'counterbore', 'countersink', 'square', 'arcLength', 'sphere'] as DrawingSymbolKind[])(
+  it.each(['firstAngle', 'thirdAngle', 'depth', 'counterbore', 'countersink', 'square', 'arcLength', 'sphere'] as DrawingSymbolKind[])(
     '%sの文字高さを2倍にすると形も文字も2倍になる', (kind) => {
       const small = drawingSymbol(kind, 3.5)!;
       const large = drawingSymbol(kind, 7)!;

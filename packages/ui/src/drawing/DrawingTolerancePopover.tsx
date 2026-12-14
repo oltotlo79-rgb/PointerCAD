@@ -68,8 +68,9 @@ export function DrawingTolerancePopover({ dimension, inline = false }: { readonl
       </select></label>
       <label><input title={t('drawing.controlHint.showFitDeviation')} type="checkbox" checked={showDeviation} onChange={(event) => setShowDeviation(event.target.checked)} />{t('drawing.tolerance.showDeviation')}</label>
     </> : null}
-    {dimension.kind === 'length' || dimension.kind === 'thickness' || dimension.kind === 'coordinate'
-      ? <label title={t('drawing.dimension.offset.controlHint')}>{t('drawing.dimension.offset')}<input value={offset} inputMode="decimal" onChange={(event) => setOffset(event.target.value)} /></label> : null}
+    {dimension.kind === 'length' || dimension.kind === 'chordLength' || dimension.kind === 'symmetricHalf'
+      || dimension.kind === 'keyway' || dimension.kind === 'keywayDepth' || dimension.kind === 'thickness' || dimension.kind === 'coordinate'
+      ? <label title={t('drawing.dimension.offset.controlHint')}>{t('drawing.dimension.offset')}<input title={t('drawing.dimension.offset.controlHint')} value={offset} inputMode="decimal" onChange={(event) => setOffset(event.target.value)} /></label> : null}
     <label><input title={t('drawing.controlHint.automaticDimensionText')} type="checkbox" checked={automaticText} onChange={(event) => setAutomaticText(event.target.checked)} />{t('drawing.dimension.automaticText')}</label>
     {automaticText ? null : <>
       <label title={t('drawing.dimension.textX.controlHint')}>{t('drawing.dimension.textX')}<input value={textX} inputMode="decimal" onChange={(event) => setTextX(event.target.value)} /></label>

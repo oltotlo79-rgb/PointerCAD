@@ -14,11 +14,14 @@ const MECHANICAL_GROUPS = [
   ['catalog.familyGroup.nuts', ['hex-nut-style1-extended', 'hex-nut-style2', 'hex-nut-thin', 'flange-nut']],
   ['catalog.familyGroup.washers', ['plain-washer-normal', 'plain-washer-small', 'plain-washer-large', 'spring-washer-number2', 'spring-washer-number3']],
   ['catalog.familyGroup.pins', ['parallel-pin', 'taper-pin', 'split-pin']],
+  ['catalog.familyGroup.rivets', ['cold-countersunk-rivet-90', 'cold-countersunk-rivet-75']],
   ['catalog.familyGroup.keys', ['parallel-key-square']],
   ['catalog.familyGroup.retainingRings', ['e-ring', 'c-ring-shaft', 'c-ring-bore']],
   ['catalog.familyGroup.springs', ['compression-spring']],
   ['catalog.familyGroup.seals', ['oil-seal-specified', 'o-ring-p', 'o-ring-g']],
-  ['catalog.familyGroup.transmission', ['timing-pulley-trapezoidal', 'shaft-collar-specified', 'linear-shaft-specified']],
+  ['catalog.familyGroup.transmission', ['timing-pulley-trapezoidal', 'timing-pulley-jis-h', 'spur-gear-specified',
+    'helical-gear-specified', 'rack-gear-specified', 'spur-gear-jis-normal', 'helical-gear-jis-normal', 'rack-gear-jis-normal',
+    'shaft-collar-specified', 'linear-shaft-specified', 'keyway-stepped-shaft']],
 ] as const satisfies readonly (readonly [MessageKey, readonly string[]])[];
 
 const mechanicalGroupById = new Map<string, MessageKey>(

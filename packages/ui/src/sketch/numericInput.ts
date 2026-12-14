@@ -253,6 +253,7 @@ export type NumericToggleKey =
    * 切(既定)なら中身の詰まった押し出しで、**厚みの欄そのものを出さない**。
    */
   | 'thinWalled'
+  | 'offsetExtrudeStart'
   /** スイープで断面を曲がりに合わせて回すか(FR-409)。既定は切=ねじれを抑える。 */
   | 'sweepFrenet'
   | 'loftSmooth'
@@ -517,7 +518,8 @@ const SHAPE_FIELDS: Readonly<
  * 距離2・間隔・ねじ部の長さ・コイル径・線径・ばねのピッチ・全長が
  * すべてこの範囲を使う。
  */
-const POSITIVE: NumericFieldRange = { min: 0, minInclusive: false, max: null, maxInclusive: false };
+/** 0 より大きい(距離・寸法の欄)。プロパティの範囲を使う押し出しの欄(solidSummary.ts)も同じ範囲を使う。 */
+export const POSITIVE: NumericFieldRange = { min: 0, minInclusive: false, max: null, maxInclusive: false };
 
 /**
  * 0 以上、上限なし(円錐の上半径だけがこの範囲)。
@@ -715,7 +717,21 @@ const EXTRUDE_DISTANCE_FIELDS: readonly NumericFieldDefinition[] = [
     unit: 'mm',
     defaultSource: '10',
     range: POSITIVE,
-    visibleWhen: whenChoiceIs('extrudeEnd', 'distance'),
+    visibleWhen: whenChoiceIs('extrudeEnd', 'distance', 'twoDistances'),
+  },
+  {
+    key: 'oppositeDistance',
+    labelKey: 'numericInput.field.extrudeOppositeDistance',
+    tooltipKey: 'numericInput.tooltip.extrudeOppositeDistance',
+    unit: 'mm', defaultSource: '10', range: POSITIVE,
+    visibleWhen: whenChoiceIs('extrudeEnd', 'twoDistances'),
+  },
+  {
+    key: 'extrudeStartOffset',
+    labelKey: 'numericInput.field.extrudeStartOffset',
+    tooltipKey: 'numericInput.tooltip.extrudeStartOffset',
+    unit: 'mm', defaultSource: '0',
+    visibleWhen: whenToggleOn('offsetExtrudeStart'),
   },
   {
     key: 'taperAngle',
@@ -2170,7 +2186,7 @@ const SOLID_STEP_TOOLS: Readonly<Record<SolidNumericInputStep, SolidToolId>> = {
 const STEP_TOGGLE_KEYS: Readonly<Record<SolidNumericInputStep, readonly NumericToggleKey[]>> = {
   // 押し出しは終わり方・傾き・薄板をここへ畳んだ。傾きと厚みの欄は
   // 「側面を傾ける」「薄板にする」を入にしたときだけ出るので、開いた直後は距離 1 欄のまま。
-  extrudeDistance: ['reversed', 'symmetric', 'tapered', 'taperOutward', 'thinWalled'],
+  extrudeDistance: ['reversed', 'symmetric', 'tapered', 'taperOutward', 'thinWalled', 'offsetExtrudeStart'],
   revolveAngle: ['reversed'],
   sewTolerance: [],
   holeSize: ['through', 'cylinderFace'],
@@ -2310,6 +2326,7 @@ export const TOGGLE_LABEL_KEYS: Readonly<Record<NumericToggleKey, MessageKey>> =
   tapered: 'numericInput.toggle.tapered',
   taperOutward: 'numericInput.toggle.taperOutward',
   thinWalled: 'numericInput.toggle.thinWalled',
+  offsetExtrudeStart: 'numericInput.toggle.offsetExtrudeStart',
   sweepFrenet: 'numericInput.toggle.sweepFrenet',
   loftSmooth: 'numericInput.toggle.loftSmooth',
   raised: 'numericInput.toggle.raised',
@@ -2348,6 +2365,7 @@ const TOGGLE_DEFAULT_VALUES: Readonly<Record<NumericToggleKey, boolean>> = {
   tapered: false,
   taperOutward: false,
   thinWalled: false,
+  offsetExtrudeStart: false,
   sweepFrenet: DEFAULT_SWEEP_FRENET,
   loftSmooth: false,
   raised: DEFAULT_EMBOSS_RAISED,
@@ -2852,6 +2870,15 @@ function applyChoiceToFields(
       : toggle);
     return { ...rebuiltFields(state, choices, toggles), choices, toggles };
   }
+  if (state.step === 'extrudeDistance') {
+    const symmetric = togglesFor('extrudeDistance').find(toggle => toggle.key === 'symmetric');
+    const available = choiceValueFrom(choices, 'extrudeEnd') !== 'twoDistances';
+    const previous = state.toggles.find(toggle => toggle.key === 'symmetric');
+    const toggles = available && previous === undefined && symmetric !== undefined
+      ? [...state.toggles.slice(0, 1), symmetric, ...state.toggles.slice(1)]
+      : state.toggles.filter(toggle => available || toggle.key !== 'symmetric');
+    return { ...rebuiltFields(state, choices, toggles), choices, toggles };
+  }
   return { ...rebuiltFields(state, choices, state.toggles), choices };
 }
 
@@ -3154,6 +3181,8 @@ export type NumericInputCommit =
 
 /** ソリッドの数値。道具ごとに使う欄だけが入る。 */
 export interface SolidCommitValues {
+  readonly oppositeDistance?: ExpressionValue;
+  readonly extrudeStartOffset?: ExpressionValue;
   /** 押し出しの長さ(mm)。 */
   readonly distance?: ExpressionValue;
   /** 回転の角度(度)。 */
@@ -3318,6 +3347,7 @@ export interface SolidCommitFlags {
   readonly taperOutward?: boolean;
   /** 押し出しを薄板にするか(FR-416)。切なら中身の詰まった押し出し。 */
   readonly thinWalled?: boolean;
+  readonly offsetExtrudeStart?: boolean;
   /** スイープで断面を曲がりに合わせて回すか(FR-409)。 */
   readonly sweepFrenet?: boolean;
   readonly loftSmooth?: boolean;
@@ -3638,6 +3668,8 @@ function solidValuesFor(
     case 'extrudeDistance':
       return {
         distance: get('distance'),
+        oppositeDistance: get('oppositeDistance'),
+        extrudeStartOffset: get('extrudeStartOffset'),
         taperAngle: get('taperAngle'),
         thickness: get('thickness'),
       };
@@ -3810,6 +3842,7 @@ function solidFlagsFor(toggles: readonly NumericToggle[]): SolidCommitFlags {
     tapered?: boolean;
     taperOutward?: boolean;
     thinWalled?: boolean;
+    offsetExtrudeStart?: boolean;
     sweepFrenet?: boolean;
     loftSmooth?: boolean;
     raised?: boolean;
@@ -3848,6 +3881,9 @@ function solidFlagsFor(toggles: readonly NumericToggle[]): SolidCommitFlags {
         break;
       case 'taperOutward':
         flags.taperOutward = toggle.value;
+        break;
+      case 'offsetExtrudeStart':
+        flags.offsetExtrudeStart = toggle.value;
         break;
       case 'thinWalled':
         flags.thinWalled = toggle.value;

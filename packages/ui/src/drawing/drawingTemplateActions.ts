@@ -2,7 +2,7 @@ import { expressionErrorMessage } from '../sketch/expressionErrorText.js';
 import { createDrawingTemplate, DRAWING_SCHEMA_VERSION, evaluateDrawingSheetExpression, validateDrawingTemplate } from '@pointercad/model';
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
 import { pcadWriteDiagnosticOf, readDrawingTemplateFile } from '@pointercad/io';
-import type { DrawingDocument, DrawingSheet, Point2 } from '@pointercad/drawing';
+import { TITLE_BLOCK_PROJECTION_FIELD_KEY, type DrawingDocument, type DrawingSheet, type Point2 } from '@pointercad/drawing';
 import { openFileThrough, saveFileAsThrough } from '../file/fileGateway.js';
 import { queueDocumentSave } from '../file/documentSaveQueue.js';
 import { documentSaveFailure } from '../file/saveWriteFailure.js';
@@ -78,7 +78,8 @@ export function parseDrawingSheetDraft(sheet: DrawingSheet, draft: DrawingSheetD
     titleBlockFields: draft.fields.map(({ fixedText, ...field }, index) => ({ ...field,
       widthWeight: widths[index].value,
       widthExpression: field.widthExpression ?? exactExpressionValueFromNumber(field.widthWeight ?? 1).source,
-      ...(fixedText === undefined || fixedText === '' ? {} : { fixedText }),
+      // 投影法の欄は文字を描かず記号を描くので、固定の文字を残さない(古い版が保存した「第三角法」もここで外す)。
+      ...(fixedText === undefined || fixedText === '' || field.key === TITLE_BLOCK_PROJECTION_FIELD_KEY ? {} : { fixedText }),
     })),
   } };
 }

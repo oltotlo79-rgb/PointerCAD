@@ -1,9 +1,14 @@
 /* Existing app tokens retain the five themes and UI scaling. Product integration imports this with the view. */
+/* 窓の高さは中身に依らず決める(1040px は数式の種類ごとの窓の高さ 約 632〜1014px の最も高い物が収まる値。縦に長い窓を撮る
+   1440×1100 の画面で窓の全部が写る。画面が低い時は画面の高さ − 24px)。
+   UA の modal の置き方で窓は画面の縦の中央に置かれるので、高さが中身で変わると、準備の 1 行が編集に入れ替わった時や断りが出た時に
+   窓の上端・題の帯・取消が動いた(利用者は何も押していない)。中身は .pcad-math-dialog__body の中で巻き取り、窓は巻き取らない。 */
 .pcad-math-dialog {
   box-sizing: border-box;
   width: min(calc(720px * var(--pcad-scale)), calc(100vw - 24px));
+  height: min(calc(1040px * var(--pcad-scale)), calc(100dvh - 24px));
   max-height: calc(100dvh - 24px);
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--pcad-border);
   border-radius: var(--pcad-radius-small);
   background: var(--pcad-bg);
@@ -12,13 +17,17 @@
   padding: calc(16px * var(--pcad-scale));
 }
 .pcad-math-dialog::backdrop { background: rgb(0 0 0 / .4); }
+/* 開いている間だけ縦の flex(閉じた窓は UA の display: none のまま)。題の帯と取消の欄は高さを保ち、間の枠が残りの高さを取る。 */
+.pcad-math-dialog[open] { display: flex; flex-direction: column; }
+/* 巻き取りの棒の幅は、あふれの有無によらず先に取る(棒が出入りしても中の幅を変えない)。 */
+.pcad-math-dialog__body { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .pcad-math-dialog h2 { margin: 0; font-size: 1.1em; }
 /* 送った中身が題の帯の上の内余白に透けて見えないよう、題の帯を窓の内余白の上端と左右の端まで広げて貼り付ける(指摘 33)。
    負の margin と同じ量の padding なので、題の文字と中身の位置は変わらない。帯の地は窓と同じ色。 */
 .pcad-math-dialog > .pcad-window-title { top: calc(-16px * var(--pcad-scale)); margin-top: calc(-16px * var(--pcad-scale)); margin-inline: calc(-16px * var(--pcad-scale)); padding-top: calc(16px * var(--pcad-scale)); padding-inline: calc(16px * var(--pcad-scale)); background: var(--pcad-bg); }
 /* One cancel button, always in the same place, whether the editor is still preparing or ready
    (a click landing during that transition used to miss the button). */
-.pcad-math-dialog__actions { display: flex; justify-content: flex-end; margin-block-start: calc(10px * var(--pcad-scale)); }
+.pcad-math-dialog__actions { display: flex; flex: none; justify-content: flex-end; margin-block-start: calc(10px * var(--pcad-scale)); }
 .pcad-math-editor {
   display: grid;
   gap: calc(10px * var(--pcad-scale));

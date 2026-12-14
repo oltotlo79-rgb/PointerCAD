@@ -36,18 +36,18 @@
  * 変えると外れやすい**——外れたときは対象を消さずに理由を返す(この関数の約束)。
  */
 
-import { withinMagnitude } from '../../numericTolerance.js';
+import { belowMagnitude, withinMagnitude } from '../../numericTolerance.js';
 import type { SubShapeRef } from '../../geometry/subShapeRef.js';
 import type { MateSubShapeGeometry } from '../../kernelBridge.js';
 import { WORK_PLANES, WORLD_AXIS_DIRECTIONS } from '../../sketch/planeMath.js';
-import { lengthVec3, normalizeVec3, ORIGIN, type Vec3 } from '../../sketch/vec3.js';
+import { addVec3, dotVec3, lengthVec3, normalizeVec3, ORIGIN, scaleVec3, subVec3, type Vec3 } from '../../sketch/vec3.js';
 import {
   applyPlacementToDirection,
   applyPlacementToPoint,
   type RigidPlacement,
 } from '../placementMath.js';
 import { MISSING_PART_MESSAGE, type ResolvedAssembly } from '../resolveAssembly.js';
-import type { MateTarget, OriginElement } from '../types.js';
+import type { Mate, MateTarget, OriginElement } from '../types.js';
 
 /**
  * 合致の対象を、残差の側から見た 4 種類へ畳んだもの(`p` と `n`)。
@@ -287,6 +287,38 @@ function inWorld(placement: RigidPlacement, local: ResolvedMateTarget): Resolved
       local.direction === null ? null : applyPlacementToDirection(placement, local.direction),
     radius: local.radius,
   };
+}
+
+/** 平行な 2 面の中間の面(1 面目の向きのまま、点を 2 面の点の中点へ)。平行でない・離れていない時は使えない面。 */
+function centeredTarget(first: MateTargetOutcome, opposite: MateTargetOutcome): MateTargetOutcome {
+  if (!first.ok) return first;
+  if (!opposite.ok) return opposite;
+  const a = first.target, b = opposite.target;
+  if (a.kind !== 'plane' || b.kind !== 'plane' || a.direction === null || b.direction === null
+    || !belowMagnitude(1 - Math.abs(dotVec3(a.direction, b.direction)), 1e-8)
+    || belowMagnitude(dotVec3(subVec3(a.point, b.point), a.direction), 1e-8)) {
+    return { ok: false, code: 'unusableFace', message: UNUSABLE_FACE_MESSAGE };
+  }
+  return { ok: true, target: { ...a, point: scaleVec3(addVec3(a.point, b.point), 0.5) } };
+}
+
+/** 合致の 2 つの対象を解く。対称は B の 2 面の中間、幅は A・B それぞれの 2 面の中間を使い、A の幅が B の溝より広ければ断る。 */
+export function resolveMatePair(mate: Mate, resolve: (target: MateTarget) => MateTargetOutcome):
+  { readonly a: MateTargetOutcome; readonly b: MateTargetOutcome } {
+  const a = resolve(mate.a), b = resolve(mate.b);
+  if (mate.kind !== 'width' && mate.kind !== 'symmetric') return { a, b };
+  const invalid: MateTargetOutcome = { ok: false, code: 'unusableFace', message: UNUSABLE_FACE_MESSAGE };
+  if (mate.oppositeB?.componentId !== mate.b.componentId) return { a, b: invalid };
+  const midB = centeredTarget(b, resolve(mate.oppositeB));
+  if (mate.kind === 'symmetric') return { a, b: midB };
+  if (mate.oppositeA?.componentId !== mate.a.componentId) return { a: invalid, b: midB };
+  const midA = centeredTarget(a, resolve(mate.oppositeA));
+  if (midA.ok && midB.ok && a.ok && b.ok && a.target.direction !== null && b.target.direction !== null) {
+    const tab = Math.abs(dotVec3(subVec3(midA.target.point, a.target.point), a.target.direction));
+    const slot = Math.abs(dotVec3(subVec3(midB.target.point, b.target.point), b.target.direction));
+    if (tab - slot > 1e-8) return { a: invalid, b: midB };
+  }
+  return { a: midA, b: midB };
 }
 
 /**

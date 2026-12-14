@@ -212,14 +212,15 @@ export function mateValueOf(
  * ------------------------------------------------------------------ */
 
 /**
- * 合致 1 本が出す式の本数。**一致(`coincident`)だけ対象の種類で変わる**ので
- * ここには入れず、`coincidentEquationCount` が決める。
+ * 合致 1 本が出す式の本数。**一致(`coincident`)と、一致と同じ式を出す対称(`symmetric`)・幅(`width`)は
+ * 対象の種類で変わる**ので、ここには入れず `coincidentEquationCount` が決める。直角は角度と同じ 1 本。
  */
-const MATE_EQUATION_COUNTS: Readonly<Record<Exclude<MateKind, 'coincident'>, number>> = {
+const MATE_EQUATION_COUNTS: Readonly<Record<Exclude<MateKind, 'coincident' | 'symmetric' | 'width'>, number>> = {
   parallel: 2,
   concentric: 4,
   distance: 1,
   angle: 1,
+  perpendicular: 1,
   tangent: 2,
 };
 
@@ -255,14 +256,14 @@ export function coincidentEquationCount(a: MateTargetKind, b: MateTargetKind): n
 }
 
 /**
- * 合致 1 本の式の本数。一致のときだけ対象の種類が要る(分からなければ `null`)。
+ * 合致 1 本の式の本数。一致・対称・幅のときだけ対象の種類が要る(分からなければ `null`)。
  * 固定(FR-602)は種類に無い——式を出さずに部品の 6 変数を外すので、ここへは来ない。
  */
 export function mateEquationCount(
   kind: MateKind,
   kinds: readonly [MateTargetKind, MateTargetKind] | null,
 ): number | null {
-  if (kind !== 'coincident') {
+  if (kind !== 'coincident' && kind !== 'symmetric' && kind !== 'width') {
     return MATE_EQUATION_COUNTS[kind];
   }
   return kinds === null ? null : coincidentEquationCount(kinds[0], kinds[1]);

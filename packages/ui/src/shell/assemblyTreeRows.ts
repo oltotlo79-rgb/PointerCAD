@@ -23,6 +23,7 @@ import type {
   AssemblyDocument,
   AssemblyError,
   ComponentSource,
+  Joint,
   JointKind,
   MateKind,
   MateTarget,
@@ -133,6 +134,9 @@ const MATE_KIND_LABEL_KEYS: Readonly<Record<MateKind, MessageKey>> = {
   distance: 'assembly.tool.mateDistance',
   angle: 'assembly.tool.mateAngle',
   parallel: 'assembly.tool.mateParallel',
+  perpendicular: 'assembly.tool.matePerpendicular',
+  symmetric: 'assembly.tool.mateSymmetric',
+  width: 'assembly.tool.mateWidth',
   tangent: 'assembly.tool.mateTangent',
 };
 
@@ -199,6 +203,16 @@ function targetResolved(
   return diagnosis === undefined || diagnosis.partKeys.has(target.componentId);
 }
 
+/**
+ * 固定の軸のジョイント(歯車のかみ合い。FR-618)の b は、部品ではなく文書の軸(`jointDatums`)を指す。
+ * 枠を作る `fixedDatumJointFrames`(model の joints/jointFrames.ts)と同じ組で、軸が文書に在れば解決済みとする。
+ */
+function fixedDatumResolved(assembly: AssemblyDocument, joint: Joint, componentIds: ReadonlySet<string>): boolean {
+  const datumId = joint.fixedDatumId;
+  return datumId !== undefined && joint.b.componentId === datumId && !componentIds.has(datumId)
+    && (assembly.jointDatums ?? []).some(({ id }) => id === datumId);
+}
+
 /** 未解決・矛盾の印を、順序を決めて並べる(印の並びは全部の行で同じにする)。 */
 function linkBadges(
   id: string,
@@ -257,7 +271,9 @@ export function assemblyTreeRows(
   const jointRows: readonly AssemblyTreeRow[] = assembly.joints.map((joint) => {
     const resolved =
       targetResolved(joint.a, componentIds, diagnosis) &&
-      targetResolved(joint.b, componentIds, diagnosis);
+      (joint.fixedDatumId === undefined
+        ? targetResolved(joint.b, componentIds, diagnosis)
+        : fixedDatumResolved(assembly, joint, componentIds));
     return {
       key: assemblyRowKey('joint', joint.id),
       id: joint.id,

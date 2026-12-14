@@ -378,7 +378,9 @@ async function runPartStage(job: StagedJob, run: PartStageRun): Promise<void> {
       releaseScope(shown.result);
       return;
     }
-    const failure = stagedFailure(displayed, shown.generation, shown.result, job.state.batchExtrude?.resultBodyIds ?? [finalFeatureId]);
+    const required = job.state.ownership.propertyEdit === undefined
+      ? job.state.batchExtrude?.resultBodyIds ?? [finalFeatureId] : [];
+    const failure = stagedFailure(displayed, shown.generation, shown.result, required);
     if (failure !== null) {
       releaseScope(shown.result);
       publishStagedFailure(job, failure, shown.result.errors, null, publish);
@@ -495,7 +497,9 @@ export function attachPartRecompute(recompute: PartRecomputer): () => void {
       stagedGeneration += 1;
     }
     const { result, batchExtrude, finalFeatureId } = job.state;
-    if (result !== null) recordCreatedSolid(result, batchExtrude?.resultBodyIds ?? [finalFeatureId]);
+    if (result !== null && job.state.ownership.propertyEdit === undefined) {
+      recordCreatedSolid(result, batchExtrude?.resultBodyIds ?? [finalFeatureId]);
+    }
     job.onAdopted?.(job.state);
     if (result?.bodies.some(body => body.isValid)) noteWebOcctGeometryApplied();
     return true;
@@ -539,11 +543,12 @@ export function attachPartRecompute(recompute: PartRecomputer): () => void {
       // 同じ入力なら計算し直さない。ただし一時的な失敗(計算部の異常・打ち切り・受領の欠け)は、
       // 入力を変えずにもう一度頼んだら計算し直す(形そのものの失敗は同じ理由を返す)。
       if (existing !== null && ownedBy(existing) && existing.state.fingerprint === request.fingerprint
+        && existing.state.ownership.propertyEdit === request.propertyEdit
         && existing.state.finalFeatureId === request.finalFeatureId
         && !(existing.state.status === 'failed' && isTransientFailure(existing.state.failure))) return existing.state;
       dropStaged();
       inputRevision += 1;
-      const ownership = captureStagedSolidOwnership(state, stager, inputRevision);
+      const ownership = captureStagedSolidOwnership(state, stager, inputRevision, request.propertyEdit);
       if (ownership === null) return null;
       // 通常の編集と同じ整え(つまみへの差し込み・掃除・発行の控え)を通した、保存される文書。
       const placed = prepareDocumentEdit(state, request.candidate, false);

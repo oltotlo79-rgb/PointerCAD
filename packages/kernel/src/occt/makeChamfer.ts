@@ -7,7 +7,7 @@ import type {
 } from 'opencascade.js/dist/opencascade.full.js';
 
 import type { ChamferSizeSpec, ChamferStepSpec } from '../types.js';
-import type { CurrentOriginIndex } from '../subShapeOrigin.js';
+import type { CurrentOriginIndex, EdgeOrigin } from '../subShapeOrigin.js';
 import { createAllocations } from './allocations.js';
 import type { OcctShapeHandle } from './makeBox.js';
 import { resolveFilletEdges } from './makeFillet.js';
@@ -15,7 +15,7 @@ import { hasSolid, isValidShape, measureVolume } from './solidMesh.js';
 import type { SubShapeTables } from './subShapes.js';
 import { boundingDiagonal, edgeAt, faceAt, facesTouchingEdge } from './subShapes.js';
 import { extractSubShapeHistory, OriginHistoryLimitError } from './subShapeHistory.js';
-import { semanticOperationOrigins } from './semanticOperationOrigins.js';
+import { isUnnamedBlendEdge, proveExtrusionBlendSource, semanticOperationOrigins } from './semanticOperationOrigins.js';
 import { EdgeTreatmentFailure, unexpectedEdgeTreatmentFailure } from './edgeTreatmentFailure.js';
 import { KernelStepError } from './kernelStepError.js';
 
@@ -89,6 +89,23 @@ function validateSize(size: ChamferSizeSpec): void {
       return;
     }
   }
+}
+
+function proveUnnamedChamferEdges(oc: OpenCascadeInstance, target: TopoDS_Shape, tables: SubShapeTables,
+  origins: CurrentOriginIndex | undefined, indices: readonly number[]): ReadonlyMap<number, EdgeOrigin> {
+  const proofs = new Map<number, EdgeOrigin>();
+  if (origins?.state !== 'tracked' || tables.origins !== origins) return proofs;
+  for (const index of indices) {
+    if (!isUnnamedBlendEdge(origins, index)) continue;
+    try {
+      const exactFaces = facesTouchingEdge(oc, target, index);
+      const proof = proveExtrusionBlendSource(origins, tables.faces, exactFaces, index);
+      if (proof !== null) proofs.set(index, proof);
+    } catch {
+      // Native geometry still runs with its previous provenance limits if adjacency cannot be read.
+    }
+  }
+  return proofs;
 }
 
 /**
@@ -229,6 +246,7 @@ export function makeChamfer(
         '幾何カーネルの準備ができていません。アプリを再読み込みしてください。');
     }
 
+    const provenUnnamedEdges = proveUnnamedChamferEdges(oc, target, tables, semantic?.origins, edgeIndices);
     const maker = keep(new oc.BRepFilletAPI_MakeChamfer(target));
 
     for (const index of edgeIndices) {
@@ -265,7 +283,7 @@ export function makeChamfer(
         const history = extractSubShapeHistory(oc, maker, [{ sourceId: 'target', shape: target }], shape);
         origins = semanticOperationOrigins(semantic.featureId,
           [{ sourceId: 'target', origins: semantic.origins }], history,
-          { operation: 'chamfer', selectedEdgeIndices: edgeIndices });
+          { operation: 'chamfer', selectedEdgeIndices: edgeIndices, provenUnnamedEdges });
       } catch (error) { origins = { version: 1, state: 'untracked',
         reason: error instanceof OriginHistoryLimitError ? 'limit' : 'missing-native-map' }; }
     }

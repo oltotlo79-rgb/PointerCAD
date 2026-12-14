@@ -15,11 +15,15 @@ import { removeComponent } from '../assemblyEdit.js';
 import type { AssemblyComponent, AssemblyDocument } from '../types.js';
 import { SOCKET_HEAD_CAP_SCREW_FAMILY } from '../catalog/families/socketHeadCapScrew.js';
 import { COUNTERSUNK_SOCKET_SCREW_FAMILY } from '../catalog/families/countersunkSocketScrew.js';
-import type { FasteningGeometryContext, FasteningHolePick } from './bindHoleSelection.js';
+import type { FasteningGeometryContext } from './bindHoleSelection.js';
 import { commitBoltedJoint, previewBoltedJoint, type BoltedJointChoices } from './boltedJointCommand.js';
+import { boltedJointRecords, boltedJointUserChoices, withBoltedJointRecord } from './boltedJointRecord.js';
 import { commitEntryBoltedJoint, previewEntryBoltedJoint } from './entryBoltedJointCommand.js';
 import type { EntryBoltedJointPlan, FasteningExtensionRejection } from './holeEntryTypes.js';
 import type { BoltedJointPlan, BoltedJointRejection } from './types.js';
+
+// 記録を作る・読む関数は boltedJointRecord.ts に在る(boltedJointCommand との実行時の読み込みの輪を作らないため)。
+export { boltedJointRecords, boltedJointUserChoices, withBoltedJointRecord };
 
 /** 寸法表から毎回作る指定(記録しない)。通し穴の根拠と長さの候補。 */
 export type BoltedJointCatalogChoices = Pick<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability'>;
@@ -81,10 +85,6 @@ function entryBoltFamily(part: AssemblyComponent | undefined): string | undefine
   return family === SOCKET_HEAD_CAP_SCREW_FAMILY.id || family === COUNTERSUNK_SOCKET_SCREW_FAMILY.id ? family : undefined;
 }
 
-export function boltedJointRecords(document: AssemblyDocument): readonly BoltedJointRecord[] {
-  return document.boltedJoints ?? [];
-}
-
 export function findBoltedJointRecord(document: AssemblyDocument, recordId: string): BoltedJointRecord | undefined {
   return boltedJointRecords(document).find((record) => record.id === recordId);
 }
@@ -93,39 +93,6 @@ export function findBoltedJointRecord(document: AssemblyDocument, recordId: stri
 export function boltedJointRecordForComponent(document: AssemblyDocument, componentId: string): BoltedJointRecord | undefined {
   return boltedJointRecords(document).find((record) => record.componentIds.includes(componentId)
     || record.first.componentId === componentId || record.second.componentId === componentId);
-}
-
-/** 利用者の指定だけを写す(寸法表から作る指定は落とす)。 */
-export function boltedJointUserChoices(choices: BoltedJointChoices): BoltedJointUserChoices {
-  return {
-    dimensionSeries: choices.dimensionSeries,
-    ...(choices.explicitBolt === undefined ? {} : { explicitBolt: choices.explicitBolt }),
-    ...(choices.engagement === undefined ? {} : { engagement: choices.engagement }),
-    ...(choices.blindBottomClearance === undefined ? {} : { blindBottomClearance: choices.blindBottomClearance }),
-    ...(choices.minimumProtrusion === undefined ? {} : { minimumProtrusion: choices.minimumProtrusion }),
-    headWashers: choices.headWashers, nutWashers: choices.nutWashers,
-  };
-}
-
-function recordedPick(pick: FasteningHolePick): BoltedJointRecordedPick | null {
-  return pick.holeFace === undefined ? null
-    : { componentId: pick.componentId, holeFeatureId: pick.holeFeatureId, holeFace: pick.holeFace, matingFace: pick.matingFace };
-}
-
-/** 確定した時の選択から記録を作り、文書へ足す。実らせんの組で選んだ穴は記録できないので文書をそのまま返す。 */
-export function withBoltedJointRecord(
-  document: AssemblyDocument, first: FasteningHolePick, second: FasteningHolePick, choices: BoltedJointChoices,
-  componentIds: readonly string[],
-): AssemblyDocument {
-  const a = recordedPick(first), b = recordedPick(second);
-  if (a === null || b === null || componentIds.length === 0) return document;
-  const records = boltedJointRecords(document);
-  const used = new Set(records.map((record) => record.id));
-  let index = records.length + 1;
-  while (used.has(`bolted-joint-${String(index)}`)) index += 1;
-  const record: BoltedJointRecord = { id: `bolted-joint-${String(index)}`, first: a, second: b,
-    choices: boltedJointUserChoices(choices), componentIds };
-  return { ...document, boltedJoints: [...records, record] };
 }
 
 /** 合致・ジョイントの端(`MateTarget`)が足した部品を指すか(assemblyEdit.ts の targetsComponent と同じ判定)。 */

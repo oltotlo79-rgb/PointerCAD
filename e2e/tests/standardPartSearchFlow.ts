@@ -720,6 +720,7 @@ export function registerStandardPartSearchTests(test: typeof baseTest,
      * 機械要素の種類の欄は 10 行の一覧(CatalogFamilyPicker.tsx の data-standard-part-field="family"・size 10)で、種類は登録の順
      * (registry/k4a.ts: カムフォロア → 巻きブシュ)。巻きブシュは「軸受」の組(catalogFamilyGroups.tsx)。
      * 1) 1 回目: 「機械要素」の札で欄の段へ移り、焦点は種類の一覧(開いた形で最初の種類)。2 回目: 一覧で巻きブシュを選ぶと、呼び寸法の一覧が 116 行で出る。
+     *    表の列は 呼び寸法・規格・寸法の出典・内径 (mm)・外径 (mm)・長さ (mm)・肉厚 (mm) の順(呼びと出典の後に、族の絞り込みの欄 filterFields を 宣言の順に、続いて行の寸法のうち名前の決まった鍵を行の順に並べる)。
      * 2) 「長さ (mm)」の見出しを押すと昇順(aria-sort ascending)で最初の行が 3×5×3、もう一度押すと降順で最初の行が 25×28×35。
      *    どちらも長さの列の値が並べ替えた順のまま(CatalogSizeTable.tsx の sortedRows)。
      * 3) 25×28×35 の行を押すと、押された印(aria-pressed)がその行だけに付き、呼びの欄がその行になる。置くと部品が 1 つ入る。
@@ -791,6 +792,17 @@ export function registerStandardPartSearchTests(test: typeof baseTest,
       await expect(kind).toHaveValue('wrapped-bush');
       await expect(table.locator('tbody tr')).toHaveCount(116);
       await expect(size).toHaveValue('d3-L3');
+      // 表の列は 呼び寸法・規格・寸法の出典 の後に、族が宣言した絞り込みの欄(P-01。wrappedBush.ts の filterFields: 内径・外径・長さ。単位 mm)を
+      // 宣言の順に並べ、続いて行の寸法(dims)のうち表の名前を持つ鍵(巻きブシュは肉厚)を足す(CatalogSizeTable.tsx の columnsOf と見出しの並び、
+      // dimensionTable.ts の名前の一覧)。並べ替える前なので、見出しに順の矢印は付かない。
+      await expect(table.getByRole('columnheader')).toHaveText([
+        uiMessage('assembly', 'assembly.standardPart.size'),
+        uiMessage('catalog', 'catalog.sizeTable.standard'),
+        `${uiMessage('catalog', 'catalog.dimension.innerDiameter')} (mm)`,
+        `${uiMessage('catalog', 'catalog.dimension.outerDiameter')} (mm)`,
+        lengthName,
+        `${uiMessage('catalog', 'catalog.dimension.wallThickness')} (mm)`,
+      ]);
 
       // 2) 実寸の列(長さ)で昇順、もう一度押して降順。
       await expect(lengthHead).toHaveAttribute('aria-sort', 'none');

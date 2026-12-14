@@ -45,7 +45,8 @@ interface FieldsProps {
 /** 呼び・幅(歯付きベルト)・リブの数(V リブドベルト)。 */
 function ProfileFields({ draft, update }: FieldsProps): React.JSX.Element {
   const profiles = driveBeltProfiles(PRODUCT_DRIVE_CATALOG, draft.kind);
-  const widths = draft.kind === 'timingBelt' ? driveBeltProfile(PRODUCT_DRIVE_CATALOG, draft)?.widths ?? [] : [];
+  const profile = driveBeltProfile(PRODUCT_DRIVE_CATALOG, draft);
+  const widths = draft.kind === 'timingBelt' ? profile?.widths ?? [] : [];
   return (<>
     <label className="pcad-field">
       <span className="pcad-field__label">{t('assembly.drive.profile')}</span>
@@ -54,6 +55,7 @@ function ProfileFields({ draft, update }: FieldsProps): React.JSX.Element {
         {profiles.map((profile) => <option key={profile.row.key} value={profile.row.key}>{profile.row.size}</option>)}
       </select>
     </label>
+    {profile?.row.note ? <p className="pcad-popover__hint">{profile.row.note}</p> : null}
     {draft.kind === 'timingBelt' ? (
       <label className="pcad-field">
         <span className="pcad-field__label">{t('assembly.drive.width')}</span>

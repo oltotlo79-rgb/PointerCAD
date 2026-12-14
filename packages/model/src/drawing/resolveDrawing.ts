@@ -12,6 +12,7 @@ import type { SteelStockList } from '../assembly/standard/steelStockList.js';
 import type { BomRow } from '../assembly/bom.js';
 import type { HoleScheduleResult } from './holeSchedule.js';
 import { resolveViewConstructions, type ConstructedDrawingView } from './viewConstruction.js';
+import { drawingThreadOverlay } from './threadDrawingOverlay.js';
 import { projectionCenterMarkGroups } from './projectionCenterMarks.js';
 import { addDrawingViewDecorations } from './viewDecorations.js';
 import { addSheetBendDecorations } from './sheetBendDecorations.js';
@@ -35,7 +36,15 @@ export interface DrawingProjectionCurve {
   readonly provenance: Readonly<Record<string, unknown>>;
 }
 
+export interface DrawingExplosionFrame {
+  readonly center: Vector3;
+  readonly instances: readonly DrawingInstance[];
+  readonly dimensionInstances: readonly DrawingDimensionInstance[];
+}
+
 export interface DrawingSourceResolution {
+  /** Derived on demand from the embedded assembly. */
+  readonly explosionForStep?: (id: string) => DrawingExplosionFrame | null;
   /** Derived from the current solved assembly, never copied into a drawing file. */
   readonly frameDimensionGroups?: readonly {
     readonly frameId: string;
@@ -139,6 +148,9 @@ export interface ResolvedDrawingView {
   readonly breakCurves?: readonly ResolvedDrawingCurve[];
   readonly hatchCurves?: readonly ResolvedDrawingCurve[];
   readonly centerCurves?: readonly ResolvedDrawingCurve[];
+  readonly threadCurves?: readonly ResolvedDrawingCurve[];
+  readonly hiddenThreadCurves?: readonly ResolvedDrawingCurve[];
+  readonly threadOmitted?: number;
   /** 非表示にした組も含む、個別の表示切替に使う出自付き中心マーク。 */
   readonly centerMarks?: readonly CenterMark[];
   readonly decorations?: readonly DrawingRenderElement[];
@@ -154,6 +166,7 @@ export type ResolvedDrawing =
       readonly failures: DrawingProjectionResult['failures'];
       readonly sectionMissing?: true;
       readonly sectionFailed?: true;
+      readonly explosionMissing?: true;
       readonly cancelled: boolean;
     }
   | { readonly ok: false; readonly message: string; readonly text?: DrawingLayoutFailureText | DrawingViewFailureText };
@@ -231,6 +244,8 @@ export async function resolveDrawingWithSource(
   const sections = new Map<string, DrawingSectionRequest>();
   for (const original of document.views) {
     const frame = viewFrames.get(original.id);
+    if (frame?.explosionMissing) continue;
+    const layoutInstances = frame?.explosion?.instances ?? source.instances;
     let view = frame?.view ?? original;
     if (drawingViewBasis({ normal: view.direction, xDir: view.xDir }) === null) {
       return drawingViewFailure('drawing.error.projectionDirection', 'この向きでは図を作れません。');
@@ -244,14 +259,14 @@ export async function resolveDrawingWithSource(
     }
     const spec = options.sections?.[view.id] ?? (view.section === undefined ? undefined : options.sections?.[view.section.cuttingLineId]);
     if (frame?.section !== undefined) {
-      sections.set(view.id, { bodyIds: source.bodyIds, instances: source.instances, view: projectionRequest(view.id, view), ...frame.section });
+      sections.set(view.id, { bodyIds: source.bodyIds, instances: layoutInstances, view: projectionRequest(view.id, view), ...frame.section });
     } else if (spec !== undefined) {
       const invalid = validateSectionSpec(spec);
       if (invalid !== null) return { ok: false, message: invalid };
       if (options.planeContext === undefined) return drawingViewFailure('drawing.error.sectionDirection', '切断面の向きを決められません。');
       const plane = resolvePlaneSpec(spec.plane, options.planeContext);
       if (!plane.ok) return { ok: false, message: plane.message };
-      sections.set(view.id, { bodyIds: source.bodyIds, instances: source.instances, view: projectionRequest(view.id, view),
+      sections.set(view.id, { bodyIds: source.bodyIds, instances: layoutInstances, view: projectionRequest(view.id, view),
         plane: plane.plane, keepSide: spec.keepSide, kind: spec.kind, boundary: spec.boundary });
     } else if (view.kind === 'section') return drawingViewFailure('drawing.error.sectionPosition', '切断面の位置を決められません。');
     effectiveViews.push(view);
@@ -262,9 +277,13 @@ export async function resolveDrawingWithSource(
     projectionCaches.set(kernel, cache);
   }
 
+  const instancesFor = (view: DrawingView): readonly DrawingInstance[] | undefined =>
+    viewFrames.get(view.id)?.explosion?.instances ?? source.instances;
+  const cacheKey = (view: DrawingView): string =>
+    directionKey(view, document.source.contentHash, source.bodyIds, sections.get(view.id), instancesFor(view));
   const representatives = new Map<string, DrawingView>();
   for (const view of effectiveViews) {
-    const key = directionKey(view, document.source.contentHash, source.bodyIds, sections.get(view.id), source.instances);
+    const key = cacheKey(view);
     if (!cache.has(key) && !representatives.has(key)) representatives.set(key, view);
   }
 
@@ -274,16 +293,21 @@ export async function resolveDrawingWithSource(
   const partialSections = new Map<string, CachedProjection>();
   let cancelled = false;
   if (representatives.size > 0) {
-    const entries = [...representatives.entries()].filter(([, view]) => !sections.has(view.id));
-    const result = entries.length === 0 ? { views: [], failures: [], cancelled: false } : await kernel.hiddenLineViews({
-      bodyIds: source.bodyIds,
-      instances: source.instances,
-      views: entries.map(([key, view]) => projectionRequest(key, view)),
-    });
-    failures = result.failures;
-    cancelled = result.cancelled;
-    for (const projected of result.views) {
-      cache.set(projected.viewId, { visible: projected.visible, hidden: projected.hidden });
+    const groups = new Map<readonly DrawingInstance[] | undefined, { key: string; view: DrawingView }[]>();
+    for (const [key, view] of representatives) {
+      if (sections.has(view.id)) continue;
+      const instances = instancesFor(view);
+      const group = groups.get(instances);
+      if (group === undefined) groups.set(instances, [{ key, view }]);
+      else group.push({ key, view });
+    }
+    for (const [instances, entries] of groups) {
+      if (cancelled) break;
+      const result = await kernel.hiddenLineViews({ bodyIds: source.bodyIds, instances,
+        views: entries.map(({ key, view }) => projectionRequest(key, view)) });
+      failures = [...failures, ...result.failures];
+      cancelled = result.cancelled;
+      for (const projected of result.views) cache.set(projected.viewId, { visible: projected.visible, hidden: projected.hidden });
     }
     for (const [key, view] of representatives) {
       if (cancelled) break;
@@ -304,7 +328,7 @@ export async function resolveDrawingWithSource(
 
   const views: ResolvedDrawingView[] = [];
   for (const view of effectiveViews) {
-    const key = directionKey(view, document.source.contentHash, source.bodyIds, sections.get(view.id), source.instances);
+    const key = cacheKey(view);
     const raw = cache.get(key) ?? partialSections.get(key);
     if (raw === undefined) continue;
     const scale = view.scale ?? document.sheet.scale;
@@ -320,6 +344,7 @@ export async function resolveDrawingWithSource(
       return clipped.map((curve) => transformCurve(curve, center, view, scale));
     };
     const visible = mapped(raw.visible), hidden = mapped(raw.hidden);
+    const threads = drawingThreadOverlay(view, frame?.explosion?.dimensionInstances ?? source.dimensionInstances ?? [], raw.visible, raw.hidden);
     const cutting = mapped((raw.cuttingCurves ?? []).map((curve) => ({ curve, provenance: {} })));
     const breakSpec = frame?.breakSpec;
     const broken = (curves: readonly DrawingProjectionCurve[]): readonly DrawingProjectionCurve[] => breakSpec === undefined ? curves
@@ -327,7 +352,7 @@ export async function resolveDrawingWithSource(
     const paperPointToRaw = (point: Point2): Point2 => [(point[0] - view.position[0]) / scale + center[0], (point[1] - view.position[1]) / scale + center[1]];
     const paperLinesToRaw = (lines: readonly { readonly from: Point2; readonly to: Point2 }[]): readonly DrawingProjectionCurve[] => lines
       .map((line) => ({ provenance: {}, curve: { kind: 'segment', from: paperPointToRaw(line.from), to: paperPointToRaw(line.to) } }));
-    const cylinderFaceIds = new Set(frame?.section === undefined ? (source.dimensionInstances ?? []).flatMap((instance) => instance.body.faces
+    const cylinderFaceIds = new Set(frame?.section === undefined ? (frame?.explosion?.dimensionInstances ?? source.dimensionInstances ?? []).flatMap((instance) => instance.body.faces
       .filter((face) => face.surfaceKind === 'cylinder').map((face) => JSON.stringify([instance.bodyId, instance.componentId ?? null, 'silhouette', face.index]))) : []);
     const centers = projectionCenterMarkGroups({ ...view, showCenterLines: true, hiddenCenterMarkIds: [] }, raw.visible,
       (point) => transformPoint(point, center, view.position, scale), scale, cylinderFaceIds);
@@ -372,6 +397,9 @@ export async function resolveDrawingWithSource(
       cuttingCurves: broken(cutting).map((item) => item.curve),
       ...(hatchCurves.length === 0 ? {} : { hatchCurves }),
       ...(centerCurves.length === 0 ? {} : { centerCurves }),
+      ...(threads.visible.length === 0 ? {} : { threadCurves: broken(mapped(threads.visible)).map((item) => item.curve) }),
+      ...(threads.hidden.length === 0 ? {} : { hiddenThreadCurves: broken(mapped(threads.hidden)).map((item) => item.curve) }),
+      ...(threads.omitted === 0 ? {} : { threadOmitted: threads.omitted }),
       ...(centerMarks.length === 0 ? {} : { centerMarks }),
       ...(cuttingAreas.length === 0 ? {} : { cuttingAreas }),
       ...(breakLines?.ok === true ? { breakCurves: breakLines.breakLines
@@ -382,6 +410,7 @@ export async function resolveDrawingWithSource(
   const decorated = addDrawingViewDecorations(document, views, viewFrames);
   return { ok: true, views: source.sheetFlat === undefined ? decorated
     : addSheetBendDecorations(document, decorated, viewFrames, source.center, source.sheetFlat.bends), viewFrames, failures, cancelled,
+    ...([...viewFrames.values()].some((frame) => frame.explosionMissing) ? { explosionMissing: true as const } : {}),
     ...(sectionMissing && !cancelled ? { sectionMissing: true as const } : {}),
     ...(sectionFailed && !cancelled ? { sectionFailed: true as const } : {}) };
 }

@@ -1,6 +1,8 @@
 /** P7-18: only a completed release writes component placements to one document. */
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
-import { moveComponent, normalizeQuaternion, prepareMateDrag, solveMateDrag, validDragPlacement,
+import { mountReleasedComponent } from './mountReleasedComponent.js';
+import type { AssemblyMateFaceHit } from '../viewport/createAssemblyLayer.js';
+import { moveComponent, normalizeQuaternion, prepareMateDrag, resolveMatePair, solveMateDrag, validDragPlacement,
   type AssemblyDocument, type RigidPlacement, type PreparedMateDrag, type MateDragOptions,
   type MateDragOutcome, type PartLibrary, type Vec3, type WorkPlane, type MateResidualTargetPair } from '@pointercad/model';
 import { componentDragTarget, finiteComponentDragVector } from '../viewport/dragComponent.js';
@@ -110,7 +112,7 @@ export function beginComponentDrag(componentId: string, plane: WorkPlane, grab: 
     const targets = new Map<string, MateResidualTargetPair>();
     for (const mate of document.mates) {
       if (mate.suppressed) continue;
-      const a = resolveCurrentMateTarget(document, view, mate.a), b = resolveCurrentMateTarget(document, view, mate.b);
+      const { a, b } = resolveMatePair(mate, (target) => resolveCurrentMateTarget(document, view, target));
       if (a.ok && b.ok) targets.set(mate.id, { a: a.target, b: b.target });
     }
     const result = prepareMateDrag(document, targets, view.resolved.placements, componentId,
@@ -218,9 +220,32 @@ function measureDragJoints(drag: AssemblyDragState, placements: ReadonlyMap<stri
     driven === undefined ? prior : new Map([...prior, ...driven]));
 }
 
-export function finishComponentDrag(pointer: Vec3, options: DragRequestOptions = {}): boolean {
+/** The drop mount takes the place of the ordinary release: one document edit (one Undo step) while the drag is current. */
+function commitMountedRelease(drag: AssemblyDragState, document: AssemblyDocument): boolean {
+  if (!currentComponentDrag(drag)) { cancelOwnedComponentDrag(drag, 'failed'); return false; }
+  cancelOwnedComponentDrag(drag, 'complete');
+  const state = useAppStore.getState();
+  if (state.assembly !== drag.document || state.assemblyLibrary !== drag.library
+    || state.activeDocumentId !== drag.documentId || state.documentVersion !== drag.version
+    || state.requestedGeneration !== drag.generation || state.assemblyDrag !== null || state.isComputing
+    || state.assemblyPlacement !== null || state.assemblyMateDraft !== null || state.selectionKind !== 'body'
+    || state.activeTool !== 'select' || !samePublishedView(state.assemblyView, drag.view)) return false;
+  state.applyAssembly(document);
+  return true;
+}
+
+export function finishComponentDrag(pointer: Vec3, options: DragRequestOptions = {}, mountHit?: AssemblyMateFaceHit): boolean {
   const drag = useAppStore.getState().assemblyDrag;
   if (drag === null) return false;
+  if (mountHit !== undefined && pointer.some((value, index) => value !== drag.grab[index]) && currentComponentDrag(drag)) {
+    const attempt = mountReleasedComponent(drag, mountHit);
+    switch (attempt.kind) {
+      case 'notMounted': break;
+      case 'failed': cancelOwnedComponentDrag(drag, 'failed'); return false;
+      case 'mounted': return commitMountedRelease(drag, attempt.document);
+      default: return attempt satisfies never;
+    }
+  }
   const step = requestComponentDrag(pointer, 'release', options);
   if (step === null || !step.result.committable || !currentComponentDrag(drag)) { cancelOwnedComponentDrag(drag, 'failed'); return false; }
   const result = step.result;

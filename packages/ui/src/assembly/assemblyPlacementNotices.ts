@@ -1,8 +1,9 @@
 import { withinMagnitude, type AssemblyDocument, type Joint, type JointCoordinate, type JointFramePair,
   type ResolvedAssembly, type RigidPlacement } from '@pointercad/model';
-import { t } from '../i18n/t.js';
+import { t, type MessageKey } from '../i18n/t.js';
 import type { AppState } from '../store/appState.js';
 import { currentOccurrenceDrive, occurrenceDriveKey } from '../store/assemblyOccurrenceDriveSlice.js';
+import type { WorkerFigureRefusal } from '../viewport/createWorkerLayer.js';
 import { currentAssemblyDragOverlay, displayedAssemblyPlacements } from './dragComponentActions.js';
 import { currentJointSliderValue, jointSliderBounds, jointSliderCoordinates, jointSliderReference, jointValueKey,
   type JointSliderBounds } from './jointSlider.js';
@@ -109,6 +110,17 @@ function measurements(state: AppState): readonly string[] {
   return notices;
 }
 
+/** 作業員を描けなかった理由の符号 → 状態の行の文(X-12)。理由を足すと、ここに文を書くまで型が通らない。 */
+const WORKER_REFUSAL_KEYS = { gpuBudget: 'assembly.worker.refusal.gpuBudget' } as const satisfies
+  Record<WorkerFigureRefusal['reason'], MessageKey>;
+
+/** 描けなかった作業員を理由ごとに数え、理由ごとに 1 文にする。 */
+function workerRefusalNotices(refusals: readonly WorkerFigureRefusal[]): string[] {
+  const counts = new Map<WorkerFigureRefusal['reason'], number>();
+  for (const { reason } of refusals) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  return [...counts].map(([reason, count]) => t(WORKER_REFUSAL_KEYS[reason]).replace('{count}', String(count)));
+}
+
 /** The common status line keeps actionable motion guidance alongside other assembly messages. */
 export function assemblyPlacementNotices(state: AppState): string {
   const document = state.assembly;
@@ -120,5 +132,6 @@ export function assemblyPlacementNotices(state: AppState): string {
     ...(active.length > 0 && !active.some((component) => component.fixed) ? [t('assemblyError.noFixedComponent')] : []),
     ...(failed?.kind === 'failed' && failed.path === undefined && state.assemblyJointDrive === null
       && (failed.jointId === undefined || state.selection.includes(failed.jointId)) ? [t('assembly.motion.failed')] : []),
+    ...workerRefusalNotices(state.workerFigureRefusals),
   ].join(' ');
 }

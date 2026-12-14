@@ -1,7 +1,7 @@
 import {
   buildStandardPartFromSource, commitOccurrenceBoltedJoint, modeledThreadResolverFromBodies,
   previewOccurrenceBoltedJoint, resolveJointOccurrence,
-  type AssemblyDocument, type BoltedJointChoices, type CommitJointOccurrenceResult, type JointOccurrenceCommandContext,
+  type AssemblyDocument, type BoltedJointChoices, type JointOccurrenceCommandContext,
   type JointOccurrencePath, type JointOccurrenceResult, type ModeledThreadGroupPick,
   type OccurrenceBoltedJointPreview, type OccurrenceHolePick, type PartLibrary,
 } from '@pointercad/model';
@@ -26,7 +26,7 @@ export type NestedBoltedJointIssue = BoltedJointDraftIssue
 export type NestedBoltedJointPreview =
   | { readonly kind: 'issue'; readonly issue: NestedBoltedJointIssue }
   | { readonly kind: 'plan'; readonly result: OccurrenceBoltedJointPreview };
-export type NestedBoltedJointCommit = CommitJointOccurrenceResult
+export type NestedBoltedJointCommit = ReturnType<typeof commitOccurrenceBoltedJoint>
   | { readonly ok: false; readonly document: AssemblyDocument; readonly issue: NestedBoltedJointIssue }
   | (Extract<OccurrenceBoltedJointPreview, { readonly ok: false }> & { readonly document: AssemblyDocument });
 

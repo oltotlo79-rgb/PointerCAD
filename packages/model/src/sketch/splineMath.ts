@@ -166,6 +166,23 @@ function curveDomain(data: SplineCurveData): readonly [number, number] {
  * 曲線の上の点を等間隔のパラメータで拾う(`divisions` 区間、両端を含む `divisions + 1` 点)。
  * 表示用の折れ線と、検査で「通過点を通っているか」を測るのに使う。
  */
+export function openControlSplineEndpointWeights(pointCount: number):
+  { readonly first: readonly number[]; readonly second: readonly number[] } | null {
+  if (!Number.isInteger(pointCount) || pointCount < 3 || pointCount > MAX_SPLINE_POINTS) return null;
+  const degree = splineDegree(pointCount);
+  // Uniform control-mode knots depend on the pole count only; the knot generator is shared with the actual curve.
+  const points = Array<Vec3>(pointCount).fill([0, 0, 0]);
+  const data = controlPointData(points, degree, false);
+  const full = expandKnots(data);
+  const firstSpan = full[degree + 1] - full[1];
+  const nextSpan = full[degree + 2] - full[2];
+  const firstScale = degree / firstSpan;
+  const nextScale = degree / nextSpan;
+  const secondScale = (degree - 1) / firstSpan;
+  return { first: [-firstScale, firstScale, 0],
+    second: [secondScale * firstScale, -secondScale * (firstScale + nextScale), secondScale * nextScale] };
+}
+
 export function sampleSplineCurve(data: SplineCurveData, divisions: number): Vec3[] {
   const fullKnots = expandKnots(data);
   const [start, end] = curveDomain(data);

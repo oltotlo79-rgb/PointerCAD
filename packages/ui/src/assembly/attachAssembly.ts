@@ -1,9 +1,9 @@
 /** 文書の寿命に沿って部品を再計算し、配置と共有形状をストアへ渡す。 */
 import {
-  appearanceOf, buildStandardPartFromSource, diagnoseMatesSteps, jointFramePairFromTargets,
+  appearanceOf, buildStandardPartFromSource, diagnoseMatesSteps, fixedDatumJointFrames, jointFramePairFromTargets,
   partKeyOf,
   resolveAssembly, resolveConstrainedAssembly,
-  createBodyMateTargetResolver, solveMatesSteps, runCooperative,
+  createBodyMateTargetResolver, resolveMatePair, solveMatesSteps, runCooperative,
   type AssemblyDocument, type AssemblyKernelBridge, type ComponentSource, type EmbeddedPartAttachments, type PartDocument, type PartLibrary, type SolveMatesOutcome,
   type FailureText, type JointFramePair, type MateDiagnosis, type MateResidualTargetPair,
   type PartRecomputeResult, type CooperativeResult, type CooperativeRun, type CooperativeSchedule, type RigidWorkBudget, type RigidWorkPoint,
@@ -391,18 +391,21 @@ async function awaitPendingReply(bridge: AssemblyKernelBridge, request: Request,
 
 type LedgerReceipt = Awaited<ReturnType<NonNullable<AssemblyKernelBridge['captureCurrentMeshLedger']>>>;
 type LedgerInspection = Awaited<ReturnType<NonNullable<AssemblyKernelBridge['inspectSourceMeshBackings']>>>;
+// A fresh immutable Set is issued on each checked request's start and real settlement.
+// Its identity pins the interval during which both Worker observations were made.
+type AssemblyInterferenceEpoch = AppState['assemblyInterferenceInFlightRequests'];
+
 interface AssemblyObservation {
   readonly receipt: LedgerReceipt | undefined;
   readonly inspection: LedgerInspection | undefined;
   readonly uiInputs: readonly ArrayBuffer[];
   readonly uiGeneration: number;
+  readonly interference: AssemblyInterferenceEpoch;
 }
-interface CurrentObservation {
+interface CurrentObservation extends AssemblyObservation {
   readonly status: 'current';
   readonly receipt: Extract<LedgerReceipt, { status: 'known' }>;
   readonly inspection: Extract<LedgerInspection, { status: 'known' }>;
-  readonly uiInputs: readonly ArrayBuffer[];
-  readonly uiGeneration: number;
 }
 /** Why a taken observation is not current: the refusing stage, the ledger reason if any, and the receipt's host generation. */
 interface StaleObservation { readonly status: 'stale'; readonly stage: string; readonly reason: string | null; readonly since: number | null }
@@ -412,7 +415,7 @@ interface StaleObservation { readonly status: 'stale'; readonly stage: string; r
  * again on a transient refusal; the publication refuses on any, with no await before publishing. One definition serves both.
  */
 function checkObservation(bridge: AssemblyKernelBridge, observation: AssemblyObservation): CurrentObservation | StaleObservation {
-  const { receipt, inspection, uiInputs, uiGeneration } = observation;
+  const { receipt, inspection, uiGeneration } = observation;
   const inspectionReason = inspection?.status === 'unknown' ? inspection.reason : null;
   const stale = (stage: string, reason: string | null = inspectionReason): StaleObservation =>
     ({ status: 'stale', stage, reason, since: receipt?.status === 'known' ? receipt.hostEpoch : null });
@@ -422,7 +425,7 @@ function checkObservation(bridge: AssemblyKernelBridge, observation: AssemblyObs
   if (inspection.status !== 'known') return stale('inspection-unknown');
   if (bridge.currentSourceMeshBackingInspection?.(inspection, receipt) !== true) return stale('inspection-stale', null);
   if (assemblyUiBackings.epoch() !== uiGeneration) return stale('ui-epoch-changed', null);
-  return { status: 'current', receipt, inspection, uiInputs, uiGeneration };
+  return { ...observation, status: 'current', receipt, inspection };
 }
 
 /** The publication's refusal of a stale observation, with the gates of the stage-by-stage checks it replaces. */
@@ -511,6 +514,7 @@ async function captureInitialAssemblyObservation(
     const uiInputs = uiBuffers.filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
     const uiGeneration = assemblyUiBackings.epoch();
     gate(request, 'ui-backing-admitted', null, uiInputs.length);
+    const interference = useAppStore.getState().assemblyInterferenceInFlightRequests;
     const receipt = await bridge.captureCurrentMeshLedger?.({
       observationId: `assembly:${request.documentId}:${request.generation}:${attempt}`, owners,
     });
@@ -528,7 +532,7 @@ async function captureInitialAssemblyObservation(
       if ([...sources.values()].some(source => !source.current())) refuse(request, 'source-owner-stale', t('assembly.recomputeFailed'));
       gate(request, 'inspection', inspection?.status ?? 'unavailable');
       if (inspection?.status === 'unknown') gate(request, 'inspection-reason', inspection.reason);
-      observation = { receipt, inspection, uiInputs, uiGeneration };
+      observation = { receipt, inspection, uiInputs, uiGeneration, interference };
       const checked = checkObservation(bridge, observation);
       if (checked.status === 'current') return observation;
       stale = checked;
@@ -688,8 +692,7 @@ function prepareAssemblyConstraintTargets(document: Request['document'], resolve
   const activeMates = document.mates.filter((mate) => !mate.suppressed);
   for (const mate of activeMates) {
     const errors: string[] = [];
-    const a = resolveTarget(mate.a);
-    const b = resolveTarget(mate.b);
+    const { a, b } = resolveMatePair(mate, resolveTarget);
     if (!a.ok) errors.push(mateTargetMessage(a));
     if (!b.ok) errors.push(mateTargetMessage(b));
     if (a.ok && b.ok) targets.set(mate.id, { a: a.target, b: b.target });
@@ -697,6 +700,12 @@ function prepareAssemblyConstraintTargets(document: Request['document'], resolve
   }
   const activeJoints = document.joints.filter((joint) => !joint.suppressed);
   for (const joint of activeJoints) {
+    if (joint.fixedDatumId !== undefined) {
+      const frame = fixedDatumJointFrames(document, joint);
+      if (frame === null) jointTargetErrors.set(joint.id, [t('assembly.joint.invalidTargets')]);
+      else jointFrames.set(joint.id, frame);
+      continue;
+    }
     const errors: string[] = [];
     const a = resolveTarget(joint.a);
     const b = resolveTarget(joint.b);
@@ -748,18 +757,21 @@ function createAssemblyMeshPublication(publication: AssemblyMeshPublication) {
   const makeOwnership = (
     nextReceipt: KnownAssemblyMeshReceipt,
     nextInspection: KnownAssemblyBackingInspection,
-    inputs: readonly ArrayBuffer[], capturedGeneration: number,
+    inputs: readonly ArrayBuffer[], capturedGeneration: number, interference: AssemblyInterferenceEpoch,
   ): AssemblyMeshOwnership => {
+    const interferenceCurrent = (): boolean => interference.size === 0
+      && useAppStore.getState().assemblyInterferenceInFlightRequests === interference;
     let pendingRefresh: Promise<AssemblyMeshOwnership | null> | null = null;
     const owned: AssemblyMeshOwnership = {
       document: request.document, library: request.library, activeDocumentId: request.documentId,
       documentVersion: request.version, generation: request.generation, cancelRequestCount: request.cancelBaseline,
       outcome: lastOutcome, timelineIndex: publishedCalculation.timelineIndex, bodies, sources, receipt: nextReceipt,
       backingInspection: nextInspection,
-      backingInspectionCurrent: () => bridge.currentSourceMeshBackingInspection?.(nextInspection, nextReceipt) === true,
+      backingInspectionCurrent: () => interferenceCurrent()
+        && bridge.currentSourceMeshBackingInspection?.(nextInspection, nextReceipt) === true,
       uiSnapshot: Object.freeze({ epoch: capturedGeneration, buffers: Object.freeze(inputs.map(buffer =>
         Object.freeze({ buffer: new WeakRef(buffer), bytes: buffer.byteLength }))) }),
-      receiptCurrent: () => bridge.currentMeshLedgerReceipt?.(nextReceipt) === true,
+      receiptCurrent: () => interferenceCurrent() && bridge.currentMeshLedgerReceipt?.(nextReceipt) === true,
       publicationCurrent: () => {
         const state = useAppStore.getState();
         const calculation = assemblyCalculation(state);
@@ -771,11 +783,15 @@ function createAssemblyMeshPublication(publication: AssemblyMeshPublication) {
           && state.assemblyView?.bodies === bodies && state.assemblyView.meshOwnership === owned;
       },
       refreshOwnership: expected => {
-        const initialView = useAppStore.getState().assemblyView;
-        const current = () => !lifetime.detached && lifetime.latest === request && lifetime.queued === null
-          && !assemblyCalculation(useAppStore.getState()).isComputing && initialView !== null
-          && useAppStore.getState().assemblyView === initialView
-          && currentAssemblyMeshPublication(owned, useAppStore.getState());
+        const initialState = useAppStore.getState(), initialView = initialState.assemblyView;
+        const initialInterference = initialState.assemblyInterferenceInFlightRequests;
+        const current = () => {
+          const state = useAppStore.getState();
+          return !lifetime.detached && lifetime.latest === request && lifetime.queued === null
+            && !assemblyCalculation(state).isComputing && initialView !== null && state.assemblyView === initialView
+            && initialInterference.size === 0 && state.assemblyInterferenceInFlightRequests === initialInterference
+            && currentAssemblyMeshPublication(owned, state);
+        };
         if (expected !== owned || initialView === null || !current()) return Promise.resolve(null);
         if (pendingRefresh !== null) return pendingRefresh;
         const refresh = async (): Promise<AssemblyMeshOwnership | null> => {
@@ -793,7 +809,7 @@ function createAssemblyMeshPublication(publication: AssemblyMeshPublication) {
           if (!current() || assemblyUiBackings.epoch() !== freshGeneration || freshInspection?.status !== 'known'
             || bridge.currentMeshLedgerReceipt?.(freshReceipt) !== true
             || bridge.currentSourceMeshBackingInspection?.(freshInspection, freshReceipt) !== true) return null;
-          const fresh = makeOwnership(freshReceipt, freshInspection, freshInputs, freshGeneration);
+          const fresh = makeOwnership(freshReceipt, freshInspection, freshInputs, freshGeneration, initialInterference);
           // No await between the final exact-publication check and this owner-only publication.
           if (!current()) return null;
           useAppStore.setState({ assemblyView: { ...initialView, meshOwnership: fresh } });
@@ -1053,12 +1069,12 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
   if (observation === undefined || obsolete(request)) return;
   const checked = checkObservation(bridge, observation);
   if (checked.status === 'stale') refuseStale(request, checked, gate);
-  const { receipt, inspection, uiInputs, uiGeneration } = checked;
+  const { receipt, inspection, uiInputs, uiGeneration, interference } = checked;
   const publishedState = admitAssemblyPublication(request, sources, lastOutcome, gate, refuse);
   const makeOwnership = createAssemblyMeshPublication({
     bridge, request, lifetime, lastOutcome, publishedState, bodies, sources, owners,
   });
-  const meshOwnership = makeOwnership(receipt, inspection, uiInputs, uiGeneration);
+  const meshOwnership = makeOwnership(receipt, inspection, uiInputs, uiGeneration, interference);
   // Observers can synchronously replace the owner, including at the admission gate.
   if (obsolete(request)) return;
   lifetime.lastGoodPlacements = nextGoodPlacements;

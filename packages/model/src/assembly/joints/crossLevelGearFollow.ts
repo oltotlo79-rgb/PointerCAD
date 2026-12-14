@@ -4,12 +4,13 @@ import { drainRigidSteps, UNLIMITED_RIGID_WORK, type RigidWorkBudget, type Rigid
 import type { JointOccurrenceInputs, JointOccurrenceView } from '../jointOccurrence.js';
 import { normalizeQuaternion, type RigidPlacement } from '../placementMath.js';
 import { relativePlacement } from '../rigidGroups.js';
-import type { AssemblyDocument } from '../types.js';
+import type { AssemblyDocument, Joint } from '../types.js';
 import {
   CROSS_LEVEL_GEAR_TOLERANCE_DEG, crossLevelGearFailureSteps, type CrossLevelGearChildResult,
   type CrossLevelGearChildState, type CrossLevelGearCoupling, type CrossLevelGearFailure,
 } from './crossLevelGear.js';
 import type { CrossLevelGearDocumentFailureCode } from './crossLevelGearDocument.js';
+import { FIXED_JOINT_PLACEMENT } from './jointFrames.js';
 import { JointDriveWork, solveSubAssemblyJointDriveSteps } from './subAssemblyJointDrive.js';
 
 /** Every reason a cross-level gear refusal can show: the document/drive codes and a motion that cannot carry the group. */
@@ -35,6 +36,11 @@ function samePose(a: RigidPlacement, b: RigidPlacement): boolean {
     && qa.every((value, index) => withinMagnitude(value - sign * (qb[index] ?? Number.NaN), CROSS_LEVEL_RELATIVE_POSE_TOLERANCE));
 }
 
+/** The b member of a joint on a fixed datum is the datum itself, which never moves (it has no component placement). */
+function memberB(joint: Joint, placements: ReadonlyMap<string, RigidPlacement>): RigidPlacement | undefined {
+  return joint.fixedDatumId !== undefined ? FIXED_JOINT_PLACEMENT : placements.get(joint.b.componentId);
+}
+
 /**
  * The parent joints of `couplings` whose two members moved relative to each other between `before` and `after`
  * (each id once, in coupling order). A member missing from either map counts as moved: nothing is assumed.
@@ -45,9 +51,9 @@ export function movedCrossLevelParentJoints(document: AssemblyDocument, coupling
   for (const parentJointId of new Set(couplings.map(c => c.parentJointId))) {
     const joint = document.joints.find(item => item.id === parentJointId);
     const a0 = joint === undefined ? undefined : before.get(joint.a.componentId);
-    const b0 = joint === undefined ? undefined : before.get(joint.b.componentId);
+    const b0 = joint === undefined ? undefined : memberB(joint, before);
     const a1 = joint === undefined ? undefined : after.get(joint.a.componentId);
-    const b1 = joint === undefined ? undefined : after.get(joint.b.componentId);
+    const b1 = joint === undefined ? undefined : memberB(joint, after);
     if (a0 === undefined || b0 === undefined || a1 === undefined || b1 === undefined
         || !samePose(relativePlacement(b0, a0), relativePlacement(b1, a1))) moved.push(parentJointId);
   }

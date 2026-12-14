@@ -515,14 +515,17 @@ describe('ソリッドの段の欄と既定値(§0.a-0.8 / 0.9 / 0.7、NFR-UX-4)
     expect(state.fields.map((field) => field.source)).toEqual(['10']);
     expect(state.fields[0].unit).toBe('mm');
     // つまみは反転・両側に、傾ける・外へ広げる・薄板にするが増えた(タスク50)。
+    // 6 つ目に「開始位置をずらす」(offsetExtrudeStart)を足した。既定は切(開いた直後は開始位置の欄を出さない)。
     expect(state.toggles.map((toggle) => toggle.key)).toEqual([
       'reversed',
       'symmetric',
       'tapered',
       'taperOutward',
       'thinWalled',
+      'offsetExtrudeStart',
     ]);
     expect(state.toggles.map((toggle) => toggle.value)).toEqual([
+      false,
       false,
       false,
       false,
@@ -598,9 +601,10 @@ describe('つまみと選択肢の操作(NFR-UX-2)', () => {
   it('つまみは 2 回切り替えると元へ戻り、元の状態は書き換わらない', () => {
     const state = createNumericInput('extrude', 'extrudeDistance');
     const once = toggleNumericInput(state, 'reversed');
-    // 押し出しのつまみは 5 つ(反転・両側・傾ける・外へ広げる・薄板。タスク50)。
+    // 押し出しのつまみは 6 つ(反転・両側・傾ける・外へ広げる・薄板。タスク50。6 つ目は開始位置をずらす)。
     expect(once.toggles.map((toggle) => toggle.value)).toEqual([
       true,
+      false,
       false,
       false,
       false,
@@ -608,6 +612,7 @@ describe('つまみと選択肢の操作(NFR-UX-2)', () => {
     ]);
     // 元の状態はそのまま(不変)。
     expect(state.toggles.map((toggle) => toggle.value)).toEqual([
+      false,
       false,
       false,
       false,
@@ -638,7 +643,7 @@ describe('つまみと選択肢の操作(NFR-UX-2)', () => {
   });
 
   it('Tab の巡回に欄・選択肢・つまみが並ぶ(NFR-UX-2)', () => {
-    // 押し出しは欄 1 + 選択肢 4 + つまみ 5(タスク50 で終わり方・傾き・薄板を畳んだ)。
+    // 押し出しは欄 1 + 選択肢 4 + つまみ 6(タスク50 で終わり方・傾き・薄板を畳んだ。6 つ目は開始位置をずらす)。
     const extrude = createNumericInput('extrude', 'extrudeDistance');
     expect(numericFocusTargets(extrude)).toEqual([
       { kind: 'field', index: 0 },
@@ -651,6 +656,7 @@ describe('つまみと選択肢の操作(NFR-UX-2)', () => {
       { kind: 'toggle', index: 2 },
       { kind: 'toggle', index: 3 },
       { kind: 'toggle', index: 4 },
+      { kind: 'toggle', index: 5 },
     ]);
     expect(extrude.choices.map((choice) => choice.key)).toEqual([
       'extrudeEnd', 'thicknessSide', 'extrudeOperation', 'extrudeTarget',
@@ -686,11 +692,15 @@ describe('つまみと選択肢の操作(NFR-UX-2)', () => {
     expect(expectOpen(applyNumericInputKey(threadHole, 'ShiftTab')).state.focusedIndex).toBe(7);
     // 輪の最後まで Tab を押すと先頭へ戻る。焦点はポップアップの外へ出ない。
     let state = extrude;
-    for (const expected of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
+    for (const expected of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]) {
       state = expectOpen(applyNumericInputKey(state, 'Tab')).state;
       expect(state.focusedIndex).toBe(expected);
     }
-    expect(expectOpen(applyNumericInputKey(extrude, 'ShiftTab')).state.focusedIndex).toBe(9);
+    let reverse = extrude;
+    for (const expected of [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]) {
+      reverse = expectOpen(applyNumericInputKey(reverse, 'ShiftTab')).state;
+      expect(reverse.focusedIndex).toBe(expected);
+    }
   });
 
   it('P1 の段の巡回は欄だけのまま(既存の振る舞いを変えない)', () => {
@@ -765,6 +775,7 @@ describe('ソリッドの確定結果(FR-201、FR-202、§0.a-0.8 / 0.9 / 0.7)',
       tapered: false,
       taperOutward: false,
       thinWalled: false,
+      offsetExtrudeStart: false,
     });
     expect(commit.axis).toBeUndefined();
   });

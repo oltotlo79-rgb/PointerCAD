@@ -857,6 +857,27 @@ function schemaVersionFor(document: PartDocument, feature: SolidFeature): { read
     ? { schemaVersion: NEW_FEATURE_SCHEMA_VERSION } : {};
 }
 
+export const PART_EXTRUDE_SPAN_SCHEMA = 32;
+
+export function usesExtrudeSpan(feature: SolidFeature): boolean {
+  return feature.kind === 'extrude' && (feature.startOffset !== undefined || feature.end?.kind === 'twoDistances');
+}
+
+/** Distances along the chosen direction, relative to the profile plane. */
+export function extrudeSpanRange(feature: ExtrudeFeature): { readonly start: number; readonly distance: number } | null {
+  const end = extrudeShapingOf(feature).end;
+  const entered = feature.distance.value;
+  const offset = feature.startOffset?.value ?? 0;
+  const opposite = end.kind === 'twoDistances' ? end.oppositeDistance.value : 0;
+  const start = offset - (end.kind === 'symmetric' ? entered / 2 : opposite);
+  const distance = entered + opposite;
+  if (!(entered > 0) || ![offset, start, distance, start + distance].every(Number.isFinite)
+    || (end.kind === 'twoDistances' && (!(opposite > 0) || feature.symmetric))
+    || (feature.startOffset !== undefined && end.kind === 'throughTarget')
+    || !(start + distance > start)) return null;
+  return { start, distance };
+}
+
 export function findSolid(document: PartDocument, featureId: string): SolidFeature | undefined {
   return document.solids.find((feature) => feature.id === featureId);
 }

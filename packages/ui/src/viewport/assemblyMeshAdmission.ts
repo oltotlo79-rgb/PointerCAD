@@ -153,8 +153,10 @@ export function currentAssemblyMeshAdmission(admission: AssemblyMeshAdmission, s
   for (const key of owner.bodies.keys()) if (!owner.sources.has(key)) return false;
   // A mate failure does not invalidate successful source Parts; publicationCurrent binds the actual outcome.
   return admission.bundle.parts.every(part => {
-    const source = owner.sources.get(part.partKey);
-    return source !== undefined && owner.bodies.get(part.partKey) === part.bodies
+    const canonicalPart = part.sourcePartKey ?? part.partKey;
+    if (part.sourcePartKey !== undefined && (part.proxy === undefined || part.partKey !== `display-${part.proxy}:${canonicalPart}`)) return false;
+    const source = owner.sources.get(canonicalPart);
+    return source !== undefined && owner.bodies.get(canonicalPart) === part.bodies
       && source.bodies === part.bodies && sourceCurrent(source, receipt);
   });
 }

@@ -25,6 +25,20 @@
   border-radius: var(--pcad-radius-small);
 }
 
+/* 検索の語がある間の結果の枠。高さを結果の一覧の上限(216px と内側の余白・縁)で先に取り、族の表の読み込みで結果の数が変わっても、
+   当てはまらないの 1 行に替わっても、下の欄と釦を動かさない。一覧は枠いっぱいに広げ、枠の中で巻き取る。 */
+.pcad-picker-search__slot {
+  display: flex;
+  flex-direction: column;
+  height: calc(216px + 2 * var(--pcad-space-1) + 2px);
+}
+.pcad-picker-search__slot > .pcad-picker-search__results {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+
 /* 押せる面は 24px 以上(押せる面の下限)。4 状態は .pcad-button から受け継ぐ。 */
 .pcad-picker-search__result {
   flex: none;
@@ -42,6 +56,26 @@
 /* 最近使った物(検索の欄が空の時。K-07b)。 */
 .pcad-picker-search__recent { display: flex; flex-direction: column; gap: 2px; }
 .pcad-picker-search__recent-title { color: var(--pcad-text-muted); font-size: var(--pcad-font-size-small); }
+
+/* お気に入りの見出しの行。読み込みの知らせ(.pcad-popover__hint。見出しと同じ小さい字)を見出しの右に置き、
+   知らせの出入りで欄の高さを変えない(押す途中の下の釦を動かさない)。長い知らせは 1 行に切り詰め、全文は行の title に出す。 */
+.pcad-picker-search__recent-head { display: flex; align-items: center; gap: var(--pcad-space-2); min-width: 0; }
+.pcad-picker-search__recent-head > .pcad-picker-search__recent-title { flex: none; }
+.pcad-picker-search__recent-head > .pcad-popover__hint {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* お気に入りの 1 行: 行の釦と、その鍵を足す・外す星の釦(図柄だけの 26px の正方形。.pcad-button--icon)。星の釦はどの行にも置き、
+   行の釦が残りの幅を取る。行の釦の字は 1 行に切り詰めて釦の外へ出さない(全部の名前は読み上げの名前に残る)。はみ出すと結果の枠に
+   横の巻き取りの棒が出て枠の高さが変わるので、読み込みの後に長い名前に替わっても下の欄と釦を動かさないため。 */
+.pcad-picker-search__favorite-row { display: flex; gap: 2px; min-width: 0; }
+.pcad-picker-search__favorite-row > .pcad-picker-search__result { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.pcad-picker-search__favorite-row > .pcad-button--icon { flex: none; }
+.pcad-picker-search__favorite-row .pcad-picker-search__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .pcad-picker-search__label { overflow-wrap: anywhere; }
 .pcad-picker-search__detail { flex: none; color: var(--pcad-text-muted); font-variant-numeric: tabular-nums; }

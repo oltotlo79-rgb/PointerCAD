@@ -161,10 +161,22 @@ export interface FrameJointBracketRow {
   readonly currentKey: string | null;
 }
 
+/** 通る候補を 1 つ選んでいる接続か(確定を押せる条件の、接続 1 つ分)。 */
+function rowChosen(row: FrameJointBracketRow): boolean {
+  return row.selectedKey !== null && row.choices.some((choice) => jointBracketChoiceKey(choice) === row.selectedKey && choice.result.ok);
+}
+
 /** 確定を押せるか(どの接続も、通る候補を 1 つ選んでいる)。 */
 export function frameJointBracketReady(preview: FrameJointBracketPreview | null): boolean {
-  return preview !== null && preview.kind === 'plan' && preview.rows.length > 0 && preview.rows.every((row) =>
-    row.selectedKey !== null && row.choices.some((choice) => jointBracketChoiceKey(choice) === row.selectedKey && choice.result.ok));
+  return preview !== null && preview.kind === 'plan' && preview.rows.length > 0 && preview.rows.every(rowChosen);
+}
+
+/**
+ * 選び終えた接続の数と接続の数(計画が無い時は null)。確定と同じ条件(rowChosen)で数えるので、2 つが等しく 0 でない時だけ確定を押せる。
+ * 窓は確定・取消のすぐ上に出し、押せない理由(選んでいない接続)が中の枠や答えの枠の中で隠れても見えるようにする。
+ */
+export function frameJointBracketProgress(preview: FrameJointBracketPreview | null): { readonly chosenCount: number; readonly jointCount: number } | null {
+  return preview === null || preview.kind !== 'plan' ? null : { chosenCount: preview.rows.filter(rowChosen).length, jointCount: preview.rows.length };
 }
 
 /** 接続 1 つの計画の入力(部材・溝の候補は今の表示の配置から)。 */

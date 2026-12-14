@@ -59,6 +59,21 @@ function tableElements(table: DrawingTable, geometry: TableGeometry): readonly D
   return elements;
 }
 
+/** 出現(入れ子は「親/子」の id)が部品表の行に属するか。道を持たない行は部品の id で照らす。 */
+function occurrenceBelongsToRow(row: NonNullable<DrawingSourceResolution['bomRows']>[number], id: string): boolean {
+  const paths = row.occurrencePaths?.filter((path) => path.length > 0) ?? [];
+  if (paths.length === 0) return row.componentIds.includes(id);
+  return paths.some((path) => {
+    const known = path.join('/');
+    return id === known || id.startsWith(`${known}/`);
+  });
+}
+
+/** 風船の番号に使う部品表の行: 選んだ出現が全部属する行(S-04)。 */
+export function drawingBomRowsForOccurrences(source: DrawingSourceResolution | null, ids: readonly string[]) {
+  return source?.bomRows?.filter((row) => ids.length > 0 && ids.every((id) => occurrenceBelongsToRow(row, id))) ?? [];
+}
+
 /** 用紙・PDF・SVG・画像・印刷へ同じ表と風船を渡す。集計行は保存文書へ戻さない(係数の表の行も、library の元の部品から作る)。 */
 export function displayDrawingTables(document: DrawingDocument, source: DrawingSourceResolution | null,
   library: DrawingSourceLibrary, outline: (text: string, size: number) => OutlinedText): DrawingTablesDisplay {
@@ -100,7 +115,12 @@ export function displayDrawingTables(document: DrawingDocument, source: DrawingS
             quantity: t('assembly.bom.column.quantity'), material: t('assembly.bom.column.material'),
             mass: t('assembly.bom.column.mass'), configuration: t('assembly.bom.column.configuration') } });
         geometry = bom;
-        rowComponentIds = bom?.rowKeys.map((key) => source.bomRows?.find((row) => row.rowKey === key)?.componentIds ?? []) ?? [];
+        const shown = [...new Set(source.dimensionInstances?.flatMap((instance) =>
+          instance.componentId === undefined ? [] : [instance.componentId]) ?? [])];
+        rowComponentIds = bom?.rowKeys.map((key) => {
+          const row = source.bomRows?.find((candidate) => candidate.rowKey === key);
+          return row === undefined ? [] : shown.length === 0 ? row.componentIds : shown.filter((id) => occurrenceBelongsToRow(row, id));
+        }) ?? [];
       }
     } else if (table.kind === 'revision' && (table.rows ?? []).every((row) => row.length === 4)) {
       geometry = revisionTable({ ...common, rows: (table.rows ?? []).map((row) => ({ revision: row[0], date: row[1], description: row[2], approvedBy: row[3] })),
@@ -146,7 +166,7 @@ export function displayDrawingTables(document: DrawingDocument, source: DrawingS
   }
   const occupied: BalloonCircle[] = [];
   for (const item of document.balloons) {
-    const matches = source?.bomRows?.filter((row) => item.componentIds.length > 0 && item.componentIds.every((id) => row.componentIds.includes(id))) ?? [];
+    const matches = drawingBomRowsForOccurrences(source, item.componentIds);
     const target = item.sourceTarget === undefined ? item.leader[0] : source === null ? null
       : resolveDrawingAnnotationTarget(item.sourceTarget, document, drawingDimensionContext(source));
     const geometry = matches.length !== 1 || target == null ? null : balloon({ itemNumber: matches[0].number,

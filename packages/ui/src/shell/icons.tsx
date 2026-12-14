@@ -1336,6 +1336,17 @@ export function SymmetricConstraintIcon(props: IconProps): React.JSX.Element {
   );
 }
 
+/** 幅の中央(溝の 2 面の中間に、板の 2 面の中間を合わせる)。外の 2 本と内の 2 本の縦線、中央の破線の軸。 */
+export function WidthCenterConstraintIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2.2 2.4v11.2M13.8 2.4v11.2" />
+      <path d="M5.4 4.4v7.2M10.6 4.4v7.2" />
+      <path d="M8 1.8v12.4" strokeDasharray="1.8 1.6" />
+    </SvgIcon>
+  );
+}
+
 /** 固定(その場に留めて動かなくする)。四隅を留めた四角。 */
 export function FixConstraintIcon(props: IconProps): React.JSX.Element {
   return (
@@ -1840,6 +1851,34 @@ export function DrawingArcLengthIcon(props: IconProps): React.JSX.Element {
       <path d="M4.5 12a5 5 0 0 1 7 0M2 9a8 8 0 0 1 12 0M2 6v3h3m9-3v3h-3" />
     </SvgIcon>
   );
+}
+
+export function DrawingChordLengthIcon(props: IconProps): React.JSX.Element {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 10a6 6 0 0 1 12 0M2 10h12M2 10v3m12-3v3" />
+    </SvgIcon>
+  );
+}
+
+export function DrawingSlopeIcon(props: IconProps): React.JSX.Element {
+  return <SvgIcon {...props}><path d="M2 12h12M2 12l12-8v8" /></SvgIcon>;
+}
+
+export function DrawingTaperIcon(props: IconProps): React.JSX.Element {
+  return <SvgIcon {...props}><path d="M2 8l12-5v10L2 8z" /></SvgIcon>;
+}
+
+export function DrawingSymmetricHalfIcon(props: IconProps): React.JSX.Element {
+  return <SvgIcon {...props}><path d="M5 2v12m-2-2h4m-4-8h4m-4 4h11l-3-2m3 2-3 2" /></SvgIcon>;
+}
+
+export function DrawingKeywayWidthIcon(props: IconProps): React.JSX.Element {
+  return <SvgIcon {...props}><path d="M3 4v7h10V4M3 4h10M6 2 3 4l3 2m4-4 3 2-3 2" /></SvgIcon>;
+}
+
+export function DrawingKeywayDepthIcon(props: IconProps): React.JSX.Element {
+  return <SvgIcon {...props}><path d="M2 4h7v8h5M12 4v8m-2-6 2-2 2 2m-4 4 2 2 2-2" /></SvgIcon>;
 }
 
 export function DrawingSphereDiameterIcon(props: IconProps): React.JSX.Element {

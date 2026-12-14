@@ -1,7 +1,7 @@
 /** Circular weld authoring state only. A saved snapshot never certifies current contact. */
 import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 import {
-  applyCircularFilletWeld, planCircularFilletWeld, readCircularFilletWeldSource, resolveCircularWeldSelection,
+  applyCircularFilletWeld, occurrenceEditScope, planCircularFilletWeld, readCircularFilletWeldSource, resolveCircularWeldSelection,
   resolveJointOccurrence, resolveSubShapeReference, segmentsFromLengthsAndGaps,
   type ApplyCircularFilletWeldResult, type AssemblyDocument, type CircularFilletWeldFailure, type CircularFilletWeldPlan, type CircularFilletWeldRequest,
   type CircularWeldPathEvidence, type JointOccurrenceCommandContext, type StandardPartSource, type SubShapeRef,
@@ -10,6 +10,7 @@ import {
 export interface CircularDraftPick { readonly path: readonly string[]; readonly reference: SubShapeRef }
 export interface CircularFilletWeldDraft {
   readonly documentId: string; readonly sourceDocument: AssemblyDocument; readonly documentStamp: string;
+  readonly editOwner?: readonly string[];
   readonly operation: 'create' | 'replace'; readonly weldId: string; readonly draftEpoch: string;
   readonly picks: readonly CircularDraftPick[]; readonly mode: 'continuous' | 'intermittent';
   readonly start: string; readonly lengths: string; readonly gaps: string; readonly radialLeg: string; readonly normalLeg: string;
@@ -20,7 +21,8 @@ export type CircularDraftFields = Partial<Pick<CircularFilletWeldDraft, 'mode' |
   | 'normalLeg' | 'radialDirection' | 'normalDirection' | 'materialId'>>;
  type CircularDraftIssue = 'stale' | 'picks' | 'dimension' | 'segments' | 'material' | 'preview-changed';
 export type CircularDraftPreview = { readonly ok: true; readonly draft: CircularFilletWeldDraft; readonly context: JointOccurrenceCommandContext;
-  readonly request: CircularFilletWeldRequest; readonly plan: CircularFilletWeldPlan }
+  readonly request: CircularFilletWeldRequest; readonly plan: CircularFilletWeldPlan;
+  readonly scope?: NonNullable<ReturnType<typeof occurrenceEditScope>> }
   | { readonly ok: false; readonly reason: CircularDraftIssue | CircularFilletWeldFailure };
 
 const text = (value: number): string => exactExpressionValueFromNumber(value).source;
@@ -133,6 +135,21 @@ export function previewCircularFilletWeldDraft(context: JointOccurrenceCommandCo
     || context.view.source !== context.inputs) return { ok: false, reason: 'stale' };
   const [planePick, edge, cylinderPick] = draft.picks;
   if (!planePick || !edge || !cylinderPick || draft.picks.length !== 3 || same(planePick.path, cylinderPick.path)) return { ok: false, reason: 'picks' };
+  const scope = draft.operation === 'create' || draft.editOwner !== undefined
+    ? occurrenceEditScope(context, planePick.path, cylinderPick.path) : null;
+  if (draft.editOwner !== undefined && (scope === null || !same(draft.editOwner, scope.ownerPath))) {
+    return { ok: false, reason: 'owner-unavailable' };
+  }
+  if (scope === null) return previewCircularInOwner(context, draft, planePick, edge, cylinderPick);
+  const planePath = scope.localPath(planePick.path), edgePath = scope.localPath(edge.path), cylinderPath = scope.localPath(cylinderPick.path);
+  if (planePath === null || edgePath === null || cylinderPath === null) return { ok: false, reason: 'picks' };
+  const local = previewCircularInOwner(scope.context, draft, { ...planePick, path: planePath },
+    { ...edge, path: edgePath }, { ...cylinderPick, path: cylinderPath });
+  return local.ok ? { ...local, context, scope } : local;
+}
+
+function previewCircularInOwner(context: JointOccurrenceCommandContext, draft: CircularFilletWeldDraft,
+  planePick: CircularDraftPick, edge: CircularDraftPick, cylinderPick: CircularDraftPick): CircularDraftPreview {
   const plane = currentFace(context, planePick, 'plane'), cylinder = currentFace(context, cylinderPick, 'cylinder');
   const evidence = resolveCircularWeldSelection(context, edge.path, edge.reference);
   if (plane === null || cylinder === null || evidence === null) return { ok: false, reason: 'stale' };
@@ -150,9 +167,15 @@ export function previewCircularFilletWeldDraft(context: JointOccurrenceCommandCo
   return result.ok ? { ok: true, draft, context, request, plan: result.plan } : result;
 }
 export function commitCircularFilletWeldDraft(context: JointOccurrenceCommandContext, draft: CircularFilletWeldDraft,
-  preview: Extract<CircularDraftPreview, { readonly ok: true }>): ApplyCircularFilletWeldResult | { readonly ok: false; readonly document: AssemblyDocument; readonly reason: CircularDraftIssue } {
+  preview: Extract<CircularDraftPreview, { readonly ok: true }>): Extract<ApplyCircularFilletWeldResult, { readonly ok: true }> & {
+    readonly library?: JointOccurrenceCommandContext['inputs']['library'];
+  } | { readonly ok: false; readonly document: AssemblyDocument; readonly reason: CircularDraftIssue | CircularFilletWeldFailure } {
   if (preview.draft !== draft || preview.context !== context || context.inputs.document !== draft.sourceDocument
     || context.inputs.document.id !== draft.documentId || JSON.stringify(context.inputs.document) !== draft.documentStamp
     || context.view.source !== context.inputs) return { ok: false, document: context.inputs.document, reason: 'preview-changed' };
-  return applyCircularFilletWeld(context, preview.request, preview.plan);
+  if (preview.scope === undefined) return applyCircularFilletWeld(context, preview.request, preview.plan);
+  const result = applyCircularFilletWeld(preview.scope.context, preview.request, preview.plan);
+  if (!result.ok) return { ...result, document: context.inputs.document };
+  const applied = preview.scope.commit(result.document);
+  return applied === null ? { ok: false, document: context.inputs.document, reason: 'owner-unavailable' } : { ...result, ...applied };
 }

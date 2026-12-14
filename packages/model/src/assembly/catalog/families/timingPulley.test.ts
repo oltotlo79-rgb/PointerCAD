@@ -178,12 +178,14 @@ describe('P-07 歯付きプーリー(台形歯形)', () => {
       .toEqual([11, null, null, null]);
   });
 
-  it('ベルトの命令の口は、族のプーリーの部品に 歯数とピッチ(どちらも行)の輪と 部品の原点・+Z を返し、ほかの部品は null', async () => {
+  it('ベルトの命令の口は、族のプーリーの部品に 歯数とピッチ(どちらも行)の輪と 部品の原点・+Z・面の幅(行の最小)を返し、ほかの部品は null', async () => {
     await PRODUCT_CATALOG_REGISTRY.ensure([TIMING_PULLEY_FAMILY_ID, COMPRESSION_SPRING_FAMILY.id]);
+    // 面の幅は Q-05(ベルトがプーリーの面より広い時は形を作らず理由を出す。applyDrive.ts:166-168)のための欄で、
+    // 行の faceWidthMin(timingPulley.ts:138・:145 の 12.2・57.3)をそのまま返す(driveCatalog.ts:73-75)。
     expect(PRODUCT_DRIVE_CATALOG.wheel(createCatalogItemSource(TIMING_PULLEY_FAMILY, rowOf('XL-037-20'), { bore: '8' })))
-      .toEqual({ size: { type: 'toothedPulley', toothCount: 20, pitch: 5.08 }, center: [0, 0, 0], axis: [0, 0, 1] });
+      .toEqual({ size: { type: 'toothedPulley', toothCount: 20, pitch: 5.08 }, center: [0, 0, 0], axis: [0, 0, 1], catalogFaceWidthMm: 12.2 });
     expect(PRODUCT_DRIVE_CATALOG.wheel(createCatalogItemSource(TIMING_PULLEY_FAMILY, rowOf('H-200-72'))))
-      .toEqual({ size: { type: 'toothedPulley', toothCount: 72, pitch: 12.7 }, center: [0, 0, 0], axis: [0, 0, 1] });
+      .toEqual({ size: { type: 'toothedPulley', toothCount: 72, pitch: 12.7 }, center: [0, 0, 0], axis: [0, 0, 1], catalogFaceWidthMm: 57.3 });
     const spring = COMPRESSION_SPRING_FAMILY.rows[0];
     if (spring === undefined) throw new Error('spring');
     expect(PRODUCT_DRIVE_CATALOG.wheel(createCatalogItemSource(COMPRESSION_SPRING_FAMILY, spring))).toBeNull();

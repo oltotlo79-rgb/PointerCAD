@@ -1,3 +1,4 @@
+import { driveCurveExamples } from './driveCurveExamples.js';
 import { flangeExample } from './flange.js';
 import { parameterBoxExample } from './parameterBox.js';
 import type { PartExample } from './partExample.js';
@@ -14,4 +15,5 @@ export const PART_EXAMPLES: readonly PartExample[] = [
   parameterBoxExample,
   saddleSurfaceExample,
   shelledBoxExample,
+  ...driveCurveExamples,
 ];

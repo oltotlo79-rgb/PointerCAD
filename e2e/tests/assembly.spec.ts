@@ -113,7 +113,7 @@ async function createOriginMate(
     expect(layer.hitInsidePanel, JSON.stringify(layer)).toBe(true);
     await originButton.click();
   }
-  if (source !== undefined) await dialog.locator('input.pcad-field__input').fill(source);
+  if (source !== undefined) await dialog.getByTitle(uiMessage('assembly', 'assembly.guide.mateDistance'), { exact: true }).fill(source);
   const token = await beginRecompute(page);
   await dialog.getByRole('button', { name: '合致を作る', exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -223,6 +223,37 @@ async function redoAndWait(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'やり直す', exact: true }).click();
   await waitForRecompute(page, token);
   await expect(page.locator('.pcad-tree__select[aria-pressed="true"]')).toHaveCount(0);
+}
+
+/** 検査専用の口 window.pcadViewportWorkers(viewportCanvasDiagnostics.ts。作業員の層の view())が返す、描いている作業員と描けなかった作業員。 */
+interface WorkerFiguresView {
+  readonly drawn: readonly { readonly id: string; readonly preview: boolean }[];
+  readonly refused: readonly { readonly id: string; readonly reason: string }[];
+}
+
+async function workerFiguresView(page: Page): Promise<WorkerFiguresView> {
+  return page.evaluate(() => {
+    const read: unknown = Reflect.get(window, 'pcadViewportWorkers');
+    const value: unknown = typeof read === 'function' ? read() : null;
+    if (value === null || typeof value !== 'object') throw new Error('検査専用の口 pcadViewportWorkers が見つかりません。');
+    const field = (entry: unknown, name: string): unknown =>
+      entry !== null && typeof entry === 'object' ? Reflect.get(entry, name) : undefined;
+    const drawn: unknown = Reflect.get(value, 'drawn');
+    const refused: unknown = Reflect.get(value, 'refused');
+    if (!Array.isArray(drawn) || !Array.isArray(refused)) throw new Error('pcadViewportWorkers の欄の型が違います。');
+    return {
+      drawn: drawn.map((entry: unknown) => {
+        const id = field(entry, 'id'), preview = field(entry, 'preview');
+        if (typeof id !== 'string' || typeof preview !== 'boolean') throw new Error('pcadViewportWorkers の drawn の型が違います。');
+        return { id, preview };
+      }),
+      refused: refused.map((entry: unknown) => {
+        const id = field(entry, 'id'), reason = field(entry, 'reason');
+        if (typeof id !== 'string' || typeof reason !== 'string') throw new Error('pcadViewportWorkers の refused の型が違います。');
+        return { id, reason };
+      }),
+    };
+  });
 }
 
 test.describe('P7 アセンブリの配置と基本操作', () => {
@@ -635,6 +666,33 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     await expect(weld).toBeVisible();
     await weld.getByTestId('fillet-weld-leg-second').press('Escape');
     await expect(weld).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('(h) 作業員の窓を開くと予告を、置くと作業員を 3D の画面に描き、描けなかった作業員と知らせは無い(X-12)', async ({ page }) => {
+    // 描いたかは画素ではなく検査専用の口(workerFiguresView)で読む。窓を開くと既定の姿勢の予告 worker-preview を描き
+    // (workerFigureViews.ts)、「置く」で worker-1 を描いて窓を閉じる(workerPoseActions.ts の commitWorkerPose)。
+    const errors = collectBrowserErrors(page);
+    await disableFilePickers(page);
+    await page.goto('/');
+    const token = await beginRecompute(page);
+    await chooseFileMenu(page, '新しいアセンブリ');
+    await waitForRecompute(page, token);
+    await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
+    await expect.poll(() => workerFiguresView(page)).toEqual({ drawn: [], refused: [] });
+
+    const title = uiMessage('assembly', 'assembly.worker.title');
+    await chooseComponentAction(page, title);
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => workerFiguresView(page)).toEqual({ drawn: [{ id: 'worker-preview', preview: true }], refused: [] });
+
+    await dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.place.commit'), exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => workerFiguresView(page)).toEqual({ drawn: [{ id: 'worker-1', preview: false }], refused: [] });
+    // 描けなかった時の知らせ(状態の行。assemblyPlacementNotices.ts)の、人数より前の文が出ていない。
+    const refusalLead = uiMessage('assemblyRefusal', 'assembly.worker.refusal.gpuBudget').split('{count}')[0];
+    await expect(page.getByText(refusalLead)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

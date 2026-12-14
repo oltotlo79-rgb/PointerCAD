@@ -32,8 +32,24 @@ export function useCatalogFamilies(open: boolean, group: string | null,
   return group === null ? 'none' : state;
 }
 
+/** 族の表の状態の文。なしの時は undefined(行を出さない)。1 行に切り詰めて出す所は、この文を title にも出す。 */
+export function catalogLoadMessage(state: CatalogLoadState): string | undefined {
+  return state === 'none' ? undefined : t(MESSAGES[state]);
+}
+
 /** 族の表の状態の 1 行。失敗は警告として読み上げる。 */
 export function CatalogLoadStatus({ state }: { readonly state: CatalogLoadState }): React.JSX.Element | null {
-  if (state === 'none') return null;
-  return <p className="pcad-popover__hint" role={state === 'failed' || state === 'internal' ? 'alert' : 'status'}>{t(MESSAGES[state])}</p>;
+  const message = catalogLoadMessage(state);
+  if (message === undefined) return null;
+  return <p className="pcad-popover__hint" role={state === 'failed' || state === 'internal' ? 'alert' : 'status'}>{message}</p>;
+}
+
+/**
+ * 族の表の状態の 1 行を、状態によらず常に置く形(なしの時は空の 1 行)。行の出入りと長い文の折り返しで下の欄と釦を動かさない
+ * (.pcad-status-line。長い文は 1 行に切り詰め、全文を title に出す)。
+ */
+export function CatalogLoadLine({ state }: { readonly state: CatalogLoadState }): React.JSX.Element {
+  const message = catalogLoadMessage(state);
+  return <p className="pcad-popover__hint pcad-status-line" role={state === 'failed' || state === 'internal' ? 'alert' : 'status'}
+    title={message}>{message ?? ''}</p>;
 }

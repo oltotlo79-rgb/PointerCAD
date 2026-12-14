@@ -46,7 +46,7 @@ type Wheels = readonly [DriveWheel, DriveWheel];
 /** 命令が自分で断る理由。 */
 type DriveCommandIssue =
   | 'unknownProfile' | 'invalidProfile' | 'invalidWidth' | 'invalidRibCount' | 'sameComponent' | DriveWheelIssue
-  | 'profilePitchMismatch' | 'sameGroup' | 'fixed' | 'referenced' | 'drivenElsewhere' | 'placementFailed';
+  | 'profilePitchMismatch' | 'beltWiderThanPulley' | 'sameGroup' | 'fixed' | 'referenced' | 'drivenElsewhere' | 'placementFailed';
 
 /** 断る理由の符号。命令・計算(Q-01)・形(Q-03)の符号は重ならない。画面は符号ごとに文を持つ。 */
 export type DriveCommandFailureCode = DriveCommandIssue | DriveFailureCode | DriveShapeFailureCode;
@@ -160,7 +160,14 @@ function prepare(document: AssemblyDocument, placements: Placements, catalog: Dr
   if (request.members[0].componentId === request.members[1].componentId) return refused('sameComponent');
   const wheels = wheelsOf(document, placements, catalog, request.members);
   if (!wheels.ok) return wheels;
-  return pitchProblem(profile, wheels.value) ?? { ok: true, value: { profile, spec, width, wheels: wheels.value } };
+  const incompatiblePitch = pitchProblem(profile, wheels.value);
+  if (incompatiblePitch !== null) return incompatiblePitch;
+  if (width !== null) {
+    const index = wheels.value.findIndex(({ catalogFaceWidthMm }) =>
+      catalogFaceWidthMm !== undefined && width - catalogFaceWidthMm > DRIVE_LENGTH_TOLERANCE_MM);
+    if (index !== -1) return refused('beltWiderThanPulley', { wheel: index, width, face: wheels.value[index].catalogFaceWidthMm ?? 0 });
+  }
+  return { ok: true, value: { profile, spec, width, wheels: wheels.value } };
 }
 
 function planInput(request: DriveCommandRequest, profile: DriveProfile, wheels: Wheels): DrivePlanInput {
@@ -170,6 +177,29 @@ function planInput(request: DriveCommandRequest, profile: DriveProfile, wheels: 
     ...(request.selection === undefined ? {} : { selection: request.selection }),
     ...(profile.minimumWrapAngleRadians === undefined ? {} : { minimumWrapAngleRadians: profile.minimumWrapAngleRadians }),
   };
+}
+
+/** Turn the saved wheel order and catalog selection back into the original command input. */
+export function driveRequestOfRecord(record: DriveRecord): DriveCommandRequest | null {
+  const [first, second, ...rest] = record.members;
+  if (first === undefined || second === undefined || rest.length > 0) return null;
+  const { designation } = record;
+  return {
+    kind: record.kind, members: [first, second], profileKey: designation.profile, selection: record.selection,
+    ...(designation.width === undefined ? {} : { widthKey: designation.width }),
+    ...(designation.ribCount === undefined ? {} : { ribCount: designation.ribCount }),
+  };
+}
+
+/** Resolve the recorded open drive without generating parts or moving either wheel. */
+export function planRecordedDrive(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog, record: DriveRecord) {
+  const request = driveRequestOfRecord(record);
+  if (request === null) return null;
+  const prepared = prepare(document, placements, catalog, request);
+  if (!prepared.ok) return null;
+  const { profile, wheels } = prepared.value;
+  const result = planDrive(planInput(request, profile, wheels));
+  return result.ok && result.plan.selected?.matchesCurrentCenter === true ? { plan: result.plan, wheels } : null;
 }
 
 /** 部品を `step` だけ動かす。動く量の無い座標は式のまま残し、ほかは数に置き換える。 */

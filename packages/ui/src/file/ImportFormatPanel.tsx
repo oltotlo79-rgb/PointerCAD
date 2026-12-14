@@ -3,7 +3,7 @@ import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { importFile } from './exchangeActions.js';
 import { IMPORT_FILE_KINDS, type ImportFileKind } from './exchangeFile.js';
-import { useIgesSupport } from './useIgesSupport.js';
+import { igesBlockedGuide, useIgesSupport } from './useIgesSupport.js';
 import { useMountedPanelFit } from '../sketch/useViewportFit.js';
 import './importFormat.css';
 
@@ -14,6 +14,8 @@ export function ImportFormatPanel({ onClose }: { readonly onClose: () => void })
   const [dwg, setDwg] = useState(false);
   const igesSupport = useIgesSupport();
   const igesAvailable = igesSupport === 'supported';
+  // IGES の釦は、確かめている間・扱えない時も同じ所に押せない形で置く(答えが来た時に後ろの釦を動かさない)。
+  const igesGuide = igesBlockedGuide(igesSupport);
   const documentId = useAppStore(state => state.document.id);
   useEffect(() => {
     const outside = (event: PointerEvent): void => {
@@ -40,8 +42,10 @@ export function ImportFormatPanel({ onClose }: { readonly onClose: () => void })
       <button title={t('controlGuide.button.importChoose')} type="button" className="pcad-button pcad-button--action"
         aria-disabled={igesSupport === 'checking'} autoFocus onClick={() => { choose(); }}>{t('exchange.chooseImportFile')}</button>
       <div className="pcad-import-format__kinds" role="group" aria-label={t('exchange.format')}>
-        {IMPORT_FILE_KINDS.filter(kind => kind !== 'iges' || igesAvailable).map(kind => <button title={t(kind === 'dwg' ? 'controlGuide.button.importDwg' : 'controlGuide.button.importFormat')} key={kind} type="button" className="pcad-button pcad-button--action"
-          onClick={() => { choose(kind); }} aria-pressed={kind === 'dwg' && dwg}>
+        {IMPORT_FILE_KINDS.map(kind => <button title={kind === 'iges' && igesGuide !== undefined ? igesGuide
+          : t(kind === 'dwg' ? 'controlGuide.button.importDwg' : 'controlGuide.button.importFormat')} key={kind} type="button" className="pcad-button pcad-button--action"
+          aria-disabled={kind === 'iges' && igesGuide !== undefined ? true : undefined}
+          onClick={() => { if (kind !== 'iges' || igesGuide === undefined) choose(kind); }} aria-pressed={kind === 'dwg' && dwg}>
           {kind === 'glb' ? 'glTF' : kind.toUpperCase()}{kind === 'dwg' ? ` (${t('exchange.conversionRequired')})` : ''}
         </button>)}
       </div>

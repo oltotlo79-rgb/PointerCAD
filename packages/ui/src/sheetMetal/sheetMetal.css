@@ -1,4 +1,18 @@
-.pcad-section.pcad-sheet-metal { display: grid; gap: 0.65rem; overflow-wrap: anywhere; padding: var(--pcad-space-3); }
+/*
+ * 窓は右の区画の残りの高さいっぱい(区画は縦の flex・overflow hidden。appShell.css の .pcad-panel)。欄は中の枠(__body)で巻き取り、
+ * 釦と、計算の答えで出入りする行の枠(__answers。高さを先に取る)は枠の外の下に置く。答えが来て欄が増えても、釦は動かない。
+ * 区画が低く、枠の下限(6rem)と枠の外の物が入らない時は、窓ごと巻き取る(欄と釦に届かなくならないように)。横は今までどおり切る。
+ */
+.pcad-section.pcad-sheet-metal { display: flex; flex: 1 1 0; flex-direction: column; gap: 0.65rem; min-height: 0; overflow-wrap: anywhere; overflow-x: hidden; overflow-y: auto; padding: var(--pcad-space-3); }
+/* 枠の中の並びと間隔は今までの窓と同じ(縦の格子・0.65rem)。上から詰め、余りは下に空く。文だけの所にもキーボードで届くよう、枠は焦点を受ける(印 data-scroll-frame。焦点がある間は修飾の無い送りのキーを全体の操作に取らず、Space・Home・End・PageUp・PageDown・上下の矢印で枠を送る。commandRegistry.ts の scrollsMarkedFrame)。巻き取りの棒の幅は、あふれの有無によらず先に取る(棒が出入りしても中の幅を変えない)。 */
+.pcad-sheet-metal__body { display: grid; align-content: start; flex: 1 1 0; gap: 0.65rem; min-height: 6rem; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--pcad-border-strong) transparent; }
+.pcad-sheet-metal__body:focus-visible { outline: 2px solid var(--pcad-accent); outline-offset: -2px; }
+/* 答えの行の枠: 高さを先に取り、中が多い時は枠の中で巻き取る。曲げの寸法を出す窓(フランジ・指定線)は高く。行の間隔は今までの窓と同じ。溢れると Tab の止まりになるので、枠には印 data-scroll-frame を付ける(.pcad-result-slot と同じ。scrollFrameMarkPolicy.test.ts が照らす)。 */
+.pcad-sheet-metal__answers { box-sizing: border-box; display: flex; flex: none; flex-direction: column; gap: 0.65rem; height: min(6rem, 18dvh); overflow-y: auto; }
+.pcad-sheet-metal__answers > * { flex: none; }
+.pcad-sheet-metal__answers--tall { height: min(13rem, 34dvh); }
+/* 曲げる縁の一覧は 4 行分の高さを先に取る(板の答えで縁が来ても、下の欄を動かさない)。多い時は一覧の中で巻き取る。 */
+.pcad-sheet-metal__pick-list { display: grid; align-content: start; gap: 0.35rem; height: calc(4 * max(24px, 1lh) + 3 * 0.35rem); overflow-y: auto; }
 .pcad-sheet-metal h3, .pcad-sheet-metal p { margin: 0; }
 .pcad-sheet-metal fieldset { min-width: 0; display: grid; gap: 0.35rem; }
 .pcad-sheet-metal .pcad-field { display: grid; gap: 0.25rem; grid-template-columns: minmax(0, 1fr) auto; }

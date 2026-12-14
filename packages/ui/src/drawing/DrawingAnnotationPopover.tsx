@@ -34,7 +34,7 @@ export function DrawingAnnotationPopover({ target, annotation, inline = false }:
   const source = useAppStore((state) => state.drawingSourceResolution);
   const library = useAppStore((state) => state.drawingSources);
   const busy = useAppStore((state) => state.drawingBusy);
-  const machining = document === null || source === null ? null : resolveMachiningAnnotation(document, library, target, source, annotation?.machiningFeatureId, annotation?.machiningNoteKind);
+  const machining = document === null || source === null ? null : resolveMachiningAnnotation(document, library, target, source, { featureId: annotation?.machiningFeatureId, expectedKind: annotation?.machiningNoteKind });
   const [kind, setKind] = useState(annotation === undefined ? machining === null ? 'surface' : 'machining' : annotation.kind === 'surfaceFinish' ? 'surface' : 'machining');
   const [process, setProcess] = useState<SurfaceFinishProcess>(annotation?.surfaceFinish?.process ?? 'basic');
   const [parameter, setParameter] = useState<'Ra' | 'Rz'>(annotation?.surfaceFinish?.parameter ?? 'Ra');
@@ -44,7 +44,13 @@ export function DrawingAnnotationPopover({ target, annotation, inline = false }:
   const [y, setY] = useState(String(annotation?.position[1] ?? 0));
   const number = (text: string): number => text.trim() === '' ? NaN : Number(text);
   const close = (): void => { const state = useAppStore.getState(); state.setDrawingTool('select'); state.selectDrawingIds([]); };
+  const pick = target.kind === 'subShape' ? `${target.ref.fingerprint.kind}:${String(target.ref.index)}` : target.kind;
+  const origin = target.kind === 'subShape' ? target.ref.origin?.identity.kind : undefined;
   return <form className={inline ? 'pcad-drawing-settings' : 'pcad-drawing-input'} aria-label={t('drawing.tool.annotation')}
+    data-drawing-annotation-view={target.viewId} data-drawing-annotation-pick={pick}
+    data-drawing-annotation-origin={origin}
+    data-drawing-annotation-machining-kind={machining?.machiningNoteKind}
+    data-drawing-annotation-machining-feature={machining?.featureId}
     onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }} onSubmit={(event) => {
     event.preventDefault();
     if (document === null || source === null) return;

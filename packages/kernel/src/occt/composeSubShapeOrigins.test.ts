@@ -280,3 +280,60 @@ describe('anonymous alias proof loss', () => {
       reverse ? [...rows].reverse() : rows)).toEqual({ version: 1, state: 'untracked', reason: 'missing-native-map' });
   });
 });
+
+describe('種類の揃わない入力の和・差(S-01 と同じ型): 名の無い種類を候補へ足すのは、前より参照が減らない時だけ', () => {
+  const at = (kind: ShapeAddress['kind'], index: number): ShapeAddress => ({ kind, index });
+  const row = (sourceId: string, input: ShapeAddress, output: ShapeAddress): SubShapeHistoryEntry =>
+    ({ sourceId, input, modified: [output], generated: [], deleted: false, unchanged: null });
+  const face = (featureId: string): SubShapeOrigin =>
+    ({ version: 1, shapeKind: 'face', identity: { kind: 'box-face', featureId, role: 'top' } });
+  const faceOnly = (featureId: string): CurrentOriginIndex => ({ version: 1, state: 'tracked',
+    bindings: [{ origin: face(featureId), state: 'unique', current: at('face', 0) }] });
+  // 面だけを名指す体(押出し)の面・辺・頂点の行。辺 0 → 辺 4、頂点 0 → 頂点 2。
+  const faceOnlyRows = (sourceId: string): SubShapeHistoryEntry[] => [row(sourceId, at('face', 0), at('face', 6)),
+    row(sourceId, at('edge', 0), at('edge', 4)), row(sourceId, at('vertex', 0), at('vertex', 2))];
+  const toolRows = [row('tool', at('face', 0), at('face', 5)), row('tool', at('edge', 0), at('edge', 3)),
+    row('tool', at('vertex', 0), at('vertex', 1))];
+  const join = (target: CurrentOriginIndex, tool: CurrentOriginIndex, rows: readonly SubShapeHistoryEntry[]) =>
+    composeSubShapeOrigins({ featureId: 'join', inputs: [{ sourceId: 'target', origins: target },
+      { sourceId: 'tool', origins: tool }] }, rows);
+
+  it('箱(面・辺・頂点を名指す)と面だけの体: 面だけの体の辺と頂点を候補へ足す(足さないと 3 種類とも束縛だけで、参照が作れない)', () => {
+    const box: CurrentOriginIndex = { version: 1, state: 'tracked', bindings: [
+      { origin: face('box'), state: 'unique', current: at('face', 0) },
+      { origin: { version: 1, shapeKind: 'edge', identity: { kind: 'box-edge', featureId: 'box', role: 'top-front' } },
+        state: 'unique', current: at('edge', 0) },
+      { origin: { version: 1, shapeKind: 'vertex', identity: { kind: 'box-vertex', featureId: 'box', role: 'top-front-left' } },
+        state: 'unique', current: at('vertex', 0) },
+    ] };
+    const result = join(faceOnly('plate'), box, [...faceOnlyRows('target'), ...toolRows]);
+    expect(result.state === 'tracked' ? result.fingerprintFallback : null).toEqual([
+      { current: at('edge', 4), reason: 'unsupported-producer' }, { current: at('vertex', 2), reason: 'unsupported-producer' }]);
+  });
+
+  it('面と辺だけを名指す体(弧の面)と面だけの体: どの入力も頂点を名指さないので、候補の欄を作らない', () => {
+    // 画面(subShapeSelection.ts の tracked の分かれ)は、候補の欄が無く、その種類の束縛も無い時だけ素の指紋で参照する。
+    // 欄を作ると、交わりで新しくできた頂点(履歴に行が無い)は、前は参照できたのに参照できなくなる。
+    const sheet: CurrentOriginIndex = { version: 1, state: 'tracked', bindings: [
+      { origin: face('sheet'), state: 'unique', current: at('face', 0) },
+      { origin: { version: 1, shapeKind: 'edge', identity: { kind: 'surface-curve-edge', featureId: 'sheet',
+        profile: { sketchId: 'sketch', curveFeatureId: 'arc', role: 'whole-curve' }, role: 'section-start' } },
+      state: 'unique', current: at('edge', 0) },
+    ] };
+    const result = join(faceOnly('plate'), sheet, [...faceOnlyRows('target'), ...toolRows]);
+    if (result.state !== 'tracked') throw new Error('tracked の表が要る');
+    expect(result).not.toHaveProperty('fingerprintFallback');
+    expect(result.bindings.some(binding => binding.origin.shapeKind === 'vertex')).toBe(false);
+  });
+
+  it('前から候補を持つ入力(穴の後の板)と面だけの体: 前と同じ候補のまま(足すと同じ辺を 2 つの入力が作り、前の候補が消える)', () => {
+    const drilled: CurrentOriginIndex = { version: 1, state: 'tracked',
+      bindings: [{ origin: face('plate'), state: 'unique', current: at('face', 0) }],
+      fingerprintFallback: [{ current: at('edge', 0), reason: 'unsupported-producer' }] };
+    const result = join(drilled, faceOnly('block'), [row('target', at('face', 0), at('face', 5)),
+      row('target', at('edge', 0), at('edge', 7)), row('tool', at('face', 0), at('face', 6)),
+      row('tool', at('edge', 0), at('edge', 7)), row('tool', at('vertex', 0), at('vertex', 2))]);
+    expect(result.state === 'tracked' ? result.fingerprintFallback : null)
+      .toEqual([{ current: at('edge', 7), reason: 'unsupported-producer' }]);
+  });
+});

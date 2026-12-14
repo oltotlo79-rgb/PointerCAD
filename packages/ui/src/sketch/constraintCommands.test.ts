@@ -508,6 +508,19 @@ describe('commitAddConstraint / commitConstraintFromSelection', () => {
     expect(outcome.ok ? null : outcome.reason).toBe('needTwoLines');
   });
 
+  it('円弧の長さは、選択を通さない道でも開いた円弧にだけ付く(線分・全周の円には付かない)', () => {
+    const withCircle = arcFeature(twoLines(), 'arc-1', '円1', absoluteCoordinate(20, 0, 0), 5);
+    const document = appendFeature(withCircle, { id: 'arc-2', name: '円弧2', planeId: 'xy', kind: 'arc',
+      center: absoluteCoordinate(40, 0, 0), radius: expressionValueFromNumber(5),
+      startAngle: expressionValueFromNumber(0), endAngle: expressionValueFromNumber(90), construction: false });
+    const length = expressionValueFromNumber(5 * Math.PI / 2);
+    for (const featureId of ['line-1', 'arc-1']) {
+      const outcome = commitAddConstraint(document, 'arcLength', [{ kind: 'curve', element: { featureId } }], length);
+      expect(outcome.ok ? null : outcome.reason, featureId).toBe('needArc');
+    }
+    expect(commitAddConstraint(document, 'arcLength', [{ kind: 'curve', element: { featureId: 'arc-2' } }], length).ok).toBe(true);
+  });
+
   it('材料の無いスケッチには付けられない', () => {
     const outcome = commitAddConstraint(createEmptySketchDocument(), 'horizontal', [
       { kind: 'curve', element: { featureId: 'line-1' } },

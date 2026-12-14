@@ -672,7 +672,7 @@ export function rebindThreadToolFaces(oc: OpenCascadeInstance, maker: Pick<BRepB
   } finally { owned.release(); }
 }
 
-const originIdentityKey = (origin: SubShapeOrigin | FaceOrigin): string => JSON.stringify(origin,
+export const originIdentityKey = (origin: SubShapeOrigin | FaceOrigin): string => JSON.stringify(origin,
   (_key: string, value: unknown): unknown => value !== null && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value);
 

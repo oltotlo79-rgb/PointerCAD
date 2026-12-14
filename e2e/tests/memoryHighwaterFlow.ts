@@ -16,6 +16,7 @@ import { waitForStartupHealth } from './startupHealth.js';
 import { readDocumentBundle, readPcadFile, writePcadFile } from '../../packages/io/src/index.js';
 import { absoluteCoordinate, appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../../packages/model/src/index.js';
 import { openTarget } from './electronAppFlow.js';
+import { uiMessage } from './uiMessages.js';
 import { fileAction } from './fileCaptureSupport.js';
 import { parseUsageCensus, parseUsageWindow, qualifyDocumentedGpuUsage } from './documentedGpuUsage.js';
 
@@ -467,7 +468,7 @@ async function addOriginMate(page: Page, kind: '一致' | '距離', expected: 's
     await rows.nth(index).click();
     await dialog.getByRole('button', { name: '選択部品の原点', exact: true }).click();
   }
-  if (kind === '距離') await dialog.locator('input.pcad-field__input').fill('10');
+  if (kind === '距離') await dialog.getByTitle(uiMessage('assembly', 'assembly.guide.mateDistance'), { exact: true }).fill('10');
   const token = await beginRecompute(page);
   await dialog.getByRole('button', { name: '合致を作る', exact: true }).click();
   await expect(dialog).toHaveCount(0);

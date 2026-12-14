@@ -5,12 +5,14 @@
  * 今の 8 分類(締結部品 6・軸受・鋼材)の行は `dims` を持たないので、分類ごとに行の型の欄から同じ鍵の名前の表を作る。
  * 行は JIS の記号を持たないので、表は日本語の名前・値・単位の 3 列にする(設計 wip/k07c-design.md §1)。
  */
+import { evaluateExpression } from '@pointercad/expression';
 import {
   ALL_DEEP_GROOVE_BALL_BEARINGS, buildStandardPartFromSource, CHANNEL_TABLE, createCatalogItemSource, EQUAL_ANGLE_TABLE,
   type CatalogRegistry, type FastenerDimensionSeries, HEX_BOLT_TABLE, HEX_NUT_TABLE, H_BEAM_TABLE, PAN_HEAD_SCREW_TABLE,
   type PartDocument, PLAIN_WASHER_TABLE, SOCKET_HEAD_CAP_SCREW_TABLE, SPRING_WASHER_TABLE, type SteelProduct, type ThreadSeries,
 } from '@pointercad/model';
 
+import { messageKeyOr } from './catalogFamilyChoices.js';
 import { familyOutlineDimensions } from './catalogDimensionFocus.js';
 import type { MessageKey } from '../i18n/t.js';
 import { defaultLengthSource } from './catalogSearch.js';
@@ -26,6 +28,7 @@ interface DimensionRow {
   readonly label: MessageKey;
   readonly value: number;
   readonly unit: DimensionUnit;
+  readonly source?: DimensionFocus['source'];
 }
 
 /**
@@ -59,15 +62,24 @@ const L = (label: MessageKey, unit: DimensionUnit = 'mm') => ({ label, unit });
 
 /** 表に出す鍵と、その名前・単位。ここに無い鍵は出さない。 */
 const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readonly unit: DimensionUnit }> = new Map([
+  ['countersinkAngle', L('numericInput.field.countersinkAngle', '°')],
   ['nominalDiameter', L('catalog.dimension.nominalDiameter')], ['diameter', L('catalog.dimension.diameter')],
   ['innerDiameter', L('catalog.dimension.innerDiameter')], ['boreDiameter', L('catalog.dimension.innerDiameter')],
   ['outerDiameter', L('catalog.dimension.outerDiameter')], ['outsideDiameter', L('catalog.dimension.outerDiameter')],
+  ['appliedDiameter', L('catalog.dimension.grooveSeatDiameter')],
+  ['boltCircleDiameter', L('catalog.dimension.boltCircleDiameter')],
+  ['mountingHoleDiameter', L('catalog.dimension.mountingHoleDiameter')],
+  ['grooveLength', L('catalog.mechanical.keywayShaft.length')],
+  ['grooveDiameter', L('catalog.dimension.grooveShaftDiameter')], ['grooveWidth', L('catalog.dimension.grooveShaftWidth')],
   ['width', L('catalog.dimension.width')], ['height', L('catalog.dimension.height')], ['depth', L('catalog.dimension.depth')],
   ['nominalWidth', L('catalog.dimension.nominalWidth')], ['faceWidthMin', L('catalog.dimension.faceWidthMin')],
   ['length', L('catalog.dimension.length')], ['overallLength', L('catalog.dimension.overallLength')],
   ['totalHeight', L('catalog.dimension.totalHeight')], ['thickness', L('catalog.dimension.thickness')],
+  ['freeHeight', L('catalog.dimension.springFreeHeight')], ['effectiveHeight', L('catalog.dimension.springEffectiveHeight')],
   ['wallThickness', L('catalog.dimension.wallThickness')], ['webThickness', L('catalog.dimension.webThickness')],
   ['flangeThickness', L('catalog.dimension.flangeThickness')], ['flangeDiameter', L('catalog.dimension.flangeDiameter')],
+  ['normalModule', L('catalog.dimension.gearNormalModule')], ['addendum', L('catalog.dimension.gearAddendum')],
+  ['dedendum', L('catalog.dimension.gearDedendum')],
   ['pitch', L('catalog.dimension.pitch')], ['threadPitch', L('catalog.dimension.pitch')],
   ['acrossFlats', L('catalog.dimension.acrossFlats')], ['headDiameter', L('catalog.dimension.headDiameter')],
   ['headHeight', L('catalog.dimension.headHeight')], ['headWidth', L('catalog.dimension.headWidth')],
@@ -239,11 +251,20 @@ export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: R
     marks.push({ kind: 'toolScreen', parts: source.fields.flatMap((key) => DIMENSION_LABELS.get(key)?.label ?? []) });
   }
   const selected = createCatalogItemSource(family, row, values);
+  const dims = dimensionRows({ ...row.dims, ...family.dimensionsFor?.(row, selected.options) });
+  const entered = family.options.flatMap((option): DimensionRow[] => {
+    if (option.kind !== 'lengthExpression' || option.optional === true || dims.some(dimension => dimension.key === option.key)) return [];
+    const source = values[option.key];
+    if (source === undefined || source.trim() === '') return [];
+    const measured = evaluateExpression(source);
+    return measured.ok && Number.isFinite(measured.value.value) ? [{ key: option.key, source: 'option',
+      label: messageKeyOr(option.labelKey, 'catalog.mechanical.length'), value: measured.value.value, unit: 'mm' }] : [];
+  });
   return {
     key: `family:${family.id}:${family.catalogRevision}:${family.generatorRevision}:${row.key}:${JSON.stringify(values)}`,
     build: () => buildStandardPartFromSource(selected) ?? buildStandardPartFromSource(createCatalogItemSource(family, row)),
     outlineDimensions: familyOutlineDimensions(family, row, selected.options),
-    rows: dimensionRows(row.dims),
+    rows: [...dims, ...entered],
     marks,
   };
 }

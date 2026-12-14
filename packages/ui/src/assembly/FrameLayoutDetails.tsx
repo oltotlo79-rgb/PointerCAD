@@ -3,7 +3,7 @@
  * 点の表(貼り付けられる 1 行に X Y Z)・閉じる・断面の向き・角の扱い・伸ばす量から予告(1 本ごとの長さと角の扱い)を出し、
  * 「並べる」で店の動作(`placeFrameMembers`)へ渡す。欄の中身と予告は `frameLayoutInput.ts` の純関数。
  */
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { t } from '../i18n/t.js';
 import type { FrameStrokeDraft } from '../store/frameStrokeActions.js';
@@ -36,7 +36,7 @@ const keepEnter = (event: KeyboardEvent): void => { if (event.key === 'Enter') e
 function FramePreview({ view, onSwap }: { readonly view: Extract<FrameLayoutView, { readonly kind: 'ready' }>;
   readonly onSwap: (cornerIndex: number) => void }): React.JSX.Element {
   return <>
-    <p>{t('catalog.frameLayout.preview').replace('{count}', String(view.rows.length))}</p>
+    <p data-answer-line="">{t('catalog.frameLayout.preview').replace('{count}', String(view.rows.length))}</p>
     <table>
       <thead><tr>{(['line', 'length', 'start', 'end'] as const).map((column) => <th key={column} scope="col">
         {t(`catalog.frameLayout.column.${column}`)}</th>)}</tr></thead>
@@ -48,6 +48,45 @@ function FramePreview({ view, onSwap }: { readonly view: Extract<FrameLayoutView
       {corner.swappable ? <button type="button" className="pcad-button" title={t('catalog.frameLayout.swapGuide')}
         onClick={() => { onSwap(corner.index); }}>{t('catalog.frameLayout.swap')}</button> : null}</li>)}</ul>
   </>;
+}
+
+/**
+ * 枠 frame の中の行 line から枠の中身の終わりまでを見せる scrollTop(枠の中だけを巻く。scrollIntoView は祖先の区画も巻くので使わない)。
+ * 中身が枠より高い時は line を枠の上端に合わせ、見えていれば今のまま。焦点が枠の中の欄にある時は、その欄と line の行がどちらも見える範囲に
+ * 残せる時だけ寄せ、両方が枠に入らない時は寄せない(焦点の欄を枠の外へ送らない)。
+ */
+function revealScrollTop(frame: HTMLElement, line: Element, focused: Element | null): number {
+  const origin = frame.getBoundingClientRect().top - frame.scrollTop;
+  const span = (element: Element): { readonly top: number; readonly bottom: number } => {
+    const box = element.getBoundingClientRect();
+    return { top: box.top - origin, bottom: box.bottom - origin };
+  };
+  const height = frame.clientHeight, current = frame.scrollTop, head = span(line);
+  const end = span(frame.lastElementChild ?? line).bottom;
+  const wanted = head.top < current ? head.top : end > current + height ? Math.min(head.top, end - height) : current;
+  if (focused === null || focused === frame || !frame.contains(focused)) return wanted;
+  const kept = span(focused), top = Math.min(kept.top, head.top), bottom = Math.max(kept.bottom, head.bottom);
+  return bottom - top > height ? current : Math.min(Math.max(wanted, bottom - height), top);
+}
+
+/** 答えの枠で寄せる行の鍵。誤りは文、予告は行の中身。変わった時だけ寄せ直す(空は寄せない)。 */
+function frameAnswerKey(view: FrameLayoutView): string {
+  if (view.kind === 'error') return `error:${view.message}`;
+  return view.kind === 'ready' ? `ready:${view.rows.map((row) => row.cells.join(' ')).join('|')}` : '';
+}
+
+/**
+ * 既にある部材を読む時の答えの枠(高さは .pcad-result-slot で先に取る)。中の座の欄の後に誤りか予告が並ぶので、その行(data-answer-line)が
+ * 出た・変わった時に、枠の中で見える所へ寄せる。枠の高さと中の並びは変えないので、枠の外の釦は動かない。
+ */
+function FrameAnswerSlot({ answerKey, children }: { readonly answerKey: string; readonly children: React.ReactNode }): React.JSX.Element {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = slot.current, line = frame?.querySelector('[data-answer-line]') ?? null;
+    if (answerKey === '' || frame === null || line === null) return;
+    frame.scrollTop = revealScrollTop(frame, line, document.activeElement);
+  }, [answerKey]);
+  return <div ref={slot} className="pcad-result-slot" role="group" aria-label={t('catalog.answerArea')} data-scroll-frame="">{children}</div>;
 }
 
 type Message = { readonly role: 'status' | 'alert'; readonly text: string } | null;
@@ -268,6 +307,21 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
     setMessage(placed.ok ? { role: 'status', text: t('catalog.frameLayout.placed').replace('{count}', String(placed.componentIds.length)) }
       : { role: 'alert', text: frameRejectionText(placed) });
   };
+  // 置いてある部材の受けを読む時(一筆書き・突き当て・鋼材か溝つきの族)は、組立の計算の答え(:234-236)で、受けの欄・断り・予告が
+  // 入れ替わる。その 3 つは高さを先に取った枠の中に置き、答えが来ても下の「置く」を動かさない(読まない時は答えを待たないので枠を置かない)。
+  const outcome = <>
+    {view.innerSeats === undefined ? null : <FrameInnerSeatFields options={view.innerSeats}
+      onChoose={(endpoint, faceId) => {
+        const app = useAppStore.getState();
+        if (stroke === null || app.frameStroke !== stroke) return;
+        const otherEnds = (stroke.innerSeatChoices ?? []).filter(choice => choice.endpoint !== endpoint);
+        app.updateFrameStroke({ innerSeatChoices: faceId === '' ? otherEnds : [...otherEnds, { endpoint, faceId }] });
+        setMessage(null);
+      }} />}
+    {view.kind === 'error' ? <p className="pcad-field__message" role="alert" data-answer-line="">{view.message}</p> : null}
+    {view.kind !== 'ready' ? null : <FramePreview view={view}
+      onSwap={(index) => { setState(toggleFrameCornerSwap(layout, index)); setMessage(null); }} />}
+  </>;
   return (
     <details className="pcad-popover__hint">
       <summary>{t('catalog.frameLayout.title')}</summary>
@@ -318,19 +372,9 @@ export function FrameLayoutDetails({ member }: { readonly member: FrameMemberCho
           }} />
         <span className="pcad-field__unit">mm</span>
       </label>)}
-      {member.kind === 'steel' && readsExisting ? <p>{t('catalog.frameLayout.innerSeat.hint')}</p> : null}
-      {view.innerSeats === undefined ? null : <FrameInnerSeatFields options={view.innerSeats}
-        onChoose={(endpoint, faceId) => {
-          const app = useAppStore.getState();
-          if (stroke === null || app.frameStroke !== stroke) return;
-          const otherEnds = (stroke.innerSeatChoices ?? []).filter(choice => choice.endpoint !== endpoint);
-          app.updateFrameStroke({ innerSeatChoices: faceId === '' ? otherEnds : [...otherEnds, { endpoint, faceId }] });
-          setMessage(null);
-        }} />}
       <AccessoryFields options={layoutAccessoryOptions(member)} lengthMm={null} showEnds={false} />
-      {view.kind === 'error' ? <p className="pcad-field__message" role="alert">{view.message}</p> : null}
-      {view.kind !== 'ready' ? null : <FramePreview view={view}
-        onSwap={(index) => { setState(toggleFrameCornerSwap(layout, index)); setMessage(null); }} />}
+      {member.kind === 'steel' && readsExisting ? <p>{t('catalog.frameLayout.innerSeat.hint')}</p> : null}
+      {readsExisting ? <FrameAnswerSlot answerKey={frameAnswerKey(view)}>{outcome}</FrameAnswerSlot> : outcome}
       <button type="button" className="pcad-button pcad-button--action" disabled={waiting || view.kind !== 'ready'}
         title={t('catalog.frameLayout.placeGuide')} onClick={place}>{t('catalog.frameLayout.place')}</button>
       {message === null ? null : <p role={message.role}>{message.text}</p>}

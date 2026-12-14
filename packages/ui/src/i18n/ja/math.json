@@ -65,6 +65,7 @@
   "math.groupEmpty": "まだありません",
   "math.fullDigits": "全部の桁",
   "math.cancel": "取消",
+  "math.editArea": "数式の編集の欄",
   "math.help": "数式入力のヘルプ",
   "math.keyboardHint": "Ctrl+Enterで確定、Escで取消。係数は名前の一覧から挿入できます。",
   "math.sourceTooLong": "式が長すぎます。分けて入力してください。",

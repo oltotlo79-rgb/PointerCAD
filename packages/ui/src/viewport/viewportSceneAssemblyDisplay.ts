@@ -1,5 +1,6 @@
 import type { AssemblyDocument } from '@pointercad/model';
 import type * as THREE from 'three';
+import { pointSnapRadiusPixels } from '../settings/snapRadiusSetting.js';
 import type { DisplayStyle } from '../store/viewSlice.js';
 import { anyNeedsEnvironment } from '../appearance/createAppearanceMaterial.js';
 import { assemblyMeshBudget, type AssemblyUiBackingLedger } from './assemblyMeshAdmission.js';
@@ -198,7 +199,7 @@ export function createSceneAssemblyDisplay(deps: SceneAssemblyDisplayDependencie
       }
     },
 
-    pickAssemblyFace(screenX, screenY, observation): AssemblyMateFaceHit | null {
+    pickAssemblyFace(screenX, screenY, observation, ignoredComponent): AssemblyMateFaceHit | null {
       observePickOwnerState(observation, assemblyOwner, assemblyDisplayInvalidated, assemblyBundle);
       const ownerAccepted = ensureCurrentAssemblyOwner();
       if (observation !== undefined) observation.ownerAccepted = ownerAccepted;
@@ -207,7 +208,17 @@ export function createSceneAssemblyDisplay(deps: SceneAssemblyDisplayDependencie
       const cameraReady = pointer.prepareCameraRay(screenX, screenY);
       if (observation !== undefined) observation.cameraReady = cameraReady;
       if (!cameraReady) return null;
-      return layer().pickMateFace(pointer.raycaster);
+      const hit = layer().pickMateFace(pointer.raycaster, ignoredComponent);
+      const owner = assemblyOwner;
+      const { sourceDocument, sourceBodies } = assemblyBundle;
+      if (hit?.rayPoint === undefined || owner === null || sourceDocument === undefined || sourceBodies === undefined) return hit;
+      return { ...hit, mountDrop: { worldPoint: hit.rayPoint, sourceDocument, sourceBodies,
+        current: () => assemblyOwner === owner && assemblyOwnerCurrent(owner),
+        nearPointer: point => {
+          const projected = pointer.methods.worldToScreen(point);
+          return projected !== null && Math.hypot(projected[0] - screenX, projected[1] - screenY)
+            <= pointSnapRadiusPixels(options.readSolidMeshState?.().displaySettings);
+        } } };
     },
   };
 

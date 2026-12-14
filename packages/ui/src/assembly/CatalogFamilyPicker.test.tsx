@@ -202,6 +202,7 @@ const MECHANICAL_GROUP_EXAMPLES = [
   ['ナット', 'flange-nut'],
   ['座金', 'plain-washer-normal'],
   ['ピン', 'taper-pin'],
+  ['リベット', 'cold-countersunk-rivet-90'],
   ['キー', 'parallel-key-square'],
   ['止め輪', 'e-ring'],
   ['ばね', 'compression-spring'],

@@ -4,6 +4,7 @@ import { isCompositionKey } from '../commands/compositionKey.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { BeamMemberFields } from './BeamMemberFields.js';
+import { BeamTransmissionLoad } from './BeamTransmissionLoad.js';
 import { BeamResults } from './BeamResults.js';
 import { SavedBeamResult } from './SavedBeamResult.js';
 import { BeamReportButton } from './BeamReportButton.js';
@@ -155,6 +156,8 @@ export function BeamPanel({ session }: { readonly session: BeamSession }): React
       : session.analysisType === 'transient' ? 'beam.transientSupportHelp'
       : session.analysisType === 'contact' || session.analysisType === 'friction' ? 'beam.contactSupportHelp'
       : session.analysisType === 'impact' ? 'beam.impactSupportHelp' : 'beam.supportHelp')}</p>
+    {session.analysisType === 'static' && (state.assembly?.drives?.length ?? 0) > 0
+      ? <BeamTransmissionLoad key={session.ownerId} session={session} /> : null}
     {session.members.map(member => {
       const current = catalog?.get(JSON.stringify(member.occurrence.path));
       return <BeamMemberFields key={member.id} member={member} session={session}

@@ -218,12 +218,12 @@ export type MateTarget =
   | { readonly kind: 'origin'; readonly componentId: string; readonly element: OriginElement };
 
 /**
- * 合致の種類(FR-603、FR-609)。**6 種**。
+ * 合致の種類(FR-603、FR-609、FR-1174)。
  *
  * 固定(FR-602)は `AssemblyComponent.fixed` が持つので種類には入れない。
  * 点どうしの一致・点と面の一致は `coincident` の対象の組み合わせで表す
  * (式の本数は対象の種類から決まる)。
- * **直角・対称・歯車比は足さない**(要件に無い。直角は角度 90° で書ける)。
+ * 機構の連動はジョイントの座標間に設定する。
  */
 export type MateKind =
   /** 一致(面と面・点と点・点と面)。面どうしはオフセット距離を取れる(FR-603)。 */
@@ -232,10 +232,16 @@ export type MateKind =
   | 'concentric'
   /** 距離(選んだ 2 要素の間、FR-609)。 */
   | 'distance'
-  /** 角度(FR-603)。0°・180° に近い指定は断る。 */
+  /** 角度(FR-603)。範囲を付けない時は、0°・180° に近い指定は断る。 */
   | 'angle'
   /** 平行(面・軸、FR-609)。 */
   | 'parallel'
+  /** 直角(面・軸)。距離や位置は拘束しない。 */
+  | 'perpendicular'
+  /** 対称(片方の点か平面を、もう片方の平行な 2 面の中間へ)。 */
+  | 'symmetric'
+  /** 幅の中央(両方の平行な 2 面の中間どうし)。 */
+  | 'width'
   /** 接線(円筒面と平面。FR-609 の Could)。 */
   | 'tangent';
 
@@ -252,11 +258,16 @@ export interface Mate {
   readonly kind: MateKind;
   readonly a: MateTarget;
   readonly b: MateTarget;
+  /** Opposite planar faces on the same components as a and b. */
+  readonly oppositeA?: MateTarget;
+  readonly oppositeB?: MateTarget;
   /**
    * 距離(mm)・角度(度)。種類によって使う/使わない
    * (`distance` と `angle` は必ず使い、`coincident` は面どうしのオフセットに使う)。
    */
   readonly value?: ExpressionValue;
+  /** Inclusive distance limits in mm, or angle limits in degrees. */
+  readonly limits?: { readonly min?: ExpressionValue; readonly max?: ExpressionValue };
   /** 向きを裏返す(面合致の「同じ向き」/「向かい合わせ」)。 */
   readonly flipped: boolean;
   /** Base direction of a concentric or plane-coincidence pair. Flip toggles this sign; omission keeps the legacy branch. */
@@ -278,6 +289,7 @@ export const ASSEMBLY_ANGLE_RADIUS_SCHEMA = ASSEMBLY_DIMENSIONS_SCHEMA + 1;
 export const DRIVE_RECORDS_SCHEMA = ASSEMBLY_ANGLE_RADIUS_SCHEMA + 1;
 /** 作業員を配置した組立だけが名乗る封筒の版。 */
 export const WORKER_POSES_SCHEMA = DRIVE_RECORDS_SCHEMA + 1;
+export const ASSEMBLY_FEATURE_SCHEMA = WORKER_POSES_SCHEMA + 1;
 
 export const ASSEMBLY_DIMENSION_KINDS = ['pointDistance', 'planeDistance', 'planeAngle', 'lineAngle', 'radius'] as const;
 type AssemblyDimensionKind = typeof ASSEMBLY_DIMENSION_KINDS[number];
@@ -326,6 +338,23 @@ export interface MechanismGearCoupling {
   readonly referenceAngleA: number;
   readonly suppressed: boolean;
 }
+/** 保存する連動。歯車どうし(MechanismGearCoupling)と、回転と直動(LinearMechanismCoupling)。 */
+export type MechanismCoupling = MechanismGearCoupling | LinearMechanismCoupling;
+
+/** 回転ジョイントと直動ジョイントの連動(ラックとピニオン・送りねじ)。 */
+export interface LinearMechanismCoupling {
+  readonly id: string;
+  readonly kind: 'rackPinion' | 'leadScrew';
+  readonly jointAId: string;
+  readonly jointBId: string;
+  /** ラック: ピッチ円の半径。ねじ: 1 回転当たりの送り。どちらも正の mm。 */
+  readonly pitchOrRadiusMm: ExpressionValue;
+  readonly offsetMm: ExpressionValue;
+  readonly direction: 1 | -1;
+  readonly referenceAngleA: number;
+  readonly suppressed: boolean;
+}
+
 /**
  * Authored cam-follower relation (joints/camFollower.ts): eccentric circular disc cam on a revolute joint driving an
  * in-line translating roller follower on a slider joint. Dimensions are expressions; solved poses remain transient.
@@ -347,6 +376,14 @@ export interface MechanismCamCoupling {
 /** ジョイントに残る、つまみで駆動できる自由度。 */
 export type JointCoordinate = 'angle' | 'translation';
 
+/** 固定の軸のジョイント(歯車のかみ合い)の b が指す文書の軸。原点・軸・接線は世界座標。 */
+export interface AssemblyJointDatum {
+  readonly id: string;
+  readonly origin: readonly [number, number, number];
+  readonly axis: readonly [number, number, number];
+  readonly tangent: readonly [number, number, number];
+}
+
 /**
  * ジョイント 1 つ(FR-618)。
  *
@@ -355,6 +392,7 @@ export type JointCoordinate = 'angle' | 'translation';
  * 内部では合致と同じ連立に入る。
  */
 export interface Joint {
+  readonly fixedDatumId?: string;
   /** `joint-<n>`。番号は再利用しない。 */
   readonly id: string;
   readonly name: string;
@@ -437,9 +475,10 @@ export interface BomSettings {
  * 名前を付けた数値から書けるようにするためである(要件§3)。
  * **部品の側のパラメータはここからは見えない**(部品を開いて直す)。
  */
-export const MECHANISM_COUPLING_KINDS = ['gear'] as const;
+export const MECHANISM_COUPLING_KINDS = ['gear', 'rackPinion', 'leadScrew'] as const;
 
 export interface AssemblyDocument {
+  readonly jointDatums?: readonly AssemblyJointDatum[];
   /** Authored worksite figures. Surface meshes and segment poses are derived for display. */
   readonly workerPoses?: readonly WorkerPoseRecord[];
   readonly manualOrthogonalJoints?: readonly ManualOrthogonalJoint[];
@@ -467,7 +506,7 @@ export interface AssemblyDocument {
   readonly mates: readonly Mate[];
   /** ジョイント(FR-618)。 */
   readonly joints: readonly Joint[];
-  readonly mechanismCouplings?: readonly MechanismGearCoupling[];
+  readonly mechanismCouplings?: readonly MechanismCoupling[];
   /** Cam-follower relations; a separate optional field so existing gear readers stay unchanged. */
   readonly camCouplings?: readonly MechanismCamCoupling[];
   /** Cross-level gears: a top-level revolute joint geared to a joint inside one subassembly placement. */

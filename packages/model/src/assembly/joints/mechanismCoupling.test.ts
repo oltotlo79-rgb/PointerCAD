@@ -265,6 +265,35 @@ describe('actual assembly solve entry and authored expression integration', () =
     }
     expect({ assembly, placements: f.placements }).toEqual(before);
   });
+  it.each([
+    ['rackPinion', 20, 1, 90, 10 * Math.PI],
+    ['leadScrew', 8, -1, 90, -2],
+  ] as const)('drives the actual %s relation from rotation and translation', (kind, dimension, direction, angle, offset) => {
+    const input = fixture([0, 0, 0]);
+    const joints = input.joints.map((joint): Joint => joint.id === 'jb' ? { ...joint, kind: 'slider' } : joint);
+    const assembly = { ...input.assembly, joints, mechanismCouplings: [{
+      id: 'linear-ab', kind, jointAId: 'ja', jointBId: 'jb', direction, referenceAngleA: 0, suppressed: false,
+      pitchOrRadiusMm: expressionValueFromNumber(dimension), offsetMm: expressionValueFromNumber(1),
+    }] };
+    const jointInput = { ...input, joints };
+    const follower = prepareJointResiduals(jointInput).joints.find((entry) => entry.jointId === 'jb');
+    if (follower === undefined) throw new Error('Fixture slider absent');
+    const forward = solveDrivenJoint(assembly, new Map(), input.placements,
+      { jointId: 'ja', coordinate: 'angle', value: angle, referenceAngle: 0 }, { jointFrames: input.frames });
+    if (!forward.ok) throw new Error(forward.reason);
+    const measured = jointValue({ ...jointInput, joint: follower, coordinate: 'translation', placements: forward.placements });
+    if (!measured.ok) throw new Error(measured.reason);
+    expect(measured.value).toBeCloseTo(1 + offset, 7);
+    const reverse = solveDrivenJoint(assembly, new Map(), forward.placements,
+      { jointId: 'jb', coordinate: 'translation', value: 1 }, { jointFrames: input.frames });
+    if (!reverse.ok) throw new Error(reverse.reason);
+    const driver = prepareJointResiduals(jointInput).joints.find((entry) => entry.jointId === 'ja');
+    if (driver === undefined) throw new Error('Fixture revolute absent');
+    const reset = jointValue({ ...jointInput, joint: driver, coordinate: 'angle', referenceAngle: 0, placements: reverse.placements });
+    if (!reset.ok) throw new Error(reset.reason);
+    expect(reset.value).toBeCloseTo(0, 7);
+    expect(reverse.placements.get('c')).toEqual(input.placements.get('c'));
+  });
   it('ordinary solveMates enforces permanent relation before any driver exists', () => {
     const f = fixture([0, 0, 0]), assembly = document(f);
     const result = solveMates(assembly, new Map(), f.placements, { jointFrames: f.frames });

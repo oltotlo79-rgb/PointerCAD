@@ -28,7 +28,8 @@ import { sketchDragTimingOwnerChanged, type sketchDragTimingForE2E } from './ske
 import { solidBodiesForAdmission, solidMeshOwnershipChanged } from './solidMeshAdmission.js';
 import type { ViewportAssemblyInput } from './viewportCanvasAssemblyInput.js';
 import {
-  assemblyBundleOf, cutPreviewOf, printabilityHighlightOf, sectionViewRenderOf, sphereGridNeedsUpdate, sphereGridSpecOf,
+  assemblyBundleOf, cutPreviewOf, printabilityHighlightOf, sectionViewRenderOf, simpleRenderingInputsChanged, sphereGridNeedsUpdate,
+  sphereGridSpecOf,
 } from './viewportCanvasStoreViews.js';
 
 /*
@@ -210,6 +211,7 @@ function syncAssemblyDisplay(sync: ViewportStoreSync, next: AppState, previous: 
   if (
     next.assembly !== previous.assembly ||
     next.assemblyView !== previous.assemblyView ||
+    simpleRenderingInputsChanged(next, previous) ||
     next.partEdit?.id !== previous.partEdit?.id ||
     assemblyCalculation(next).requestedGeneration !== assemblyCalculation(previous).requestedGeneration ||
     assemblyCalculation(next).completedGeneration !== assemblyCalculation(previous).completedGeneration ||

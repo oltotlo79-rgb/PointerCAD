@@ -24,6 +24,26 @@ import './sheetMetal.css';
 const faceKey = (ref: SketchFaceRef) => JSON.stringify([ref.sketchId, ref.faceFeatureId]);
 const boundaryKey = (ref: SheetPanelBoundaryRef) => JSON.stringify([ref.panelId, ref.boundaryId]);
 
+/** 見つからない穴・縁の断り(解除の釦つき)。部品の再計算の答えで出入りするので、答えの枠の先頭に置く(下の行より前。釦を動かさない)。 */
+function MissingReferences({ onRemove }: { readonly onRemove: () => void }): React.JSX.Element {
+  return <p role="alert">{t('sheetMetal.missingReferences')} <button type="button" className="pcad-button" title={t('sheetMetal.guide.removeMissing')}
+    onClick={onRemove}>{t('sheetMetal.removeMissing')}</button></p>;
+}
+
+/**
+ * 選べる物が無い欄の断り(元の板金・面・曲げる線分。どれも確定を押せない理由)。欄は中の枠で巻き取られて隠れうるので、断りは答えの枠に出す
+ * (見つからない参照の次。欄は選べないまま描いておき、高さを変えない)。出る条件と文は、欄の所に出していた時と同じ。
+ */
+function MissingInputNotes({ kind, hasTarget, noFace, noLine, computing }: {
+  readonly kind: SheetMetalToolSession['kind']; readonly hasTarget: boolean; readonly noFace: boolean; readonly noLine: boolean; readonly computing: boolean;
+}): React.JSX.Element {
+  return <>
+    {kind === 'sheetBase' || hasTarget ? null : <p>{t(computing ? 'sheetMetal.waitingForBody' : 'sheetMetal.needBase')}</p>}
+    {noFace ? <p>{t('sheetMetal.needFace')}</p> : null}
+    {noLine ? <p>{t('sheetMetal.needLine')}</p> : null}
+  </>;
+}
+
 /** 入力は未確定の下書き。確定時だけ文書へ1操作として適用する。 */
 export function SheetMetalPanel({ session }: { readonly session: SheetMetalToolSession }): React.JSX.Element {
   const document = useAppStore((state) => state.document);
@@ -143,8 +163,8 @@ export function SheetMetalPanel({ session }: { readonly session: SheetMetalToolS
   };
   const toggle = (items: readonly string[], key: string, on: boolean) => on ? [...items.filter((item) => item !== key), key] : items.filter((item) => item !== key);
   const profileControls = (label: 'sheetMetal.profile' | 'sheetMetal.flangeProfile') => <>
-    {faces.length === 0 ? <p>{t('sheetMetal.needFace')}</p> : select(label, profile === undefined ? '' : faceKey(profile.ref),
-      (value) => { setProfileKey(value); setBaselineId(''); }, faces.map((item) => ({ key: faceKey(item.ref), name: item.name })))}
+    {select(label, profile === undefined ? '' : faceKey(profile.ref),
+      (value) => { setProfileKey(value); setBaselineId(''); }, faces.map((item) => ({ key: faceKey(item.ref), name: item.name })), faces.length === 0)}
     <fieldset><legend>{t('sheetMetal.holes')}</legend>{faces.filter((item) => profile === undefined || faceKey(item.ref) !== faceKey(profile.ref))
       .map((item) => checkbox(item.name, holeKeys.includes(faceKey(item.ref)), (on) => setHoleKeys(toggle(holeKeys, faceKey(item.ref), on)), faceKey(item.ref), 'sheetMetal.guide.hole'))}</fieldset>
   </>;
@@ -155,20 +175,16 @@ export function SheetMetalPanel({ session }: { readonly session: SheetMetalToolS
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); useAppStore.getState().closeSheetMetalTool(); }
     }}>
     <h3>{t(titleKey)}{editing === undefined ? '' : ` — ${t('sheetMetal.editing')}`}</h3>
+    <div className="pcad-sheet-metal__body" role="group" aria-label={t('sheetMetal.inputArea')} tabIndex={0} data-scroll-frame="">
     <p>{t(hintKey)}</p>
-    {missingReferences ? <p role="alert">
-      {t('sheetMetal.missingReferences')} <button type="button" className="pcad-button" title={t('sheetMetal.guide.removeMissing')} onClick={() => {
-        useAppStore.getState().clearSheetMetalPreview(); setSelectedEdges(selectedEdges.filter((key) => !missingEdges.includes(key)));
-        setHoleKeys(holeKeys.filter((key) => !missingHoles.includes(key)));
-      }}>{t('sheetMetal.removeMissing')}</button></p> : null}
     {session.kind === 'sheetBase' ? <>
       {profileControls('sheetMetal.profile')}
       {checkbox(t('sheetMetal.reverse'), reversed, setReversed, 'reverse', 'sheetMetal.guide.reverse')}
     </> : <>
-      {targets.length === 0 ? <p>{t(computing ? 'sheetMetal.waitingForBody' : 'sheetMetal.needBase')}</p> : select('sheetMetal.target', target?.id ?? '', (value) => { setTargetId(value); setPanelId(''); setSelectedEdges([]); setReliefEdgeKey(''); setReliefSeams(null); }, targets.map((item) => ({ key: item.id, name: item.name })))}
+      {select('sheetMetal.target', target?.id ?? '', (value) => { setTargetId(value); setPanelId(''); setSelectedEdges([]); setReliefEdgeKey(''); setReliefSeams(null); }, targets.map((item) => ({ key: item.id, name: item.name })), targets.length === 0)}
       {session.kind === 'sheetBend' ? <>
         {select('sheetMetal.panel', panel?.id ?? '', setPanelId, sheet?.panels.map((item, index) => ({ key: item.id, name: `${t('sheetMetal.panel')} ${index + 1}` })) ?? [])}
-        {lines.length === 0 ? <p>{t('sheetMetal.needLine')}</p> : select('sheetMetal.bendLine', line?.key ?? '', setLineKey, lines.map((item) => ({ key: item.key, name: item.name })))}
+        {select('sheetMetal.bendLine', line?.key ?? '', setLineKey, lines.map((item) => ({ key: item.key, name: item.name })), lines.length === 0)}
         {select('sheetMetal.fixedSide', fixedSide, (value) => { if (value === 'left' || value === 'right') setFixedSide(value); },
           [{ key: 'right', name: t('sheetMetal.fixedRight') }, { key: 'left', name: t('sheetMetal.fixedLeft') }])}
       </> : session.kind === 'sheetRelief' ? <>
@@ -183,8 +199,8 @@ export function SheetMetalPanel({ session }: { readonly session: SheetMetalToolS
             onClick={() => { useAppStore.getState().clearSheetMetalPreview(); setReliefSeams([]); }}>{t('sheetMetal.removeMissing')}</button></p> : null}
         </fieldset>
       </> : <>
-      <fieldset><legend>{t('sheetMetal.edges')}</legend>{edges.map((item) => checkbox(item.label, selectedEdges.includes(boundaryKey(item.ref)),
-        (on) => setSelectedEdges(toggle(selectedEdges, boundaryKey(item.ref), on)), boundaryKey(item.ref), 'sheetMetal.guide.edge'))}</fieldset>
+      <fieldset><legend>{t('sheetMetal.edges')}</legend><div className="pcad-sheet-metal__pick-list">{edges.map((item) => checkbox(item.label, selectedEdges.includes(boundaryKey(item.ref)),
+        (on) => setSelectedEdges(toggle(selectedEdges, boundaryKey(item.ref), on)), boundaryKey(item.ref), 'sheetMetal.guide.edge'))}</div></fieldset>
       {select('sheetMetal.profileMode', profileMode, (value) => { if (value === 'rectangle' || value === 'profile') setProfileMode(value); },
         [{ key: 'rectangle', name: t('sheetMetal.rectangle') }, { key: 'profile', name: t('sheetMetal.customProfile') }])}
       {profileMode === 'rectangle' ? select('sheetMetal.lengthBasis', basis, (value) => { if (value === 'tangent' || value === 'outer' || value === 'inner') setBasis(value); },
@@ -210,15 +226,22 @@ export function SheetMetalPanel({ session }: { readonly session: SheetMetalToolS
             setMessage(null); setInvalidField(null); }} />
         <span>{t(fieldUnitLabelKey(definition.unit, sheetSourceLengthUnit(key, lengthUnit, millimetreSourceKeys)))}</span></label>;
     })}
-    {candidate === null ? null : <SheetBendSummary feature={candidate} rule={sheet?.rule} sources={sources}
-      lengthUnit={lengthUnit} millimetreSourceKeys={millimetreSourceKeys} />}
     {session.kind === 'sheetRelief' ? null : <p>{t('sheetMetal.kFactorHint')}</p>}
+    </div>
+    <button className="pcad-button" type="button" title={t('sheetMetal.guide.preview')} disabled={candidate === null || computing || requested} onClick={() => submit(false)}>{t('sheetMetal.preview')}</button>
+    <div className="pcad-sheet-metal__actions"><button className="pcad-button pcad-button--primary" type="submit" title={t('sheetMetal.guide.commit')} disabled={candidate === null || computing || requested}>{t(editing === undefined ? 'sheetMetal.create' : 'sheetMetal.applyEdit')}</button>
+      <button className="pcad-button" type="button" title={t('sheetMetal.guide.cancel')} onClick={() => useAppStore.getState().closeSheetMetalTool()}>{t('sheetMetal.cancel')}</button></div>
+    {/* 答えで出入りする行は、釦の下の高さを先に取った枠に置く(欄も釦も動かさない)。見つからない参照(釦つき)・元の板金の待ちと選べる物が無い欄の断り(確定を押せない理由。欄は中の枠で巻き取られうる)・入力と計算の誤り・計算中・予告の結果を先に、曲げの寸法の表(欄の無い dl)を最後に置き、倍率が大きく表が枠より高い時も誤りと結果を枠の上に見せる。 */}
+    <div className={`pcad-sheet-metal__answers${session.kind === 'sheetFlange' || session.kind === 'sheetBend' ? ' pcad-sheet-metal__answers--tall' : ''}`} role="group" aria-label={t('sheetMetal.answerArea')} data-scroll-frame="">
+    {missingReferences ? <MissingReferences onRemove={() => { useAppStore.getState().clearSheetMetalPreview();
+      setSelectedEdges(selectedEdges.filter((key) => !missingEdges.includes(key))); setHoleKeys(holeKeys.filter((key) => !missingHoles.includes(key))); }} /> : null}
+    <MissingInputNotes kind={session.kind} hasTarget={targets.length > 0} computing={computing} noLine={session.kind === 'sheetBend' && lines.length === 0} noFace={faces.length === 0 && (session.kind === 'sheetBase' || (session.kind === 'sheetFlange' && profileMode === 'profile'))} />
     {message === null ? null : <p role="alert" className="pcad-field__error">{message}</p>}
     {computeError === null ? null : <p role="alert" className="pcad-field__error">{computeError}</p>}
     {requested ? <p role="status">{t('sheetMetal.computing')}</p> : preview?.session !== session ? null : <p role="status" title={formatVolume(preview.volume)}>
       {t(editing === undefined ? 'sheetMetal.previewHint' : 'sheetMetal.editPreviewHint')} {t(editing === undefined ? 'sheetMetal.previewVolume' : 'sheetMetal.previewTotalVolume').replace('{volume}', formatVolume(preview.volume, 'mm', (value) => displayNumber(value).text))}</p>}
-    <button className="pcad-button" type="button" title={t('sheetMetal.guide.preview')} disabled={candidate === null || computing || requested} onClick={() => submit(false)}>{t('sheetMetal.preview')}</button>
-    <div className="pcad-sheet-metal__actions"><button className="pcad-button pcad-button--primary" type="submit" title={t('sheetMetal.guide.commit')} disabled={candidate === null || computing || requested}>{t(editing === undefined ? 'sheetMetal.create' : 'sheetMetal.applyEdit')}</button>
-      <button className="pcad-button" type="button" title={t('sheetMetal.guide.cancel')} onClick={() => useAppStore.getState().closeSheetMetalTool()}>{t('sheetMetal.cancel')}</button></div>
+    {candidate === null ? null : <SheetBendSummary feature={candidate} rule={sheet?.rule} sources={sources}
+      lengthUnit={lengthUnit} millimetreSourceKeys={millimetreSourceKeys} />}
+    </div>
   </form>;
 }

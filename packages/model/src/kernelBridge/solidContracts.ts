@@ -120,6 +120,7 @@ export interface SolidVertexEntry {
  * 下穴は実際に掘るが、ねじ山は形を作らずに細い円と軸線で表すので、再計算の費用がかからない。
  */
 export interface ThreadMarkEntry {
+  readonly drawing?: { readonly kind: 'internal' | 'external'; readonly minorDiameter: number };
   readonly origin: Vec3;
   readonly direction: Vec3;
   readonly majorDiameter: number;

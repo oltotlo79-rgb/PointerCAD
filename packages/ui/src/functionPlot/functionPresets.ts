@@ -1,3 +1,5 @@
+import { DRIVE_CURVE_SPECS } from '@pointercad/model';
+
 import type { FunctionPlotDraft, FunctionFormulaDraft, FunctionScalarDraft, FunctionScalarField } from './functionPlotDraft.js';
 
 export const FUNCTION_PRESETS = [
@@ -15,18 +17,29 @@ export const FUNCTION_PRESETS = [
     ranges:{'U.min':'0','U.max':'360','V.min':'0','V.max':'360'}},
   {id:'implicit-sphere',geometry:'surface',labelKey:'functionPlot.presetImplicitSphere',form:'implicit',equation:'X^2+Y^2+Z^2-1'},
   {id:'implicit-torus',geometry:'surface',labelKey:'functionPlot.presetImplicitTorus',form:'implicit',equation:'(X^2+Y^2+Z^2+4-0.25)^2-16*(X^2+Y^2)'},
+  ...DRIVE_CURVE_SPECS.map(spec => ({
+    id: spec.id, geometry: 'curve' as const, labelKey: spec.labelKey, form: 'parametric' as const,
+    outputs: { X: spec.outputs.X.source, Y: spec.outputs.Y.source, Z: spec.outputs.Z.source },
+    angleUnit: spec.angleUnit, bounds: spec.bounds,
+    ranges: { 'T.min': String(spec.range[0]), 'T.max': String(spec.range[1]) },
+  })),
 ] as const;
 export type FunctionPreset = typeof FUNCTION_PRESETS[number];
 
-/** The user still supplies all six XYZ bounds. Presets only replace formulas and parameter ranges. */
+/** The user still supplies all six XYZ bounds. The transmission examples also supply their own XYZ bounds. */
 export function applyFunctionPreset(draft: FunctionPlotDraft, preset: FunctionPreset): FunctionPlotDraft {
   if (preset.geometry !== draft.geometry) return draft;
-  const formula = (source: string): FunctionFormulaDraft => ({source,angleUnit:'degree'});
+  const formula = (source: string): FunctionFormulaDraft => ({source,angleUnit:'angleUnit' in preset ? preset.angleUnit : 'degree'});
   const ranges: Partial<Record<FunctionScalarField,FunctionScalarDraft>> = {};
   if('fixedCoordinate' in preset) ranges.fixedCoordinate={source:preset.fixedCoordinate,angleUnit:'degree'};
   if ('ranges' in preset) for (const key of ['T.min','T.max','U.min','U.max','V.min','V.max'] as const) {
     const source: unknown = Object.hasOwn(preset.ranges,key) ? Reflect.get(preset.ranges,key) : undefined;
     if (typeof source === 'string') ranges[key] = {source,angleUnit:'degree'};
+  }
+  if ('bounds' in preset) for (const axis of ['X', 'Y', 'Z'] as const) {
+    const [min, max] = preset.bounds[axis];
+    ranges[`${axis}.min`] = { source: String(min), angleUnit: 'degree' };
+    ranges[`${axis}.max`] = { source: String(max), angleUnit: 'degree' };
   }
   return {...draft,form:preset.form,independent:'X',dependent:'Z',fixedAxis:'fixedAxis' in preset?preset.fixedAxis:draft.fixedAxis,
     outputs:'outputs' in preset ? {X:formula(preset.outputs.X),Y:formula(preset.outputs.Y),Z:formula(preset.outputs.Z)} : draft.outputs,

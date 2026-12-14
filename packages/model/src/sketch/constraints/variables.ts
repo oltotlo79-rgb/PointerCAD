@@ -35,7 +35,7 @@ import type {
   ResolvedSpline,
   SketchDocument,
 } from '../types.js';
-import { SKETCH_TOLERANCE_MM, type Vec3 } from '../vec3.js';
+import { dotVec3, SKETCH_TOLERANCE_MM, type Vec3 } from '../vec3.js';
 import {
   constraintEquationCount,
   constraintTargets,
@@ -132,6 +132,9 @@ export interface VariableSet {
   /** Actual supported geometry on this plane; endpoint aliases alone do not prove a line. */
   readonly constraintCurves: ReadonlyMap<string, 'line' | 'circle'>;
   readonly constraintPoints: ReadonlySet<string>;
+  readonly arcDirections?: ReadonlyMap<string, 1 | -1>;
+  readonly openControlSplineCounts?: ReadonlyMap<string, number>;
+  readonly openInterpolatingSplineCounts?: ReadonlyMap<string, number>;
   /** 決め打ちの順(履歴順 → start / end / center → u, v)。ソルバーの列の順でもある。 */
   readonly variables: readonly ConstraintVariable[];
   /** 初期値(拘束を無視した解決から取る)。`variables` と同じ並び。 */
@@ -433,6 +436,23 @@ function variableBuilder(document: SketchDocument, plane: WorkPlane): Builder {
  * `plane` はこのスケッチの作図面。**この平面を指しているフィーチャーの座標だけ**が変数になる
  * (3D スケッチ・別の作図面の要素は定数)。
  */
+function extendedCurveInputs(features: SketchDocument['features'], resolved: ResolvedSketch, plane: WorkPlane) {
+  const local = new Set(features.filter((feature) => feature.planeId === plane.id && !isFreeWorkPlaneId(feature.planeId))
+    .map((feature) => feature.id));
+  const onPlane = (position: Vec3): boolean => distanceToPlane(plane, position) <= SKETCH_TOLERANCE_MM;
+  const arcDirections = new Map<string, 1 | -1>();
+  for (const arc of resolved.arcs) {
+    if (!local.has(arc.featureId) || isFullCircle(arc) || !onPlane(arc.center)
+      || !onPlane(curveStart(arc)) || !onPlane(curveEnd(arc))) continue;
+    arcDirections.set(arc.featureId, dotVec3(arc.normal, plane.normal) * (arc.endAngle - arc.startAngle) < 0 ? -1 : 1);
+  }
+  const eligible = resolved.splines.filter(spline => local.has(spline.featureId)
+    && !spline.closed && spline.points.length >= 3 && spline.points.every(onPlane));
+  const counts = (mode: ResolvedSpline['mode']) => new Map(eligible.filter(spline => spline.mode === mode)
+    .map(spline => [spline.featureId, spline.points.length]));
+  return { arcDirections, openControlSplineCounts: counts('control'), openInterpolatingSplineCounts: counts('interpolate') };
+}
+
 export function collectVariables(
   document: SketchDocument,
   resolved: ResolvedSketch,
@@ -638,6 +658,7 @@ export function collectVariables(
   return {
     variables,
     constraintCurves,
+    ...extendedCurveInputs(document.features, resolved, plane),
     constraintPoints: builder.constraintPoints,
     initial,
     index,

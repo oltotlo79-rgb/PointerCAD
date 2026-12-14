@@ -264,9 +264,14 @@ function rebuildFeature(feature: SketchFeature, map: ValueMapper): SketchFeature
   }
 }
 
-/** 拘束18種のうち、目標値の式を持つ6種(横距離・縦距離・距離・角度・半径・直径)を写す(FR-313)。 */
+/** 拘束24種のうち、目標値の式を持つ7種(横距離・縦距離・距離・角度・半径・直径・円弧の長さ)を写す(FR-313)。 */
 function rebuildConstraint(constraint: SketchConstraint, map: ValueMapper): SketchConstraint {
   switch (constraint.kind) {
+    case 'curvatureJoin':
+    case 'collinear':
+    case 'arcTangent':
+    case 'horizontalPoints':
+    case 'verticalPoints':
     case 'coincident':
     case 'midpoint':
     case 'pointOnCurve':
@@ -289,6 +294,7 @@ function rebuildConstraint(constraint: SketchConstraint, map: ValueMapper): Sket
       return { ...constraint, angle: map(constraint.angle) };
     case 'radius':
     case 'diameter':
+    case 'arcLength':
       return { ...constraint, size: map(constraint.size) };
   }
 }

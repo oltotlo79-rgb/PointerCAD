@@ -35,7 +35,8 @@ function extrudeAxisOf(source: DistanceHandleSource): Pick<DistanceHandle, 'base
 function extrudeHandleOf(source: DistanceHandleSource): DistanceHandle | null {
   const input = source.numericInput;
   if (input?.toolId !== 'extrude' || input.step !== 'extrudeDistance'
-    || choiceValueOf(input, 'extrudeEnd') !== 'distance') return null;
+    || choiceValueOf(input, 'extrudeEnd') !== 'distance'
+    || input.toggles.some(toggle => toggle.key === 'offsetExtrudeStart' && toggle.value)) return null;
   const axis = extrudeAxisOf(source);
   if (axis === null) return null;
   const { base, normal: planeNormal } = axis;

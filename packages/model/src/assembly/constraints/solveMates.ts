@@ -376,8 +376,11 @@ function rowUnits(mate: PreparedMateResidual): readonly ('length' | 'angle')[] {
     case 'parallel': return ['angle', 'angle'];
     case 'concentric': return ['angle', 'angle', 'length', 'length'];
     case 'tangent': return ['angle', 'length'];
+    case 'perpendicular':
     case 'angle': return ['angle'];
     case 'distance': return ['length'];
+    case 'symmetric':
+    case 'width':
     case 'coincident': return mate.a.kind === 'plane' ? ['angle', 'angle', 'length']
       : mate.b.kind === 'point' ? ['length', 'length', 'length'] : ['length'];
   }
@@ -400,7 +403,7 @@ function rigidEvaluation(
         && variableSet.columnOf(mate.componentB, 'tx') === null));
     if (constant) constantIds.add(constraintKey({ kind: 'mate', id: row.mateId }));
     const unit = mate === undefined ? 'length' : rowUnits(mate)[index];
-    if (mate?.kind === 'angle') {
+    if ((mate?.kind === 'angle' && mate.limits === undefined) || mate?.kind === 'perpendicular') {
       const tolerance = options.angleTolerance ?? DEFAULT_RIGID_ANGLE_TOLERANCE;
       // cos(a)-cos(b)を直接引く桁落ちを避ける。radの許容の両側で小さい方を使う。
       const difference = 2 * Math.sin(tolerance / 2) * Math.min(
@@ -447,9 +450,11 @@ function branchCandidates(
       // A half-turn that flips one plane can also flip its orthogonal mate.
       const tangents = mate.kind === 'coincident' && target.frame.s !== undefined
         ? [target.frame.t, target.frame.s] : [target.frame.t];
-      for (const tangent of tangents) {
+      const angles = mate.kind === 'perpendicular' || mate.kind === 'angle' ? [Math.PI / 2, -Math.PI / 2] : [Math.PI];
+      const turns = tangents.flatMap((tangent) => angles.map((angle) => ({ tangent, angle })));
+      for (const { tangent, angle } of turns) {
         const axis = rotateVector(placement.rotation, tangent);
-        const omega = scaleVec3(axis, Math.PI);
+        const omega = scaleVec3(axis, angle);
         const translation = subVec3(arm, rotateVector(exponentialMap(omega), arm));
         const step = new Array<number>(variables.variables.length).fill(0);
         for (const [axisName, value] of [
@@ -522,7 +527,11 @@ function prepareMateDragUncollapsed(
   const mates = assembly.mates.filter((mate) => !mate.suppressed && (ids.has(mate.a.componentId) || ids.has(mate.b.componentId)));
   const joints = assembly.joints.filter((joint) => !joint.suppressed && (ids.has(joint.a.componentId) || ids.has(joint.b.componentId)));
   const active = new Set(assembly.components.filter((component) => !component.suppressed).map((component) => component.id));
-  if ([...mates, ...joints].some((entry) => !active.has(entry.a.componentId) || !active.has(entry.b.componentId))) return { ok: false, reason: 'unresolvedConstraint' };
+  if (mates.some(({ a, b }) => !active.has(a.componentId) || !active.has(b.componentId))
+    || joints.some(({ a, b, id }) => !active.has(a.componentId)
+      || (options.jointFrames?.get(id)?.fixedB !== true && !active.has(b.componentId)))) {
+    return { ok: false, reason: 'unresolvedConstraint' };
+  }
   for (const mate of mates) {
     const pair = targets.get(mate.id);
     if (pair === undefined || [pair.a, pair.b].some((target) => !finiteDragVector(target.point, 3)
@@ -703,13 +712,13 @@ function* solveMatesCoreSteps(
     const joints = group.jointIds.flatMap((id) => { const joint = jointsById.get(id); return joint === undefined ? [] : [joint]; });
     const involvedIds = new Set([...mates, ...joints].flatMap((entry) => [entry.componentA, entry.componentB]));
     const fixed = effective.components.find((component) => !component.suppressed && component.fixed && involvedIds.has(component.id));
+    const datum = joints.find(({ frames }) => frames.fixedB === true);
     const first = group.componentIds[0];
     const gauge: MateComponentDiagnosis['gauge'] = fixed !== undefined
       ? { kind: options.anchors?.get(fixed.id) ?? 'fixed', componentId: fixed.id, removed: 0 }
-      : first === undefined ? { kind: 'constant', componentId: null, removed: 0 }
-        : { kind: 'firstComponent', componentId: first, removed: 6 };
-    const variableSet = collectMateVariables({ ...effective, components: effective.components
-      .filter((component) => groupIds.has(component.id))
+      : datum !== undefined ? { kind: 'origin', componentId: datum.componentB, removed: 0 }
+      : first === undefined ? { kind: 'constant', componentId: null, removed: 0 } : { kind: 'firstComponent', componentId: first, removed: 6 };
+    const variableSet = collectMateVariables({ ...effective, components: effective.components.filter((component) => groupIds.has(component.id))
       .map((component) => ({ ...component, fixed: gauge.kind === 'firstComponent' && component.id === first })) });
     const variables = variableSet.variables.map((variable) => variable.axis.startsWith('t') ? 'length' as const : 'angle' as const);
     const evaluateReport = (base: ReadonlyMap<string, RigidPlacement>, increments?: readonly number[]) =>

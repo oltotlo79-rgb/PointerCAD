@@ -13,6 +13,8 @@
  * 値は持たない(規格の値・製造元の名前を書かない)。欠けた鍵・有限でない値は形を作らない(null)。
  */
 
+import { evaluateExpression } from '@pointercad/expression';
+
 import type { Vec3 } from '../../sketch/vec3.js';
 import { accessoryHostOf } from '../accessories/accessoryHost.js';
 import { TIMING_PULLEY_FAMILY_ID, TIMING_PULLEY_WHEEL_FRAME, timingPulleyToothCount } from '../catalog/families/timingPulleyWheel.js';
@@ -20,8 +22,11 @@ import { PRODUCT_CATALOG_REGISTRY } from '../catalog/registry.js';
 import type { CatalogFamily, CatalogItemRow } from '../catalog/types.js';
 import type { ComponentSource } from '../types.js';
 import type { DriveRecord } from './driveRecord.js';
-import type { DriveShapeSpec } from './driveShapeTypes.js';
 import type { DriveWheelSize } from './driveTypes.js';
+import { driveRowPitch } from './driveRowGeometry.js';
+import { DRIVE_TIMING_PROFILES } from '../catalog/families/timingBeltProfiles.js';
+
+export { driveRowPitch, driveRowSpec } from './driveRowGeometry.js';
 
 type DriveRecordKind = DriveRecord['kind'];
 
@@ -45,6 +50,7 @@ interface DriveCatalogWheel {
   readonly size: DriveWheelSize;
   readonly center: Vec3;
   readonly axis: Vec3;
+  readonly catalogFaceWidthMm?: number;
 }
 
 export interface DriveCatalog {
@@ -59,15 +65,18 @@ export interface DriveCatalog {
  */
 function catalogPulleyWheel(source: ComponentSource): DriveCatalogWheel | null {
   const host = accessoryHostOf(source, PRODUCT_CATALOG_REGISTRY);
-  if (host?.kind !== 'catalogItem' || host.family.id !== TIMING_PULLEY_FAMILY_ID) return null;
+  if (host?.kind !== 'catalogItem'
+    || (host.family.id !== TIMING_PULLEY_FAMILY_ID && host.family.id !== 'timing-pulley-jis-h')) return null;
   const pitch = driveRowPitch(host.row);
   const toothCount = timingPulleyToothCount(host.row);
-  return pitch === null || toothCount === null ? null
-    : { size: { type: 'toothedPulley', toothCount, pitch }, ...TIMING_PULLEY_WHEEL_FRAME };
+  const explicitWidth = host.family.id === 'timing-pulley-jis-h' ? evaluateExpression(host.values.faceWidth ?? '') : null;
+  const faceWidth = explicitWidth === null ? host.row.dims.faceWidthMin : explicitWidth.ok ? explicitWidth.value.value : undefined;
+  if (pitch === null || toothCount === null || faceWidth === undefined || !Number.isFinite(faceWidth) || faceWidth <= 0) return null;
+  return { size: { type: 'toothedPulley', toothCount, pitch }, ...TIMING_PULLEY_WHEEL_FRAME, catalogFaceWidthMm: faceWidth };
 }
 
 /** 製品の口。呼びは歯付きベルトの行が入るまで 0(design.md §9 の R1)。族の輪は P-07 の歯付きプーリー(R3)。 */
-export const PRODUCT_DRIVE_CATALOG: DriveCatalog = { profiles: [], wheel: catalogPulleyWheel };
+export const PRODUCT_DRIVE_CATALOG: DriveCatalog = { profiles: DRIVE_TIMING_PROFILES, wheel: catalogPulleyWheel };
 
 /** 種類と行の鍵で呼びを引く。無ければ null。 */
 export function driveProfileOf(catalog: DriveCatalog, kind: DriveRecordKind, key: string): DriveProfile | null {
@@ -80,63 +89,3 @@ export function driveWidthOf(profile: DriveProfile, key: string | undefined): nu
   return found !== undefined && Number.isFinite(found.width) && found.width > 0 ? found.width : null;
 }
 
-/** 行の寸法 1 つ。無い・有限でない時は null。 */
-function dimension(row: CatalogItemRow, key: string): number | null {
-  const value = row.dims[key];
-  return value !== undefined && Number.isFinite(value) ? value : null;
-}
-
-/** 行の鍵の値を全部読む。1 つでも欠ければ null。 */
-function dimensions<Key extends string>(row: CatalogItemRow, keys: readonly Key[]): Readonly<Record<Key, number>> | null {
-  const entries: (readonly [Key, number])[] = [];
-  for (const key of keys) {
-    const value = dimension(row, key);
-    if (value === null) return null;
-    entries.push([key, value]);
-  }
-  return Object.fromEntries(entries) as Record<Key, number>;
-}
-
-/** 行のピッチ(mm。歯付きベルトとローラチェーンの行)。無い・正でない時は null。 */
-export function driveRowPitch(row: CatalogItemRow): number | null {
-  const pitch = dimension(row, 'pitch');
-  return pitch !== null && pitch > 0 ? pitch : null;
-}
-
-/** 掛ける物ごとに選ぶ値(歯付きベルトは幅 mm、V リブドベルトはリブの数)。 */
-interface DriveShapeChoice {
-  readonly width?: number;
-  readonly ribCount?: number;
-}
-
-/** 行の寸法と選ぶ値から、形(Q-03)の寸法。欠けた時は null(値の範囲は形の側が確かめる)。 */
-export function driveRowSpec(kind: DriveRecordKind, row: CatalogItemRow, choice: DriveShapeChoice): DriveShapeSpec | null {
-  switch (kind) {
-    case 'timingBelt': {
-      const d = dimensions(row, ['backOffset', 'landOffset', 'toothBaseWidth', 'toothHeight', 'toothAngle']);
-      if (d === null || choice.width === undefined) return null;
-      return {
-        kind, width: choice.width, backOffset: d.backOffset, landOffset: d.landOffset,
-        tooth: { type: 'trapezoid', baseWidth: d.toothBaseWidth, height: d.toothHeight, includedAngleDegrees: d.toothAngle },
-      };
-    }
-    case 'vBelt': {
-      const d = dimensions(row, ['topWidth', 'height', 'angle', 'lineDepth']);
-      return d === null ? null
-        : { kind, topWidth: d.topWidth, height: d.height, includedAngleDegrees: d.angle, lineDepth: d.lineDepth };
-    }
-    case 'vRibbedBelt': {
-      const d = dimensions(row, ['ribPitch', 'ribHeight', 'backThickness', 'angle', 'lineDepth']);
-      if (d === null || choice.ribCount === undefined) return null;
-      return {
-        kind, ribCount: choice.ribCount, ribPitch: d.ribPitch, ribHeight: d.ribHeight, backThickness: d.backThickness,
-        includedAngleDegrees: d.angle, lineDepth: d.lineDepth,
-      };
-    }
-    case 'rollerChain': {
-      const d = dimensions(row, ['rollerDiameter', 'innerWidth', 'pinDiameter', 'bushingBore', 'plateHeight',
-        'innerPlateThickness', 'outerPlateThickness', 'pinLength']);
-      return d === null ? null : { kind, ...d };
-    }
-  }
-}

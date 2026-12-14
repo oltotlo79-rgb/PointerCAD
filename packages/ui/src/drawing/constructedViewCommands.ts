@@ -34,7 +34,9 @@ export function commitConstructedDrawingView(expected: DrawingDocument, draft: {
   let serial = 1; while (document.views.some((view) => view.id === `view-${serial}`)) serial++;
   const view: DrawingView = { ...previous, id: previous?.id ?? `view-${serial}`, name: draft.name.trim(), kind: draft.construction.kind,
     position: draft.position, scale: draft.scale, direction: previous?.direction ?? [0, 0, 1], xDir: previous?.xDir ?? [1, 0, 0],
-    showHidden: draft.showHidden, showCenterLines: draft.showCenterLines, layerId, construction: draft.construction };
+    showHidden: draft.showHidden, showCenterLines: draft.showCenterLines, layerId, construction: draft.construction,
+    // 作図の図は分解の段を持てない(保存の読む側が両方を持つ図を断る)。元の図の分解の段は写さない。
+    explodedStepId: undefined };
   const next = { ...document, views: previous === undefined ? [...document.views, view]
     : document.views.map((entry) => entry.id === previous.id ? view : entry) };
   const resolved = resolveViewConstructions(next, source);

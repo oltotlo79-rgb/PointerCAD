@@ -2,7 +2,7 @@ import { validPlacement } from '../fastening/frames.js';
 import { jointOccurrencePath, type JointOccurrenceFailureCode, type JointOccurrenceInputs, type JointOccurrencePath,
   type JointOccurrenceView } from '../jointOccurrence.js';
 import type { FailureText } from '../../failureText.js';
-import { resolveMateTarget, type ResolveMateTargetOptions } from '../constraints/mateTargets.js';
+import { resolveMatePair, resolveMateTarget, type ResolveMateTargetOptions } from '../constraints/mateTargets.js';
 import type { MateResidualTargetPair } from '../constraints/mateResiduals.js';
 import { solveDrivenJointSteps, type SolveDrivenJointOutcome } from '../constraints/solveMates.js';
 import { RigidWorkSequence } from '../constraints/cooperativeRigid.js';
@@ -11,7 +11,7 @@ import type { RigidPlacement } from '../placementMath.js';
 import { MAX_SUB_ASSEMBLY_DEPTH, partKeyOf, type ResolvedAssembly } from '../resolveAssembly.js';
 import type { AssemblyDocument } from '../types.js';
 import type { JointDriveRequest } from './driveJoint.js';
-import { jointFramePairFromTargets, type JointFramePair } from './jointFrames.js';
+import { fixedDatumJointFrames, jointFramePairFromTargets, type JointFramePair } from './jointFrames.js';
 
 /**
  * Flexible subassembly: drive one joint of a child assembly inside ONE placement of it.
@@ -131,13 +131,19 @@ function* childConstraintsSteps(document: AssemblyDocument, resolved: ResolvedAs
   for (const mate of document.mates) {
     yield* work.checkpoint();
     if (mate.suppressed) continue;
-    const a = resolveMateTarget(mate.a, resolved, options), b = resolveMateTarget(mate.b, resolved, options);
+    const { a, b } = resolveMatePair(mate, (target) => resolveMateTarget(target, resolved, options));
     if (!a.ok || !b.ok) return null;
     targets.set(mate.id, { a: a.target, b: b.target });
   }
   for (const joint of document.joints) {
     yield* work.checkpoint();
     if (joint.suppressed) continue;
+    if (joint.fixedDatumId !== undefined) {
+      const frame = fixedDatumJointFrames(document, joint);
+      if (frame === null) return null;
+      jointFrames.set(joint.id, frame);
+      continue;
+    }
     const a = resolveMateTarget(joint.a, resolved, options), b = resolveMateTarget(joint.b, resolved, options);
     if (!a.ok || !b.ok) return null;
     const pair = jointFramePairFromTargets(joint, { a: a.target, b: b.target }, resolved.placements);

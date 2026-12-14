@@ -1,7 +1,7 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
   addComponent, addVec3, belowMagnitude, applyAccessorySet, findDeepGrooveBallBearing, PRODUCT_CATALOG_REGISTRY, createComponentFor, crossVec3, dotVec3, lengthVec3, quaternionFromAxisAngle, resolveSubShapeReference, scaleVec3,
-  subVec3, type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type MateTarget, type Quaternion, type Vec3,
+  subVec3, moveComponent, rigidGroupMemberIds, type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type MateTarget, type Quaternion, type Vec3,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -44,6 +44,11 @@ function mechanicalSeatHeight(familyId: string, itemKey: string): number | null 
   if (dims?.padDiameter === undefined || dims.padThickness === undefined) return null;
   const height = dims.padThickness + (dims.hexHeight ?? 0);
   return Number.isFinite(height) && height > 0 ? height : null;
+}
+
+export function supportsFlatSeatDrag(familyId: string, itemKey: string): boolean {
+  return familyId !== 'cam-follower-stud-metric' && familyId !== 't-slot-adjuster'
+    && mechanicalSeatHeight(familyId, itemKey) === 0;
 }
 
 export function supportsMechanicalMount(familyId: string, itemKey: string): boolean {
@@ -142,19 +147,47 @@ export function mountedMechanicalDocument(document: AssemblyDocument, view: Asse
     rotation: rotationToAxis(direction),
   } });
   const added = addComponent(document, materialId === undefined ? component : { ...component, materialId });
-  const coaxial = commitMate(added, { ...createMateDraft(request.documentId, 'concentric'),
-    targets: [{ kind: 'origin', componentId: component.id, element: 'z' }, request.axis],
-    targetKinds: ['axis', 'cylinder'], alignmentSign: dotVec3(direction, geometry.axis) < 0 ? -1 : 1 });
+  const seated = mountMates(added, component.id, request, { direction, targetAxis: geometry.axis, seatHeight, orientation });
+  if (seated === null || request.accessory === undefined) return seated;
+  const accessory = applyAccessorySet(seated, component.id, request.accessory.setId, request.accessory.choices);
+  return accessory.ok ? accessory.value.document : null;
+}
+
+type MountTarget = Pick<MechanicalMountOptions, 'axis' | 'seat' | 'documentId'>;
+
+/** 座へ合わせる向き(置く向き・相手の軸・座の高さ・表裏)。 */
+interface MountPose { readonly direction: Vec3; readonly targetAxis: Vec3; readonly seatHeight: number; readonly orientation: number }
+
+function mountMates(document: AssemblyDocument, id: string, request: MountTarget,
+  { direction, targetAxis, seatHeight, orientation }: MountPose): AssemblyDocument | null {
+  const coaxial = commitMate(document, { ...createMateDraft(request.documentId, 'concentric'),
+    targets: [{ kind: 'origin', componentId: id, element: 'z' }, request.axis],
+    targetKinds: ['axis', 'cylinder'], alignmentSign: dotVec3(direction, targetAxis) < 0 ? -1 : 1 });
   if (!coaxial.ok) return null;
   // The coaxial mate sets orientation. The signed point-to-plane distance persists an adjuster's base offset.
   const seated = commitMate(coaxial.document, {
     ...createMateDraft(request.documentId, seatHeight === 0 ? 'coincident' : 'distance'),
     source: expressionValueFromNumber(seatHeight).source, flipped: orientation > 0 && seatHeight !== 0,
-    targets: [{ kind: 'origin', componentId: component.id, element: 'origin' }, request.seat],
+    targets: [{ kind: 'origin', componentId: id, element: 'origin' }, request.seat],
     targetKinds: ['point', 'plane'],
   });
-  if (!seated.ok) return null;
-  if (request.accessory === undefined) return seated.document;
-  const accessory = applyAccessorySet(seated.document, component.id, request.accessory.setId, request.accessory.choices);
-  return accessory.ok ? accessory.value.document : null;
+  return seated.ok ? seated.document : null;
+}
+
+/** The existing placement and both mates are one immutable candidate. */
+export function remountOnContact(document: AssemblyDocument, view: AssemblyView, id: string,
+  request: MountTarget, pointsIntoTarget: boolean): AssemblyDocument | null {
+  if (request.axis.componentId === id || request.seat.componentId === id
+    || rigidGroupMemberIds(document, id).length !== 1) return null;
+  const component = document.components.find(item => item.id === id && !item.fixed && item.visible && !item.suppressed);
+  const contact = mechanicalContactFor(document, view, request.axis, request.seat);
+  if (component === undefined || contact === null || !contact.point.every(Number.isFinite)
+    || !contact.axis.every(Number.isFinite)) return null;
+  const sign = contact.seatSign * (pointsIntoTarget ? -1 : 1);
+  const direction = scaleVec3(contact.axis, sign);
+  const position = contact.point;
+  const moved = moveComponent(document, id, { position: [
+    expressionValueFromNumber(position[0]), expressionValueFromNumber(position[1]), expressionValueFromNumber(position[2]),
+  ], rotation: rotationToAxis(direction) });
+  return mountMates(moved, id, request, { direction, targetAxis: contact.axis, seatHeight: 0, orientation: sign });
 }

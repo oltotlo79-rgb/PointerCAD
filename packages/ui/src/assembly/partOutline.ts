@@ -1,13 +1,13 @@
 /**
  * 規格部品の選ぶ窓の寸法の図(K-07c)の線図。私たちの形の台本が作った部品文書の、最初の押し出しの面のスケッチ(作図面の線と弧)を、
  * 窓の枠に収めた SVG の path と、外形の幅・高さの寸法線にする(資料の図は使わない。統括の決定 2026-11-18 の D2)。
- * 描くのは「最初の立体が押し出しで、その面のスケッチが全部 xy の作図面」の時だけ。基本の形(円柱など)で作る部品や、
- * 作図面の線が形の一部(六角穴付きボルトの穴の六角など)にすぎない部品は描かない(null。窓は表だけを出す)。
+ * 対応する押し出し・回転・ロフトを台本から読み、円錐頭つき軸も全操作が確認できる場合だけ描く。
+ * 読み取れない形は寸法表のみを出す。
  * 縮尺は枠に合わせる(実寸ではない)。座標は px で作り、y は下向きへ直す。
  */
 import {
   arcPointAt, curveEnd, curveStart, DEFAULT_WORK_PLANE_ID, distanceVec3, isFullCircle, resolveSketch,
-  type PartDocument, type ResolvedArc, type ResolvedCurve, type Vec3,
+  withinMagnitude, type PartDocument, type ResolvedArc, type ResolvedCurve, type Vec3,
 } from '@pointercad/model';
 
 /** 図の枠(px)。外形はこの中に収まる一番大きい縮尺(縦横同じ)で描く。 */
@@ -48,9 +48,129 @@ interface PartOutline {
   readonly heightLine: DimensionLine;
 }
 
+/** ロフトの最初の断面の輪(断面の線が xy の作図面の線だけで閉じている時)。描けない時は null。 */
+function loftFirstSection(document: PartDocument): Loop | null {
+  const [solid] = document.solids;
+  if (solid?.kind !== 'loft' || document.solids.length !== 1) return null;
+  const [section] = solid.sections;
+  if (section?.kind !== 'sketchCurves') return null;
+  const source = document.sketches.find(sketch => sketch.id === section.ref.sketchId);
+  if (source === undefined) return null;
+  const order = new Map(section.ref.curveIds.map((id, index) => [id, index]));
+  const features = source.features.filter(feature => order.has(feature.id))
+    .sort((left, right) => (order.get(left.id) ?? Infinity) - (order.get(right.id) ?? Infinity));
+  if (features.length < 3 || features.length !== order.size
+    || features.some(feature => feature.kind !== 'line' || feature.planeId !== DEFAULT_WORK_PLANE_ID)) return null;
+  const resolved = resolveSketch({ ...source, features });
+  if (resolved.errors.length > 0 || resolved.segments.length !== features.length) return null;
+  const loop = resolved.segments;
+  const baseZ = loop[0].from[2];
+  const tolerance = 1e-6;
+  const closed = loop.every((segment, index) => withinMagnitude(segment.from[2] - baseZ, tolerance)
+    && withinMagnitude(distanceVec3(segment.to, loop[(index + 1) % loop.length].from), tolerance));
+  return closed ? loop : null;
+}
+
+function centeredCylinder(feature: PartDocument['solids'][number]) {
+  if (feature.suppressed || feature.kind !== 'primitive' || feature.shape.kind !== 'cylinder'
+    || feature.axis.kind !== 'world' || feature.axis.axis !== 'z' || feature.origin.kind !== 'coordinate'
+    || feature.origin.value.mode !== 'absolute') return null;
+  const { x, y, z } = feature.origin.value;
+  const radius = feature.shape.radius.value, length = feature.shape.height.value;
+  return x.value === 0 && y.value === 0 && [z.value, radius, length, z.value + length].every(Number.isFinite)
+    && radius > 0 && length > 0 ? { radius, length, start: z.value, end: z.value + length } : null;
+}
+
+/** Side profile of the exact union of a cone head and a cylindrical shank. */
+function countersunkUnionLoop(document: PartDocument): Loop | null {
+  if (document.solids.length !== 3) return null;
+  const [head, shaft, joined] = document.solids;
+  if (head?.kind !== 'primitive' || head.suppressed || head.shape.kind !== 'cone'
+    || head.axis.kind !== 'world' || head.axis.axis !== 'z' || head.origin.kind !== 'coordinate'
+    || head.origin.value.mode !== 'absolute' || joined?.kind !== 'boolean'
+    || joined.operation !== 'union' || joined.suppressed || joined.targetFeatureId !== head.id
+    || shaft === undefined || joined.toolFeatureId !== shaft.id) return null;
+  const cylinder = centeredCylinder(shaft);
+  const { x, y, z } = head.origin.value;
+  const bottom = head.shape.bottomRadius.value, top = head.shape.topRadius.value, height = head.shape.height.value;
+  if (cylinder === null || x.value !== 0 || y.value !== 0 || z.value !== 0
+    || ![bottom, top, height].every(Number.isFinite) || height <= 0 || top <= 0 || bottom <= top
+    || !withinMagnitude(cylinder.start - height, 1e-7) || cylinder.radius !== top) return null;
+  const points: readonly Vec3[] = [[-bottom, 0, 0], [bottom, 0, 0], [top, height, 0],
+    [top, cylinder.end, 0], [-top, cylinder.end, 0], [-top, height, 0]];
+  return points.map((from, index) => ({ kind: 'segment', featureId: String(index), from, to: points[(index + 1) % points.length] }));
+}
+
+function primitiveProfileLoops(document: PartDocument): readonly Loop[] | null {
+  const side = countersunkUnionLoop(document);
+  return side === null ? null : [side];
+}
+
+function obscuredKeywayCut(document: PartDocument): boolean {
+  if (document.solids.length !== 4) return false;
+  const [blank, cutter, moved, cut] = document.solids;
+  if (blank?.kind !== 'revolve' || blank.suppressed || cutter?.kind !== 'extrude' || cutter.suppressed
+    || moved?.kind !== 'transform' || moved.suppressed || moved.targetFeatureId !== cutter.id
+    || moved.rotationAxis !== null || moved.rotationAngle.value !== 0 || moved.translation[0].value !== 0
+    || moved.translation[1].value !== 0 || !Number.isFinite(moved.translation[2].value)
+    || cut?.kind !== 'boolean' || cut.suppressed || cut.operation !== 'subtract'
+    || cut.targetFeatureId !== blank.id || cut.toolFeatureId !== moved.id) return false;
+  const sketch = document.sketches.find(candidate => candidate.id === cutter.profile.sketchId);
+  if (sketch === undefined || sketch.features.some(feature => feature.planeId !== DEFAULT_WORK_PLANE_ID)) return false;
+  const resolved = resolveSketch(sketch);
+  const face = resolved.faces.find(candidate => candidate.featureId === cutter.profile.faceFeatureId);
+  if (resolved.errors.length > 0 || face === undefined || face.curves.length === 0
+    || face.curves.some(curve => curve.kind !== 'segment' && curve.kind !== 'arc')) return false;
+  // The side view looks from -X. A cutter entirely on +X leaves the visible silhouette and far-side hidden edge unchanged.
+  return loopBounds([face.curves]).minX > 0;
+}
+
+function solidMeridianLoop(curves: readonly ResolvedCurve[]): Loop | null {
+  const axis: number[] = [];
+  for (const [index, curve] of curves.entries()) {
+    if (curve.kind !== 'segment' || curve.from[0] < 0 || curve.to[0] < 0) return null;
+    if (curve.from[0] === 0 && curve.to[0] === 0) axis.push(index);
+  }
+  if (axis.length !== 1) return null;
+  const ordered = [...curves.slice(axis[0] + 1), ...curves.slice(0, axis[0])];
+  const mirror = (point: Vec3, side: number): Vec3 => [side * point[0], point[2], 0];
+  const side: ResolvedCurve[] = [], reflected: ResolvedCurve[] = [];
+  for (const curve of ordered) {
+    if (curve.kind !== 'segment') return null;
+    side.push({ ...curve, from: mirror(curve.from, 1), to: mirror(curve.to, 1) });
+    reflected.push({ ...curve, from: mirror(curve.to, -1), to: mirror(curve.from, -1) });
+  }
+  const result = [...side, ...reflected.reverse()];
+  return result.length > 0 && result.every((curve, index) =>
+    withinMagnitude(distanceVec3(curveEnd(curve), curveStart(result[(index + 1) % result.length])), 1e-7)) ? result : null;
+}
+
 /** 最初の押し出しの面のスケッチを解いた輪(外周と穴)。描けない時は null。 */
 function profileLoops(document: PartDocument): readonly Loop[] | null {
   const first = document.solids[0];
+  if (first?.kind === 'primitive') return primitiveProfileLoops(document);
+  if (first?.kind === 'loft') {
+    const section = loftFirstSection(document);
+    return section === null ? null : [section];
+  }
+  if (first?.kind === 'revolve' && !first.suppressed && (document.solids.length === 1 || obscuredKeywayCut(document))
+    && first.axis.kind === 'world' && first.axis.axis === 'z' && first.angle.value === 360) {
+    const sketch = document.sketches.find((candidate) => candidate.id === first.profile.sketchId);
+    if (sketch === undefined || sketch.features.some((feature) => feature.planeId !== 'xz')) return null;
+    const resolved = resolveSketch(sketch);
+    const face = resolved.faces.find((candidate) => candidate.featureId === first.profile.faceFeatureId);
+    if (resolved.errors.length > 0 || face === undefined || (face.holes?.length ?? 0) !== 0) return null;
+    const meridian = solidMeridianLoop(face.curves);
+    if (meridian !== null) return [meridian];
+    const loops: ResolvedCurve[][] = [[], []];
+    const sectionPoint = (point: Vec3, direction: number): Vec3 => [direction * point[0], point[2], 0];
+    for (const curve of face.curves) {
+      if (curve.kind !== 'segment' || curve.from[0] <= 0 || curve.to[0] <= 0) return null;
+      loops[0]?.push({ ...curve, from: sectionPoint(curve.from, 1), to: sectionPoint(curve.to, 1) });
+      loops[1]?.push({ ...curve, from: sectionPoint(curve.from, -1), to: sectionPoint(curve.to, -1) });
+    }
+    return face.curves.length > 0 ? loops : null;
+  }
   if (first?.kind !== 'extrude') return null;
   const sketch = document.sketches.find((candidate) => candidate.id === first.profile.sketchId);
   if (sketch === undefined || sketch.features.some((feature) => feature.planeId !== DEFAULT_WORK_PLANE_ID)) return null;

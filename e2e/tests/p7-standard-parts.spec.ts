@@ -8,6 +8,7 @@ import {
   showStandardPartFields,
 } from './assemblyTestSupport.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
+import { uiMessage } from './uiMessages.js';
 
 function fileAction(page: Page, name: string): Locator {
   return page.getByRole('group', { name: 'ファイル' }).getByRole('button', { name, exact: true });
@@ -127,6 +128,52 @@ test.describe('P7 規格部品とジョイント', () => {
     await expect(page.locator('.pcad-statusbar__text')).toContainText(rangeEnd);
     await expect(page.getByText(rangeEnd, { exact: false })).toHaveCount(1);
     await expect(motion).not.toContainText(rangeEnd);
+    expect(errors).toEqual([]);
+  });
+
+  test('(f) 部品表で「規格番号と出どころ」を入れると規格番号と出どころの確認の列が出て、外すと消える(V-04)', async ({ page }) => {
+    // 既定の M8(附属書JA)の寸法行は確かめ済みの JIS-B-1180:2014 の行なので、番号は「JIS B 1180:2014」、出どころは「寸法表で確認」。
+    const errors = collectBrowserErrors(page);
+    await page.goto('/');
+    await startEmptyAssembly(page);
+    await chooseToolMenuItem(page, '組む', '規格部品');
+    const picker = await showStandardPartFields(page);
+    // 置く行を既定のまま留める: 登録の種類でない元の形・六角ボルト M8 の附属書JA の行(下の番号と出どころはこの行から決まる)。
+    await expect(picker.locator('select[data-standard-part-variant]')).toHaveValue('');
+    await expect(picker.locator('select[data-standard-part-field="size"]')).toHaveValue('hexBolt:JIS-B-1180:2014:M8:P1.25:annexJA');
+    const token = await beginRecompute(page);
+    await picker.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.place'), exact: true }).click();
+    await waitForRecompute(page, token);
+    await picker.getByRole('button', { name: uiMessage('assembly', 'assembly.standardPart.close'), exact: true }).click();
+    await expect(treeSectionRows(page, '部品')).toHaveCount(1);
+
+    await page.getByRole('group', { name: '組む' })
+      .getByRole('button', { name: uiMessage('assembly', 'assembly.tool.bom'), exact: true }).click();
+    const bom = page.locator('.pcad-bom');
+    const table = bom.getByRole('table');
+    const rows = table.locator('tbody tr.pcad-bom__row');
+    const numberHeader = uiMessage('assembly', 'assembly.bom.column.standardNumber');
+    const sourceHeader = uiMessage('assembly', 'assembly.bom.column.sourceCheck');
+    const toggle = bom.getByRole('checkbox', { name: uiMessage('assembly', 'assembly.bom.showStandard'), exact: true });
+    await expect(rows).toHaveCount(1);
+    await expect(toggle).not.toBeChecked();
+    await expect(table.getByRole('columnheader', { name: numberHeader, exact: true })).toHaveCount(0);
+
+    await toggle.check();
+    await expect(toggle).toBeChecked();
+    await expect(table.getByRole('columnheader', { name: numberHeader, exact: true })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: sourceHeader, exact: true })).toBeVisible();
+    // 2 列は見出しと行の終わりに足される(表示する列の後)。見出しの並びと、その行の欄の並びを同じ所で照らす。
+    const headers = await table.getByRole('columnheader').allTextContents();
+    const cells = await rows.getByRole('cell').allTextContents();
+    expect(cells).toHaveLength(headers.length);
+    expect(headers.slice(-2)).toEqual([numberHeader, sourceHeader]);
+    expect(cells.slice(-2)).toEqual(['JIS B 1180:2014', uiMessage('assembly', 'assembly.bom.source.table')]);
+
+    await toggle.uncheck();
+    await expect(toggle).not.toBeChecked();
+    await expect(table.getByRole('columnheader', { name: numberHeader, exact: true })).toHaveCount(0);
+    await expect(table.getByRole('columnheader', { name: sourceHeader, exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });

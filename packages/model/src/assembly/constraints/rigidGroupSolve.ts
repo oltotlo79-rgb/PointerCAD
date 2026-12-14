@@ -41,7 +41,7 @@ function collapsedJointFrames(
     const a = toAnchor(joint.a.componentId, pair.a);
     const b = toAnchor(joint.b.componentId, pair.b);
     // 写せない枠は元の枠のまま残さず消す(古い局所枠で解かない)。準備側が欠けた枠として断る。
-    if (a === null || b === null) result.delete(joint.id); else result.set(joint.id, { a, b });
+    if (a === null || b === null) result.delete(joint.id); else result.set(joint.id, { ...pair, a, b });
   }
   return result;
 }

@@ -21,7 +21,7 @@ export interface ProfileLoops {
 }
 
 /** One closed profile loop and its face. The r1 sections use exactly one loop, with the original feature order. */
-function appendProfileLoop(start: SketchDocument, segments: readonly SteelProfileSegment[]):
+export function appendProfileLoop(start: SketchDocument, segments: readonly SteelProfileSegment[]):
 { readonly sketch: SketchDocument; readonly faceId: string } {
   let sketch = start;
   const boundary: { featureId: string }[] = [];

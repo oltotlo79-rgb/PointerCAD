@@ -44,6 +44,9 @@ import {
 } from './standardPartPicker.js';
 import { steelSectionFields } from './steelSectionFields.js';
 
+type PlacePointProps = React.ComponentProps<typeof PlacePointButton>;
+type PlacementError = Parameters<NonNullable<PlacePointProps['onError']>>[0];
+
 type EditableMessage = Exclude<EditableSteelPlacementOutcome, 'placing' | 'invalidLength' | 'unknownChoice'>;
 const EDITABLE_MESSAGES: Readonly<Record<EditableMessage, Parameters<typeof t>[0]>> = {
   busy: 'assembly.steel.editable.busy', cancelled: 'assembly.steel.editable.cancelled',
@@ -138,7 +141,7 @@ interface StandardPartFields {
   readonly bend: ReturnType<typeof buildSteelBendChoice> | null;
   readonly lengthSource: string;
   readonly setLengthSource: (source: string) => void;
-  readonly error: 'unknownChoice' | 'invalidLength' | null;
+  readonly error: PlacementError | null;
 }
 
 function renderStandardPartFields(fields: StandardPartFields): React.JSX.Element {
@@ -407,15 +410,18 @@ function renderStandardPickerFooter({
   readonly editableMessage: EditableMessage | null;
   readonly gallery: PartGalleryRender;
   readonly setError: (error: StandardPartFields['error']) => void;
-  readonly placement: React.ComponentProps<typeof PlacePointButton>['placement'];
+  readonly placement: PlacePointProps['placement'];
   readonly mountFields: () => React.JSX.Element | null;
 }): React.JSX.Element {
+  const placementMessages: Readonly<Record<PlacementError, Parameters<typeof t>[0]>> = {
+    unknownChoice: 'assembly.standardPart.unknownChoice',
+    invalidLength: steel === undefined ? 'assembly.standardPart.invalidLength' : 'assembly.steel.invalidLength',
+    invalidOption: 'catalog.mechanical.invalidOption',
+  };
   return <>
     {error === null ? null : (
       <p className="pcad-field__message" role="alert">
-        {t(error === 'invalidLength'
-          ? (steel === undefined ? 'assembly.standardPart.invalidLength' : 'assembly.steel.invalidLength')
-          : 'assembly.standardPart.unknownChoice')}
+        {t(placementMessages[error])}
       </p>
     )}
     {bendPlacementError && bending ? <p role="alert">{t('assembly.steel.bend.unavailable')}</p> : null}
@@ -465,7 +471,7 @@ export function StandardPartPicker(): React.JSX.Element | null {
   const [editableMessage, setEditableMessage] = useState<EditableMessage | null>(null);
   const [steelMaterial, setSteelMaterial] = useState<StructuralMaterialChoice>('SS400');
   const [steelShape, setSteelShape] = useState<SteelSectionCatalog>('flatBar');
-  const [error, setError] = useState<'unknownChoice' | 'invalidLength' | null>(null);
+  const [error, setError] = useState<PlacementError | null>(null);
   const first = useRef<HTMLSelectElement>(null);
   const composing = useRef(false);
   const compositionKey = useRef(false);
@@ -554,6 +560,10 @@ export function StandardPartPicker(): React.JSX.Element | null {
   const gallery: PartGalleryRender = stage === 'fields' ? null : (current) => <PartGallery current={current}
     selection={{ category, steelMaterial, steelShape }} onCategory={(value) => { cancelPickerPlacementPoint(); changeCategory(value); }}
     onJump={jumpTo} onFields={() => { setStage('fields'); }} />;
+  const showGallery = (): void => {
+    cancelPickerPlacementPoint();
+    setStage('gallery');
+  };
   const changeVariant = (familyId: string | null): void => {
     cancelPickerPlacementPoint();
     variantFocusPending.current = true;
@@ -567,7 +577,7 @@ export function StandardPartPicker(): React.JSX.Element | null {
     key={`${category}:${String(jump.count)}`} group={isFamilyPickerCategory(category) ? category : 'mechanical'}
     {...(scopedFamily === null ? {} : { scopedKind: category, onVariant: changeVariant })}
     firstRef={first} catalogState={catalogState} onCategory={changeCategory} categoryOptions={categoryOptions()} start={jump.family}
-    onJump={jumpTo} gallery={gallery} onGallery={() => { setStage('gallery'); }} />;
+    onJump={jumpTo} gallery={gallery} onGallery={showGallery} />;
   const selectedBend = selectedSteelBendEditTarget({ ...useAppStore.getState(), assembly, assemblyLibrary: library, selection });
   const isSteel = category === 'structuralSection';
   const stock = isSteel && stockOpen && assembly !== null
@@ -612,7 +622,7 @@ export function StandardPartPicker(): React.JSX.Element | null {
         title={t('assembly.steel.bend.reedit.entryGuide')} onClick={() => { cancelPickerPlacementPoint(); setBendEdit(selectedBend); }}>
         {t('assembly.steel.bend.reedit.entry')}</button>}
       {gallery !== null ? gallery(`${t(STANDARD_PART_CATEGORY_LABELS[category])} ${choice.size}`) : <>
-      <PartGalleryButton onClick={() => { setStage('gallery'); }} />
+      <PartGalleryButton onClick={showGallery} />
       {renderStandardPartFields({
         category, first, changeCategory, changeVariant, isSteel, steelMaterial, setSteelMaterial, activeShape, setSteelShape,
         choices, choice, setChoiceKey, setError, dimensionSeries, setDimensionSeries, threadSeries, setThreadSeries,

@@ -52,6 +52,7 @@ import {
 const EXTRUDE_END_KINDS: readonly ExtrudeEnd['kind'][] = [
   'distance',
   'symmetric',
+  'twoDistances',
   'toFace',
   'toNext',
   // 輪郭による貫通切断だけが書く(対象の立体の id を持つ)。
@@ -74,6 +75,8 @@ function serializeExtrudeEnd(end: ExtrudeEnd): ExtrudeEnd {
     case 'toNext':
       // 欄を持たない 3 種。`kind` だけを写す(元の入れ物を持ち回らない)。
       return { kind: end.kind };
+    case 'twoDistances':
+      return { kind: end.kind, oppositeDistance: serializeExpression(end.oppositeDistance) };
     case 'toFace':
       return { kind: 'toFace', face: serializeSubShapeRef(end.face) };
     case 'throughTarget':
@@ -106,6 +109,12 @@ function readExtrudeEnd(
     case 'symmetric':
     case 'toNext':
       return { ok: true, value: { kind: kind.value } };
+    case 'twoDistances': {
+      const oppositeDistance = readExpression(found.value, 'oppositeDistance', endPath);
+      if (!oppositeDistance.ok) return oppositeDistance;
+      // 符号では断らない。パラメータで 0 以下になった値も保存されるので、読んで、再計算の段の失敗として出す。
+      return { ok: true, value: { kind: 'twoDistances', oppositeDistance: oppositeDistance.value } };
+    }
     case 'toFace': {
       const face = readSubShapeRefField(found.value, 'face', endPath);
       if (!face.ok) {
@@ -157,6 +166,12 @@ export function readExtrudeFeature(
   if (!end.ok) {
     return end;
   }
+  const startOffset = readOptionalExpression(record, 'startOffset', path);
+  if (!startOffset.ok) return startOffset;
+  if ((end.value?.kind === 'twoDistances' && symmetric.value)
+    || (end.value?.kind === 'throughTarget' && startOffset.value !== undefined)) {
+    return fieldProblem(path, 'type');
+  }
   const taperAngle = readOptionalExpression(record, 'taperAngle', path);
   if (!taperAngle.ok) {
     return taperAngle;
@@ -182,6 +197,7 @@ export function readExtrudeFeature(
       distance: distance.value,
       reversed: reversed.value,
       symmetric: symmetric.value,
+      ...(startOffset.value === undefined ? {} : { startOffset: startOffset.value }),
       /*
         **省略されていた欄は欄ごと省略のまま返す**(`end: undefined` を持たせない)。
         `Object.keys` で欄の顔ぶれを固定している検査があり、値が undefined でも
@@ -328,6 +344,7 @@ export function serializeExtrudeFeature(feature: Extract<SolidFeature, { readonl
     distance: serializeExpression(feature.distance),
     reversed: feature.reversed,
     symmetric: feature.symmetric,
+    ...(feature.startOffset === undefined ? {} : { startOffset: serializeExpression(feature.startOffset) }),
     /*
       終端・傾き・薄板(FR-415、FR-401、FR-416)。**省略は欄ごと省略のまま**
       にするので、版 6 までのファイルは往復しても欄が 1 つも増えない。

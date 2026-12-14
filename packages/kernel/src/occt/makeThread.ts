@@ -365,6 +365,7 @@ function buildMarks(
         direction: applyTransformToDirection(placement, direction),
         majorDiameter: mark.majorDiameter,
         length: mark.length,
+        drawing: { kind: 'internal', minorDiameter: spec.drillDiameter },
       });
     }
   }
@@ -795,17 +796,18 @@ export function makeThreadShaft(
 ): { readonly handle: OcctShapeHandle; readonly mark: ThreadMarkInfo } {
   checkShaftInput(input);
   const axis = readShaftAxis(oc, target, tables, input);
+  const apexRadius = axis.radius - input.pitch * EXTERNAL_CREST_RATIO;
   const mark: ThreadMarkInfo = {
     origin: axis.start,
     direction: axis.direction,
     majorDiameter: input.majorDiameter,
     length: input.length,
+    ...(apexRadius > 0 ? { drawing: { kind: 'external' as const, minorDiameter: apexRadius * 2 } } : {}),
   };
   if (!input.modeled) {
     return { handle: copyShapeHandle(oc, target), mark };
   }
 
-  const apexRadius = axis.radius - input.pitch * EXTERNAL_CREST_RATIO;
   if (!(apexRadius > 0)) {
     throw new Error(SHAFT_TOO_THIN_MESSAGE);
   }

@@ -1,6 +1,6 @@
-import { createSubShapeReference, drawingDimensionContext, resolvedDimensionView, unfoldDrawingPick, drawingSectionRetainsPoint } from '@pointercad/model';
-import { autoDimension, resolveStyle, type AutoDimensionCircle, type AutoDimensionPoint, type DimensionTarget, type DrawingDocument } from '@pointercad/drawing';
-import { drawingTargetFromProjection, resolveDimensionTarget, resolveDrawingDimensions, type DrawingSourceResolution, type ResolvedDrawingView } from '@pointercad/model';
+import { createSubShapeReference, drawingDimensionContext, resolvedDimensionView, resolveDrawingAnnotationTarget, unfoldDrawingPick, drawingSectionRetainsPoint } from '@pointercad/model';
+import { autoDimension, resolveStyle, type Annotation, type AutoDimensionCircle, type AutoDimensionPoint, type DimensionTarget, type DrawingDocument } from '@pointercad/drawing';
+import { drawingTargetFromProjection, resolveDimensionTarget, resolveDrawingDimensions, type DrawingSourceLibrary, type DrawingSourceResolution, type ResolvedDrawingView } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { drawingFont } from './drawingFont.js';
@@ -8,6 +8,16 @@ import { drawingNoteFields } from './drawingNoteFields.js';
 import { displayDrawingDimension, type OutlineDrawingText } from './dimensionDisplay.js';
 import { drawingCreationLayer } from './drawingCreationLayer.js';
 import { distanceToDrawingCurve } from './drawingPick.js';
+import { resolveMachiningAnnotation } from './annotationDisplay.js';
+
+const machiningAutoPrefix = 'auto-machining:';
+
+function machiningIdentity(annotation: Annotation): string | null {
+  const target = annotation.sourceTarget;
+  if (annotation.machiningNoteKind === undefined || annotation.machiningFeatureId === undefined
+    || target?.kind !== 'subShape') return null;
+  return JSON.stringify([target.viewId, target.sourceRef, target.componentId ?? null, annotation.machiningFeatureId, annotation.machiningNoteKind]);
+}
 
 /** 画面で見えて由来が確定した円と、モデルの頂点を自動寸法の純関数へ渡す。 */
 export function generateDrawingAutoDimensions(document: DrawingDocument, source: DrawingSourceResolution,
@@ -17,7 +27,8 @@ export function generateDrawingAutoDimensions(document: DrawingDocument, source:
 
 function generateAutoDimensionsResult(document: DrawingDocument, source: DrawingSourceResolution,
   projections: readonly ResolvedDrawingView[], outline: OutlineDrawingText,
-  { viewIds, resolveFields }: { readonly viewIds?: readonly string[]; readonly resolveFields?: (text: string) => string }): {
+  { viewIds, resolveFields, library }: { readonly viewIds?: readonly string[]; readonly resolveFields?: (text: string) => string;
+    readonly library?: DrawingSourceLibrary }): {
     readonly document: DrawingDocument; readonly unresolvedOverlapIds: readonly string[];
   } | null {
   const context = drawingDimensionContext(source);
@@ -25,6 +36,8 @@ function generateAutoDimensionsResult(document: DrawingDocument, source: Drawing
   const layerId = drawingCreationLayer(document, 'layer-4');
   if (layerId === null) return null;
   let dimensions = document.dimensions;
+  let annotations = document.annotations;
+  const machiningLayer = drawingCreationLayer(document, 'layer-5');
   const unresolvedOverlapIds: string[] = [];
   for (const view of document.views) {
     if (viewIds !== undefined && !viewIds.includes(view.id)) continue;
@@ -56,6 +69,13 @@ function generateAutoDimensionsResult(document: DrawingDocument, source: Drawing
       }
     }
     const circles: AutoDimensionCircle[] = [];
+    const machiningNotes = new Map<string, Annotation>();
+    const occupiedNotes = new Set(annotations.filter((note) => !note.id.startsWith(machiningAutoPrefix)).flatMap((note) => {
+      const key = machiningIdentity(note);
+      return key === null ? [] : [key];
+    }));
+    const top = boundary.reduce((coordinate, point) => Math.max(coordinate, point.paperPoint[1]), -Infinity);
+    const right = boundary.reduce((coordinate, point) => Math.max(coordinate, point.paperPoint[0]), -Infinity);
     const seen = new Set<string>();
     for (const curve of projection.visible) {
       const target = drawingTargetFromProjection(curve, view.id, document.source.sourceRef, context.instances);
@@ -64,9 +84,25 @@ function generateAutoDimensionsResult(document: DrawingDocument, source: Drawing
       if (seen.has(key)) continue;
       seen.add(key);
       const resolved = resolveDimensionTarget(target, document, context);
+      const notesExpected = library !== undefined && machiningLayer !== null && resolved !== null
+        && target.kind === 'subShape' && Number.isFinite(top) && Number.isFinite(right);
+      const note = notesExpected ? resolveMachiningAnnotation(document, library, target, source, { requireTypedOrigin: true }) : null;
+      let noted = false;
+      if (note?.machiningNoteKind !== undefined && machiningLayer !== null
+        && resolveDrawingAnnotationTarget(target, document, context) !== null) {
+        const annotation: Annotation = { id: '', kind: 'leaderNote', position: [right + 10, top - machiningNotes.size * 7],
+          text: '', height: document.sheet.textHeight ?? 3.5, layerId: machiningLayer, sourceTarget: target,
+          machiningFeatureId: note.featureId, machiningNoteKind: note.machiningNoteKind };
+        const identity = machiningIdentity(annotation);
+        if (identity !== null && !occupiedNotes.has(identity) && !machiningNotes.has(identity)) {
+          machiningNotes.set(identity, { ...annotation, id: `${machiningAutoPrefix}${identity}` });
+        }
+        noted = identity !== null && (occupiedNotes.has(identity) || machiningNotes.has(identity));
+      }
       if (resolved?.kind !== 'circle' && resolved?.kind !== 'arc') continue;
       circles.push({ id: key, target, modelPoint: resolved.center, paperPoint: resolved.paperCenter,
-        radius: resolved.radius, full: resolved.kind === 'circle' });
+        radius: resolved.radius, full: resolved.kind === 'circle',
+        ...(noted && note?.machiningNoteKind === 'hole' ? { machining: true as const } : {}) });
     }
     const preserved = { ...document, dimensions: dimensions.filter((dimension) => dimension.origin === 'manual'
       || !dimension.targets.some((target) => target.viewId === view.id)) };
@@ -79,9 +115,13 @@ function generateAutoDimensionsResult(document: DrawingDocument, source: Drawing
       existing: dimensions, existingTextBoxes, layerId, measureText: (text) => outline(text, document.sheet.textHeight ?? 3.5).metrics ?? null });
     if (result === null) return null;
     dimensions = result.dimensions;
+    if (library !== undefined && machiningLayer !== null) annotations = [
+      ...annotations.filter((note) => !note.id.startsWith(machiningAutoPrefix) || note.sourceTarget?.viewId !== view.id),
+      ...machiningNotes.values(),
+    ];
     unresolvedOverlapIds.push(...result.unresolvedOverlapIds);
   }
-  return { document: { ...document, dimensions }, unresolvedOverlapIds };
+  return { document: { ...document, dimensions, annotations }, unresolvedOverlapIds };
 }
 
 export async function runDrawingAutoDimensions(viewIds?: readonly string[]): Promise<boolean> {
@@ -99,12 +139,15 @@ export async function runDrawingAutoDimensions(viewIds?: readonly string[]): Pro
   if (current.drawing !== drawing || current.drawingSourceResolution !== source || current.drawingResolution !== resolved
     || current.drawingSources !== state.drawingSources || current.drawingBusy) return false;
   const result = generateAutoDimensionsResult(drawing, source, resolved.projection.views, drawingFont.outline,
-    { viewIds, resolveFields: drawingNoteFields(drawing, current.drawingSources) });
+    { viewIds, resolveFields: drawingNoteFields(drawing, current.drawingSources), library: current.drawingSources });
   if (result === null) { state.setDrawingMessage(t('drawing.error.dimensionUnsupported')); return false; }
   const next = result.document;
   state.applyDrawing(next);
   state.setDrawingTool('select');
-  state.selectDrawingIds(next.dimensions.filter((dimension) => dimension.origin === 'auto').map((dimension) => dimension.id));
+  state.selectDrawingIds([
+    ...next.dimensions.filter((dimension) => dimension.origin === 'auto').map((dimension) => dimension.id),
+    ...next.annotations.filter((note) => note.id.startsWith(machiningAutoPrefix)).map((note) => note.id),
+  ]);
   state.setDrawingMessage(result.unresolvedOverlapIds.length === 0 ? null
     : t('drawing.arrange.overlap').replace('{count}', String(result.unresolvedOverlapIds.length)));
   return true;

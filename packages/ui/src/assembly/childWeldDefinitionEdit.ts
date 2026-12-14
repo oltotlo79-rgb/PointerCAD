@@ -16,6 +16,8 @@ export interface ChildWeldDefinitionTarget {
   /** The definition object at selection time; a different object at commit time means the target is stale. */
   readonly child: AssemblyDocument;
   readonly weldId: string;
+  readonly occurrenceRoot?: AssemblyDocument;
+  readonly occurrenceEndpoints?: readonly [readonly string[], readonly string[]];
   readonly affectedPlacements: number;
 }
 
@@ -98,7 +100,13 @@ export function childWeldDefinitionTarget(
   if (options === null) return { refusal: 'notWeld' };
   const affectedPlacements = definitionPlacementCount(document, library, assemblyRef);
   if (affectedPlacements === null || affectedPlacements < 1) return { refusal: 'definitionTreeInvalid' };
-  return { path: [...path], assemblyRef, child: current, weldId: options.weldId, affectedPlacements };
+  const records = (current.jointOccurrenceConnections ?? []).filter(connection =>
+    connection.kind === 'weld' && connection.componentIds.includes(bead.id));
+  const record = records[0];
+  if (records.length > 1) return { refusal: 'definitionTreeInvalid' };
+  const prefix = path.slice(0, -1);
+  return { path: [...path], assemblyRef, child: current, weldId: options.weldId, affectedPlacements,
+    ...(record === undefined ? {} : { occurrenceRoot: document, occurrenceEndpoints: [[...prefix, ...record.firstPath], [...prefix, ...record.secondPath]] }) };
 }
 
 /**

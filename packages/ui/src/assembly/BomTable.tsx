@@ -84,6 +84,7 @@ export function BomTable(): React.JSX.Element {
     !suppressed && source.kind === 'standardPart' && source.catalog === 'catalogItem');
   const catalogPending = requiresCatalog && currentView === null;
   const catalogWaiting = catalogPending ? t('assembly.bom.csv.waitingForCatalog') : undefined;
+  const catalogWaitingGuide = catalogPending ? t('assembly.bom.csv.waitingForCatalogGuide') : undefined;
 
   const applySettings = (next: typeof document.bom): void => {
     useAppStore.getState().applyAssembly({ ...document, bom: next });
@@ -143,7 +144,7 @@ export function BomTable(): React.JSX.Element {
         </label>
       </div>
 
-      {requiresCatalog ? <p role="status" className="pcad-status-line pcad-bom__status" title={catalogWaiting}>
+      {requiresCatalog ? <p role="status" className="pcad-status-line pcad-bom__status" title={catalogWaitingGuide}>
         {catalogWaiting}</p> : null}
       {tableRows.length === 0 ? null : <BomCsvButton document={document} rows={tableRows} columns={document.bom.columns}
         labels={COLUMN_LABEL_KEYS} requiresCatalog={requiresCatalog} disabled={catalogPending} />}

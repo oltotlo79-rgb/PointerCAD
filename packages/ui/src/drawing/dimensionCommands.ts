@@ -22,6 +22,11 @@ export function selectedDimensionTargets(): readonly ResolvedDimensionTarget[] |
   return targets.some((target) => target === null) ? null : targets.filter((target) => target !== null);
 }
 
+/** 2 つの選んだ対象から作る寸法の種類(slope・taper・symmetricHalf・keyway・keywayDepth)か。 */
+function usesTwoPickedTargets(kind: Dimension['kind'] | undefined): boolean {
+  return kind === 'slope' || kind === 'taper' || kind === 'symmetricHalf' || kind === 'keyway' || kind === 'keywayDepth';
+}
+
 /** 対象先行でも道具先行でも、同じcommitを経由し選択へ戻してから作成行を選ぶ(P8-28)。 */
 export function startDrawingDimension(requested: SuggestedDimensionKind | null = null): boolean {
   const state = useAppStore.getState();
@@ -29,7 +34,8 @@ export function startDrawingDimension(requested: SuggestedDimensionKind | null =
   const targets = state.drawingTargets;
   state.setDrawingTool('dimension', requested);
   state.setDrawingTargets(targets);
-  return targets.length === 0 ? true : commitDrawingDimension();
+  if (targets.length === 0 || (targets.length === 1 && usesTwoPickedTargets(requested?.kind))) return true;
+  return commitDrawingDimension();
 }
 
 export function pickDrawingTarget(target: DimensionTarget, append = false): boolean {
@@ -56,7 +62,8 @@ export function pickDrawingTarget(target: DimensionTarget, append = false): bool
   if (state.drawingTool !== 'dimension') return true;
   const resolved = selectedDimensionTargets();
   // 複数選択で始めた辺・面は2つ目を待つ。辺1本の長さへ先に確定しない。
-  if (resolved?.length === 1 && (resolved[0].kind === 'point' || (append && ['line', 'plane'].includes(resolved[0].kind)))) return true;
+  if (resolved?.length === 1 && (usesTwoPickedTargets(state.drawingRequestedDimension?.kind)
+    || resolved[0].kind === 'point' || (append && ['line', 'plane'].includes(resolved[0].kind)))) return true;
   return targets.length === 0 ? true : commitDrawingDimension();
 }
 
@@ -78,7 +85,7 @@ export function commitDrawingDimension(): boolean {
     return false;
   }
   const points = targets.flatMap(targetPoints);
-  const ends = drawingDimensionPaperEnds(targets);
+  const ends = drawingDimensionPaperEnds(targets, kind.kind);
   const [first, last] = ends ?? [points[0], points[points.length - 1]];
   const dx = last[0] - first[0], dy = last[1] - first[1];
   const distance = Math.hypot(dx, dy);

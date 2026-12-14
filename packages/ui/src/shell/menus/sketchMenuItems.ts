@@ -308,4 +308,10 @@ export const CONSTRAINT_MENU_ITEMS: readonly ToolMenuItem<SketchConstraintKind>[
     tooltipKey: 'toolbar.constraint.diameterTooltip',
     Icon: DiameterConstraintIcon,
   },
+  { id: 'collinear', labelKey: 'constraint.kind.collinear', tooltipKey: 'toolbar.constraint.collinearTooltip', Icon: ParallelConstraintIcon },
+  { id: 'arcTangent', labelKey: 'constraint.kind.arcTangent', tooltipKey: 'toolbar.constraint.arcTangentTooltip', Icon: TangentConstraintIcon },
+  { id: 'horizontalPoints', labelKey: 'constraint.kind.horizontalPoints', tooltipKey: 'toolbar.constraint.horizontalPointsTooltip', Icon: HorizontalConstraintIcon },
+  { id: 'verticalPoints', labelKey: 'constraint.kind.verticalPoints', tooltipKey: 'toolbar.constraint.verticalPointsTooltip', Icon: VerticalConstraintIcon },
+  { id: 'arcLength', labelKey: 'constraint.kind.arcLength', tooltipKey: 'toolbar.constraint.arcLengthTooltip', Icon: DistanceConstraintIcon },
+  { id: 'curvatureJoin', labelKey: 'constraint.kind.curvatureJoin', tooltipKey: 'toolbar.constraint.curvatureJoinTooltip', Icon: TangentConstraintIcon },
 ];

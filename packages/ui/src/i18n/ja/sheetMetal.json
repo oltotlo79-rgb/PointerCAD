@@ -155,6 +155,8 @@
   "sheetMetal.bendDeduction": "外寸からの曲げ控除",
   "sheetMetal.straightLength": "接線からの直線長",
   "sheetMetal.waitingForBody": "元の板金を計算しています。計算が終わると面と縁を選べます。",
+  "sheetMetal.inputArea": "板金の入力欄",
+  "sheetMetal.answerArea": "板金の計算の答えの欄",
   "sheetMetal.guide.profile": "板の外周に使う閉じたスケッチ面を選びます。穴に使う輪郭は別に選びます。",
   "sheetMetal.guide.flangeProfile": "フランジの形に使う閉じたスケッチ面を選び、取り付ける基準辺を指定します。",
   "sheetMetal.guide.target": "加工または展開の対象にする板金を選びます。",

@@ -40,7 +40,7 @@ export const FAMILY_KIND_FIELD_KEYS: Readonly<Record<FamilyPickerCategory, { rea
 /** 族の分類の族の入口(登録の順)。 */
 export function catalogFamilyEntries(group: FamilyPickerCategory,
   registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): CatalogRegistry['entries'] {
-  return registry.entries.filter((entry) => entry.group === group);
+  return registry.entries.filter((entry) => entry.group === group && entry.commandOnly !== true);
 }
 
 /** 登録口・族が持つ i18n の鍵。i18n に無い時(作る側の誤り)は、内部の鍵を出さず `fallback` にする。 */
@@ -184,7 +184,12 @@ export function catalogSourceLabel(source: StandardPartSource): string {
   return labelWithVariant(label, pipeHolderTypeLabel(source.options.family, source.options.item));
 }
 
-/** 呼びの一覧に出す 1 行の文字(族の線図の種類ごとの形。製造元の型番は出さない)。 */
+function bushRowLabel(row: FamilyRow): string {
+  const dims = row.dims;
+  return fill(t('catalog.mechanical.row.bush'), { inner: dims.innerDiameter, outer: dims.outerDiameter, length: dims.length });
+}
+
+/** Render the registered family option and search result. */
 export function catalogRowLabel(family: LoadedFamily, row: FamilyRow,
   registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): string {
   const dims = row.dims;
@@ -196,9 +201,7 @@ export function catalogRowLabel(family: LoadedFamily, row: FamilyRow,
     return fill(t('catalog.mechanical.row.camFollower'), { outside: dims.outsideDiameter,
       thread: `M${dims.studDiameter}×${Number.isInteger(pitch) ? pitch.toFixed(1) : String(pitch)}`, length: dims.overallLength });
   }
-  if (family.diagram === 'bush') {
-    return fill(t('catalog.mechanical.row.bush'), { inner: dims.innerDiameter, outer: dims.outerDiameter, length: dims.length });
-  }
+  if (family.diagram === 'bush') return bushRowLabel(row);
   if (family.diagram === 'pin') return pinRowLabel(row);
   if (rowForm === 'specified') return t('catalog.mechanical.row.spring');
   if (rowForm === 'simplified' && row.simplified !== undefined && row.simplified.length > 0) {

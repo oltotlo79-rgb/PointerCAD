@@ -224,7 +224,7 @@ export type {
 } from './sketch/constraints/types.js';
 export {
   CONSTRAINT_EQUATION_COUNTS, constraintEquationCount, constraintTargets,
-  SKETCH_CONSTRAINT_KINDS, sketchConstraints,
+  SKETCH_CONSTRAINT_KINDS, sketchConstraints, usesExtendedSketchConstraint,
 } from './sketch/constraints/types.js';
 export type {
   ConstraintVariable,
@@ -795,7 +795,7 @@ export {
   DEFAULT_SWEEP_WALL_THICKNESS_MM, DEFAULT_TAPER_ANGLE_DEGREES,
   DEFAULT_THICKNESS_SIDE, DEFAULT_THREAD_SHAFT_FROM_END, DEFAULT_THREAD_SHAFT_LENGTH_MM,
   DEFAULT_THREAD_SHAFT_MODELED, DEFAULT_TRANSFORM_ROTATION_DEGREES, DEFAULT_TRANSLATION_MM,
-  extrudeShapingOf, holeEntryOf,
+  extrudeShapingOf, extrudeSpanRange, holeEntryOf, PART_EXTRUDE_SPAN_SCHEMA, usesExtrudeSpan,
   MAX_DRAFT_ANGLE_DEGREES, MAX_SCALE, MAX_SWEEP_END_SCALE, MAX_SWEEP_TWIST_DEGREES, MAX_TAPER_ANGLE_DEGREES, MIN_SCALE,
 } from './part/createPartDocument.js';
 /**
@@ -1113,14 +1113,15 @@ export {
  */
 export type {
   AssemblyComponent, AssemblyDocument, BomColumnId, BomSettings, BomSortKey, ComponentSource,
-  Joint, JointKind, MechanismCamCoupling, MechanismGearCoupling, Mate, MateKind, MateTarget, OriginElement, Placement, PresentationStep,
+  Joint, JointKind, MechanismCamCoupling, MechanismCoupling, MechanismGearCoupling, Mate, MateKind, MateTarget, OriginElement, Placement, PresentationStep,
   StandardCatalogId,
 } from './assembly/types.js';
 export { MECHANISM_COUPLING_KINDS, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from './assembly/types.js';
 /** 3D の寸法記入(N-30)の保存の形と、記入を使った組立の文書が名乗る版。 */
-export type { AssemblyDimension } from './assembly/types.js';
-export { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, WORKER_POSES_SCHEMA } from './assembly/types.js';
+export type { AssemblyDimension, AssemblyJointDatum } from './assembly/types.js';
+export { ASSEMBLY_FEATURE_SCHEMA, ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, WORKER_POSES_SCHEMA } from './assembly/types.js';
 export * from './assembly/joints/mechanismCoupling.js';
+export { planSupportedSpurGearMesh, type SpurGearMeshIssue } from './assembly/joints/supportedSpurGearMesh.js';
 export * from './assembly/joints/camFollower.js';
 export * from './assembly/joints/camCouplingDocument.js';
 export {
@@ -1221,6 +1222,7 @@ export {
   ALL_DEEP_GROOVE_BALL_BEARINGS, bearingBoreFromDesignation, bearingSizes, DEEP_GROOVE_BALL_BEARINGS,
   findDeepGrooveBallBearing,
 } from './assembly/standard/bearings.js';
+export { LEGACY_DEEP_GROOVE_PICKER_ROWS } from './assembly/catalog/registry/p09.js';
 export {
   CHANNEL_TABLE, EQUAL_ANGLE_TABLE, findChannel, findEqualAngle, findHBeam, H_BEAM_TABLE,
   sectionMassFromArea,
@@ -1309,6 +1311,7 @@ export {
 } from './assembly/drive/applyDrive.js';
 /** 掛けたベルト・チェーンの追従と、接合チェックの窓に出す理由・知らせ(Q-05)。 */
 export { driveChecks, syncDrives, type DriveCheck, type DriveSyncIssueCode } from './assembly/drive/syncDrives.js';
+export { driveTransmission, type DriveTransmissionInput } from './assembly/drive/driveTransmission.js';
 export type { FrameCornerRule, FrameLine, FrameMembersResult } from './assembly/frame/frameMembers.js';
 export type { FrameDimensionBasis } from './assembly/frame/frameDimensionBasis.js';
 export type {
@@ -1368,7 +1371,7 @@ export type {
   ResolveMateTargetOptions,
 } from './assembly/constraints/mateTargets.js';
 export {
-  MISSING_AXIS_MESSAGE, MISSING_MATE_TARGET_MESSAGE, resolveMateTarget, UNUSABLE_FACE_MESSAGE,
+  MISSING_AXIS_MESSAGE, MISSING_MATE_TARGET_MESSAGE, resolveMatePair, resolveMateTarget, UNUSABLE_FACE_MESSAGE,
 } from './assembly/constraints/mateTargets.js';
 
 /**
@@ -1616,6 +1619,7 @@ export { readCadWeldSpanInputs, readSavedCadWeldInputs } from './analysis/weldSp
 export { placementFingerprint as weldPlacementFingerprint } from './assembly/fastening/frames.js';
 
 export { jointOccurrencePath, resolveJointOccurrence } from './assembly/jointOccurrence.js';
+export { occurrenceEditScope } from './assembly/welding/isolatedWeldScope.js';
 export type {
   JointOccurrenceInputs,
   JointOccurrencePath,
@@ -1665,6 +1669,7 @@ export { applyCircularFilletWeld } from './assembly/welding/applyCircularFilletW
 export type { ApplyCircularFilletWeldResult } from './assembly/welding/applyCircularFilletWeld.js';
 
 export { PART_EXAMPLES } from './examples/partExamples.js';
+export { DRIVE_CURVE_SPECS } from './examples/driveCurveExamples.js';
 export type { PartExample, PartExampleId } from './examples/partExample.js';
 export { ASSEMBLY_EXAMPLES } from './examples/assemblyExamples.js';
 export type { AssemblyExample } from './examples/assemblyExample.js';

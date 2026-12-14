@@ -17,4 +17,6 @@ export const K4B_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [
   { id: 'compression-spring', group: 'mechanical', kindKey: 'catalog.mechanical.kind.compressionSpring',
     hint: { key: 'catalog.mechanical.spring.hint', rowLabel: 'specified' },
     load: async () => (await import('../families/compressionSpring.js')).COMPRESSION_SPRING_FAMILY },
+  { id: 'keyway-stepped-shaft', group: 'mechanical', kindKey: 'catalog.mechanical.kind.keywaySteppedShaft',
+    load: async () => (await import('../families/keywaySteppedShaft.js')).KEYWAY_STEPPED_SHAFT_FAMILY },
 ];

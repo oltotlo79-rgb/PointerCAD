@@ -1,6 +1,6 @@
 import { findComponent, type AssemblyDocument, type JointKind, type MateKind } from '@pointercad/model';
 import type { ToolMenuItem } from './menuItem.js';
-import { AngleConstraintIcon, ChainIcon, ChamferIcon, CoincidentConstraintIcon, ConcentricConstraintIcon, CubeIcon, CylinderIcon, DistanceConstraintIcon, FixConstraintIcon, LayersIcon, MeasureIcon, ParallelConstraintIcon, PerpendicularConstraintIcon, RevolveIcon, ScaleIcon, SphereIcon, TangentConstraintIcon, ThreadShaftIcon, TransformIcon } from '../icons.js';
+import { AngleConstraintIcon, ChainIcon, ChamferIcon, CoincidentConstraintIcon, ConcentricConstraintIcon, CubeIcon, CylinderIcon, DistanceConstraintIcon, FixConstraintIcon, LayersIcon, MeasureIcon, ParallelConstraintIcon, PerpendicularConstraintIcon, RevolveIcon, ScaleIcon, SphereIcon, SymmetricConstraintIcon, TangentConstraintIcon, ThreadShaftIcon, TransformIcon, WidthCenterConstraintIcon } from '../icons.js';
 
 export type AssemblyMenuActionId =
   | 'placePart'
@@ -66,6 +66,9 @@ export const ASSEMBLY_MATE_TOOLS: readonly (ToolMenuItem<MateKind> & { readonly 
   { id: 'distance', kind: 'distance', labelKey: 'assembly.tool.mateDistance', tooltipKey: 'assembly.mate.distanceTooltip', Icon: DistanceConstraintIcon },
   { id: 'angle', kind: 'angle', labelKey: 'assembly.tool.mateAngle', tooltipKey: 'assembly.mate.angleTooltip', Icon: AngleConstraintIcon },
   { id: 'parallel', kind: 'parallel', labelKey: 'assembly.tool.mateParallel', tooltipKey: 'assembly.mate.parallelTooltip', Icon: ParallelConstraintIcon },
+  { id: 'perpendicular', kind: 'perpendicular', labelKey: 'assembly.tool.matePerpendicular', tooltipKey: 'assembly.mate.perpendicularTooltip', Icon: PerpendicularConstraintIcon },
+  { id: 'symmetric', kind: 'symmetric', labelKey: 'assembly.tool.mateSymmetric', tooltipKey: 'assembly.mate.symmetricTooltip', Icon: SymmetricConstraintIcon },
+  { id: 'width', kind: 'width', labelKey: 'assembly.tool.mateWidth', tooltipKey: 'assembly.mate.widthTooltip', Icon: WidthCenterConstraintIcon },
   { id: 'tangent', kind: 'tangent', labelKey: 'assembly.tool.mateTangent', tooltipKey: 'assembly.mate.tangentTooltip', Icon: TangentConstraintIcon },
 ];
 
@@ -77,7 +80,7 @@ export const ASSEMBLY_JOINT_TOOLS: readonly (ToolMenuItem<JointKind> & { readonl
 ];
 
 export type MateMenuAction = MateKind | JointKind;
-/** 「合わせる」の正本。合致6種 + ジョイント4種。 */
+/** 「合わせる」の正本。合致9種 + ジョイント4種。 */
 export const MATE_MENU_ITEMS: readonly ToolMenuItem<MateMenuAction>[] = [
   ...ASSEMBLY_MATE_TOOLS,
   ...ASSEMBLY_JOINT_TOOLS,

@@ -17,6 +17,7 @@ export interface AutoDimensionPoint {
 export interface AutoDimensionCircle extends AutoDimensionPoint {
   readonly radius: number;
   readonly full: boolean;
+  readonly machining?: true;
 }
 interface AutoDimensionInput {
   readonly viewId: string;
@@ -35,6 +36,15 @@ export interface AutoDimensionResult {
   readonly createdIds: readonly string[];
   readonly unresolvedOverlapIds: readonly string[];
 }
+function dimensionIdentity(dimension: Dimension): string {
+  const targets = dimension.targets.map((target) => JSON.stringify(target.kind === 'point'
+    ? ['point', target.viewId, target.modelPoint ?? target.paperPoint]
+    : ['subShape', target.viewId, target.sourceRef, target.componentId ?? null,
+      target.ref.bodyFeatureId, target.ref.fingerprint.kind, target.ref.index]));
+  if (dimension.kind === 'length') targets.sort();
+  return JSON.stringify([dimension.kind, dimension.measurement, targets]);
+}
+
 const GAP = 8;
 const TOLERANCE = 1e-7;
 // 字形が接触していなくても隣の寸法と読める間隔を取る。両側1mmで計2mm。
@@ -66,7 +76,11 @@ export function autoDimension(input: AutoDimensionInput): AutoDimensionResult | 
   const items: DimensionArrangementItem[] = [];
   const boxes: DimensionTextBox[] = [];
   let failed = false;
+  const identities = new Set(input.existing.filter((dimension) => dimension.origin === 'manual').map(dimensionIdentity));
   const append = (dimension: Dimension, text: string, center: Point2, normal: Point2, reference: number): void => {
+    const identity = dimensionIdentity(dimension);
+    if (identities.has(identity)) return;
+    identities.add(identity);
     const measured = input.measureText(text);
     if (measured === null || !Number.isFinite(measured.advanceMm) || measured.advanceMm < 0
       || !Object.values(measured.inkBounds).every(Number.isFinite)) { failed = true; return; }
@@ -95,7 +109,7 @@ export function autoDimension(input: AutoDimensionInput): AutoDimensionResult | 
   };
   length(left, right, 0, 'width');
   length(bottom, top, 1, 'height');
-  const circles = [...input.circles].sort((a, b) => a.radius - b.radius || a.id.localeCompare(b.id, 'en'));
+  const circles = input.circles.filter((circle) => circle.machining !== true).sort((a, b) => a.radius - b.radius || a.id.localeCompare(b.id, 'en'));
   const groups: AutoDimensionCircle[][] = [];
   for (const circle of circles) {
     const group = groups.find((candidate) => candidate[0].full === circle.full && withinMagnitude(candidate[0].radius - circle.radius, TOLERANCE));
@@ -110,7 +124,28 @@ export function autoDimension(input: AutoDimensionInput): AutoDimensionResult | 
       ...(prefix === undefined ? {} : { prefix }), reference: false, origin: 'auto', layerId: input.layerId },
     formatDimension({ value: first.radius * (first.full ? 2 : 1), kind, prefix }), [first.paperPoint[0], h], [0, 1], first.paperPoint[1]);
   }
-  const centers = [...input.circles].filter((circle) => circle.full).sort((a, b) =>
+  const machining = input.circles.filter((circle) => circle.machining === true && circle.full).sort((a, b) =>
+    component(a, 1) - component(b, 1) || component(a, 0) - component(b, 0) || a.id.localeCompare(b.id, 'en'));
+  const comparedCenters = new Map<string, AutoDimensionCircle>();
+  // 座標の起点は左下の角(X は左端、Y は下端から。穴の並びの寸法と同じ起点)。左端の点が幾つあっても、いちばん下を選ぶ。
+  const lowestLeft = xPoints.filter((point) => withinMagnitude(component(point, 0) - component(left, 0), TOLERANCE))
+    .sort((a, b) => component(a, 1) - component(b, 1) || a.id.localeCompare(b.id, 'en'))[0];
+  const origin = lowestLeft !== undefined && withinMagnitude(component(lowestLeft, 1) - component(bottom, 1), TOLERANCE)
+    ? lowestLeft : null;
+  for (const center of machining) {
+    const coordinateKey = [0, 1].map((axis) => Math.round(component(center, axis as 0 | 1) / TOLERANCE)).join(',');
+    if (comparedCenters.has(coordinateKey)) continue;
+    comparedCenters.set(coordinateKey, center);
+    // 左下の角が無い形は 1 点の起点で表せない。穴の並びと同じく、左端からの X と下端からの Y の長さにする。
+    if (origin === null) { length(left, center, 0, 'holeX'); length(bottom, center, 1, 'holeY'); continue; }
+    const coordinates = [component(center, 0) - component(origin, 0), component(center, 1) - component(origin, 1)];
+    const h = paperTop + GAP * (1 + groups.length + comparedCenters.size);
+    const text = coordinates.map((value, axis) => `${axis === 0 ? 'X' : 'Y'}: ${formatDimension({ value, kind: 'coordinate' })}`).join(' / ');
+    append({ id: `auto:${input.viewId}:coordinate:${center.id}`, kind: 'coordinate', measurement: 'coordinate',
+      targets: [origin.target, center.target], placement: { commonNormalCoordinate: h, textPosition: null },
+      reference: false, origin: 'auto', layerId: input.layerId }, text, [center.paperPoint[0], h], [0, 1], center.paperPoint[1]);
+  }
+  const centers = input.circles.filter((circle) => circle.full && circle.machining !== true).sort((a, b) =>
     component(a, 1) - component(b, 1) || component(a, 0) - component(b, 0) || a.id.localeCompare(b.id, 'en'));
   const rows: AutoDimensionCircle[][] = [];
   for (const center of centers) {

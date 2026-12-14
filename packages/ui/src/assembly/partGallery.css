@@ -1,15 +1,23 @@
 /* 規格品の窓の 1 段目「絵で選ぶ」(X-03)。窓の中だけで、固定区画は増やさない。色と間隔は今の窓の変数を使う。 */
 .pcad-part-gallery { display: grid; gap: var(--pcad-space-1); min-width: 0; }
 
-/* 今の選択と「欄で選ぶ」の行。名前が長い時は折り返す。 */
+/* 今の選択と「欄で選ぶ」の行。名前は 1 行に切り詰め(全文は title)、族の表を読み終えて名前が長くなっても行の高さを変えない。 */
 .pcad-part-gallery__head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--pcad-space-1);
 }
-.pcad-part-gallery__current { min-width: 0; overflow-wrap: anywhere; font-size: var(--pcad-font-size-small); }
+.pcad-part-gallery__current {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--pcad-font-size-small);
+}
+.pcad-part-gallery__head > .pcad-button { flex: none; }
 
 /* 札の並びは窓の中で巻き取る(1280px の画面でも窓の高さを超えない)。 */
 .pcad-part-gallery__body {

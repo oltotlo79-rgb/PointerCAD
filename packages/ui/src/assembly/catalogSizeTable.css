@@ -1,7 +1,21 @@
-.pcad-popover--catalog-family { max-height: calc(100% - 32px); overflow-y: auto; }
+/*
+ * 族の窓は高さを先に取る(族の表を読み終えて欄が増えても、断りの 1 行が出ても、下の置く・閉じるを動かさない)。
+ * 欄と配置の道具は中の枠(.pcad-catalog-family__body)で巻き取る。枠の中の並びと間隔は今までの窓と同じ。
+ * 枠は低い画面で検索の結果の枠を出しても 6rem より縮めない(足りない分は窓ごと巻き取る。欄に届かなくならないように)。
+ */
+.pcad-popover--catalog-family { height: calc(100% - 32px); max-height: calc(100% - 32px); overflow-y: auto; }
+.pcad-catalog-family__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  gap: var(--pcad-space-2);
+  min-height: 6rem;
+  overflow-y: auto;
+}
 .pcad-popover--catalog-family select[size] { height: auto; max-height: min(13rem, 34dvh); }
 .pcad-catalog-size {
   max-width: 100%;
+  min-width: 0;
   max-height: 13rem;
   overflow: auto;
   border: 1px solid var(--pcad-border);
@@ -22,6 +36,14 @@
 }
 
 .pcad-catalog-size th { font-weight: normal; }
+.pcad-catalog-size thead th,
+.pcad-catalog-size tbody th {
+  position: sticky;
+  background: var(--pcad-surface);
+}
+.pcad-catalog-size thead th { top: 0; z-index: 1; }
+.pcad-catalog-size tbody th { inset-inline-start: 0; }
+.pcad-catalog-size thead th:first-child { inset-inline-start: 0; z-index: 2; }
 .pcad-catalog-size .pcad-catalog-size__number {
   text-align: right;
   font-variant-numeric: tabular-nums;

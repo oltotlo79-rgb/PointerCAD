@@ -29,5 +29,6 @@
   "assembly.modeTabs.assemblyTooltip": "アセンブリ: 組立全体を操作します。組立の中で部品を直している時に押すと、「組立に戻る」と同じく組立へ戻ります(確定した変更は組立に残ります)。",
   "assembly.modeTabs.partTooltip": "部品: 選んだ部品 1 つを組立の中で直します(右の区画の「組立内で編集」と同じ)。部品の一覧か 3D で部品を選んでから押してください。",
   "assembly.modeTabs.refusal.noPart": "組立の中で直す部品を、部品の一覧か 3D で 1 つだけ選んでから「部品」を押してください。",
-  "assembly.modeTabs.refusal.strength": "強度計算を開いている間は部品を直せません。強度計算を閉じてから「部品」を押してください。"
+  "assembly.modeTabs.refusal.strength": "強度計算を開いている間は部品を直せません。強度計算を閉じてから「部品」を押してください。",
+  "assembly.worker.refusal.gpuBudget": "画面の表示に使うメモリが上限に達したため、作業員 {count} 人を描いていません。作業員の位置と姿勢は組立に残り、保存されます。"
 }

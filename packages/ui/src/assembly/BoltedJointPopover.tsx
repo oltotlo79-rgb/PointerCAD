@@ -59,6 +59,9 @@ function PlanSummary({ plan, facts = plan.missingFacts }: {
 }): React.JSX.Element {
   return <div className="pcad-popover__fields" data-testid="bolted-joint-plan">
     <p>{t('assembly.boltedJoint.proposal')}</p>
+    {/* 未確認の注は提案の見出しのすぐ下に置く(行の多い要約の末尾は、倍率 1 でも答えの枠の中で隠れるため)。枠の高さは CSS で先に取ってあり、並びを変えても変わらない。 */}
+    {facts.map((fact) => <p key={fact} className="pcad-field__hint" data-testid="bolted-joint-fact">
+      {t(`assembly.boltedJoint.fact.${fact}`)}</p>)}
     <p data-testid="bolted-joint-bolt">{`${t('assembly.boltedJoint.bolt')} ${plan.nominal} ${t('assembly.boltedJoint.length')} ${numberText(plan.boltLength)}`}</p>
     <p data-testid="bolted-joint-nut">{plan.configuration === 'throughBoltWithNut'
       ? `${t('assembly.boltedJoint.nut')} ${plan.nominal}` : t('assembly.boltedJoint.noNut')}</p>
@@ -67,8 +70,6 @@ function PlanSummary({ plan, facts = plan.missingFacts }: {
       : <p data-testid="bolted-joint-engaged">{`${t('assembly.boltedJoint.engaged')} ${numberText(plan.engagedLength)}`}</p>}
     {plan.protrusion === null ? null : <p>{`${t('assembly.boltedJoint.protrusionResult')} ${numberText(plan.protrusion)}`}</p>}
     {plan.alignment.movedComponentIds.length === 0 ? null : <p>{t('assembly.boltedJoint.moves')}</p>}
-    {facts.map((fact) => <p key={fact} className="pcad-field__hint" data-testid="bolted-joint-fact">
-      {t(`assembly.boltedJoint.fact.${fact}`)}</p>)}
     <p className="pcad-field__hint">{t('assembly.boltedJoint.fastenNote')}</p>
   </div>;
 }
@@ -225,6 +226,8 @@ export function BoltedJointPopover(): React.JSX.Element | null {
         store().cancelBoltedJoint();
       }}>
       <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
+      {/* 題の下から答えの枠の上までは中の枠。窓が区画より高い時はここだけが縮んで巻き取り、答えの枠と確定・取消は下に見えたまま残る(板金の窓と同じ形)。 */}
+      <div className="pcad-popover__body">
       <p role="status" data-testid="bolted-joint-prompt">
         {editing ? t('assembly.boltedJoint.editPrompt')
           : prompt === undefined ? `${t('assembly.boltedJoint.pickedCount')} ${String(picked)}` : t(prompt)}
@@ -281,9 +284,13 @@ export function BoltedJointPopover(): React.JSX.Element | null {
             </select>
           </label>)}
       </div>
-      {nestedRefusal === null ? <PreviewView preview={preview} />
-        : <p role="alert" data-testid="bolted-joint-nested-refusal">{t(nestedRefusal)}</p>}
-      <SuppressedJointActions joint="boltedJoint" />
+      </div>
+      {/* 予告の計算の答えで入れ替わる所(待ち・断りの行、段取りの表、入れ子の断り、抑制を外す釦)は、高さを先に取った枠の中に置く(答えが来ても、下の確定・取り消しを動かさない)。 */}
+      <div className="pcad-result-slot pcad-result-slot--stack" role="group" aria-label={t('assembly.answerArea')} data-scroll-frame="">
+        {nestedRefusal === null ? <PreviewView preview={preview} />
+          : <p role="alert" data-testid="bolted-joint-nested-refusal">{t(nestedRefusal)}</p>}
+        <SuppressedJointActions joint="boltedJoint" />
+      </div>
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button" disabled={!ready} title={t('assembly.boltedJoint.commitTooltip')}
           data-testid="bolted-joint-commit">{t('assembly.boltedJoint.commit')}</button>

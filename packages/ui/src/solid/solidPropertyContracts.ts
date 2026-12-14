@@ -12,6 +12,8 @@ import type { FieldUnit, NumericFieldRange, NumericToggleKey } from '../sketch/n
  * ばねのプロパティ欄が使う欄で、型はここでまとめて広げる。
  */
 export type SolidFieldKey =
+  | 'oppositeDistance'
+  | 'extrudeStartOffset'
   | SheetFieldKey
   | 'distance'
   | 'angle'

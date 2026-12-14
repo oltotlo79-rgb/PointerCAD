@@ -214,6 +214,26 @@ export function sphereGridSpecOf(source: SphereGridSource): SphereGridSpec | nul
  * ホバー・選択は部品の立体と同じ欄(`hoveredElementId` / `selection`)に乗る。部品の id は
  * `component-<n>` でフィーチャーの id とは形が違うので、取り違えは起きない。
  */
+/** 簡易表示を外す条件が読む状態の欄。表示を作り直す合図(viewportCanvasStoreSync.ts)も同じ表から作る。 */
+export const SIMPLE_RENDERING_STATE_KEYS = [
+  'assemblyRendering', 'activeDocumentId', 'selectionKind', 'assemblyDrag', 'assemblyPlacement', 'assemblyComponentPick',
+] as const satisfies readonly (keyof AppState)[];
+
+export type SimpleRenderingInputs = Pick<AppState, (typeof SIMPLE_RENDERING_STATE_KEYS)[number]>;
+
+/** 簡易表示を外す条件が読む欄のどれかが変わったか(変わった時は部品の表示を作り直す)。 */
+export function simpleRenderingInputsChanged(next: SimpleRenderingInputs, previous: SimpleRenderingInputs): boolean {
+  return SIMPLE_RENDERING_STATE_KEYS.some(key => next[key] !== previous[key]);
+}
+
+// 引数を表の欄だけに絞る(表に無い欄を条件に足すと型検査で落ち、合図の書き漏れが起きない)。
+function simpleRootsForRendering(state: SimpleRenderingInputs, ids: readonly string[]): ReadonlySet<string> {
+  const choice = state.assemblyRendering;
+  if (choice?.documentId !== state.activeDocumentId || state.selectionKind !== 'body'
+    || state.assemblyDrag !== null || state.assemblyPlacement !== null || state.assemblyComponentPick !== null) return new Set();
+  return new Set(ids.filter(id => (choice.overrides.get(id) ?? choice.overrides.get(id.split('/')[0]) ?? choice.all) === 'simple'));
+}
+
 export function assemblyBundleOf(
   state: ReturnType<typeof useAppStore.getState>,
 ): AssemblyGeometryBundle {
@@ -258,6 +278,7 @@ export function assemblyBundleOf(
     .map((component) => component.id);
   return buildAssemblyGeometry({
     ...flattened,
+    simpleComponents: simpleRootsForRendering(state, flattened.components.map(component => component.id)),
     bodies: view.bodies,
     appearances: view.appearances,
     hoveredComponentId: state.hoveredElementId,

@@ -415,10 +415,12 @@ describe('summarizeSolid(FR-501、FR-502)', () => {
     // 薄板にしていないので厚みの欄は出ない(効かない欄を出さない。NFR-UX-2)。
     expect(summary.fields.map((field) => field.key)).toEqual(['distance', 'taperAngle']);
     expect(summary.fields[0].value.display).toBe('10');
+    // 開始位置をずらすは「対象を貫く」以外の終わり方で出る(この押し出しは距離で終わる)。
     expect(summary.toggles.map((toggle) => toggle.key)).toEqual([
       'reversed',
       'taperOutward',
       'thinWalled',
+      'offsetExtrudeStart',
     ]);
     // 「両側へ」は P2 のつまみではなく終わり方の選択肢で選ぶ(タスク52、NFR-UX-1)。
     expect(summary.choices.map((choice) => choice.key)).toEqual(['extrudeEnd']);
@@ -2062,12 +2064,28 @@ describe('押し出しの終わり方・傾き・薄板(FR-415、FR-401、FR-416
     expect(setSolidChoice(EXTRUDE, 'extrudeEnd', 'toFace')).toBe(EXTRUDE);
   });
 
+  it('範囲を使う押し出しの距離と反対側の距離は正の範囲を持ち、書き戻しは前の値へ黙って戻さない', () => {
+    const span: ExtrudeFeature = { ...EXTRUDE, end: { kind: 'twoDistances', oppositeDistance: expressionValueFromNumber(3) } };
+    const fields = summarizeSolid(documentWith(span), span).fields;
+    for (const key of ['distance', 'oppositeDistance']) {
+      expect(fields.find((field) => field.key === key)?.range, key)
+        .toEqual({ min: 0, minInclusive: false, max: null, maxInclusive: false });
+    }
+    // 範囲を使わない押し出しの距離は、今までどおり範囲を持たない。
+    expect(summarizeSolid(documentWith(EXTRUDE), EXTRUDE).fields[0]).not.toHaveProperty('range');
+    // 欄を通らない 0 以下は書き戻し、再計算の段が理由を出す(前の値へ黙って戻さない)。
+    expect(setSolidField(span, 'oppositeDistance', expressionValueFromNumber(0)))
+      .toMatchObject({ end: { kind: 'twoDistances', oppositeDistance: { value: 0 } } });
+  });
+
   it('いま「選んだ面まで」で作られているときだけ、その選択肢が一覧に出る', () => {
     const toFace: ExtrudeFeature = { ...EXTRUDE, end: { kind: 'toFace', face: faceRef(0) } };
     const summary = summarizeSolid(documentWith(toFace), toFace);
     const choice = summary.choices.find((candidate) => candidate.key === 'extrudeEnd');
+    // 「両側に別の距離」(twoDistances)は、いつも「距離」の次に出る。
     expect(choice?.options.map((option) => option.value)).toEqual([
       'distance',
+      'twoDistances',
       'symmetric',
       'toFace',
       'toNext',

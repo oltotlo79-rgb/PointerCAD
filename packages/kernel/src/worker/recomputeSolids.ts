@@ -478,12 +478,33 @@ function runProfileGeometryProducer<T>(build: () => T): T {
  * 2 つの立体を組み合わせる段。
  * 入力の形はキャッシュの持ち物なので、この段では解放しない(booleanOp も引数に触れない)。
  */
+function isPositiveZAxis(axis: readonly [number, number, number]): boolean {
+  return axis[0] === 0 && axis[1] === 0 && axis[2] === 1;
+}
+
+function sweptCylinderSubtraction(spec: SolidStepSpec, steps: ReadonlyMap<string, SolidStepSpec>): boolean {
+  if (spec.kind !== 'boolean' || spec.operation !== 'subtract' || spec.transforms !== undefined || spec.requireRemoval === true) return false;
+  const target = steps.get(spec.targetKey), tool = steps.get(spec.toolKey);
+  if (target?.kind !== 'primitive' || target.shape.kind !== 'cylinder' || target.originQuery !== null
+    || tool?.kind !== 'transform' || tool.rotationAngle !== 0 || !isPositiveZAxis(target.axis)) return false;
+  const sweep = steps.get(tool.targetKey);
+  return sweep?.kind === 'spring' && sweep.catalogEnds === undefined && isPositiveZAxis(sweep.direction)
+    && sweep.coilDiameter === target.shape.radius * 2
+    && sweep.origin[0] + tool.translation[0] === target.origin[0]
+    && sweep.origin[1] + tool.translation[1] === target.origin[1];
+}
+
+interface SolidStepContext {
+  readonly featureId: string | undefined;
+  readonly useOrientedBounds: boolean;
+}
+
 function createBooleanSolid(
   oc: OpenCascadeInstance,
   spec: BooleanStepSpec,
   cache: ShapeCache<CachedSolid>,
   failedLabels: ReadonlyMap<string, string>,
-  featureId?: string,
+  { featureId, useOrientedBounds }: SolidStepContext,
 ): BooleanResult {
   const pattern = spec.transforms !== undefined;
   const target = findStepInput(cache, failedLabels, spec.targetKey, pattern);
@@ -501,7 +522,7 @@ function createBooleanSolid(
     ? { featureId, target: target.mesh.origins, tool: tool.mesh.origins } : undefined;
   // 「何も削れない差」の断りは、段の欄が立っているときだけ頼む(既定は従来どおり)。
   return runGeometryProducer(spec.operation, () => booleanOp(oc, spec.operation, target.shape, tool.shape, semantic, undefined,
-    spec.requireRemoval === true ? { requireRemoval: true } : undefined));
+    spec.requireRemoval === true ? { requireRemoval: true } : useOrientedBounds ? { useOrientedBounds: true } : undefined));
 }
 
 /**
@@ -881,8 +902,9 @@ function createStepSolid(
   options: TessellationOptions,
   cache: ShapeCache<CachedSolid>,
   failedLabels: ReadonlyMap<string, string>,
-  featureId?: string,
+  context: SolidStepContext,
 ): StepSolidResult {
+  const { featureId } = context;
   switch (spec.kind) {
     case 'functionSurface': {
       const result = makeFunctionSurfaceBody(oc, spec.geometry);
@@ -911,7 +933,7 @@ function createStepSolid(
     case 'sew':
       return createSewStep(oc, spec, options, cache, failedLabels);
     case 'boolean': {
-      const combined = createBooleanSolid(oc, spec, cache, failedLabels, featureId);
+      const combined = createBooleanSolid(oc, spec, cache, failedLabels, context);
       return noMarks(combined, combined.volume);
     }
     case 'hole': {
@@ -1619,6 +1641,7 @@ export async function recomputeSolids(
   const sheetBodies = createSheetBodyReuse(oc, cache);
   const primitives = createPrimitiveReuse(oc, cache);
   const total = request.steps.length;
+  const stepsByKey = new Map(request.steps.map(step => [step.key, step.step]));
   const bodies: SolidBodyMesh[] = [];
   const failures: SolidStepFailure[] = [];
   const attempted = new Set<string>();
@@ -1710,7 +1733,8 @@ export async function recomputeSolids(
       const stepResult = step.step.kind === 'raisedExpandedMetal'
         ? await createExpandedMetalStep(oc, step.step.recipe, shouldCancel)
         : step.step.kind === 'blend' ? await createBlendStep(oc, step.step, cache, failedLabels, shouldCancel)
-          : reused === null ? createStepSolid(oc, step.step, options, cache, failedLabels, step.id) : noMarks(reused, reused.volume);
+          : reused === null ? createStepSolid(oc, step.step, options, cache, failedLabels,
+            { featureId: step.id, useOrientedBounds: sweptCylinderSubtraction(step.step, stepsByKey) }) : noMarks(reused, reused.volume);
       if ('status' in stepResult) {
         if (stepResult.status === 'cancelled') {
           cancelled = true;

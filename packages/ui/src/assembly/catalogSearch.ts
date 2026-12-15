@@ -39,9 +39,9 @@ export const STANDARD_PART_CATEGORY_LABELS: Readonly<Record<StandardPartCategory
  * 分類の定数(正本)で書き、Record なので分類が増えて名前が無ければ型で分かる。並びはこの鍵の順から作る(手で写さない)。
  */
 export const FAMILY_PICKER_CATEGORY_LABELS: Readonly<Record<FamilyPickerCategory, MessageKey>> = {
+  [STEEL_STOCK_PICKER_CATEGORY]: 'catalog.steel.category',
   [PIPING_PICKER_CATEGORY]: 'catalog.piping.category', [ALUMINUM_FRAME_PICKER_CATEGORY]: 'catalog.frame.category',
   [MECHANICAL_PICKER_CATEGORY]: 'catalog.mechanical.category',
-  [STEEL_STOCK_PICKER_CATEGORY]: 'catalog.steel.category',
 };
 /** The steel catalog belongs under steel shapes in the gallery. Its field and search use the same category as the tile. */
 export const FAMILY_PICKER_FIELD_CATEGORIES: readonly FamilyPickerCategory[] = Object.keys(FAMILY_PICKER_CATEGORY_LABELS)

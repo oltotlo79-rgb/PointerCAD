@@ -62,6 +62,8 @@ interface BooleanOptions {
    * 確かめるので、同じ対象と相手の差と積は**そろって成立するか、そろって断る**(両方を残す対の前提)。
    */
   readonly requireRemoval?: true;
+  /** Ask OCCT to use oriented bounds for native interference candidates. */
+  readonly useOrientedBounds?: true;
 }
 
 /**
@@ -159,6 +161,11 @@ function hasResultSolid(oc: OpenCascadeInstance, shape: TopoDS_Shape): boolean {
   }
 }
 
+interface BooleanResultOptions {
+  readonly onBuilt?: NativeBooleanObserver | undefined;
+  readonly useOrientedBounds?: boolean;
+}
+
 /** 結果に必要な所有は allocations に積み、入力リストはこの呼び出し中に解放する。 */
 function buildBooleanResult(
   oc: OpenCascadeInstance,
@@ -168,11 +175,12 @@ function buildBooleanResult(
   range: Message_ProgressRange,
   allocations: Allocations,
   semantic?: BooleanSemanticContext,
-  onBuilt?: NativeBooleanObserver,
+  { onBuilt, useOrientedBounds = false }: BooleanResultOptions = {},
 ): BooleanResult {
   let origins: CurrentOriginIndex | undefined;
-  const shape = buildBooleanShape(oc, operation, target, tools, range, allocations,
-    semantic === undefined && onBuilt === undefined ? undefined : (maker, output) => {
+  const shape = buildBooleanShape(oc, operation, target, tools, range, allocations, {
+    useOrientedBounds,
+    onBuilt: semantic === undefined && onBuilt === undefined ? undefined : (maker, output) => {
       onBuilt?.(maker, output);
       if (semantic === undefined || tools.length !== 1) return;
       const allowUntrackedRegions = operation === 'subtract' && semantic.newHoleFaces !== undefined;
@@ -197,7 +205,8 @@ function buildBooleanResult(
         origins = { version: 1, state: 'untracked',
           reason: error instanceof OriginHistoryLimitError ? 'limit' : 'missing-native-map' };
       }
-    });
+    },
+  });
   // 2026-09-03 の実測では、交わらない 2 体の積や、含まれる側から含む側を引いた結果も
   // IsDone() は true・HasErrors() は false で、中身が空の COMPOUND が返る
   // (体積 0、IsNull() は false)。空かどうかはここで別に確かめる。
@@ -257,9 +266,9 @@ export function booleanOp(
       assertKeepsOutside(oc, target, tool);
       // Refuse an empty inside on copied topology before the real Common touches borrowed inputs.
       assertSolidRemains(oc, 'intersect', target, tool, 'geometry-profile-no-inside', NOTHING_INSIDE_MESSAGE);
-      return buildInsideResult(() => buildBooleanResult(oc, operation, target, [tool], range, allocations, semantic, onBuilt));
+      return buildInsideResult(() => buildBooleanResult(oc, operation, target, [tool], range, allocations, semantic, { onBuilt }));
     }
-    return buildBooleanResult(oc, operation, target, [tool], range, allocations, semantic, onBuilt);
+    return buildBooleanResult(oc, operation, target, [tool], range, allocations, semantic, { onBuilt, useOrientedBounds: options?.useOrientedBounds === true });
   } catch (error) {
     releaseGeometryOnError(allocations.release, error);
   }
@@ -294,7 +303,7 @@ export function booleanOpWithTools(oc: OpenCascadeInstance, operation: 'union' |
     if (target.IsNull() || tools.some(tool => tool.IsNull())) throw new SolidGeometryFailure('geometry-internal', COMBINE_FAILED_MESSAGE, undefined,
       { cause: { operation, phase: 'input', nullShape: true } });
     if ([target, ...tools].some(shape => shapeBodyKind(oc, shape) !== 'solid')) throw new SolidGeometryFailure('geometry-open-solid', OPEN_FACES_NOT_SUPPORTED);
-    return buildBooleanResult(oc, operation, target, tools, range, allocations, undefined, onBuilt);
+    return buildBooleanResult(oc, operation, target, tools, range, allocations, undefined, { onBuilt });
   } catch (error) { releaseGeometryOnError(allocations.release, error); }
 }
 

@@ -8,6 +8,7 @@ import { captureManualDetail } from './captureManualDetail.js';
 import { openToolMenu, toolMenuPanel } from './assemblyTestSupport.js';
 import { KERNEL_TIMEOUT_MS, waitForRecompute } from './recompute.js';
 import { waitForStartupHealth } from './startupHealth.js';
+import { uiMessage } from './uiMessages.js';
 
 /**
  * 「読み込む(ほかのソフトの形を取り込む)」章の2枚(`packages/help-content/docs/ja/import.md`)。
@@ -64,6 +65,10 @@ export async function meshOnlyBoxPart(page: Page, info: TestInfo): Promise<Uint8
   const stlPath = info.outputPath('weld-mesh-box.stl');
   await exportStl(page, stlPath);
   await fileAction(page, '新規').click();
+  const discard = page.getByRole('alertdialog', { name: uiMessage('file', 'file.discardConfirm.title'), exact: true });
+  await expect(discard.getByText(uiMessage('file', 'file.discardConfirm'), { exact: true })).toBeVisible();
+  await discard.getByRole('button', { name: uiMessage('file', 'file.discardConfirm.discard'), exact: true }).click();
+  await expect(discard).toHaveCount(0);
   await expect(page.locator('.pcad-viewport__empty-state')).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
   await chooseFileMenu(page, '読み込む');

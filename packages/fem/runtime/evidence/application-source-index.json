@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-16T00:46:33.387800+09:00",
+  "actualTime": "2026-12-16T05:07:49.340317+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -8218,8 +8218,8 @@
       "source": "packages/kernel/src/occt/booleanOp.test.ts"
     },
     "packages/kernel/src/occt/booleanOp.ts": {
-      "sha256": "511e891be4e292dbb331c18513a5e9a7bd019104c5ac7e6c6413dd66cef4c509",
-      "bytes": 17680,
+      "sha256": "8fa1ea9ba39598bf2bc503f0c40b1d8185675be34297c4b3a1abd551f1c3ea40",
+      "bytes": 18067,
       "source": "packages/kernel/src/occt/booleanOp.ts"
     },
     "packages/kernel/src/occt/booleanPattern.test.ts": {
@@ -8258,8 +8258,8 @@
       "source": "packages/kernel/src/occt/brepBytes.ts"
     },
     "packages/kernel/src/occt/buildBooleanShape.ts": {
-      "sha256": "dba4e311bb06e83c3168b3af3b637449db7f0e873fa11e390eae115788447a4b",
-      "bytes": 3579,
+      "sha256": "a71645e0aad51acb9483de706248024e65b2d5766da2f6ffe3b884c988745893",
+      "bytes": 3987,
       "source": "packages/kernel/src/occt/buildBooleanShape.ts"
     },
     "packages/kernel/src/occt/classifyFunctionSurface.test.ts": {
@@ -10023,8 +10023,8 @@
       "source": "packages/kernel/src/worker/recomputeSolids.test.ts"
     },
     "packages/kernel/src/worker/recomputeSolids.ts": {
-      "sha256": "53267c29aba4a27c2ec17e32ac1dd36d3675624957aab0605f7ad395a98776fe",
-      "bytes": 94270,
+      "sha256": "57761b6a7e2987d565fac30c1ee9e70e113b1918444a521ac575419ba5c371c9",
+      "bytes": 95694,
       "source": "packages/kernel/src/worker/recomputeSolids.ts"
     },
     "packages/kernel/src/worker/runtimePhaseJournal.test.ts": {
@@ -18008,8 +18008,8 @@
       "source": "packages/ui/src/assembly/CatalogDimensionFields.tsx"
     },
     "packages/ui/src/assembly/CatalogFamilyPicker.test.tsx": {
-      "sha256": "b13d5b608aa7ea5f8c47f4829a929de4bbf033747c53e21d05ce742a7b2f0727",
-      "bytes": 53435,
+      "sha256": "b114d3821438ac7dae577367184d0642c89053e7d09c9e1400f69251c787732b",
+      "bytes": 53473,
       "source": "packages/ui/src/assembly/CatalogFamilyPicker.test.tsx"
     },
     "packages/ui/src/assembly/CatalogFamilyPicker.tsx": {
@@ -18548,7 +18548,7 @@
       "source": "packages/ui/src/assembly/catalogSearch.test.ts"
     },
     "packages/ui/src/assembly/catalogSearch.ts": {
-      "sha256": "aee903aa4b27a98cdc5741722065937e9be1c48ca765738f920956875be6ae62",
+      "sha256": "875fad10439ded75064c8c63f9d3aeefd9507036c6a5be8a4622b11fae0af3fe",
       "bytes": 20305,
       "source": "packages/ui/src/assembly/catalogSearch.ts"
     },
@@ -18978,8 +18978,8 @@
       "source": "packages/ui/src/assembly/mechanicalBatchMount.ts"
     },
     "packages/ui/src/assembly/mechanicalMount.ts": {
-      "sha256": "77def3c92207609120e535dd404f54703e1c2de853f378f240c0b3db98118a8d",
-      "bytes": 19144,
+      "sha256": "a5a3df9643cc1c78ee5981cb1b512544cd5e15486ce012267eaf645394184743",
+      "bytes": 20821,
       "source": "packages/ui/src/assembly/mechanicalMount.ts"
     },
     "packages/ui/src/assembly/memberBulkEditActions.test.ts": {
@@ -19018,8 +19018,8 @@
       "source": "packages/ui/src/assembly/memberStretchOutline.ts"
     },
     "packages/ui/src/assembly/mountReleasedComponent.ts": {
-      "sha256": "71ae903d2b91833e39793c46c217a2c2f04d534c7a447a69572c0b9993af741b",
-      "bytes": 6734,
+      "sha256": "33d3c081c4d8484a190ddf0b51d85c97d8fb3a29903b90528c94ad201ee8dcc6",
+      "bytes": 6557,
       "source": "packages/ui/src/assembly/mountReleasedComponent.ts"
     },
     "packages/ui/src/assembly/nestedBoltedJointDisplay.ts": {
@@ -28593,7 +28593,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "aa0450e4ea6cbdbbeb51e75617b4498b56eb92c27f1309bcfd7dd8bd290d3d89",
+  "archiveSha256": "e9b23d2cf68ca62bf8993173020f7ba106e671c10f75254624f2316f32a65156",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -28603,7 +28603,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "30f054c5be6ffacd1cd882a0f757cc7fe8ea8cdb4d4e4e40c7869d94deb5b1cf",
+  "derivedFrom": "6820f0d9151a9dc867ec7f40ae002b724bf1ff7f3683aad06e9779d0534f43f8",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -28695,14 +28695,14 @@
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
       "gitHead": "2e62271d149c5a721b8f81d2cce1eeb7a7c9a8f9",
       "members": 5718,
-      "membersSha256": "504217ec22f987b05f84d1f7103eb74ff83b5314dcdd6232ea842e123dbb4094"
+      "membersSha256": "8fcd510ff67dffb64ac1db181660b5e0afe4243218158d588ed2673966063dfa"
     },
     "delta": {
-      "updated": 530,
+      "updated": 531,
       "new": 203,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "cb49e22d3e665015687516832dca45472f5cbda8409dabbe5f8fbe50048fbc4f"
+    "deltaSha256": "0bfa12415fcca0e7a39daecc6bf5d16485ef14cb10b5346b1879e2a4498d59a6"
   }
 }

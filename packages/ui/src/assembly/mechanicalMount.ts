@@ -2,7 +2,7 @@ import { expressionValueFromNumber } from '@pointercad/expression';
 import {
   CATALOG_FAMILY_ID, STANDARD_CATALOG_ID, addComponent, addVec3, belowMagnitude, applyAccessorySet, findDeepGrooveBallBearing, PRODUCT_CATALOG_REGISTRY, createComponentFor, crossVec3, dotVec3, lengthVec3, quaternionFromAxisAngle, resolveSubShapeReference, scaleVec3,
   subVec3, moveComponent, rigidGroupMemberIds, withinMagnitude, type AccessoryChoices, type AccessorySetId,
-  type AssemblyDocument, type MateTarget, type Quaternion, type SolidBody, type SolidEdgeEntry, type SolidFaceEntry, type Vec3,
+  type AssemblyComponent, type AssemblyDocument, type MateTarget, type Quaternion, type SolidBody, type SolidEdgeEntry, type SolidFaceEntry, type Vec3,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -22,43 +22,65 @@ const RADIAL_BEARINGS = new Set<string>([
   CATALOG_FAMILY_ID.cylindricalRollerBearingNup, CATALOG_FAMILY_ID.cylindricalRollerBearingN, CATALOG_FAMILY_ID.cylindricalRollerBearingNf,
 ]);
 
-function radialSeat(d: number | undefined, D: number | undefined, width: number | undefined): number | null {
+function radialSeat(d: number | undefined, D: number | undefined, width: number | undefined): 0 | null {
   // Both radial builders extrude their inner ring from the XY plane along +Z over the published width.
   return d !== undefined && D !== undefined && width !== undefined && d > 0 && d < D && width > 0
     && Number.isFinite(D) && Number.isFinite(width) ? 0 : null;
 }
 
-/** Local Z of the face that meets the support. */
-function mechanicalSeatHeight(familyId: string, itemKey: string): number | null {
-  if (familyId === CATALOG_FAMILY_ID.wrappedBush) return 0;
-  if (familyId === CATALOG_FAMILY_ID.sinteredBushStraight) return sinteredSleeveMount(itemKey) === null ? null : 0;
+interface RingMountProfile { readonly kind: 'ring'; readonly seatHeight: 0 }
+interface SinteredMountProfile { readonly kind: 'sinteredSleeve'; readonly seatHeight: 0; readonly sleeve: SinteredSleeveMount }
+type CatalogMountProfile = RingMountProfile | SinteredMountProfile
+  | { readonly kind: 'camFollower'; readonly seatHeight: number }
+  | { readonly kind: 'adjuster'; readonly seatHeight: number };
+export type ReleasedMountProfile = RingMountProfile | SinteredMountProfile | { readonly kind: 'shaft'; readonly seatHeight: 0 };
+
+const RING_MOUNT: RingMountProfile = { kind: 'ring', seatHeight: 0 };
+
+/** One catalogue profile controls both seat height and the support geometry required at placement. */
+function catalogMountProfile(familyId: string, itemKey: string): CatalogMountProfile | null {
+  if (familyId === CATALOG_FAMILY_ID.wrappedBush) return RING_MOUNT;
+  if (familyId === CATALOG_FAMILY_ID.sinteredBushStraight) {
+    const sleeve = sinteredSleeveMount(itemKey);
+    return sleeve === null ? null : { kind: 'sinteredSleeve', seatHeight: 0, sleeve };
+  }
+  const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find((entry) => entry.key === itemKey);
   if (RADIAL_BEARINGS.has(familyId)) {
-    const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find((entry) => entry.key === itemKey);
-    return row?.verified === true ? radialSeat(row.dims.boreDiameter, row.dims.outsideDiameter, row.dims.width) : null;
+    return row?.verified === true && radialSeat(row.dims.boreDiameter, row.dims.outsideDiameter, row.dims.width) !== null
+      ? RING_MOUNT : null;
   }
   if (familyId === CATALOG_FAMILY_ID.camFollowerStudMetric) {
-    const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find((entry) => entry.key === itemKey);
     const width = row?.dims.ringWidth;
     const length = row?.dims.overallLength;
     // The modeled shoulder is where the outer ring ends and the coaxial stud emerges.
     return row?.verified === true && width !== undefined && length !== undefined
-      && Number.isFinite(width) && Number.isFinite(length) && width > 0 && width < length ? width : null;
+      && Number.isFinite(width) && Number.isFinite(length) && width > 0 && width < length
+      ? { kind: 'camFollower', seatHeight: width } : null;
   }
   if (familyId !== CATALOG_FAMILY_ID.tSlotAdjuster) return null;
-  const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find((entry) => entry.key === itemKey);
   const dims = row?.dims;
   if (dims?.padDiameter === undefined || dims.padThickness === undefined) return null;
   const height = dims.padThickness + (dims.hexHeight ?? 0);
-  return Number.isFinite(height) && height > 0 ? height : null;
+  return Number.isFinite(height) && height > 0 ? { kind: 'adjuster', seatHeight: height } : null;
 }
 
-export function supportsFlatSeatDrag(familyId: string, itemKey: string): boolean {
-  return familyId !== CATALOG_FAMILY_ID.camFollowerStudMetric && familyId !== CATALOG_FAMILY_ID.tSlotAdjuster
-    && mechanicalSeatHeight(familyId, itemKey) === 0;
+export function releasedMountProfile(source: AssemblyComponent['source']): ReleasedMountProfile | null {
+  if (source.kind !== 'standardPart') return null;
+  if (source.catalog === STANDARD_CATALOG_ID.deepGrooveBallBearing) return RING_MOUNT;
+  if (source.catalog !== STANDARD_CATALOG_ID.catalogItem) return null;
+  const family = source.options.family ?? '';
+  if (family === CATALOG_FAMILY_ID.linearShaftSpecified) return { kind: 'shaft', seatHeight: 0 };
+  const profile = catalogMountProfile(family, source.options.item ?? '');
+  if (profile === null) return null;
+  switch (profile.kind) {
+    case 'ring': case 'sinteredSleeve': return profile;
+    case 'camFollower': case 'adjuster': return null;
+    default: return profile satisfies never;
+  }
 }
 
 export function supportsMechanicalMount(familyId: string, itemKey: string): boolean {
-  return mechanicalSeatHeight(familyId, itemKey) !== null;
+  return catalogMountProfile(familyId, itemKey) !== null;
 }
 
 interface CatalogMountChoice {
@@ -225,32 +247,39 @@ function sinteredShaftSeat(view: AssemblyView, axis: MateTarget, seat: MateTarge
     && sleeveSupportFromShoulder(shaft.support, shoulder.face, inner.axisOrigin, sleeve.length);
 }
 
+/** Resolve the support without relaxing the requirements of the corresponding placement action. */
+export function mechanicalMountContact(document: AssemblyDocument, view: AssemblyView,
+  profile: CatalogMountProfile | ReleasedMountProfile, axis: MateTarget, seat: MateTarget): ReturnType<typeof mechanicalContactFor> {
+  switch (profile.kind) {
+    case 'sinteredSleeve': if (!sinteredShaftSeat(view, axis, seat, profile.sleeve)) return null; break;
+    case 'adjuster': if (!isAdjusterBoreSeat(view, axis, seat)) return null; break;
+    case 'ring': case 'camFollower': case 'shaft': break;
+    default: return profile satisfies never;
+  }
+  return mechanicalContactFor(document, view, axis, seat);
+}
+
 /** Accept the same shaft selected for the final two-mate action. */
 export function supportsMechanicalMountShaft(document: AssemblyDocument, view: AssemblyView,
   choice: MechanicalMountChoice, target: MateTarget): boolean {
   const resolved = resolveCurrentMateTarget(document, view, target);
   if (!resolved.ok || resolved.target.kind !== 'cylinder' || resolved.target.axisOrigin === undefined) return false;
   if (!('familyId' in choice) || choice.familyId !== CATALOG_FAMILY_ID.sinteredBushStraight) return true;
-  const sleeve = sinteredSleeveMount(choice.itemKey);
-  return sleeve !== null && sinteredShaft(view, target, sleeve) !== null;
+  const profile = catalogMountProfile(choice.familyId, choice.itemKey);
+  return profile?.kind === 'sinteredSleeve' && sinteredShaft(view, target, profile.sleeve) !== null;
 }
 
 /** Build one document with the part and both mates, or no document at all. */
 export function mountedMechanicalDocument(document: AssemblyDocument, view: AssemblyView,
   request: MechanicalMountRequest): AssemblyDocument | null {
-  const seatHeight = 'standardBearing' in request ? standardBearingSeat(request.standardBearing)
-    : mechanicalSeatHeight(request.familyId, request.itemKey);
-  const geometry = mechanicalContactFor(document, view, request.axis, request.seat);
-  if ('familyId' in request && request.familyId === CATALOG_FAMILY_ID.tSlotAdjuster
-    && !isAdjusterBoreSeat(view, request.axis, request.seat)) return null;
-  if (seatHeight === null || geometry === null) return null;
-  let contactHeight = seatHeight;
-  if ('familyId' in request && request.familyId === CATALOG_FAMILY_ID.sinteredBushStraight) {
-    const sleeve = sinteredSleeveMount(request.itemKey);
-    if (sleeve === null || !sinteredShaftSeat(view, request.axis, request.seat, sleeve)) return null;
-    // A reversed sleeve bears on its other end and stays on the same side of the shoulder.
-    if (request.reversed) contactHeight = sleeve.length;
-  }
+  const profile = 'standardBearing' in request ? (standardBearingSeat(request.standardBearing) === null ? null : RING_MOUNT)
+    : catalogMountProfile(request.familyId, request.itemKey);
+  if (profile === null) return null;
+  const geometry = mechanicalMountContact(document, view, profile, request.axis, request.seat);
+  if (geometry === null) return null;
+  const seatHeight = profile.seatHeight;
+  // A reversed sleeve bears on its other end and stays on the same side of the shoulder.
+  const contactHeight = profile.kind === 'sinteredSleeve' && request.reversed ? profile.sleeve.length : seatHeight;
   const orientation = (seatHeight === 0 ? 1 : -1) * (request.reversed ? -1 : 1);
   const direction = scaleVec3(geometry.axis, geometry.seatSign * orientation);
   const origin = subVec3(geometry.point, scaleVec3(direction, contactHeight));
@@ -293,11 +322,11 @@ function mountMates(document: AssemblyDocument, id: string, request: MountTarget
 
 /** The existing placement and both mates are one immutable candidate. */
 export function remountOnContact(document: AssemblyDocument, view: AssemblyView, id: string,
-  request: MountTarget, pointsIntoTarget: boolean): AssemblyDocument | null {
+  request: MountTarget, profile: ReleasedMountProfile, pointsIntoTarget: boolean): AssemblyDocument | null {
   if (request.axis.componentId === id || request.seat.componentId === id
     || rigidGroupMemberIds(document, id).length !== 1) return null;
   const component = document.components.find(item => item.id === id && !item.fixed && item.visible && !item.suppressed);
-  const contact = mechanicalContactFor(document, view, request.axis, request.seat);
+  const contact = mechanicalMountContact(document, view, profile, request.axis, request.seat);
   if (component === undefined || contact === null || !contact.point.every(Number.isFinite)
     || !contact.axis.every(Number.isFinite)) return null;
   const sign = contact.seatSign * (pointsIntoTarget ? -1 : 1);

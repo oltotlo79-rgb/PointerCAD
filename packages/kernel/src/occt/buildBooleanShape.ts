@@ -28,12 +28,21 @@ function createBooleanMaker(
   }
 }
 
+type BooleanShapeObserver = (maker: BooleanHistory, shape: TopoDS_Shape) => void;
+
+interface BooleanShapeOptions {
+  readonly onBuilt?: BooleanShapeObserver | undefined;
+  readonly useOrientedBounds?: boolean;
+}
+
 /** 非破壊の実Booleanを作る。空結果の扱いは呼出し側の用途で判定する。 */
 export function buildBooleanShape(
   oc: OpenCascadeInstance, operation: BooleanOperation, target: TopoDS_Shape,
   tools: readonly TopoDS_Shape[], range: Message_ProgressRange, allocations: Allocations,
-  onBuilt?: (maker: BooleanHistory, shape: TopoDS_Shape) => void,
+  observerOrOptions?: BooleanShapeObserver | BooleanShapeOptions,
 ): TopoDS_Shape {
+  const onBuilt = typeof observerOrOptions === 'function' ? observerOrOptions : observerOrOptions?.onBuilt;
+  const useOrientedBounds = typeof observerOrOptions === 'object' && observerOrOptions.useOrientedBounds === true;
   const conditioning = conditionEllipseBoolean(oc, [target, ...tools], allocations);
   const actualTarget = conditioning?.inputs[0] ?? target;
   const actualTools = conditioning?.inputs.slice(1) ?? tools;
@@ -50,6 +59,7 @@ export function buildBooleanShape(
     maker.SetTools(toolsList);
     // Build より前に立て、許容値や pcurve の更新をキャッシュの入力へ書き戻させない。
     maker.SetNonDestructive(true);
+    if (useOrientedBounds) maker.SetUseOBB(true);
     maker.Build(range);
   } catch (error) {
     releaseGeometryOnError(inputs.release, error);

@@ -58,9 +58,8 @@ export const PICK = {
 export const TITLE = 'すみ肉溶接';
 export const EDIT_TITLE = 'すみ肉溶接を直す';
 const GUIDE = {
-  firstFace: '1 つ目の部品の、ビードが沿う平らな面を選んでください(例: 立板の側面)。',
-  edge: '同じ部品の、2 つ目の部品に当たる直線の辺を選んでください。',
-  // 円筒の当たりを足した時に製品の文言が変わり、写しが古くなった(2 つ目は平面か全周の円筒面)。製品の正本から読む。
+  firstFace: uiMessage('assembly', 'assembly.filletWeld.pickFirstFace'),
+  edge: uiMessage('assembly', 'assembly.filletWeld.pickEdge'),
   secondFace: uiMessage('assembly', 'assembly.filletWeld.pickSecondFace'),
 } as const;
 const READY = 'すみ肉溶接: 予告を確かめ、Enter か「溶接する」で溶接します。Esc でやめます。';
@@ -459,8 +458,8 @@ export function registerFilletWeldTests(
     await expect(weldDialog(page)).toHaveCount(0);
     await expect(componentRows(page)).toHaveCount(2);
 
-    // 2) 1 つ目の面の後に別の部品(底)の辺を押しても数は進まない。同じ部品の辺で 3/3。2 つ目の面に同じ部品の面を
-    //    押しても進まない。底の上面で選び終える。
+    // 2) 最初の立体と違う底の辺では進まない。最初の立体の辺で 3/3。
+    //    最初に選んだ面では進まず、相手の立体（底）の上面で選び終える。
     await chooseToolMenuItem(page, '組む', TITLE);
     await clickWorldPointChecked(page, PICK.standingFace);
     await expect(statusText(page)).toHaveText(step(2, GUIDE.edge));

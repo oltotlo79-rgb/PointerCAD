@@ -4,10 +4,9 @@ import type { AssemblyDocument, MateTarget, SolidBody } from '@pointercad/model'
 import { subShapeElementId, subShapeRefOf } from '../solid/subShapeSelection.js';
 import type { AssemblyMateFaceHit, AssemblyMountDrop } from '../viewport/createAssemblyLayer.js';
 import type { AssemblyDragState } from './dragComponentActions.js';
-import { mechanicalContactFor, remountOnContact, supportsFlatSeatDrag } from './mechanicalMount.js';
+import { mechanicalMountContact, releasedMountProfile, remountOnContact, type ReleasedMountProfile } from './mechanicalMount.js';
 
 const TOLERANCE_MM = 1e-6;
-const SHAFTS = new Set(['linear-shaft-specified']);
 type Face = SolidBody['faces'][number];
 /**
  * notMounted: no fitting hole, or not a mount target. The release stays the ordinary move, as without a drop mount.
@@ -40,7 +39,7 @@ function targetAt(body: SolidBody, componentId: string, face: Face): MateTarget 
   return ref === null ? null : { kind: 'subShape', componentId, ref };
 }
 
-function nearbyContacts(drag: AssemblyDragState, hit: AssemblyMateFaceHit, body: SolidBody, drop: AssemblyMountDrop) {
+function nearbyContacts(drag: AssemblyDragState, hit: AssemblyMateFaceHit, body: SolidBody, drop: AssemblyMountDrop, profile: ReleasedMountProfile) {
   return body.faces.flatMap(cylinder => {
     const radius = cylinder.radius, exterior = cylinder.cylinderExterior;
     if (cylinder.surfaceKind !== 'cylinder' || cylinder.cylinderSpan == null || radius === null || exterior === undefined) return [];
@@ -50,7 +49,7 @@ function nearbyContacts(drag: AssemblyDragState, hit: AssemblyMateFaceHit, body:
       if (plane.surfaceKind !== 'plane' || (hit.faceIndex !== cylinder.index && hit.faceIndex !== plane.index)
         || !shareCircularBoundary(body, cylinder, plane)) return [];
       const seat = targetAt(body, hit.componentId, plane);
-      const contact = seat === null ? null : mechanicalContactFor(drag.document, drag.view, axis, seat);
+      const contact = seat === null ? null : mechanicalMountContact(drag.document, drag.view, profile, axis, seat);
       if (seat === null || contact === null) return [];
       const radial = subVec3(drop.worldPoint, contact.point);
       const distance = lengthVec3(radial);
@@ -65,14 +64,10 @@ function nearbyContacts(drag: AssemblyDragState, hit: AssemblyMateFaceHit, body:
 export function mountReleasedComponent(drag: AssemblyDragState, hit: AssemblyMateFaceHit): MountResult {
   const id = drag.prepared.componentId;
   const component = drag.document.components.find(item => item.id === id);
-  const source = component?.source;
   // A rigid group has one ownership/solve path. Use the ordinary drag for the whole group.
-  if (source?.kind !== 'standardPart' || rigidGroupMemberIds(drag.document, id).length !== 1) return notMounted;
-  const family = source.options.family ?? '';
-  const ring = source.catalog === 'deepGrooveBallBearing' || (source.catalog === 'catalogItem'
-    && supportsFlatSeatDrag(family, source.options.item ?? ''));
-  const kind = ring ? 'ring' : source.catalog === 'catalogItem' && SHAFTS.has(family) ? 'shaft' : null;
-  if (kind === null || drag.document.mates.some(mate => !mate.suppressed && [mate.a.componentId, mate.b.componentId].includes(id))
+  if (component === undefined || rigidGroupMemberIds(drag.document, id).length !== 1) return notMounted;
+  const profile = releasedMountProfile(component.source);
+  if (profile === null || drag.document.mates.some(mate => !mate.suppressed && [mate.a.componentId, mate.b.componentId].includes(id))
     || drag.document.joints.some(joint => !joint.suppressed && [joint.a.componentId, joint.b.componentId].includes(id))) return notMounted;
   // A face of a part inside a sub-assembly (its partKey is not the top-level component's) is not a mount target.
   const host = drag.document.components.find(component => component.id === hit.componentId && component.visible && !component.suppressed);
@@ -84,16 +79,17 @@ export function mountReleasedComponent(drag: AssemblyDragState, hit: AssemblyMat
   const drop = hit.mountDrop;
   if (drop === undefined || drop.sourceDocument !== drag.document || drop.sourceBodies !== drag.view.bodies
     || !drop.current() || !drop.worldPoint.every(Number.isFinite)) return notMounted;
-  const contacts = nearbyContacts(drag, hit, body, drop);
+  const contacts = nearbyContacts(drag, hit, body, drop, profile);
+  const kind = profile.kind === 'shaft' ? 'shaft' : 'ring';
   if (contacts.length === 0) return notMounted;
   const [first, second] = contacts.filter(({ exterior, radius }) =>
     sourceBodies.some(source => localSeatRadii(source, kind, exterior).some(value => withinMagnitude(value - radius, TOLERANCE_MM))))
     .sort((a, b) => a.distance - b.distance);
   if (first === undefined) return notMounted;
-  if (!Number.isFinite(first.distance)
+  if (!drop.current() || !Number.isFinite(first.distance)
     || (second !== undefined && belowMagnitude(second.distance - first.distance, TOLERANCE_MM))) return failed;
   const document = remountOnContact(drag.document, drag.view, id, {
     axis: first.axis, seat: first.seat, documentId: drag.documentId,
-  }, !first.exterior);
+  }, profile, !first.exterior);
   return document === null ? failed : { kind: 'mounted', document };
 }

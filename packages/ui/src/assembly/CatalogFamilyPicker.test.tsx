@@ -268,12 +268,22 @@ describe('選ぶ窓の機械要素', () => {
     expect(useAppStore.getState().assembly).toBe(state.assembly);
   });
 
-  it('分類の欄の最後に「機械要素」があり、選ぶと機械要素の窓に替わり、分類を戻すと今の窓に戻る', () => {
+  it('鋼材を含む全分類を順に並べ、最後の機械要素と従来の窓を切り替える', () => {
     const category = select(render(), 'assembly.guide.standardCategory');
     expect(category.props.value).toBe('hexBolt');
-    const categories = options(category);
-    expect(categories.at(-1)?.props.value).toBe(MECHANICAL_PICKER_CATEGORY);
-    expect(categories.at(-1)?.props.children).toBe(t('catalog.mechanical.category'));
+    expect(options(category).map(({ props: { value, children } }) => [value, children])).toEqual([
+      ['hexBolt', t('assembly.standardPart.hexBolt')],
+      ['hexNut', t('assembly.standardPart.hexNut')],
+      ['springWasher', t('assembly.standardPart.springWasher')],
+      ['socketHeadCapScrew', t('assembly.standardPart.socketHeadCapScrew')],
+      ['panHeadScrew', t('assembly.standardPart.panHeadScrew')],
+      ['deepGrooveBallBearing', t('assembly.standardPart.deepGrooveBallBearing')],
+      ['structuralSection', t('assembly.standardPart.structuralSection')],
+      ['steel', t('catalog.steel.category')],
+      ['piping', t('catalog.piping.category')],
+      ['aluminumFrame', t('catalog.frame.category')],
+      ['mechanical', t('catalog.mechanical.category')],
+    ]);
     let nodes = mechanical();
     expect(nodes[0]?.type).toBe(CatalogFamilyPicker);
     expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe(MECHANICAL_PICKER_CATEGORY);
@@ -591,8 +601,6 @@ describe('選ぶ窓の機械要素', () => {
 
   it('分類「アルミフレーム」は T スロットフレームを 8 つの欄で作り、置いた部品は切断の一覧の表に出て、作れない組は置かない', async () => {
     await loadAll();
-    const categories = options(select(render(), 'assembly.guide.standardCategory')).map((item) => item.props.value);
-    expect(categories.slice(-2)).toEqual([ALUMINUM_FRAME_PICKER_CATEGORY, MECHANICAL_PICKER_CATEGORY]);
     let nodes = change(select(render(), 'assembly.guide.standardCategory'), ALUMINUM_FRAME_PICKER_CATEGORY);
     expect(nodes[0]?.type).toBe(CatalogFamilyPicker);
     expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe(ALUMINUM_FRAME_PICKER_CATEGORY);
@@ -719,10 +727,8 @@ describe('選ぶ窓の機械要素', () => {
 });
 
 describe('選ぶ窓の配管(K-28)', () => {
-  it('分類「配管」はアルミフレームの前にあり、選ぶと継手 7 種類とフランジ 2 種類の 9 種類と、エルボの 14 の呼びを出す', async () => {
+  it('分類「配管」を選ぶと継手 7 種類とフランジ 2 種類の 9 種類と、エルボの 14 の呼びを出す', async () => {
     await loadAll();
-    const categories = options(select(render(), 'assembly.guide.standardCategory')).map((item) => item.props.value);
-    expect(categories.slice(-3)).toEqual([PIPING_PICKER_CATEGORY, ALUMINUM_FRAME_PICKER_CATEGORY, MECHANICAL_PICKER_CATEGORY]);
     const nodes = change(select(render(), 'assembly.guide.standardCategory'), PIPING_PICKER_CATEGORY);
     expect(nodes[0]?.type).toBe(CatalogFamilyPicker);
     expect(select(nodes, 'assembly.guide.standardCategory').props.value).toBe(PIPING_PICKER_CATEGORY);

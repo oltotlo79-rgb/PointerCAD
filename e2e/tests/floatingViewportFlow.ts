@@ -11,6 +11,7 @@ import { uiMessage as readUiMessage, uiMessagePattern as readUiMessagePattern } 
 
 // Generated from the actual selector uses and product label owners.
 type FloatingCommandId =
+  | 'file.new'
   | 'history.redo'
   | 'history.undo'
   | 'toolbar.drawing.export'
@@ -20,6 +21,7 @@ type FloatingCommandId =
   | 'toolbar.fileMenu.importShape'
   | 'toolbar.fileMenu.openExample'
   | 'toolbar.fileMenu.savePoints'
+  | 'toolbar.sketch.point'
   | 'toolbar.view.section';
 
 type MessageCatalogs = {
@@ -100,13 +102,16 @@ type MessageCatalogs = {
     | 'propertyPanel.tabProperties';
   toolbar:
     | 'toolbar.create.groupLabel'
+    | 'toolbar.file.new'
     | 'toolbar.file.title'
     | 'toolbar.plane.groupLabel'
     | 'toolbar.settings.open'
     | 'toolbar.shape.groupLabel'
+    | 'toolbar.sketch.groupLabel'
     | 'toolbar.snap.angleStepLabel'
     | 'toolbar.snap.kindsLabel'
-    | 'toolbar.solid.box';
+    | 'toolbar.solid.box'
+    | 'toolbar.tool.point';
   view:
     | 'documentDiff.help'
     | 'documentDiff.title'
@@ -450,6 +455,37 @@ async function viewMenus(page: Page, evidence: FloatingSurfaces): Promise<void> 
   await expect(names).toHaveCount(0);
 }
 
+async function drawingRadialCorners(work: Locator, viewport: MeasuredBox) {
+  return await work.evaluate((surface, view) => {
+    const drawingViewport = surface.closest('.pcad-drawing-viewport');
+    if (drawingViewport === null) throw new Error('The drawing viewport is missing');
+    const clip = drawingViewport.getBoundingClientRect(), svg = surface.getBoundingClientRect();
+    const left = Math.max(clip.left, svg.left, view.left), top = Math.max(clip.top, svg.top, view.top);
+    const right = Math.min(clip.right, svg.right, view.right), bottom = Math.min(clip.bottom, svg.bottom, view.bottom);
+    const inset = 6;
+    const maxX = (right - left) / 4, maxY = (bottom - top) / 4;
+    const directions = [['top-left', 1, 1], ['top-right', -1, 1], ['bottom-left', 1, -1], ['bottom-right', -1, -1]] as const;
+    return directions.map(([name, sx, sy]) => {
+      const xEdge = sx === 1 ? left : right, yEdge = sy === 1 ? top : bottom;
+      let closest: readonly [string, number, number] | undefined;
+      let closestDistance = Infinity;
+      for (let dy = inset; dy <= maxY; dy += inset) {
+        for (let dx = inset; dx <= maxX; dx += inset) {
+          const distance = dx * dx + dy * dy;
+          if (distance >= closestDistance) continue;
+          const x = xEdge + sx * dx, y = yEdge + sy * dy;
+          // A clipped or covered coordinate cannot bubble to the SVG menu listener.
+          if (!surface.contains(document.elementFromPoint(x, y))) continue;
+          closest = [name, x, y];
+          closestDistance = distance;
+        }
+      }
+      if (closest === undefined) throw new Error('A corner of the drawing surface is not reachable: ' + name);
+      return closest;
+    });
+  }, viewport);
+}
+
 async function radial(page: Page, evidence: FloatingSurfaces, kind: string, work: Locator): Promise<void> {
   await expect(work).toBeVisible();
   const { box, viewport } = await readGeometry(work);
@@ -458,7 +494,7 @@ async function radial(page: Page, evidence: FloatingSurfaces, kind: string, work
   expect(right).toBeGreaterThan(left);
   expect(bottom).toBeGreaterThan(top);
   const menu = page.getByRole('menu', { name: uiMessage('commands', 'radial.title'), exact: true });
-  const corners = [
+  const corners = kind === 'drawing' ? await drawingRadialCorners(work, viewport) : [
     ['top-left', left, top], ['top-right', right, top],
     ['bottom-left', left, bottom], ['bottom-right', right, bottom],
   ] as const;
@@ -531,12 +567,17 @@ async function screenTour(page: Page, evidence: FloatingSurfaces): Promise<void>
   await open.focus();
   await open.press('Enter');
   const note = page.locator('.pcad-coach-note');
-  const expected = message('guide.toolbar');
-  await expect(note).toHaveText(expected);
+  const newFile = uiMessage('toolbar', 'toolbar.file.new');
+  const file = toolbar(page).getByRole('group', { name: uiMessage('toolbar', 'toolbar.file.title'), exact: true });
+  await expect(file.getByRole('button', { name: newFile, exact: true }).and(toolbarCommand(page, 'file.new'))).toBeVisible();
+  await expect(note).toHaveText(`${message('guide.toolbar')} ${newFile} (Ctrl/Cmd+N)`);
   await evidence.measure('tour-and-guide', 'tour-note', 'initial-anchor', note, note);
   const controls = page.getByRole('group', { name: message('guide.start'), exact: true });
   await controls.getByRole('button', { name: message('guide.next'), exact: true }).press('Enter');
-  await expect(note).toHaveText(message('guide.point'));
+  const point = uiMessage('toolbar', 'toolbar.tool.point');
+  const sketch = toolbar(page).getByRole('group', { name: uiMessage('toolbar', 'toolbar.sketch.groupLabel'), exact: true });
+  await expect(sketch.getByRole('button', { name: point, exact: true }).and(toolbarCommand(page, 'toolbar.sketch.point'))).toBeVisible();
+  await expect(note).toHaveText(`${message('guide.point')} ${point}`);
   await evidence.measure('tour-and-guide', 'moving-coach-note', 'next-anchor', note, note);
   await page.keyboard.press('Escape');
   await expect(note).toHaveCount(0);

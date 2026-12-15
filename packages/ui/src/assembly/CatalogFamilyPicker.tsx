@@ -6,7 +6,7 @@
  * 長さを持つ族(フレームなど)は、置いた部品の切断の一覧の表(`CatalogStockTable`)も出す。
  * 置いた後も窓と選択を残し、Enter でもう 1 個置ける(今の規格部品の窓と同じ。NFR-UX-4)。
  */
-import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '@pointercad/model';
+import { catalogItemRejection, createCatalogItemSource, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '@pointercad/model';
 import { useRef, useState, type RefObject } from 'react';
 
 import { t } from '../i18n/t.js';
@@ -42,9 +42,19 @@ import { MechanicalBatchMountControl } from './MechanicalBatchMountControl.js';
 import { sideSeatDistance, supportsFixedSideSeat, supportsSideSeat } from './sideSeatMount.js';
 import { supportsMechanicalMount } from './mechanicalMount.js';
 import { structuralPartChoices } from './standardPartPicker.js';
-import { activeComponentPick } from '../store/componentPickActions.js';
+import { activeComponentPick, type ComponentPickSlice } from '../store/componentPickActions.js';
 
 type LoadedFamily = NonNullable<ReturnType<CatalogRegistry['loaded']>>;
+
+type CatalogPickerError = 'unknownChoice' | 'invalidOption';
+
+function catalogPickerErrorMessage(error: CatalogPickerError, invalidLabels: readonly string[]): string {
+  const message = t(error === 'invalidOption' ? 'catalog.mechanical.invalidOption' : 'assembly.standardPart.unknownChoice');
+  if (error !== 'invalidOption' || invalidLabels.length === 0) return message;
+  const detail = t('catalog.mechanical.invalidDimensionFields')
+    .replace('{fields}', invalidLabels.join(t('inspection.listSeparator')));
+  return `${message} ${detail}`;
+}
 
 export interface CatalogFamilyPickerProps {
   /** 族の分類(機械要素・アルミフレーム)。種類の一覧をこの分類の族で絞る。 */
@@ -80,23 +90,26 @@ function currentFamilyName(group: FamilyPickerCategory, entry: { readonly kindKe
  * 任意の欄(フレームの留め)は一括配置だけが書くので、ここには出さない。
  */
 function optionFields(family: LoadedFamily, row: LoadedFamily['rows'][number] | undefined, values: Readonly<Record<string, string>>,
-  invalid: boolean, change: (key: string, value: string) => void, onDimensionFocus: (focus: DimensionFocus | null) => void): React.JSX.Element[] {
-  return family.options.filter((spec) => spec.optional !== true).map((spec) => <label key={spec.key}
-    className={'pcad-field' + (invalid ? ' pcad-field--error' : '')}>
-    <span className="pcad-field__label">{t(messageKeyOr(spec.labelKey, 'catalog.mechanical.length'))}</span>
-    {spec.kind === 'choice' ? <select title={t('catalog.mechanical.optionGuide')} className="pcad-field__input"
-      value={values[spec.key] ?? optionDefault(spec, row)} onChange={(event) => { change(spec.key, event.currentTarget.value); }}>
-      {(spec.choices ?? []).map((choice) => <option key={choice} value={choice}>{choice}</option>)}
-    </select> : <input title={t('catalog.mechanical.optionGuide')} className="pcad-field__input"
-      value={values[spec.key] ?? optionDefault(spec, row)} aria-invalid={invalid ? true : undefined}
-      onFocus={() => {
-        if (spec.kind === 'lengthExpression') onDimensionFocus({ key: spec.key, unit: 'mm', source: 'option',
-          ...(row === undefined ? {} : { rowKey: row.key }) });
-      }}
-      onBlur={() => { onDimensionFocus(null); }}
-      onChange={(event) => { change(spec.key, event.currentTarget.value); }} />}
-    {spec.kind === 'lengthExpression' ? <span className="pcad-field__unit">mm</span> : null}
-  </label>);
+  invalidFields: readonly string[] | null, change: (key: string, value: string) => void, onDimensionFocus: (focus: DimensionFocus | null) => void): React.JSX.Element[] {
+  return family.options.filter((spec) => spec.optional !== true).map((spec) => {
+    const invalid = invalidFields === null || invalidFields.includes(spec.key);
+    return <label key={spec.key}
+      className={'pcad-field' + (invalid ? ' pcad-field--error' : '')}>
+      <span className="pcad-field__label">{t(messageKeyOr(spec.labelKey, 'catalog.mechanical.length'))}</span>
+      {spec.kind === 'choice' ? <select title={t('catalog.mechanical.optionGuide')} className="pcad-field__input"
+        value={values[spec.key] ?? optionDefault(spec, row)} onChange={(event) => { change(spec.key, event.currentTarget.value); }}>
+        {(spec.choices ?? []).map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+      </select> : <input title={t('catalog.mechanical.optionGuide')} className="pcad-field__input"
+        value={values[spec.key] ?? optionDefault(spec, row)} aria-invalid={invalid ? true : undefined}
+        onFocus={() => {
+          if (spec.kind === 'lengthExpression') onDimensionFocus({ key: spec.key, unit: 'mm', source: 'option',
+            ...(row === undefined ? {} : { rowKey: row.key }) });
+        }}
+        onBlur={() => { onDimensionFocus(null); }}
+        onChange={(event) => { change(spec.key, event.currentTarget.value); }} />}
+      {spec.kind === 'lengthExpression' ? <span className="pcad-field__unit">mm</span> : null}
+    </label>;
+  });
 }
 
 /**
@@ -142,14 +155,59 @@ function SideSeatMountFields({ familyId, rowKey, sideDistanceText, sideDistance,
       </>;
 }
 
+interface CatalogMountControlProps {
+  readonly supported: boolean;
+  readonly mount: ComponentPickSlice['assemblyComponentPick'];
+  readonly mountReversed: boolean;
+  readonly reviewMountSeat: boolean;
+  readonly isD19: boolean;
+  readonly setMountReversed: (value: boolean) => void;
+  readonly setReviewMountSeat: (value: boolean) => void;
+  readonly beginMount: (multiple: boolean) => void;
+}
+
+function renderCatalogMountControls({ supported, mount, mountReversed, reviewMountSeat, isD19,
+  setMountReversed, setReviewMountSeat, beginMount }: CatalogMountControlProps): React.JSX.Element | null {
+  if (!supported) return null;
+  return <>
+    <label><input type="checkbox" checked={mountReversed} title={t('assembly.mechanicalMount.reverse')}
+      onChange={(event) => { setMountReversed(event.currentTarget.checked); }} />
+    {t('assembly.mechanicalMount.reverse')}</label>
+    {isD19 ? <label><input type="checkbox" checked={reviewMountSeat} title={t('assembly.mechanicalMount.reviewSeat')}
+      onChange={(event) => { setReviewMountSeat(event.currentTarget.checked); }} />
+      {t('assembly.mechanicalMount.reviewSeat')}</label> : null}
+    <button type="button" className="pcad-button" aria-pressed={mount !== null && mount.mountBatch === undefined} title={t('assembly.mechanicalMount.axis')}
+      onClick={() => { beginMount(false); }}>{t('assembly.mechanicalMount.label')}</button>
+    <button type="button" className="pcad-button" aria-pressed={mount?.mountBatch !== undefined} title={t('assembly.mechanicalMount.batchAxis')}
+      onClick={() => { beginMount(true); }}>{t('assembly.mechanicalMount.batchLabel')}</button>
+    {mount === null ? null : <p className="pcad-popover__hint">{t('assembly.mechanicalMount.batchGeometry')}</p>}
+    <MechanicalBatchMountControl />
+    {mount === null || mount.mountBatch !== undefined ? null : <p className="pcad-popover__hint" aria-live="polite">
+      {mount.notice === 'notPlaced' ? t('assembly.mechanicalMount.invalid') : null}
+      {mount.mountSeat === undefined ? t(mount.mountAxis === undefined ? 'assembly.mechanicalMount.axis' : 'assembly.mechanicalMount.seat') : null}
+    </p>}
+    {mount?.mountBatch === undefined && mount?.mountAxis !== undefined
+      ? <button type="button" className="pcad-button" title={t('assembly.mechanicalMount.axisAgain')} onClick={() => {
+        useAppStore.getState().resetMechanicalMountAxis();
+      }}>{t('assembly.mechanicalMount.axisAgain')}</button> : null}
+    {mount?.mountBatch === undefined && mount?.mountSeat !== undefined && mount.mountAxis !== undefined
+      ? <button type="button" className="pcad-button" disabled={mount.notice !== null} title={t('assembly.sideSeat.confirm')}
+        onClick={() => { useAppStore.getState().confirmMechanicalMountSeat(); }}>
+        {t('assembly.sideSeat.confirm')}
+      </button> : null}
+  </>;
+}
+
 export function CatalogFamilyPicker({ group, firstRef, catalogState, onCategory, categoryOptions, start, scopedKind, onVariant, onJump, gallery, onGallery }:
 CatalogFamilyPickerProps): React.JSX.Element {
   const entries = catalogFamilyEntries(group).filter(({ id }) => standardKindForFamily(id) === scopedKind);
-  const [familyId, setFamilyId] = useState(start?.familyId ?? entries[0]?.id ?? '');
-  const [material, setMaterial] = useState(start?.material ?? '');
-  const [itemKey, setItemKey] = useState(start?.itemKey ?? '');
-  const [values, setValues] = useState<Readonly<Record<string, string>>>(start?.values ?? {});
-  const [error, setError] = useState<'unknownChoice' | 'invalidOption' | null>(null);
+  // A search may name a family outside this picker. Seed only a family offered here.
+  const initial = start !== null && entries.some(({ id }) => id === start.familyId) ? start : null;
+  const [familyId, setFamilyId] = useState(initial?.familyId ?? entries[0]?.id ?? '');
+  const [material, setMaterial] = useState(initial?.material ?? '');
+  const [itemKey, setItemKey] = useState(initial?.itemKey ?? '');
+  const [values, setValues] = useState<Readonly<Record<string, string>>>(initial?.values ?? {});
+  const [error, setError] = useState<CatalogPickerError | null>(null);
   const composing = useRef(false);
   const compositionKey = useRef(false);
   const [sideDistanceText, setSideDistanceText] = useState('');
@@ -157,7 +215,7 @@ CatalogFamilyPickerProps): React.JSX.Element {
   const [mountReversed, setMountReversed] = useState(false);
   const [reviewMountSeat, setReviewMountSeat] = useState(false);
   const [dimensionFocus, setDimensionFocus] = useState<{ readonly familyId: string; readonly focus: DimensionFocus } | null>(null);
-  const [dimensionDrafts, setDimensionDrafts] = useState<Readonly<Partial<Record<string, DimensionDraft>>>>(start?.dimensionDrafts ?? {});
+  const [editedDrafts, setDimensionDrafts] = useState<Readonly<Partial<Record<string, DimensionDraft>>> | null>(null);
   const mount = useAppStore((state) => {
     const pick = activeComponentPick(state);
     return pick?.purpose === 'placementMount' ? pick : null;
@@ -168,6 +226,9 @@ CatalogFamilyPickerProps): React.JSX.Element {
   const activeMaterial = materials.includes(material) ? material : materials[0];
   const listed = (family === undefined ? [] : listedRows(family))
     .filter((candidate) => materials.length < 2 || candidate.materialLabel === activeMaterial);
+  const initialDrafts = initial?.familyId === family?.id
+    && listed.some(({ key }) => key === initial?.itemKey) ? initial?.dimensionDrafts : undefined;
+  const dimensionDrafts = editedDrafts ?? initialDrafts ?? {};
   const narrowed = filterRowsByDimensions(listed, family?.filterFields ?? [], dimensionDrafts);
   const rows = narrowed.rows;
   const row = rows.find((candidate) => candidate.key === itemKey) ?? rows[0];
@@ -178,6 +239,13 @@ CatalogFamilyPickerProps): React.JSX.Element {
     setDimensionFocus(dimension === null || family === undefined ? null : { familyId: family.id, focus: dimension });
   };
   const hintKey = family === undefined ? null : familyHintKey(family);
+  const specifiedDesign = family?.id === 'shaft-holder-specified' || family?.id === 'ball-screw-specified';
+  const rejection = error === 'invalidOption' && specifiedDesign && family !== undefined && row !== undefined
+    ? catalogItemRejection(createCatalogItemSource(family, row, values)) : null;
+  const invalidFields = rejection?.code === 'invalid-option-value' ? rejection.fields : [];
+  const invalidLabels = family?.options.filter(spec => invalidFields.includes(spec.key))
+    .map(spec => t(messageKeyOr(spec.labelKey, 'catalog.mechanical.length'))) ?? [];
+  const invalidOptions = error === 'invalidOption' && invalidFields.length === 0 ? null : invalidFields;
   const accessory = familyAccessoryProps(family, row, values);
   const submit = (): void => {
     if (useAppStore.getState().assemblyComponentPick?.purpose === 'placementMount') return;
@@ -245,7 +313,12 @@ CatalogFamilyPickerProps): React.JSX.Element {
         {materials.length < 2 ? null : <label className="pcad-field">
           <span className="pcad-field__label">{t('catalog.mechanical.material')}</span>
           <select title={t('catalog.mechanical.materialGuide')} className="pcad-field__input" value={activeMaterial}
-            onChange={(event) => { if (materials.includes(event.currentTarget.value)) choose(setMaterial, event.currentTarget.value); }}>
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              if (!materials.includes(next) || next === activeMaterial) return;
+              choose(setMaterial, next);
+              setDimensionDrafts({});
+            }}>
             {materials.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>}
@@ -268,7 +341,7 @@ CatalogFamilyPickerProps): React.JSX.Element {
         {family === undefined || row === undefined ? null : <CatalogSizeTable key={family.id} family={family}
           rows={rows} selectedKey={row.key} onDimensionFocus={focusDimension}
           focusableDimensions={figurePart?.outlineDimensions?.filter(({ source }) => source === 'row').map(({ key }) => key) ?? []} onSelect={chooseRow} />}
-        {family === undefined ? null : optionFields(family, row, values, error === 'invalidOption', (key, value) => {
+        {family === undefined ? null : optionFields(family, row, values, invalidOptions, (key, value) => {
           cancelPickerPlacementPoint();
           setValues({ ...values, [key]: value });
           setError(null);
@@ -287,40 +360,16 @@ CatalogFamilyPickerProps): React.JSX.Element {
       <PlacePointButton onError={setError} placement={family === undefined || row === undefined ? null : () => catalogItemPlacement(family.id, row.key, values,
         pickedAccessory(accessory.options), { kind: 'family', group, start: { familyId: family.id,
           material: materials.length >= 2 ? activeMaterial ?? '' : '', itemKey: row.key, values } })} />
-      {family === undefined || row === undefined || !supportsMechanicalMount(family.id, row.key) ? null : <>
-        <label><input type="checkbox" checked={mountReversed} title={t('assembly.mechanicalMount.reverse')}
-          onChange={(event) => { setMountReversed(event.currentTarget.checked); }} />
-        {t('assembly.mechanicalMount.reverse')}</label>
-        {isD19 ? <label><input type="checkbox" checked={reviewMountSeat} title={t('assembly.mechanicalMount.reviewSeat')}
-          onChange={(event) => { setReviewMountSeat(event.currentTarget.checked); }} />
-          {t('assembly.mechanicalMount.reviewSeat')}</label> : null}
-        <button type="button" className="pcad-button" aria-pressed={mount !== null && mount.mountBatch === undefined} title={t('assembly.mechanicalMount.axis')}
-          onClick={() => { beginMount(false); }}>{t('assembly.mechanicalMount.label')}</button>
-        <button type="button" className="pcad-button" aria-pressed={mount?.mountBatch !== undefined} title={t('assembly.mechanicalMount.batchAxis')}
-          onClick={() => { beginMount(true); }}>{t('assembly.mechanicalMount.batchLabel')}</button>
-        {mount === null ? null : <p className="pcad-popover__hint">{t('assembly.mechanicalMount.batchGeometry')}</p>}
-        <MechanicalBatchMountControl />
-        {mount === null || mount.mountBatch !== undefined ? null : <p className="pcad-popover__hint" aria-live="polite">
-          {mount.notice === 'notPlaced' ? t('assembly.mechanicalMount.invalid') : null}
-          {mount.mountSeat === undefined ? t(mount.mountAxis === undefined ? 'assembly.mechanicalMount.axis' : 'assembly.mechanicalMount.seat') : null}
-        </p>}
-        {mount?.mountBatch === undefined && mount?.mountAxis !== undefined
-          ? <button type="button" className="pcad-button" title={t('assembly.mechanicalMount.axisAgain')} onClick={() => {
-            useAppStore.getState().resetMechanicalMountAxis();
-          }}>{t('assembly.mechanicalMount.axisAgain')}</button> : null}
-        {mount?.mountBatch === undefined && mount?.mountSeat !== undefined && mount.mountAxis !== undefined
-          ? <button type="button" className="pcad-button" disabled={mount.notice !== null} title={t('assembly.sideSeat.confirm')}
-            onClick={() => { useAppStore.getState().confirmMechanicalMountSeat(); }}>
-            {t('assembly.sideSeat.confirm')}
-          </button> : null}
-      </>}
+      {renderCatalogMountControls({ supported: family !== undefined && row !== undefined && supportsMechanicalMount(family.id, row.key),
+        mount, mountReversed, reviewMountSeat, isD19, setMountReversed, setReviewMountSeat, beginMount })}
       {family === undefined || row === undefined ? null : <SideSeatMountFields familyId={family.id} rowKey={row.key}
         sideDistanceText={sideDistanceText} sideDistance={sideDistance} sideMount={sideMount}
         setSideDistanceText={setSideDistanceText} onMount={(distance) => beginMount(false, distance)} />}
       </>}
       </div>
       {error === null ? null : <p className="pcad-field__message" role="alert">
-        {t(error === 'invalidOption' ? 'catalog.mechanical.invalidOption' : 'assembly.standardPart.unknownChoice')}</p>}
+        {catalogPickerErrorMessage(error, invalidLabels)}
+      </p>}
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button pcad-button--action" disabled={row === undefined}
           title={t('catalog.mechanical.placeGuide')}>{t('assembly.standardPart.place')}</button>

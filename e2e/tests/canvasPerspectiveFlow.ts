@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { addImage, canvasRow, open, readPart, save } from './canvasAssetLifetimeFlow.js';
 import { diskFile, openTarget, saveTarget } from './electronAppFlow.js';
@@ -6,7 +7,7 @@ import { fileAction } from './fileCaptureSupport.js';
 import { waitForSettledRecompute } from './recompute.js';
 import { waitForStartupHealth } from './startupHealth.js';
 import { clickWorldPoint } from './workPlaneCaptureSupport.js';
-
+import { uiMessage } from './uiMessages.js';
 type Point = readonly [number, number];
 type Matrix = readonly [number, number, number, number, number, number, number, number, number];
 const WIDTH = 1000;
@@ -447,6 +448,7 @@ export async function canvasPerspectiveFlow(page: Page, info: TestInfo, app?: El
     if (name === 'upper') await expectRefusedQuads(page, info, filename);
     await begin.click();
     await expect(field).toContainText('写真の左上の隅を指してください');
+    await measureExistingFloatingControl(info, 'sketch-number-and-text', 'rectification', field, field.getByRole('button', { name: uiMessage('file', 'canvas.rectifyCancel'), exact: true }));
     for (const corner of OUTPUT_CORNERS) await clickWorldPoint(page, imageWorld(knownPoint(matrix, corner)));
     await field.getByRole('button', { name: '取消', exact: true }).click();
     await expect(field).toHaveCount(0);

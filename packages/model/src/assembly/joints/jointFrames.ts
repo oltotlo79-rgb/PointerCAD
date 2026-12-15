@@ -25,6 +25,10 @@ export interface JointFramePair {
 
 export const FIXED_JOINT_PLACEMENT: RigidPlacement = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
 
+/**
+ * 部品の a と文書で固定した軸の b から、回転ジョイントの枠を作る。
+ * 木の行も同じ結果を使い、両端の参照や軸の幾何が合わなければ未解決とする。
+ */
 export function fixedDatumJointFrames(document: Pick<AssemblyDocument, 'jointDatums' | 'components'>,
   joint: Joint): JointFramePair | null {
   if (joint.fixedDatumId === undefined || joint.kind !== 'revolute'

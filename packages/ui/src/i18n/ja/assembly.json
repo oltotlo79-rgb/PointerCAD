@@ -402,6 +402,7 @@
   "assembly.render.real": "リアル",
   "assembly.render.simple": "簡易",
   "assembly.render.inherit": "全体の設定に従う",
+  "assembly.render.inheritNested": "親または全体の設定に従う",
   "assembly.mechanicalMount.label": "軸と基準面で1か所に取り付ける",
   "assembly.mechanicalMount.batchLabel": "軸と基準面で複数箇所に取り付ける",
   "assembly.mechanicalMount.batchAxis": "取り付ける支持の円筒面を選んでください。",

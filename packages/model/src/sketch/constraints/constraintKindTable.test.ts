@@ -5,6 +5,7 @@ import { absoluteCoordinate } from '../createSketchDocument.js';
 import { WORK_PLANES } from '../planeMath.js';
 import { resolveSketch } from '../resolveSketch.js';
 import type { SketchDocument, SketchFeature } from '../types.js';
+import { constraintGradientCoverage, expectGradientMatchesFiniteDifference } from './constraintGradient.testSupport.js';
 import { buildResidualReport, buildResiduals } from './residuals.js';
 import { resolveConstrainedSketch, type ConstrainedSketch } from './solveSketch.js';
 import {
@@ -308,30 +309,7 @@ describe('FR-1175 の 4 種を解き手に通す（T-01 v3）', () => {
   });
 });
 
-// --- 偏微分の網（FR-1175 の 6 種）。作者の網（residuals.test.ts の GRADIENT_CASES、古い 14 種）と同じ幅・同じ許し ---
-
-/** 中心差分の幅（作者の網と同じ 1e-6）。 */
-const FINITE_DIFFERENCE_STEP = 1e-6;
-
-/** 全部の行・全部の列で、解析の偏微分と中心差分が 相対 1e-6 以下で合う（作者の網の確かめと同じ式）。 */
-function expectGradientMatchesFiniteDifference(constraints: readonly SketchConstraint[], set: VariableSet,
-  x: readonly number[]): void {
-  const rows = buildResiduals(constraints, set, x);
-  expect(rows.length).toBeGreaterThan(0);
-  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
-    for (let column = 0; column < x.length; column += 1) {
-      const forward = [...x];
-      forward[column] += FINITE_DIFFERENCE_STEP;
-      const backward = [...x];
-      backward[column] -= FINITE_DIFFERENCE_STEP;
-      const numeric = (buildResiduals(constraints, set, forward)[rowIndex].value
-        - buildResiduals(constraints, set, backward)[rowIndex].value) / (2 * FINITE_DIFFERENCE_STEP);
-      const analytic = rows[rowIndex].gradient.get(column) ?? 0;
-      expect(Number.isNaN(analytic)).toBe(false);
-      expect(Math.abs(numeric - analytic)).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(analytic)));
-    }
-  }
-}
+// --- Finite-difference fixtures for FR-1175 ---
 
 // 解けていない形（反復の途中を模す）。見本の 6 種がどれも 0 でない残差を持ち、長さ 0・半径 0 や、角の枝の切れ目
 // （無向の ±90°・有向の ±180°・回った角の 0°／360°）から十分に離れている。値は手で選んだ物で、比べるのは偏微分どうし。
@@ -345,10 +323,8 @@ const OFF_SKETCH = documentOf([
 ]);
 
 /** FR-1175 の 6 種（要件と一覧の T-01 の行の文から。網羅表の検査が、製品の版の判定と同じ 6 種である事を別に確かめる）。 */
-const FR_1175_KINDS = ['collinear', 'arcTangent', 'horizontalPoints', 'verticalPoints', 'arcLength', 'curvatureJoin'] as const;
-
 describe('偏微分の網（FR-1175 の 6 種、h = 1e-6・相対 1e-6 以下）', () => {
-  it.each(FR_1175_KINDS)('%s: 見本の形（満たした所を含む）と、解けていない形の 2 か所で中心差分と一致する', (kind) => {
+  it.each(constraintGradientCoverage.extended)('%s: 見本の形（満たした所を含む）と、解けていない形の 2 か所で中心差分と一致する', (kind) => {
     for (const sketch of [TABLE_SKETCH, OFF_SKETCH]) {
       const set = variablesOf(sketch);
       expect(buildResidualReport([SAMPLE[kind]], set, set.initial).skipped).toEqual([]);

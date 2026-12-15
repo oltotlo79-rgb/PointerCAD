@@ -21,7 +21,8 @@ const MECHANICAL_GROUPS = [
   ['catalog.familyGroup.seals', ['oil-seal-specified', 'o-ring-p', 'o-ring-g']],
   ['catalog.familyGroup.transmission', ['timing-pulley-trapezoidal', 'timing-pulley-jis-h', 'spur-gear-specified',
     'helical-gear-specified', 'rack-gear-specified', 'spur-gear-jis-normal', 'helical-gear-jis-normal', 'rack-gear-jis-normal',
-    'shaft-collar-specified', 'linear-shaft-specified', 'keyway-stepped-shaft']],
+    'shaft-collar-specified', 'linear-shaft-specified', 'keyway-stepped-shaft',
+    'shaft-holder-specified', 'ball-screw-specified']],
 ] as const satisfies readonly (readonly [MessageKey, readonly string[]])[];
 
 const mechanicalGroupById = new Map<string, MessageKey>(

@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { expect, test as base, type Locator, type TestInfo } from '@playwright/test';
 import { startAssembly } from './aluminumFrameCatalogFlow.js';
 import { boxPartFile, installAssemblyFileGateway } from './assemblyTestSupport.js';
@@ -93,7 +94,7 @@ export function registerDialogFocusAssemblyTests(test: typeof base): void {
       expect(errors).toEqual([]);
     });
 
-    test('L 字の 2 本: 溝に締結・伸縮は「組む」の釦へ、接続を留めるは接合チェックの「留める」へ、Esc で閉じると戻る', async ({ page }) => {
+    test('L 字の 2 本: 溝に締結・伸縮は「組む」の釦へ、接続を留めるは接合チェックの「留める」へ、Esc で閉じると戻る', async ({ page }, info) => {
       const errors: string[] = [];
       page.on('pageerror', error => errors.push(error.message));
       await startAssembly(page, undefined);
@@ -101,7 +102,11 @@ export function registerDialogFocusAssemblyTests(test: typeof base): void {
       const build = uiMessage('assembly', 'assembly.menu.build');
       const slot = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.frameSlot.title'), exact: true });
       await expectDialogFocusCycle(page, {
-        open: () => chooseToolMenuItemByKeyboard(page, build, uiMessage('assembly', 'assembly.frameSlot.tool')),
+        open: async () => {
+          await chooseToolMenuItemByKeyboard(page, build, uiMessage('assembly', 'assembly.frameSlot.tool'));
+          await measureExistingFloatingControl(info, 'assembly-floating-panels', 'frame-slot-fastening',
+            slot, button(slot, 'assembly.frameSlot.cancel'));
+        },
         dialog: slot,
         opener: toolMenuTrigger(page, build),
         tabStops: [button(slot, 'assembly.frameSlot.cancel')],
@@ -119,7 +124,11 @@ export function registerDialogFocusAssemblyTests(test: typeof base): void {
       const fasten = jointCheckPanel(page).getByTestId('joint-check-fasten');
       const bracket = page.getByTestId('frame-joint-bracket');
       await expectDialogFocusCycle(page, {
-        open: async () => { await fasten.focus(); await page.keyboard.press('Enter'); },
+        open: async () => {
+          await fasten.focus(); await page.keyboard.press('Enter');
+          await measureExistingFloatingControl(info, 'assembly-floating-panels', 'frame-bracket',
+            bracket, button(bracket, 'assembly.jointBracket.cancel'));
+        },
         dialog: bracket,
         opener: fasten,
         tabStops: [button(bracket, 'assembly.jointBracket.cancel')],

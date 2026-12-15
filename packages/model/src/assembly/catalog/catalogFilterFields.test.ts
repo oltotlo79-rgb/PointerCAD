@@ -155,8 +155,12 @@ describe('寸法の欄の宣言', () => {
     // 宣言しないのは、行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
     // 軸用カラー(shaftCollar.ts:24)・リニアシャフト(linearShaft.ts:26)・段付き軸(keywaySteppedShaft.ts:60)・
     // 寸法指定の歯車 3 族(involuteGear.ts の ROW)と、出す行が無い(listed: false)命令だけの歯付きベルト(driveFamilies.ts:166)・
-    // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)の 10 族だけ。
+    // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)に、P-14 の寸法指定シャフトホルダーとボールねじを加えた 12 族。
     expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(56);
-    expect(families.filter((family) => family.filterFields === undefined)).toHaveLength(10);
+    const withoutFilters = families.filter((family) => family.filterFields === undefined);
+    expect(withoutFilters).toHaveLength(12);
+    for (const id of ['shaft-holder-specified', 'ball-screw-specified']) {
+      expect(withoutFilters.find((family) => family.id === id)?.rows.map((row) => row.key)).toEqual(['specified']);
+    }
   });
 });

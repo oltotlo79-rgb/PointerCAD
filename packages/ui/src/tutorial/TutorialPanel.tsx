@@ -1,3 +1,4 @@
+import { useViewportFit } from '../sketch/useViewportFit.js';
 import { CoachMark } from '../guide/CoachMark.js';
 import { ScreenTour, useScreenTourActive } from '../guide/ScreenTour.js';
 import { TUTORIAL_STEP_COMMANDS } from '../guide/tutorialStepCommands.js';
@@ -61,6 +62,8 @@ export function TutorialWelcome(): React.JSX.Element | null {
 
 export function TutorialPanel(): React.JSX.Element | null {
   const open = useAppStore(state => state.tutorialOpen);
+  const panel = useRef<HTMLElement>(null);
+  useViewportFit(panel, open);
   const session = useAppStore(state => state.tutorialSession);
   const step = useAppStore(state => state.tutorialSession === null || activeDocumentKind(state) !== 'part'
     ? 'differentDocument' : tutorialStep(state.tutorialSession, state.document, state.documentVersion, state.savedDocument));
@@ -104,7 +107,7 @@ export function TutorialPanel(): React.JSX.Element | null {
   const command = parameterCourse
     ? parameterStep !== 'differentDocument' && TUTORIAL_STEP_COMMANDS.parameterToExport[parameterStep]
     : step !== 'differentDocument' && TUTORIAL_STEP_COMMANDS.plate[step];
-  return <section className="pcad-tutorial" aria-label={t('tutorial.title')} data-help-topic="tutorial"
+  return <section ref={panel} className="pcad-tutorial" aria-label={t('tutorial.title')} data-help-topic="tutorial"
     data-tutorial-step={activeStep}>
     <h2>{t('tutorial.title')}</h2>
     {active && command && !screenTourOpen && !helpOpen && input === null && <CoachMark anchor={{ kind: 'command', id: command }}

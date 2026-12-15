@@ -11,6 +11,7 @@ import {
   createAssemblyDocument,
   createComponentFor,
   DEFAULT_ASSEMBLY_NAME,
+  fixedDatumJointFrames,
   setComponentSuppressed,
   setFixed,
   setVisible,
@@ -376,19 +377,43 @@ describe('行の印', () => {
 
   it('固定の軸のジョイント(歯車のかみ合い)は、b の文書の軸が在れば解決済み(FR-618)', () => {
     const datum = { id: 'joint-datum-1', origin: [0, 0, 0], axis: [0, 0, 1], tangent: [1, 0, 0] } as const;
-    const fixed = joint({
-      a: { kind: 'origin', componentId: 'component-1', element: 'z' },
-      b: { kind: 'origin', componentId: datum.id, element: 'z' },
-      fixedDatumId: datum.id,
-    });
+    const a = { kind: 'origin', componentId: 'component-1', element: 'z' } as const;
+    const b = { kind: 'origin', componentId: datum.id, element: 'z' } as const;
+    const fixed = joint({ a, b, fixedDatumId: datum.id });
     const document: AssemblyDocument = { ...assemblyWith(1), joints: [fixed], jointDatums: [datum] };
 
+    expect(fixedDatumJointFrames(document, fixed)).toMatchObject({ fixedB: true });
     expect(assemblyTreeRows(document)[2].rows[0]).toMatchObject({ badges: [], dimmed: false });
     expect(assemblyTreeRows(document, diagnosisFor(['component-1']))[2].rows[0].badges).toEqual([]);
-    // 軸が文書に無い・別の軸を指す時は、枠が作れない(fixedDatumJointFrames)ので未解決のまま。
+    expect(assemblyTreeRows(document, diagnosisFor([]))[2].rows[0].badges).toEqual(['unresolved']);
+    // 部品形状がまだ読めない場合と、文書の軸から枠を作れない場合の両方を未解決とする。
     expect(assemblyTreeRows({ ...document, jointDatums: [] })[2].rows[0].badges).toEqual(['unresolved']);
     expect(assemblyTreeRows({ ...document, joints: [{ ...fixed, fixedDatumId: 'joint-datum-2' }] })[2].rows[0].badges)
       .toEqual(['unresolved']);
+
+    const subShape = (componentId: string): MateTarget => ({
+      kind: 'subShape', componentId,
+      ref: { bodyFeatureId: 'feature-1', index: 0, fingerprint: { kind: 'vertex', position: [0, 0, 0] } },
+    });
+    const invalid: readonly [string, Joint][] = [
+      ['直動', { ...fixed, kind: 'slider' }],
+      ['円筒', { ...fixed, kind: 'cylindrical' }],
+      ['球', { ...fixed, kind: 'ball' }],
+      ['a の種別', { ...fixed, a: subShape(a.componentId) }],
+      ['b の種別', { ...fixed, b: subShape(b.componentId) }],
+      ['a の要素', { ...fixed, a: { ...a, element: 'x' } }],
+      ['b の要素', { ...fixed, b: { ...b, element: 'y' } }],
+      ['両端の逆順', { ...fixed, a: b, b: a }],
+      ['部品が無い', { ...fixed, a: { ...a, componentId: 'component-2' } }],
+    ];
+    for (const [name, candidate] of invalid) {
+      const changed = { ...document, joints: [candidate] };
+      expect(fixedDatumJointFrames(changed, candidate), name).toBeNull();
+      expect(assemblyTreeRows(changed)[2].rows[0], name).toMatchObject({ badges: ['unresolved'], dimmed: true });
+    }
+    const parallel = { ...document, jointDatums: [{ ...datum, tangent: datum.axis }] };
+    expect(fixedDatumJointFrames(parallel, fixed)).toBeNull();
+    expect(assemblyTreeRows(parallel)[2].rows[0]).toMatchObject({ badges: ['unresolved'], dimmed: true });
   });
 
   it('抑制した合致には suppressed の印が付く', () => {

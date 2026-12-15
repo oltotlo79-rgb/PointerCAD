@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { statSync } from 'node:fs';
 import { watch } from './runtimeErrors.js';
 import { expect, test as baseTest, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
@@ -16,7 +17,7 @@ import {
   propertyPanel, selectionKindLabel, sketchTool, treeRow, type WorldPoint,
 } from './solidCaptureSupport.js';
 import { fieldByLabel } from './fieldByLabel.js';
-
+import { uiMessage } from './uiMessages.js';
 /*
  * ボルト締結をまとめて行う画面検査(J-02 P4)。板は部品の画面の実操作で作って保存し、組立へ 2 回置く
  * (boltedJointFlow.ts と同じ。完成した組立を API で作って注入しない)。
@@ -405,6 +406,7 @@ export function registerBoltedJointMultiTests(
       await rebuildPanel(page).getByTestId('bolted-joint-rebuild-start').click();
       const dialog = page.getByRole('dialog', { name: EDIT_DIALOG, exact: true });
       await expect(dialog.getByTestId('bolted-joint-bolt')).toContainText('ボルト M10 ');
+      await measureExistingFloatingControl(info, 'assembly-floating-panels', 'fastening-rebuild', dialog, dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.boltedJoint.cancel'), exact: true }), true);
       await commitAndWait(page, dialog);
       await expect(componentRows(page)).toHaveCount(4);
       await expect(fastenedBadges(page)).toHaveCount(4);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t, type MessageKey } from '../i18n/t.js';
+import { useMountedPanelFit } from '../sketch/useViewportFit.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { openCamWebsite, openWith, type ExportHandoff, type OpenWithAction } from './openWith.js';
@@ -11,7 +12,7 @@ function HandoffContent({ handoff }: { readonly handoff: ExportHandoff }): React
   const gateway = useAppStore((state) => state.fileGateway);
   const close = useAppStore((state) => state.clearExportHandoff);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const root = useRef<HTMLElement>(null);
+  const root = useMountedPanelFit<HTMLElement>();
   // 閉じた時に、開いた元(書き出しを選んだメニューの釦など)へ焦点を戻す(C-03)。
   useDialogFocus(() => root.current, true, { initial: () => closeRef.current });
   const [running, setRunning] = useState(false), [failed, setFailed] = useState(false);

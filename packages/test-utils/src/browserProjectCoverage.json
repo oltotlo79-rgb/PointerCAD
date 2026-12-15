@@ -27,10 +27,13 @@
     "camera-controls-presets.spec.ts",
     "camera-controls-settings.spec.ts",
     "canvas.spec.ts",
+    "catalog-picker-filter-reopen.spec.ts",
+    "catalog-specified-mechanisms.spec.ts",
     "circular-weld.spec.ts",
     "combined-weld-stress.spec.ts",
     "command-registry.spec.ts",
     "connect-points.spec.ts",
+    "constraint-point-pair-marks.spec.ts",
     "context-reference-cycle-open.spec.ts",
     "context-reference-repair.spec.ts",
     "context-reference-route5.spec.ts",
@@ -43,6 +46,7 @@
     "document-diff.spec.ts",
     "draggable-input-solid.spec.ts",
     "drawing-delete-elements.spec.ts",
+    "drawing-first-angle.spec.ts",
     "drawing-machining-notes.spec.ts",
     "drawing-navigation.spec.ts",
     "drawing-recovery.spec.ts",
@@ -98,6 +102,7 @@
     "named-view-unavailable-smoke.spec.ts",
     "offline-editions.spec.ts",
     "offline-routing.spec.ts",
+    "p04-legacy-standard-part-picker.spec.ts",
     "p4b-command-line.spec.ts",
     "p4b-constraints.spec.ts",
     "p4b-parameters.spec.ts",
@@ -165,6 +170,7 @@
     "weld-span-author.spec.ts",
     "welding.spec.ts",
     "workplane-3d.spec.ts",
+    "x11-floating-viewport.spec.ts",
     "z-math-input.spec.ts"
   ],
   "firefox-added": [
@@ -433,6 +439,16 @@
       "reason": "Playwright --list selects a Firefox project"
     },
     {
+      "file": "catalog-picker-filter-reopen.spec.ts",
+      "category": "firefox-project",
+      "reason": "規格部品の寸法絞りと選択を実画面で開き直す。"
+    },
+    {
+      "file": "catalog-specified-mechanisms.spec.ts",
+      "category": "firefox-project",
+      "reason": "寸法指定のシャフトホルダーとボールねじを選ぶ。寸法拒否、配置、再開を確かめる。"
+    },
+    {
       "file": "circular-weld.spec.ts",
       "category": "firefox-project",
       "reason": "Playwright --list selects a Firefox project"
@@ -461,6 +477,11 @@
       "file": "constraints.spec.ts",
       "category": "manual-capture",
       "reason": "manual screenshot capture only; FR-910 uses one recorded screenshot and captureRegistry defaults to functional Chromium"
+    },
+    {
+      "file": "constraint-point-pair-marks.spec.ts",
+      "category": "firefox-project",
+      "reason": "同じスケッチに置いた線と2点の拘束を、両ブラウザーで一覧と画面の記号から区別する。"
     },
     {
       "file": "context-reference-cycle-open.spec.ts",
@@ -541,6 +562,11 @@
       "file": "drawing-delete-elements.spec.ts",
       "category": "firefox-project",
       "reason": "Playwright --list selects a Firefox project"
+    },
+    {
+      "file": "drawing-first-angle.spec.ts",
+      "category": "firefox-project",
+      "reason": "標準の両ブラウザーで第一角法の配置、表題欄の実記号、Undo後の第三角法を確認する。"
     },
     {
       "file": "drawing-machining-notes.spec.ts",
@@ -1448,6 +1474,11 @@
       "reason": "manual screenshot capture only; FR-910 uses one recorded screenshot and captureRegistry defaults to functional Chromium"
     },
     {
+      "file": "p04-legacy-standard-part-picker.spec.ts",
+      "category": "firefox-project",
+      "reason": "旧来と登録規格が重なる5種類の入口が各1つで、同じ窓で規格・形状を選び分けることを両ブラウザーで確認する。"
+    },
+    {
       "file": "p4b-command-line.spec.ts",
       "category": "firefox-project",
       "reason": "Firefox project added because Chromium-only sufficiency was not established; both browser contracts delegated to same-version CI."
@@ -1981,6 +2012,11 @@
       "file": "workplane-3d.spec.ts",
       "category": "firefox-project",
       "reason": "Firefox project added because Chromium-only sufficiency was not established; both browser contracts delegated to same-version CI."
+    },
+    {
+      "file": "x11-floating-viewport.spec.ts",
+      "category": "firefox-project",
+      "reason": "標準の両ブラウザーで設定・説明・ヘルプが可視領域の中に収まり、閉じた時に焦点が戻ることを確認する。"
     },
     {
       "file": "z-math-input.spec.ts",

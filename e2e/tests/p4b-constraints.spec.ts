@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectErrors } from './runtimeErrors.js';
 import { fillFields, popover, popoverInputs } from './popoverFields.js';
 import { worldToCanvas, type WorldPoint } from './homeViewProjection.js';
-
+import { uiMessage } from './uiMessages.js';
 /**
  * P4b(スケッチの仕上げ)完了済み機能のうち、**拘束の付与・矛盾・一覧・削除**
  * (FR-313)を実際のブラウザで通しで確かめる(統括の指示書「P4b タスク23 の前半(23a)」)。
@@ -132,7 +133,7 @@ function constraintList(page: Page): Locator {
 test.describe('P4b 拘束(FR-313。ドラッグは相対座標の終点1件のみ)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('平行 → 距離の順に付けると、あと決まっていない数が7 → 6へ減る', async ({ page }) => {
+  test('平行 → 距離の順に付けると、あと決まっていない数が7 → 6へ減る', async ({ page }, info) => {
     const errors = collectErrors(page);
 
     await page.goto('/');
@@ -154,6 +155,9 @@ test.describe('P4b 拘束(FR-313。ドラッグは相対座標の終点1件の�
     // 距離(線分1、いまの長さが既定値)。7 − 1 = 6。
     await treeRow(page, '線分1').click();
     await chooseConstraint(page, '距離');
+    const value = page.locator('.pcad-popover--constraint');
+    await measureExistingFloatingControl(info, 'sketch-number-and-text', 'constraint-value',
+      value, value.getByRole('button', { name: uiMessage('sketch', 'constraint.value.commit'), exact: true }));
     await commitConstraintValue(page);
     await expect(constraintRow(page, '距離1')).toBeVisible();
     await expect(statusText(page)).toContainText('あと 6 か所決まっていません');

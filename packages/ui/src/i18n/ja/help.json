@@ -1,5 +1,8 @@
 {
   "help.manualTitle": "PointerCAD 取扱説明書",
+  "help.controlHint.scroll": "続きはスクロールできます。",
+  "help.controlHint.scrollAlt": "続きはスクロール。キーは Alt＋PageUp／PageDown。",
+  "help.controlHint.scrollAltShift": "続きはスクロール。キーは Alt＋Shift＋PageUp／PageDown。",
   "help.manualIndex": "全巻の目次・検索",
   "help.manualVolume": "この巻をまとめて読む",
   "help.manualSearch": "全巻の本文を検索",

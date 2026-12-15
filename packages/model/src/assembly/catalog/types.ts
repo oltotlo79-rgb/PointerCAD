@@ -193,6 +193,8 @@ export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
   readonly filterFields?: readonly CatalogFilterField[];
   /** Validated dimensions derived from the picked design and its entered measurements. */
   dimensionsFor?(row: Row, values: Readonly<Record<string, string>>): Readonly<Record<string, number>>;
+  /** Option keys in a combination that cannot form the catalog part. */
+  invalidOptionFields?(row: Row, values: Readonly<Record<string, string>>): readonly string[];
   build(row: Row, values: Readonly<Record<string, string>>): PartDocument | null;
   nominalVolume(row: Row, values: Readonly<Record<string, string>>): number | null;
   partName(row: Row, values: Readonly<Record<string, string>>): string;

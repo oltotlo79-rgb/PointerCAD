@@ -3,6 +3,7 @@
  * 元の場所から続けられるようにする(点検の懸念 c)。決まりの本体は dialogFocusRules.ts(純関数)で、ここは React と DOM のつなぎ。
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { attachViewportFit } from '../sketch/draggableWindowLayout.js';
 
 import {
   dialogOpenerOf, enterDialogFocus, forgetMenuOpener, leaveDialogFocus, menuTriggerOf, noteMenuOpener, type FocusScope, type FocusTarget,
@@ -57,7 +58,13 @@ export function useDialogFocus(windowOf: () => HTMLElement | null, open: boolean
 export function rememberDialogOpener(dialog: HTMLElement | null): () => void {
   const scope: FocusScope = { owns: (node) => dialog !== null && node instanceof Node && dialog.contains(node), first: () => null };
   const opener = dialogOpenerOf(scope, document.activeElement, document.body);
-  return () => { leaveDialogFocus(scope, document.activeElement, document.body, opener, null); };
+  // A draggable native dialog is already measured by its title. The rest share the same containment without drag.
+  const fit = dialog?.matches('dialog') === true && dialog.querySelector('.pcad-window-title') === null
+    ? attachViewportFit(dialog, { boundary: 'scrollports', keepCssLimits: true }) : null;
+  return () => {
+    fit?.dispose();
+    leaveDialogFocus(scope, document.activeElement, document.body, opener, null);
+  };
 }
 
 let trackingUsers = 0;

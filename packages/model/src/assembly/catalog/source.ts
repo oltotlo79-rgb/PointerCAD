@@ -66,6 +66,8 @@ function resolveCatalogItem(source: StandardPartSource, registry: CatalogRegistr
   const values = Object.fromEntries(family.options.map((spec) => [spec.key, source.options[spec.key] ?? spec.defaultValue]));
   const invalid = family.options.filter((spec) => !optionValueValid(spec, values[spec.key] ?? '')).map((spec) => spec.key);
   if (invalid.length > 0) return rejected('invalid-option-value', invalid);
+  const invalidCombination = family.invalidOptionFields?.(row, values) ?? [];
+  if (invalidCombination.length > 0) return rejected('invalid-option-value', invalidCombination);
   return { item: { family, row, values }, rejection: null };
 }
 

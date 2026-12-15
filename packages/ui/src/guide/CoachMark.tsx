@@ -8,6 +8,7 @@ import { activeDocumentKind } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { locateGuideAnchor } from './coachDom.js';
 import { placeCoachPopover } from './coachTarget.js';
+import { visibleViewportBounds, watchViewport } from '../sketch/draggableWindowLayout.js';
 import './coachMark.css';
 
 type Anchor = { readonly kind: 'command'; readonly id: CommandId } | { readonly kind: 'region'; readonly id: string };
@@ -48,18 +49,22 @@ export function CoachMark({ anchor, message, onTargetChange }: Props): React.JSX
       setGroup(target?.group ?? null);
       ring.hidden = !found;
       if (!target) {
-        note.style.removeProperty('left');
-        note.style.removeProperty('top');
-        note.style.removeProperty('bottom');
+        const viewport = visibleViewportBounds(window);
+        const hint = { left: 0, right: 0, top: viewport.height, bottom: viewport.height };
+        const box = placeCoachPopover(hint, note.getBoundingClientRect(), viewport);
+        Object.assign(note.style, { left: `${String(box.left + viewport.left)}px`, top: `${String(box.top + viewport.top)}px`, bottom: 'auto',
+          maxWidth: `min(28rem, ${String(box.maxWidth)}px)`, maxHeight: `${String(box.maxHeight)}px` });
         return;
       }
       const { rect } = target;
       Object.assign(ring.style, { left: `${rect.left}px`, top: `${rect.top}px`,
         width: `${rect.width}px`, height: `${rect.height}px` });
-      const viewport = { width: window.innerWidth, height: window.innerHeight };
-      const box = placeCoachPopover(rect, note.getBoundingClientRect(), viewport);
-      Object.assign(note.style, { left: `${box.left}px`, top: `${box.top}px`, bottom: 'auto',
-        maxWidth: `min(28rem, ${box.maxWidth}px)`, maxHeight: `${box.maxHeight}px` });
+      const viewport = visibleViewportBounds(window);
+      const visibleTarget = { left: rect.left - viewport.left, right: rect.right - viewport.left,
+        top: rect.top - viewport.top, bottom: rect.bottom - viewport.top };
+      const box = placeCoachPopover(visibleTarget, note.getBoundingClientRect(), viewport);
+      Object.assign(note.style, { left: `${String(box.left + viewport.left)}px`, top: `${String(box.top + viewport.top)}px`, bottom: 'auto',
+        maxWidth: `min(28rem, ${String(box.maxWidth)}px)`, maxHeight: `${String(box.maxHeight)}px` });
     };
     const schedule = (): void => {
       if (frame === undefined) frame = requestAnimationFrame(position);
@@ -72,14 +77,12 @@ export function CoachMark({ anchor, message, onTargetChange }: Props): React.JSX
     });
     mutations.observe(document.body, { subtree: true, childList: true, attributes: true,
       attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-expanded', 'data-command-id', 'data-guide-id', 'data-guide-commands'] });
-    window.addEventListener('resize', schedule);
-    window.addEventListener('scroll', schedule, true);
+    const stopWatching = watchViewport(window, schedule);
     position();
     return () => {
       resize.disconnect();
       mutations.disconnect();
-      window.removeEventListener('resize', schedule);
-      window.removeEventListener('scroll', schedule, true);
+      stopWatching();
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, [kind, id, onTargetChange]);

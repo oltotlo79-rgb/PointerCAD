@@ -77,16 +77,17 @@ function generateAutoDimensionsResult(document: DrawingDocument, source: Drawing
     const top = boundary.reduce((coordinate, point) => Math.max(coordinate, point.paperPoint[1]), -Infinity);
     const right = boundary.reduce((coordinate, point) => Math.max(coordinate, point.paperPoint[0]), -Infinity);
     const seen = new Set<string>();
+    const includeMachiningNotes = library !== undefined && machiningLayer !== null;
     for (const curve of projection.visible) {
-      const target = drawingTargetFromProjection(curve, view.id, document.source.sourceRef, context.instances);
+      // The same unique typed face used by the manual machining note can survive a missing edge origin.
+      const target = drawingTargetFromProjection(curve, view.id, document.source.sourceRef, context.instances, includeMachiningNotes);
       if (target === null) continue;
       const key = JSON.stringify(target);
       if (seen.has(key)) continue;
       seen.add(key);
       const resolved = resolveDimensionTarget(target, document, context);
-      const notesExpected = library !== undefined && machiningLayer !== null && resolved !== null
-        && target.kind === 'subShape' && Number.isFinite(top) && Number.isFinite(right);
-      const note = notesExpected ? resolveMachiningAnnotation(document, library, target, source, { requireTypedOrigin: true }) : null;
+      const note = includeMachiningNotes && target.kind === 'subShape' && Number.isFinite(top) && Number.isFinite(right)
+        ? resolveMachiningAnnotation(document, library, target, source, { requireTypedOrigin: true }) : null;
       let noted = false;
       if (note?.machiningNoteKind !== undefined && machiningLayer !== null
         && resolveDrawingAnnotationTarget(target, document, context) !== null) {

@@ -1,4 +1,6 @@
 /// <reference lib="dom" />
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
+import { uiMessage } from './uiMessages.js';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { PartDocument } from '../../packages/model/src/index.js';
@@ -268,6 +270,7 @@ function registerSteelBendLifecycleTests(test: typeof base,
             .getByRole('button', { name: '選択した曲げを再編集', exact: true }).click();
           const edit = page.getByRole('dialog', { name: '曲げの元入力を再編集', exact: true });
           await expect(edit).toBeVisible();
+          await measureExistingFloatingControl(info, 'placement-or-input', 'steel-bend', edit, edit.getByRole('button', { name: uiMessage('assembly', 'assembly.steel.bend.reedit.cancel'), exact: true }), true);
           return edit;
         };
         const expectSources = async (edit: Locator): Promise<void> => {

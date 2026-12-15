@@ -17,7 +17,7 @@ import { executeCommand } from './commandRegistry.js';
 import { attachRadialMenuGesture } from './attachRadialMenuGesture.js';
 import { placementRadialCommandIds, radialCommandIds, radialCommandDescription, radialCommandLabel } from './radialCommandItems.js';
 import type { RadialMenuGesture } from './radialMenuGesture.js';
-import type { RadialMenuSlot } from './radialMenuGeometry.js';
+import type { RadialMenuSlot, ScreenBounds } from './radialMenuGeometry.js';
 import './radialMenu.css';
 
 const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
@@ -40,7 +40,7 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
   const pointAtReferenceReason = useAppStore(state => pointAtReferenceDecision(state).reasonKey);
   useAppStore((state) => state.displaySettings.selectionModifier); // 選択のキーの案内の文(B-08 2-5)を、設定を変えた時に描き直す
   const pointCount = useAppStore(state => pointSelectionCount(state));
-  const [shown, setShown] = useState<{ readonly gesture: RadialMenuGesture; readonly latched: boolean } | null>(null);
+  const [shown, setShown] = useState<{ readonly gesture: RadialMenuGesture; readonly latched: boolean; readonly compact?: ScreenBounds } | null>(null);
   const [focusedSlot, setFocusedSlot] = useState<RadialMenuSlot | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const control = useRef<ReturnType<typeof attachRadialMenuGesture> | null>(null);
@@ -58,6 +58,7 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
       const drawingSurface = next.matches('.pcad-drawing-svg');
       control.current = attachRadialMenuGesture(next, {
         owner: documentOwner, blocked,
+        bottomControl: () => parent.querySelector('.pcad-assembly-motion'),
         clickOnly: drawingSurface || next.matches('.pcad-viewport__canvas'),
         observeDrawingDown: drawingSurface,
         selectionModifier: () => currentSelectionModifier(useAppStore.getState().displaySettings),
@@ -68,7 +69,7 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
           const button = document.elementFromPoint(point.x, point.y)?.closest('.pcad-radial-menu__item');
           return SLOTS.find(slot => button?.getAttribute('data-radial-slot') === String(slot)) ?? null;
         },
-        show: (gesture, latched = false, preserveFocus = false) => {
+        show: (gesture, latched = false, preserveFocus = false, compact) => {
           if (gesture !== null) {
             // 置く前の回しを持てる頼みがある間は置く途中の 8 つ(R-03)。ほかは利用者が選んだ並び(B-08f。設定の radialCommands)があればそれ、
             // 無ければ既定。組立で部品を 1 つ選んでいる時は右上に「選んだ部品を回す」(R-04)。
@@ -78,7 +79,7 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
                 pointAtReferenceShownInMenu(), state.displaySettings.radialCommands, componentRotationTarget(state) !== null);
           }
           if (!preserveFocus) setFocusedSlot(null);
-          setShown(gesture === null ? null : { gesture, latched });
+          setShown(gesture === null ? null : { gesture, latched, ...(compact === undefined ? {} : { compact }) });
         },
         choose: (slot) => {
           const currentKind = editingDocumentKind(useAppStore.getState());
@@ -107,6 +108,8 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
     return () => { observer.disconnect(); unsubscribe(); control.current?.detach(); control.current = null; };
   }, [kind, viewport]);
   const latched = shown?.latched === true;
+  const compact = shown?.compact;
+  const compactVisible = compact !== undefined;
   useLayoutEffect(() => {
     if (shown === null || menu.current === null) return;
     const rects = [menu.current, ...Array.from(menu.current.children)].map(element => element.getBoundingClientRect());
@@ -114,7 +117,12 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
     control.current?.fit({ left, top, width: Math.max(...rects.map(rect => rect.right)) - left,
       height: Math.max(...rects.map(rect => rect.bottom)) - top });
   }, [shown, focusedSlot, connectionReason, faceReason, pointAtReferenceReason, pointCount]);
-  useEffect(() => { if (latched) menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus(); }, [latched]);
+  useEffect(() => {
+    const popup = menu.current;
+    if (latched && popup !== null && !popup.contains(document.activeElement)) {
+      popup.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    }
+  }, [latched, compactVisible]);
   if (shown === null) return null;
   const { geometry, selected, armed } = shown.gesture;
   const scale = geometry.outerRadius / 152;
@@ -134,10 +142,15 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
   const explanation = explainedSlot === null ? null
     : currentCommandLabel(ids[explainedSlot], assignments, kind) + ': ' + description(explainedSlot);
   const choose = (slot: RadialMenuSlot): void => { control.current?.choose(slot); };
+  const diameter = geometry.outerRadius * 2;
+  const compactWidth = compact === undefined ? diameter : Math.min(diameter, compact.width);
+  const position = compact === undefined
+    ? { left: geometry.center.x - geometry.outerRadius, top: geometry.center.y - geometry.outerRadius, width: diameter, height: diameter }
+    : { left: Math.max(compact.left, Math.min(compact.left + compact.width - compactWidth, geometry.center.x - compactWidth / 2)),
+      top: compact.top, width: compactWidth, maxHeight: compact.height };
   return <div ref={menu} className="pcad-radial-menu" role="menu" aria-label={t('radial.title')}
-    data-help-topic="radial-menu" aria-describedby="pcad-radial-hint"
-    style={{ left: geometry.center.x - geometry.outerRadius, top: geometry.center.y - geometry.outerRadius,
-      width: geometry.outerRadius * 2, height: geometry.outerRadius * 2, fontSize: 12 * scale }}
+    data-help-topic="radial-menu" aria-describedby="pcad-radial-hint" data-layout={compactVisible ? 'compact' : undefined}
+    style={{ ...position, fontSize: 12 * scale }}
     onKeyDown={event => {
       const buttons = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
       const index = event.target instanceof HTMLButtonElement ? buttons.indexOf(event.target) : -1;
@@ -155,15 +168,15 @@ export function RadialCommandMenu({ viewport }: { readonly viewport: RefObject<H
         title={currentCommandLabel(id, assignments, kind) + ': ' + description(slot)}
         aria-disabled={unavailableReason(slot) !== null ? true : undefined}
         aria-describedby="pcad-radial-hint" onFocus={() => setFocusedSlot(slot)} onBlur={() => setFocusedSlot(null)}
-        style={{ left: geometry.outerRadius + Math.sin(angle) * radius,
-          top: geometry.outerRadius - Math.cos(angle) * radius,
-          width: 74 * scale, minHeight: 42 * scale, padding: 4 * scale }}
+        style={{ ...(!compactVisible ? { left: geometry.outerRadius + Math.sin(angle) * radius,
+          top: geometry.outerRadius - Math.cos(angle) * radius, width: 74 * scale } : {}),
+          minHeight: 42 * scale, padding: 4 * scale }}
         onClick={() => choose(slot)}>
         {radialCommandLabel(id, definition.labelKey)}
       </button>;
     })}
     <button type="button" className="pcad-radial-menu__cancel" title={t('radial.cancelHint')}
-      style={{ width: 58 * scale, height: 58 * scale }}
+      style={compactVisible ? { minHeight: 42 * scale } : { width: 58 * scale, height: 58 * scale }}
       onClick={() => control.current?.cancel()}>{t('radial.cancel')}</button>
     <p id="pcad-radial-hint" className="pcad-radial-menu__hint">{explanation ?? t(latched ? 'radial.clickHint' : !armed ? 'radial.enterCentre' : 'radial.dragHint')}</p>
   </div>;

@@ -3,7 +3,7 @@
  * (FR-313、NFR-UX-7)。
  *
  * 利用者の決定は「要素の脇に `⊥` `∥` `=` `H` `V` などの記号を**常時**出す」。
- * 記号そのものは `constraintSummary.ts` の `symbol`(1 文字)で、ここはそれを 3D の中へ
+ * 記号そのものは `constraintSummary.ts` の `symbol` で、ここはそれを 3D の中へ
  * **画面上で一定の大きさ**で置く仕事だけをする。
  *
  * **記号 1 つあたり 1 つの `Mesh` を作らない**(「拘束が 200 個あれば印も
@@ -120,6 +120,12 @@ function createSymbolTexture(
   context.strokeStyle = fill;
   context.lineWidth = markPixels * GLYPH_STROKE_RATIO * TEXTURE_SCALE;
   context.lineJoin = 'round';
+  // Keep the second character of a point-pair mark inside the same texture as a single line mark.
+  if (symbol.endsWith('₂')) {
+    const available = size - context.lineWidth * 2;
+    const width = context.measureText(symbol).width;
+    if (width > available) context.font = `${String(Math.floor(glyphPixels * available / width))}px sans-serif`;
+  }
   // 文字だけの小さい絵を共有する。画面上のずれは頂点の射影後に適用する。
   const x = size / 2;
   const y = size / 2;

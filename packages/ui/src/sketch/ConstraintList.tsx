@@ -105,7 +105,8 @@ const MemoizedConstraintList = memo(function ConstraintListContent(): React.JSX.
                   setSelectedConstraint(chosen ? null : summary.id);
                 }}
               >
-                <span className="pcad-constraint-row__symbol" aria-hidden="true">
+                <span className="pcad-constraint-row__symbol" aria-hidden="true"
+                  data-point-pair={summary.kind === 'horizontalPoints' || summary.kind === 'verticalPoints' ? true : undefined}>
                   {summary.symbol}
                 </span>
                 <span className="pcad-constraint-row__label">{summary.label}</span>

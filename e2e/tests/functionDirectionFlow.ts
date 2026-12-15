@@ -1,3 +1,4 @@
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import {expect,type ElectronApplication,type Page,type TestInfo} from '@playwright/test';
 import {savePart} from './scriptsFlow.js';
 import {reopenPart} from './reopenPart.js';
@@ -14,6 +15,7 @@ export async function functionDirectionFlow(page:Page,info:TestInfo,point:{reado
   await tree.getByRole('button',{name:point.name,exact:true}).click();
   await page.getByRole('button',{name:text('title'),exact:true}).click();
   await expect(dialog.getByRole('button',{name:text('apply'),exact:true})).toBeDisabled();
+  await measureExistingFloatingControl(info, 'native-input-dialogs', 'function-direction', dialog, dialog.getByRole('button', { name: text('apply'), exact: true }), true);
   if(geometry==='parametric-surface'){
     await expect(dialog.getByRole('radio',{name:text('tangent-u'),exact:true})).toBeVisible();
     await expect(dialog.getByRole('radio',{name:text('tangent-v'),exact:true})).toBeVisible();

@@ -1,3 +1,4 @@
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { functionPlotMessage, functionSectionMessage } from './functionMessages.js';
 import { expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { reopenPart } from './reopenPart.js';
@@ -36,6 +37,7 @@ export async function functionSectionFlow(page: Page, info: TestInfo, parent: { 
   await page.getByText(parent.name, { exact: true }).click();
   await page.getByRole('button', { name: section('title'), exact: true }).click();
   const dialog = page.getByRole('dialog', { name: section('title'), exact: true });
+  await measureExistingFloatingControl(info, 'native-input-dialogs', 'function-section', dialog, dialog.getByRole('button', { name: section('apply'), exact: true }), true);
   await dialog.getByRole('radio', { name: 'Y', exact: true }).check();
   const coordinate = dialog.getByRole('textbox', { name: 'Y (mm)', exact: true });
   await coordinate.fill('3');

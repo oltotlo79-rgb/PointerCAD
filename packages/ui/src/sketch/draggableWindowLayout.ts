@@ -2,6 +2,28 @@ import { attachWindowDrag, fitWindowPlacement, type WindowBounds, type WindowPla
 
 const MARGIN = 8;
 const CLIPPING_OVERFLOW = new Set(['auto', 'scroll', 'hidden', 'clip', 'overlay']);
+/** Visible screen in the same client coordinates as getBoundingClientRect(). */
+export function visibleViewportBounds(view: Window): WindowBounds {
+  const visual = view.visualViewport;
+  const root = view.document.documentElement;
+  return { left: visual?.offsetLeft ?? 0, top: visual?.offsetTop ?? 0,
+    width: visual?.width ?? root.clientWidth, height: visual?.height ?? root.clientHeight };
+}
+
+/** Keep anchored elements synchronized as either the page or the visible viewport moves. */
+export function watchViewport(view: Window, refresh: () => void): () => void {
+  view.addEventListener('resize', refresh);
+  view.addEventListener('scroll', refresh, true);
+  view.visualViewport?.addEventListener('resize', refresh);
+  view.visualViewport?.addEventListener('scroll', refresh);
+  return () => {
+    view.removeEventListener('resize', refresh);
+    view.removeEventListener('scroll', refresh, true);
+    view.visualViewport?.removeEventListener('resize', refresh);
+    view.visualViewport?.removeEventListener('scroll', refresh);
+  };
+}
+
 const CONTROLS = 'input, textarea, select, button, a, summary, [role="button"], [contenteditable]:not([contenteditable="false"]), math-field';
 
 /** Padding and border outside a content-box element's max size (windows are border-box: 0). */
@@ -47,10 +69,9 @@ export function attachViewportFit(element: HTMLElement,
     }
   }
   const bounds = (): WindowBounds => {
-    const visual = view.visualViewport;
-    let left = visual?.offsetLeft ?? 0, top = visual?.offsetTop ?? 0;
-    let right = left + (visual?.width ?? element.ownerDocument.documentElement.clientWidth);
-    let bottom = top + (visual?.height ?? element.ownerDocument.documentElement.clientHeight);
+    const visible = visibleViewportBounds(view);
+    let { left, top } = visible;
+    let right = left + visible.width, bottom = top + visible.height;
     for (const { node, x, y } of boundaries) {
       const rect = node.getBoundingClientRect();
       if (x) {
@@ -84,14 +105,12 @@ export function attachViewportFit(element: HTMLElement,
     const height = Math.min(sheetLimit('maxHeight'), Math.max(0, area.height - edge.y));
     element.style.maxWidth = `${String(width)}px`;
     element.style.maxHeight = `${String(height)}px`;
-    if (options.boundary === 'scrollports') {
-      // CSS minimums take precedence over maximums (for example, the named-views panel's 150px).
-      element.style.minWidth = original.minWidth;
-      element.style.minHeight = original.minHeight;
-      const style = view.getComputedStyle(element);
-      if (Number.parseFloat(style.minWidth) > width && style.minWidth.endsWith('px')) element.style.minWidth = `${String(width)}px`;
-      if (Number.parseFloat(style.minHeight) > height && style.minHeight.endsWith('px')) element.style.minHeight = `${String(height)}px`;
-    }
+    // A CSS minimum can override the maximum even for a native or draggable window.
+    element.style.minWidth = original.minWidth;
+    element.style.minHeight = original.minHeight;
+    const measured = element.getBoundingClientRect();
+    if (measured.width > area.width) element.style.minWidth = `${String(width)}px`;
+    if (measured.height > area.height) element.style.minHeight = `${String(height)}px`;
     const rect = element.getBoundingClientRect();
     placement = fitWindowPlacement(placement, rect, area, options.anchor);
     element.style.translate = `${String(placement.translation.left)}px ${String(placement.translation.top)}px`;
@@ -107,19 +126,13 @@ export function attachViewportFit(element: HTMLElement,
   });
   observer.observe(element);
   for (const { node } of boundaries) observer.observe(node);
-  view.addEventListener('resize', refresh);
-  view.addEventListener('scroll', refresh, true);
-  view.visualViewport?.addEventListener('resize', refresh);
-  view.visualViewport?.addEventListener('scroll', refresh);
+  const stopWatching = watchViewport(view, refresh);
   refresh();
   return { refresh, moveTo: point => { placement = { ...placement, draggedPosition: point }; refresh(); }, dispose: () => {
     disposed = true;
     if (frame !== null) view.cancelAnimationFrame(frame);
     observer.disconnect();
-    view.removeEventListener('resize', refresh);
-    view.removeEventListener('scroll', refresh, true);
-    view.visualViewport?.removeEventListener('resize', refresh);
-    view.visualViewport?.removeEventListener('scroll', refresh);
+    stopWatching();
     Object.assign(element.style, original);
   } };
 }

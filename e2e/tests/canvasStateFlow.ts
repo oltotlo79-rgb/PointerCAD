@@ -1,8 +1,9 @@
 /// <reference lib="dom" />
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { addImage, canvasRow, expectCanvasIdentity, expectImage, open, readPart, samplePng, save, sha256 } from './canvasAssetLifetimeFlow.js';
 import { waitForStartupHealth } from './startupHealth.js';
-
+import { uiMessage } from './uiMessages.js';
 /** 1440×900 の125%相当。実画像を選び、キーボード・保存再開・復号失敗を通す。 */
 export async function canvasStateFlow(page: Page, info: TestInfo, app?: ElectronApplication): Promise<void> {
   await page.setViewportSize({ width: 1152, height: 720 });
@@ -88,6 +89,7 @@ export async function canvasStateFlow(page: Page, info: TestInfo, app?: Electron
   await expect(row).toContainText('128 × 64 px'); await expectImage(page, 'A', retryBackground);
   await scale.focus(); await scale.press('Enter');
   await expect(page.locator('.pcad-canvas-scale')).toContainText('1 点目を押してください');
+  await measureExistingFloatingControl(info, 'sketch-number-and-text', 'scale', page.locator('.pcad-canvas-scale'), page.locator('.pcad-canvas-scale').getByRole('button', { name: uiMessage('file', 'canvas.cancel'), exact: true }));
   await page.locator('.pcad-canvas-scale').getByRole('button', { name: '取消', exact: true }).click();
   const retried = readPart(await save(page, info, 'canvas-retried.pcad', app));
   // 開き直すと画像番号は資産の衝突を避けて振り直される。名前・寸法・濃さ・画像のSHA-256で同一性を見る。

@@ -39,3 +39,28 @@
   font-size: inherit;
   line-height: 1.4;
 }
+
+.pcad-radial-menu[data-layout="compact"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7em), 1fr));
+  align-content: start;
+  gap: var(--pcad-space-2);
+  padding: var(--pcad-space-2);
+  border-radius: var(--pcad-radius);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pcad-radial-menu[data-layout="compact"] > :is(.pcad-radial-menu__item, .pcad-radial-menu__cancel) {
+  position: static;
+  transform: none;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-radius: var(--pcad-radius);
+}
+.pcad-radial-menu[data-layout="compact"] > .pcad-radial-menu__hint {
+  position: static;
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

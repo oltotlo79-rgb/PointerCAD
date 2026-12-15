@@ -1,3 +1,4 @@
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { observeMathWorkers } from './mathWorkerDiagnostics.js';
 import { functionPlotMessage, functionPointMessage } from './functionMessages.js';
 import {expect,type ElectronApplication,type Page,type TestInfo} from '@playwright/test';
@@ -48,6 +49,7 @@ async function runFunctionPointFlow(page:Page,info:TestInfo,app:ElectronApplicat
   if(!parent)throw new Error('Expected function surface');
   await page.getByText(parent.name,{exact:true}).click();await page.getByRole('button',{name:text('title'),exact:true}).click();
   await expect(dialog.getByRole('button',{name:text('apply'),exact:true})).toBeDisabled();
+  await measureExistingFloatingControl(info, 'native-input-dialogs', 'function-point', dialog, dialog.getByRole('button', { name: text('apply'), exact: true }), true);
   await dialog.getByRole('textbox',{name:`X ${text('coordinate')}`,exact:true}).fill('0');
   await dialog.getByRole('textbox',{name:`Y ${text('coordinate')}`,exact:true}).fill('0');
   await page.keyboard.press('F1');

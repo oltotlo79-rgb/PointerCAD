@@ -10,7 +10,8 @@ type RadialMenuAttachmentOptions = Parameters<typeof attachRadialMenuGesture>[1]
 
 function fixture(clickSlot?: RadialMenuAttachmentOptions['clickSlot'], nativeClickTarget?: RadialMenuAttachmentOptions['nativeClickTarget'],
   clickOnly = false, cameraFirst = false, selectionModifiers = false, cameraSettings = DEFAULT_VIEW_CONTROLS) {
-  const view = new EventTarget(), captured = new Set<number>();
+  const view = Object.assign(new EventTarget(), { document: { documentElement: { clientWidth: 800, clientHeight: 600 } } });
+  const captured = new Set<number>();
   let owner: object = {}, blocked = false;
   const show = vi.fn<(gesture: RadialMenuGesture | null) => void>(), choose = vi.fn();
   const surface = Object.assign(new EventTarget(), {
@@ -46,7 +47,8 @@ function fixture(clickSlot?: RadialMenuAttachmentOptions['clickSlot'], nativeCli
 // Node has no DOM tree. Keep the actual navigation and gesture listeners, and dispatch
 // capture in window -> parent -> SVG order, respecting stopImmediatePropagation.
 function drawingFixture() {
-  const view = new EventTarget(), captured = new Set<number>();
+  const view = Object.assign(new EventTarget(), { document: { documentElement: { clientWidth: 800, clientHeight: 600 } } });
+  const captured = new Set<number>();
   const show = vi.fn(), choose = vi.fn(), focus = vi.fn(), changes = vi.fn();
   const surfaceCapture = vi.fn();
   let owner: object = {}, blocked = false, transform = INITIAL_DRAWING_NAVIGATION;

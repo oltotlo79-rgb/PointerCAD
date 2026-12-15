@@ -3022,11 +3022,17 @@ button.pcad-tree__row:focus-visible {
   box-shadow: var(--pcad-shadow-soft-raised);
 }
 
-/* Keep the active fastening and weld forms above the persistent assembly timeline (z-index: 2). */
+/* A persistent timeline can share its viewport with any assembly dialog. */
+:where(.pcad-shell[data-document-kind="assembly"] .pcad-viewport:has(> .pcad-assembly-motion)) > .pcad-popover:where([role="dialog"]),
 .pcad-popover--bolted-joint,
 .pcad-popover--frame-slot,
 .pcad-popover--fillet-weld {
   z-index: 3;
+}
+
+/* The dialog in use stays above other dialogs without raising the timeline. */
+:where(.pcad-shell[data-document-kind="assembly"] .pcad-viewport:has(> .pcad-assembly-motion)) > .pcad-popover:where([role="dialog"]):is(:focus-within, :active) {
+  z-index: 4;
 }
 
 /* Three translated actions (weld, frame slot fastening) must stay inside the narrow form: a single right-aligned row clips the first button. */
@@ -4101,6 +4107,11 @@ button.pcad-tree__row:focus-visible {
   width: 16px;
   color: var(--pcad-constraint-ok);
   text-align: center;
+}
+
+.pcad-constraint-row__symbol[data-point-pair] {
+  min-width: 16px;
+  width: max-content;
 }
 
 .pcad-constraint-row--redundant .pcad-constraint-row__symbol {

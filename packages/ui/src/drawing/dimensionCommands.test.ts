@@ -1,10 +1,14 @@
-import type { DimensionTarget, DrawingView, Point2 } from '@pointercad/drawing';
+import { DRAWING_FEATURE_SCHEMA, type DimensionTarget, type DrawingView, type Point2 } from '@pointercad/drawing';
+import { parseDrawing, serializeDrawing } from '@pointercad/io';
 import { createDrawingDocument, drawingDimensionContext, IDENTITY_PLACEMENT, resolveDrawingDimensions, type SolidBody, type SolidEdgeEntry } from '@pointercad/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createInitialDocumentState } from '../store/initialDocumentState.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { beginDrawingDimensionDrag, commitDrawingDimension, deleteSelectedDrawingElements, finishDrawingDimensionDrag,
   pickDrawingTarget, previewDrawingDimensionDrag, previewDrawingDimensionsDrag, startDrawingDimension } from './dimensionCommands.js';
+
+import { runDrawingToolbarAction } from './drawingToolbarActions.js';
+import { DRAWING_DIMENSION_KINDS } from './drawingToolbarItems.js';
 
 const source = { sourceRef: 'source-1', sourceKind: 'part' as const, fileName: 'plate.pcad', path: '', contentHash: 'hash', importedAt: '' };
 const front: DrawingView = { id: 'view-1', name: '正面', kind: 'front', position: [100, 100], scale: null,
@@ -82,6 +86,55 @@ describe('図面寸法の確定・選択・移動(P8-28)', () => {
     expect(startDrawingDimension({ kind: 'arcLength', measurement: 'radius' })).toBe(true);
     expect(dimensions()[0]).toMatchObject({ kind: 'arcLength', targets: [edgeTarget(circle)] });
     expect(dimensions()[0]).not.toHaveProperty('value'); state().undo(); expect(dimensions()).toHaveLength(0);
+  });
+  it.each([
+    { kind: 'chordLength', expectedValue: 4 * Math.SQRT2 },
+    { kind: 'slope', expectedValue: 0.25 },
+    { kind: 'taper', expectedValue: 2 * Math.tan(Math.atan(0.25) / 2) },
+    { kind: 'symmetricHalf', expectedValue: 18 },
+    { kind: 'keyway', expectedValue: 6 },
+    { kind: 'keywayDepth', expectedValue: 6 },
+  ] as const)('$kind は道具から作って保存し、開いて同じ対象と実寸を復元する', ({ kind, expectedValue }) => {
+    const legacy = state().drawing;
+    const sourceResolution = state().drawingSourceResolution;
+    const instance = sourceResolution?.dimensionInstances?.[0];
+    if (legacy === null || sourceResolution === null || instance === undefined) throw new Error('図面がありません');
+    expect(legacy.schemaVersion).not.toBe(DRAWING_FEATURE_SCHEMA);
+    const parallel: SolidEdgeEntry = { ...line, index: 2, start: [0, 0, 6], end: [20, 0, 6], midpoint: [10, 0, 6] };
+    const inclineLength = Math.hypot(20, 5);
+    const incline: SolidEdgeEntry = { ...line, index: 3, start: [0, 0, 8], end: [20, 0, 13],
+      midpoint: [10, 0, 10.5], length: inclineLength, axis: [20 / inclineLength, 0, 5 / inclineLength] };
+    const arc: SolidEdgeEntry = { ...circle, index: 4, start: [14, 0, 10], end: [10, 0, 14],
+      length: 2 * Math.PI, midpoint: [10 + 2 * Math.SQRT2, 0, 10 + 2 * Math.SQRT2] };
+    const currentSource = { ...sourceResolution, dimensionInstances: [{ ...instance,
+      body: { ...body, edges: [...body.edges, parallel, incline, arc] } }] };
+    useAppStore.setState({ drawingSourceResolution: currentSource });
+    const targetSets: Readonly<Record<typeof kind, readonly DimensionTarget[]>> = {
+      chordLength: [edgeTarget(arc)], slope: [edgeTarget(), edgeTarget(incline)], taper: [edgeTarget(), edgeTarget(incline)],
+      symmetricHalf: [pointTarget([0, 0]), pointTarget([9, 0])], keyway: [edgeTarget(), edgeTarget(parallel)],
+      keywayDepth: [edgeTarget(), edgeTarget(parallel)],
+    };
+    const targets = targetSets[kind];
+    const action = DRAWING_DIMENSION_KINDS.find((row) => row.kind === kind);
+    if (action === undefined) throw new Error('対応する図面の道具がありません');
+    runDrawingToolbarAction(action.key);
+    for (const [index, target] of targets.entries()) expect(pickDrawingTarget(target, index > 0)).toBe(true);
+    const made = state().drawing;
+    if (made === null) throw new Error('作成した図面がありません');
+    expect(made.schemaVersion).toBe(DRAWING_FEATURE_SCHEMA);
+    expect(made.priorDrawingSchemaVersion).toBe(legacy.schemaVersion);
+    expect(made.dimensions).toEqual([expect.objectContaining({ kind, measurement: action.measurement, targets })]);
+    expect(state().drawingTool).toBe('select');
+    const parsed = parseDrawing(serializeDrawing(made));
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error));
+    state().openDrawing(parsed.document);
+    const reopened = state().drawing;
+    if (reopened === null) throw new Error('保存した図面を開き直せません');
+    expect(reopened.dimensions).toEqual(made.dimensions);
+    const [measured] = resolveDrawingDimensions(reopened, drawingDimensionContext(currentSource));
+    expect(measured).toMatchObject({ status: 'resolved' });
+    expect(measured.value).toBeCloseTo(expectedValue, 10);
+    expect(parseDrawing(serializeDrawing(legacy))).toMatchObject({ ok: true, document: { schemaVersion: legacy.schemaVersion } });
   });
   it('座標寸法は2点を基準・測定点の順で残して一度に確定する', () => {
     startDrawingDimension({ kind: 'coordinate', measurement: 'coordinate' });

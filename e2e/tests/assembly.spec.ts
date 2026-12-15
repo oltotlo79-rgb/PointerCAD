@@ -2,7 +2,9 @@ import { reportDuration, reportViewportRate } from '../../packages/test-utils/sr
 import { measureViewportFps, readViewportRenderStats } from './viewportRenderStats.js';
 /// <reference lib="dom" />
 import { statSync } from 'node:fs';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from './floatingViewportObservation.js';
+import { measureExistingFloatingDocument } from './floatingViewportFlow.js';
 import {
   boxPartFile,
   chooseToolMenuItem,
@@ -461,7 +463,7 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     expect(errors).toEqual([]);
   });
 
-  test('(a) 部品2つを置いて合致し、干渉の赤表示・分解図・部品表まで通せる', async ({ page }) => {
+  test('(a) 部品2つを置いて合致し、干渉の赤表示・分解図・部品表まで通せる', async ({ page }, info) => {
     const errors = collectBrowserErrors(page);
     await disableFilePickers(page);
     await page.goto('/');
@@ -503,6 +505,9 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
     const bomRow = page.locator('.pcad-bom__table tbody tr');
     await expect(bomRow).toHaveCount(1);
     await expect(bomRow.locator('td').nth(2)).toHaveText('2');
+    const closeInterference = page.locator('.pcad-interference__close');
+    if (await closeInterference.isVisible()) await closeInterference.click();
+    await measureExistingFloatingDocument(page, info, 'assembly');
     expect(errors).toEqual([]);
   });
 

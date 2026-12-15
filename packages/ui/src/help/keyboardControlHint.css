@@ -12,8 +12,14 @@
   font-size: var(--pcad-font-size-heading);
   line-height: 1.5;
   overflow-wrap: anywhere;
+  overflow: auto;
   white-space: pre-line;
   pointer-events: none;
   box-shadow: 0 3px 12px rgb(0 0 0 / 30%);
 }
+.pcad-keyboard-control-hint__text,
+.pcad-keyboard-control-hint__scroll {
+  display: block;
+}
+.pcad-keyboard-control-hint__scroll { font-size: inherit; }
 @media print { .pcad-keyboard-control-hint { display: none; } }

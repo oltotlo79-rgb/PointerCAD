@@ -48,6 +48,37 @@ async function waitForScriptSuccess(page: Page): Promise<void> {
   const messages = await panel(page).getByRole('alert').allTextContents();
   await expect(terminal, messages.join('\n')).toHaveText('実行が完了しました', { timeout: 0 });
 }
+async function expectHelpImages(help: Locator, minimum: number, files: readonly string[]): Promise<void> {
+  if (files.length < minimum) throw new Error('Required help image list is incomplete');
+  const images = help.locator('img');
+  let ready = 0;
+  await expect.poll(async () => {
+    const available = await images.count();
+    while (ready < files.length && ready < available) {
+      const image = images.nth(ready);
+      // Complete lazy loading for each screenshot while it is in view.
+      await image.scrollIntoViewIfNeeded();
+      const loaded = await image.evaluate((element) => element instanceof HTMLImageElement
+        && element.complete && element.naturalWidth > 0);
+      if (!loaded) break;
+      ready += 1;
+    }
+    const snapshot = await images.evaluateAll((elements, names) => {
+      const loaded = elements.filter((element) => element instanceof HTMLImageElement
+        && element.complete && element.naturalWidth > 0).length;
+      const firstIncomplete = names.findIndex((name, index) => {
+        const image = elements[index];
+        return !(image instanceof HTMLImageElement && image.complete
+          && image.naturalWidth === 1440 && image.naturalHeight === 900
+          && image.currentSrc.split(/[?#]/u, 1)[0]?.endsWith('/' + name));
+      });
+      return { loaded, firstIncomplete };
+    }, files);
+    ready = snapshot.firstIncomplete < 0 ? files.length : snapshot.firstIncomplete;
+    return snapshot.loaded >= minimum && snapshot.firstIncomplete < 0;
+  }, files.join(', ')).toBe(true);
+}
+
 export async function scriptsFlow(page: Page, info: TestInfo, app?: ElectronApplication): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('button', { name: '新規', exact: true })).toBeVisible();
@@ -142,12 +173,15 @@ export async function scriptsFlow(page: Page, info: TestInfo, app?: ElectronAppl
   const help = page.getByRole('dialog', { name: 'PointerCAD ヘルプ', exact: true });
   await expect(help.getByRole('heading', { level: 1 })).toHaveText('JavaScriptで自動作図する');
   await expect(help).toContainText(`${SCRIPT_LIMITS.totalMs / 1000}秒`);
-  await expect.poll(() => help.locator('img').evaluateAll(images => images.filter(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0).length)).toBeGreaterThanOrEqual(2);
+  await expectHelpImages(help, 2, ['script-plate-created-screen.png', 'script-error-line-screen.png']);
   await page.keyboard.press('Escape');
-  for (const chapter of [{ button: 'APIの説明', title: '自動作図APIリファレンス', images: 1 }, { button: '登録の説明', title: '処理を保存し、道具として登録する', images: 2 }]) {
+  for (const chapter of [
+    { button: 'APIの説明', title: '自動作図APIリファレンス', images: 1, files: ['script-plate-created-screen.png'] },
+    { button: '登録の説明', title: '処理を保存し、道具として登録する', images: 2, files: ['script-tool-menu-screen.png', 'script-module-created-screen.png'] },
+  ]) {
     await panel(page).getByRole('button', { name: chapter.button, exact: true }).click();
     await expect(help.getByRole('heading', { level: 1 })).toHaveText(chapter.title);
-    await expect.poll(() => help.locator('img').evaluateAll(images => images.filter(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0).length)).toBeGreaterThanOrEqual(chapter.images);
+    await expectHelpImages(help, chapter.images, chapter.files);
     await page.keyboard.press('Escape');
   }
 }

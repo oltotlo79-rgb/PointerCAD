@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { test } from './floatingViewportObservation.js';
 import { registerStandardPartFavoriteTests } from './standardPartFavoritesFlow.js';
 import { registerStandardPartSearchTests } from './standardPartSearchFlow.js';
 

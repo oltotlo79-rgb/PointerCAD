@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { isDeepStrictEqual } from 'node:util';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
@@ -1139,6 +1140,7 @@ async function exerciseLegacyConfirmationCancellation(page: Page, info: TestInfo
     await expect(cancel).toBeFocused();
     expect(await cancel.evaluate(element => element === document.activeElement)).toBe(true);
     expect(await confirmation.evaluate(element => element instanceof HTMLDialogElement && element.open)).toBe(true);
+    await measureExistingFloatingControl(info, 'native-input-dialogs', 'same-file', confirmation, cancel);
   };
   // Real reopened-session baseline, before either confirmation request. Save does not add Undo.
   // Read existing observation hooks only; never inject or change application state.

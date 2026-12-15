@@ -1,9 +1,13 @@
 import type { Dimension, DrawingDocument, OutlinedText, Vector3 } from '@pointercad/drawing';
-import { createDrawingDocument, IDENTITY_PLACEMENT, resolveDrawingDimensions, type DrawingSourceResolution, type ResolvedDrawingView, type SolidBody } from '@pointercad/model';
+import { expressionValueFromNumber as num } from '@pointercad/expression';
+import { parseDrawing, serializeDrawing } from '@pointercad/io';
+import { createDrawingDocument, createEmptyPartDocument, createSubShapeReference, IDENTITY_PLACEMENT, resolveDrawingDimensions,
+  type ChamferFeature, type DrawingSourceResolution, type HoleFeature, type OriginBinding, type ResolvedDrawingView, type SolidBody, type SubShapeOrigin } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialDocumentState } from '../store/initialDocumentState.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { generateDrawingAutoDimensions, runDrawingAutoDimensions } from './autoDimensionCommands.js';
+import { displayDrawingAnnotations } from './annotationDisplay.js';
 import { deleteSelectedDrawingElements } from './dimensionCommands.js';
 import { drawingFont } from './drawingFont.js';
 import { displayDrawingDimension } from './dimensionDisplay.js';
@@ -38,6 +42,57 @@ function open(document = initial): void {
     projection: { ok: true, views: [view], failures: [], cancelled: false },
     dimensions: resolveDrawingDimensions(document, { instances: source.dimensionInstances ?? [], modelCenter: source.center }),
     unresolvedCount: 0, sourceChangedExternally: false } });
+}
+
+function installMachiningFixture(trackHoleEdge: boolean): void {
+  const instance = source.dimensionInstances?.[0];
+  if (instance === undefined) throw new Error('加工を投影する本体がありません');
+  type FaceOrigin = Extract<SubShapeOrigin, { shapeKind: 'face' }>['identity'];
+  type EdgeOrigin = Extract<SubShapeOrigin, { shapeKind: 'edge' }>['identity'];
+  const holeOrigin = { kind: 'hole-face', featureId: 'hole', center: { sketchId: 'sketch',
+    producer: { kind: 'point', featureId: 'center' } }, placement: { kind: 'original' }, stage: 'bore', role: 'wall' } satisfies FaceOrigin;
+  const stockOrigin = { kind: 'box-face', featureId: 'plate', role: 'front' } satisfies FaceOrigin;
+  const chamferEdge = { kind: 'box-edge', featureId: 'plate', role: 'bottom-front' } satisfies EdgeOrigin;
+  const roles = ['bottom-front-left', 'bottom-front-right', 'top-front-right', 'top-front-left'] as const;
+  const bindings: OriginBinding[] = roles.map((role, index) => ({ state: 'unique', current: { kind: 'vertex', index },
+    origin: { version: 1, shapeKind: 'vertex', identity: { kind: 'box-vertex', featureId: 'plate', role } } }));
+  bindings.push({ state: 'unique', current: { kind: 'face', index: 0 }, origin: { version: 1, shapeKind: 'face', identity: holeOrigin } },
+    { state: 'unique', current: { kind: 'face', index: 1 }, origin: { version: 1, shapeKind: 'face',
+      identity: { kind: 'blend-face', featureId: 'chamfer', operation: 'chamfer', source: chamferEdge } } });
+  if (trackHoleEdge) {
+    const holeEdge = {
+      version: 1, shapeKind: 'edge',
+      identity: { kind: 'face-intersection-edge', featureId: holeOrigin.featureId, faces: [stockOrigin, holeOrigin] },
+    } satisfies SubShapeOrigin;
+    bindings.push({ state: 'unique', current: { kind: 'edge', index: 0 }, origin: holeEdge });
+  }
+  const tracked: SolidBody = { ...body,
+    faces: [{ index: 0, surfaceKind: 'cylinder', area: 16 * Math.PI, centroid: [30, 0, 20], axis: [0, 1, 0], radius: 4,
+      triangleOffset: 0, triangleCount: 0, boundaryEdgeIndices: [0] },
+    { index: 1, surfaceKind: 'plane', area: 30, centroid: [45, 0, 0], axis: [0, 1, 0], radius: null,
+      triangleOffset: 0, triangleCount: 0, boundaryEdgeIndices: [1] }],
+    edges: [...body.edges, { index: 1, curveKind: 'line', length: 30, midpoint: [45, 0, 0], start: [30, 0, 0], end: [60, 0, 0],
+      axis: [1, 0, 0], radius: null, segmentOffset: 8, segmentCount: 1 }],
+    origins: { version: 1, state: 'tracked', bindings } };
+  const wall = createSubShapeReference(tracked, 'face', 0);
+  if (wall === null) throw new Error('穴の面の由来がありません');
+  const hole: HoleFeature = { id: 'hole', name: '穴', suppressed: false, kind: 'hole', targetFeatureId: 'plate', face: wall,
+    centers: [{ sketchId: 'sketch', pointFeatureId: 'center' }], diameter: num(8), depth: { kind: 'through' },
+    tiltAngle: num(0), tiltAzimuth: num(0) };
+  const chamfer: ChamferFeature = { id: 'chamfer', name: '面取り', suppressed: false, kind: 'chamfer', targetFeatureId: 'hole',
+    targets: [{ bodyFeatureId: 'hole', index: 1, fingerprint: { kind: 'edge', curveKind: 'line', length: 30,
+      position: [45, 0, 0], axis: [1, 0, 0], radius: null } }],
+    size: { kind: 'distanceAngle', distance: num(1), angle: num(45) }, swapReferenceFace: false };
+  const document = { ...createEmptyPartDocument(), solids: [hole, chamfer] };
+  const drawingSourceResolution = { ...source, dimensionInstances: [{ ...instance, body: tracked }] };
+  const chamferProjection = { curve: { kind: 'segment' as const, from: [150, 120] as const, to: [180, 120] as const },
+    provenance: { ...circle.provenance, edgeIndex: 1, parameterRange: [0, 30] } };
+  const projected = { ...view, visible: [circle, chamferProjection, chamferProjection] };
+  open();
+  const resolved = useAppStore.getState().drawingResolution;
+  if (resolved?.ok !== true) throw new Error('加工を含む正面図がありません');
+  useAppStore.setState({ drawingSources: { sources: [{ metadata: sourceMeta, document }] }, drawingSourceResolution,
+    drawingResolution: { ...resolved, projection: { ...resolved.projection, views: [projected] } } });
 }
 
 describe('自動寸法の操作と更新(P8-40)', () => {
@@ -141,6 +196,30 @@ describe('自動寸法の操作と更新(P8-40)', () => {
     expect(next.dimensions).toHaveLength(5);
     expect(next.dimensions.filter((item) => item.kind === 'diameter')).toHaveLength(1);
   });
+  it.each([{ tracked: true, coordinates: 1 }, { tracked: false, coordinates: 0 }])(
+    '穴と面取りの注記を同じ操作で付け、輪郭の由来の有無 ($tracked) に応じ座標を作る', async ({ tracked, coordinates }) => {
+      installMachiningFixture(tracked);
+      expect(await runDrawingAutoDimensions()).toBe(true);
+      const current = useAppStore.getState();
+      const { drawing, drawingSourceResolution: geometry, drawingSources } = current;
+      if (drawing === null || geometry === null) throw new Error('加工指示を記入した図面がありません');
+      expect(drawing.annotations).toEqual([
+        expect.objectContaining({ machiningNoteKind: 'hole', machiningFeatureId: 'hole' }),
+        expect.objectContaining({ machiningNoteKind: 'chamfer', machiningFeatureId: 'chamfer' }),
+      ]);
+      const displayed = displayDrawingAnnotations(drawing, geometry, drawingSources, outline)
+        .flatMap((item) => item.texts?.map((text) => text.text) ?? []);
+      expect(displayed).toEqual(expect.arrayContaining(['φ8', 'C1']));
+      const coordinate = drawing.dimensions.filter((item) => item.kind === 'coordinate');
+      expect(coordinate).toHaveLength(coordinates);
+      if (tracked) expect(coordinate[0].targets[1]).toMatchObject({ kind: 'subShape', ref: { index: 0 } });
+      expect(drawing.dimensions.every((item) => item.kind !== 'diameter')).toBe(true);
+      const saved = parseDrawing(serializeDrawing(drawing));
+      if (!saved.ok) throw new Error(JSON.stringify(saved.error));
+      expect(saved.document.annotations).toEqual(drawing.annotations);
+      expect(saved.document.dimensions).toEqual(drawing.dimensions);
+    },
+  );
   it('同じ辺の投影線が分割されても穴の数を重複させない', () => {
     const next = generate(initial, [{ ...view, visible: [circle, circle] }]);
     expect(next.dimensions).toHaveLength(5);

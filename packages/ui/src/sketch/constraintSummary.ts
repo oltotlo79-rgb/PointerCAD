@@ -99,8 +99,9 @@ const CONSTRAINT_SYMBOLS: Readonly<Record<SketchConstraintKind, string>> = {
   diameter: '⌀',
   collinear: '≡',
   arcTangent: '⌒⌒',
-  horizontalPoints: 'H',
-  verticalPoints: 'V',
+  // The subscript distinguishes two constrained points from a constrained line (H/V).
+  horizontalPoints: 'H₂',
+  verticalPoints: 'V₂',
   arcLength: '⌒↔',
   curvatureJoin: 'G2',
 };

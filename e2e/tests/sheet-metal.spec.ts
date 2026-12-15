@@ -1,3 +1,4 @@
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile, stat } from 'node:fs/promises';
 import { parseDxfTags, readDxf, readPcadFile, writePcadFile } from '../../packages/io/src/index.js';
@@ -6,7 +7,7 @@ import { sheetExportFlow, verifySheetStepFiles } from './sheetExportFlow.js';
 import { sheetHelpFlow } from './sheetHelpFlow.js';
 import { withBrowserFailureDiagnostics } from './browserFailureDiagnostics.js';
 import { captureManualDetail } from './captureManualDetail.js';
-
+import { uiMessage } from './uiMessages.js';
 import { tree, command, chooseSheet, volume, rectangleFace } from './sheetUiFlow.js';
 import { addFlangeToConvertedPlate, convertExtrudedPlate, openConvertTool, undoRedoConvert, unfoldConvertedFlange, unfoldConvertedPlate } from './sheetConvertFlow.js';
 
@@ -240,6 +241,14 @@ test('P10 板金の曲げ帯をまたぐ長穴リリーフを作成し、展開�
   const chooser = page.waitForEvent('filechooser'); await fileAction(page, '開く').click(); await (await chooser).setFiles(savedPath);
   await expect(tree(page, '曲げリリーフ1')).toBeVisible(); await tree(page, '曲げリリーフ1').click();
   await expect.poll(() => volume(page), { timeout: 60_000 }).toBeCloseTo(foldedVolume, 4);
+  const shape = page.locator('.pcad-panel--right .pcad-choice')
+    .filter({ has: page.getByText(uiMessage('sheetMetal', 'sheetMetal.reliefShape'), { exact: true }) });
+  const operator = shape.locator('button[data-menu-trigger]');
+  await operator.click();
+  const list = shape.getByRole('group', { name: uiMessage('sheetMetal', 'sheetMetal.reliefShape'), exact: true });
+  await measureExistingFloatingControl(testInfo, 'command-and-properties', 'property-menu', list, list.getByRole('menuitem').last());
+  await operator.click();
+  await expect(list).toHaveCount(0);
   const depth = page.locator('.pcad-panel--right .pcad-field').filter({ has: page.locator('.pcad-field__label', { hasText: /^切欠きの深さ$/ }) }).locator('input');
   await expect(depth).toHaveValue('5'); await depth.fill('6'); await depth.press('Tab');
   stage('切欠きと曲げ条件の再編集と取消');

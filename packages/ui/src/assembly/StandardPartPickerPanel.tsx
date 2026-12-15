@@ -447,6 +447,36 @@ function renderStandardPickerFooter({
   </>;
 }
 
+interface StandardPickerFocus {
+  readonly open: boolean;
+  readonly jumpCount: number;
+  readonly first: React.RefObject<HTMLSelectElement | null>;
+  readonly favoriteFocusPending: React.RefObject<boolean>;
+  readonly variantFocusPending: React.RefObject<boolean>;
+}
+
+function useStandardPickerFocus({ open, jumpCount, first, favoriteFocusPending,
+  variantFocusPending }: StandardPickerFocus): void {
+  // 開いた時は検索の欄へ焦点を入れ(どの段で開いてもすぐ打てる。X-03)、閉じた時は開いた元(メニューから開いた時はメニューの釦)へ戻す(C-03)。
+  // 分類によって窓の form が替わる(族の分類は CatalogFamilyPicker)ので、窓の箱と検索の欄は両方の form が持つ class で探す。
+  useDialogFocus(() => document.querySelector<HTMLElement>('.pcad-popover--standard-part'), open,
+    { initial: () => document.querySelector<HTMLElement>('.pcad-popover--standard-part .pcad-picker-search__input') });
+
+  useLayoutEffect(() => {
+    if (variantFocusPending.current) {
+      variantFocusPending.current = false;
+      document.querySelector<HTMLSelectElement>('.pcad-popover--standard-part [data-standard-part-variant]')?.focus();
+      return;
+    }
+    if (!favoriteFocusPending.current) return;
+    favoriteFocusPending.current = false;
+    if (!open) return;
+    const place = document.querySelector<HTMLButtonElement>(
+      '.pcad-popover--standard-part .pcad-popover__actions button[type="submit"]:not(:disabled)');
+    (place ?? first.current)?.focus();
+  }, [first, jumpCount, open, favoriteFocusPending, variantFocusPending]);
+}
+
 export function StandardPartPicker(): React.JSX.Element | null {
   const open = useAppStore((state) => state.standardPartPickerOpen);
   const assembly = useAppStore((state) => state.assembly);
@@ -487,29 +517,20 @@ export function StandardPartPicker(): React.JSX.Element | null {
   const scopedFamily = jump.family !== null && standardKindForFamily(jump.family.familyId) === category ? jump.family : null;
   const catalogState = useCatalogFamilies(open, scopedFamily === null ? familyPickerCategory(category) : 'mechanical');
   const [stage, setStage] = usePickerStage(first);
-  // 開いた時は検索の欄へ焦点を入れ(どの段で開いてもすぐ打てる。X-03)、閉じた時は開いた元(メニューから開いた時はメニューの釦)へ戻す(C-03)。
-  // 分類によって窓の form が替わる(族の分類は CatalogFamilyPicker)ので、窓の箱と検索の欄は両方の form が持つ class で探す。
-  useDialogFocus(() => document.querySelector<HTMLElement>('.pcad-popover--standard-part'), open,
-    { initial: () => document.querySelector<HTMLElement>('.pcad-popover--standard-part .pcad-picker-search__input') });
-
-  useLayoutEffect(() => {
-    if (variantFocusPending.current) {
-      variantFocusPending.current = false;
-      document.querySelector<HTMLSelectElement>('.pcad-popover--standard-part [data-standard-part-variant]')?.focus();
-      return;
-    }
-    if (!favoriteFocusPending.current) return;
-    favoriteFocusPending.current = false;
-    if (!open) return;
-    const place = document.querySelector<HTMLButtonElement>(
-      '.pcad-popover--standard-part .pcad-popover__actions button[type="submit"]:not(:disabled)');
-    (place ?? first.current)?.focus();
-  }, [jump.count, open]);
+  useStandardPickerFocus({ open, jumpCount: jump.count, first, favoriteFocusPending, variantFocusPending });
 
   useEffect(() => {
     composing.current = false;
     compositionKey.current = false;
-    if (!open) setBendEdit(null);
+    if (!open) {
+      setBendEdit(null);
+      setJump((previous) => {
+        if (previous.family?.dimensionDrafts === undefined) return previous;
+        const family = { ...previous.family };
+        delete family.dimensionDrafts;
+        return { ...previous, family };
+      });
+    }
   }, [open]);
   useEffect(() => () => {
     const pending = pendingCsv.current;

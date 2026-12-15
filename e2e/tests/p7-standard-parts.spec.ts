@@ -1,3 +1,4 @@
+import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   chooseToolMenuItem,
@@ -91,7 +92,7 @@ test.describe('P7 規格部品とジョイント', () => {
     expect(errors).toEqual([]);
   });
 
-  test('(e) 回転ジョイントを動かすと可動部品だけが回り、30°〜120°の端で止まる', async ({ page }) => {
+  test('(e) 回転ジョイントを動かすと可動部品だけが回り、30°〜120°の端で止まる', async ({ page }, info) => {
     const errors = collectBrowserErrors(page);
     const fixture = await twoBoxAssemblyFile(40);
     await page.goto('/');
@@ -115,6 +116,7 @@ test.describe('P7 規格部品とジョイント', () => {
     const motion = page.getByRole('group', { name: 'アセンブリの動き' });
     const numberInput = motion.locator('.pcad-assembly-motion__joint input[type="number"]');
     await expect(numberInput).toBeVisible();
+    await measureExistingFloatingControl(info, 'analysis-and-notices', 'joint-timeline', motion, numberInput);
     await numberInput.fill('60');
     await expect.poll(async () => (await readAssemblyStats(page)).jointValues[0]?.value).toBeCloseTo(60, 5);
     const moved = await readAssemblyStats(page);

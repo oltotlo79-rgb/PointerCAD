@@ -1,3 +1,4 @@
+import { CATALOG_FAMILY_ID } from '../familyIds.js';
 import type { CatalogFamilyEntry } from '../types.js';
 
 /**
@@ -15,9 +16,9 @@ export const K28_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [
     load: async () => (await import('../families/pipeFittingParts.js')).PIPE_FITTING_PART_FAMILIES.cap },
   { id: 'pipe-fitting-plug', group: 'piping', kindKey: 'catalog.piping.kind.plug',
     load: async () => (await import('../families/pipeFittingParts.js')).PIPE_FITTING_PART_FAMILIES.plug },
-  { id: 'pipe-fitting-nipple', group: 'piping', kindKey: 'catalog.piping.kind.nipple',
+  { id: CATALOG_FAMILY_ID.pipeFittingNipple, group: 'piping', kindKey: 'catalog.piping.kind.nipple',
     load: async () => (await import('../families/pipeFittingParts.js')).PIPE_FITTING_PART_FAMILIES.nipple },
-  { id: 'pipe-fitting-bushing', group: 'piping', kindKey: 'catalog.piping.kind.bushing',
+  { id: CATALOG_FAMILY_ID.pipeFittingBushing, group: 'piping', kindKey: 'catalog.piping.kind.bushing',
     load: async () => (await import('../families/pipeFittingParts.js')).PIPE_FITTING_PART_FAMILIES.bushing },
   { id: 'pipe-flange-5k', group: 'piping', kindKey: 'catalog.piping.kind.flange5K',
     load: async () => (await import('../families/pipeFlanges.js')).PIPE_FLANGE_FAMILIES['5k'] },

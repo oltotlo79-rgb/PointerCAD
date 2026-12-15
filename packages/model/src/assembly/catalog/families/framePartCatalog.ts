@@ -7,6 +7,7 @@
  * **質量は形から計算せず、資料の値**(棒材は単位質量 × 長さ、ほかは 1 個の質量)。形は `profiles/framePartShapes.ts` と
  * 今ある汎用の T 溝用ナットの形(`profiles/frameParts.ts`)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { findMetricThread } from '../../../thread/metricThread.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildProfileSection } from '../../standard/profileExtrusion.js';
@@ -274,7 +275,7 @@ function baseRow(record: { readonly key: string; readonly size: string; readonly
     standardLabel: '製造元の寸法に合わせた物',
     ...materialFields(record),
     dims,
-    evidence: { title: '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', edition: null,
+    evidence: { title: CATALOG_EVIDENCE_TITLES.aluminumStructures, edition: null,
       locator: `PDF ${record.page} 頁 部品の図(寸法)と質量の記入`, reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,

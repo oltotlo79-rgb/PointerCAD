@@ -80,7 +80,7 @@ function fixture() {
     replacedComponentIds: [], connectionIndex: null,
     contacts: ['one', 'two'].map(beadId => ({ beadId, planeAreaMm2: 1, cylinderAreaMm2: 1, coveredRatio: 1 })),
     identity: 'ui-plan', state: 'ui-state', inputs, view, resolved: view.resolved } };
-  const props: CircularFilletWeldPopoverProps = { draft, preview, onChange: vi.fn(), onCommit: vi.fn(), onCancel: vi.fn(), onReselect: vi.fn() };
+  const props: CircularFilletWeldPopoverProps = { draft, preview, onChange: vi.fn(() => true), onCommit: vi.fn(), onCancel: vi.fn(() => true), onReselect: vi.fn(() => true) };
   return { document, draft, preview, props };
 }
 
@@ -115,7 +115,7 @@ describe('CircularFilletWeldPopover real SSR form handlers', () => {
   it('normal Escape calls cancel once and never mutates the supplied document or draft', () => {
     const f = fixture(), before = JSON.stringify(f.document), draftBefore = JSON.stringify(f.draft), form = formHandlers(f.props);
     const event = key(form, 'Escape', 27); key(form, 'Escape', 27);
-    expect(f.props.onCancel).toHaveBeenCalledOnce(); expect(f.props.onCommit).not.toHaveBeenCalled();
+    expect(f.props.onCancel).toHaveBeenCalledExactlyOnceWith(f.draft); expect(f.props.onCommit).not.toHaveBeenCalled();
     expect(event.preventDefault).toHaveBeenCalledOnce(); expect(event.stopPropagation).toHaveBeenCalledOnce();
     expect(JSON.stringify(f.document)).toBe(before); expect(JSON.stringify(f.draft)).toBe(draftBefore);
   });
@@ -131,20 +131,21 @@ describe('CircularFilletWeldPopover real SSR form handlers', () => {
     const f = fixture(), form = formHandlers(f.props);
     control<ValueHandlers>(form.children, 'circular-weld-radialLeg').onChange({ currentTarget: { value: '' } });
     form.onSubmit({ preventDefault: vi.fn() });
-    expect(f.props.onChange).toHaveBeenCalledExactlyOnceWith({ radialLeg: '' }); expect(f.props.onCommit).not.toHaveBeenCalled();
+    expect(f.props.onChange).toHaveBeenCalledExactlyOnceWith(f.draft, { radialLeg: '' }); expect(f.props.onCommit).not.toHaveBeenCalled();
   });
   it('invalidates the current plan while reselecting and forwards only the callback', () => {
     const f = fixture(), form = formHandlers(f.props);
     control<ButtonHandlers>(form.children, 'circular-weld-reselect').onClick(); form.onSubmit({ preventDefault: vi.fn() });
-    expect(f.props.onReselect).toHaveBeenCalledOnce(); expect(f.props.onCommit).not.toHaveBeenCalled(); expect(f.props.onChange).not.toHaveBeenCalled();
+    expect(f.props.onReselect).toHaveBeenCalledExactlyOnceWith(f.draft); expect(f.props.onCommit).not.toHaveBeenCalled(); expect(f.props.onChange).not.toHaveBeenCalled();
   });
   it('forwards independent intermittent expression lists as distinct unchanged patches', () => {
-    const f = fixture(), form = formHandlers({ ...f.props, draft: { ...f.draft, mode: 'intermittent' } });
+    const f = fixture(), draft = { ...f.draft, mode: 'intermittent' as const };
+    const form = formHandlers({ ...f.props, draft });
     for (const [field, value] of [['start', '2+1'], ['lengths', '3, 2*4'], ['gaps', '1/2']] as const)
       control<ValueHandlers>(form.children, `circular-weld-${field}`).onChange({ currentTarget: { value } });
-    expect(f.props.onChange).toHaveBeenNthCalledWith(1, { start: '2+1' });
-    expect(f.props.onChange).toHaveBeenNthCalledWith(2, { lengths: '3, 2*4' });
-    expect(f.props.onChange).toHaveBeenNthCalledWith(3, { gaps: '1/2' });
+    expect(f.props.onChange).toHaveBeenNthCalledWith(1, draft, { start: '2+1' });
+    expect(f.props.onChange).toHaveBeenNthCalledWith(2, draft, { lengths: '3, 2*4' });
+    expect(f.props.onChange).toHaveBeenNthCalledWith(3, draft, { gaps: '1/2' });
   });
   it('keeps empty legs, directions and material unselected with labelled, titled native fields', () => {
     const f = fixture(), draft = createCircularFilletWeldDraft(f.document, 'empty', 'empty-1');
@@ -162,9 +163,9 @@ describe('CircularFilletWeldPopover real SSR form handlers', () => {
   it('preserves clearing both directions and material instead of inventing defaults', () => {
     const f = fixture(), form = formHandlers(f.props);
     for (const id of ['radialDirection', 'normalDirection', 'material'])control<ValueHandlers>(form.children, 'circular-weld-' + id).onChange({ currentTarget: { value: '' } });
-    expect(f.props.onChange).toHaveBeenNthCalledWith(1, { radialDirection: null });
-    expect(f.props.onChange).toHaveBeenNthCalledWith(2, { normalDirection: null });
-    expect(f.props.onChange).toHaveBeenNthCalledWith(3, { materialId: '' });
+    expect(f.props.onChange).toHaveBeenNthCalledWith(1, f.draft, { radialDirection: null });
+    expect(f.props.onChange).toHaveBeenNthCalledWith(2, f.draft, { normalDirection: null });
+    expect(f.props.onChange).toHaveBeenNthCalledWith(3, f.draft, { materialId: '' });
   });
   it('guides saved editing through plane, circular edge and cylindrical-face reselection', () => {
     const f = fixture(), props = { ...f.props, draft: { ...f.draft, operation: 'replace' as const, picks: [] }, preview: null };

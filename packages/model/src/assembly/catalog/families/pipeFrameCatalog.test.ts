@@ -40,7 +40,7 @@ describe('資料 2 のパイプ形のフレームの 3 族', () => {
       row.evidence.title, row.evidence.locator, row.evidence.reference]).toEqual(['外径の呼び 28・標準', '製造元の寸法に合わせた物',
       'アルミ', 'aluminum', 'manufacturer-catalog', true, ['外周の溝'],
       '形は簡略(外周の溝)。質量は単位質量の値。Ix・Iy・Zx・Zy は資料の値で、簡略の形から出す値とは違う',
-      '資料 2 パイプ形のフレームの総合カタログ(製造元の寸法に合わせた物)', 'PDF 56 頁 断面の図と技術データ(寸法・単位質量・Ix・Iy・Zx・Zy)', '']);
+      'パイプ形フレーム・部品の寸法表', 'PDF 56 頁 断面の図と技術データ(寸法・単位質量・Ix・Iy・Zx・Zy)', '']);
     expect(row.dims).toEqual({ series: 28, width: 28, height: 28, outerDiameter: 29.4, innerDiameter: 23, unitMassKgPerM: 0.37, ixCm4: 1.16,
       iyCm4: 1.16, zxCm3: 0.83, zyCm3: 0.83 });
   });

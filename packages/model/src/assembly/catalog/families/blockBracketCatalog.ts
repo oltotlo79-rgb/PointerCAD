@@ -6,6 +6,7 @@
  * (frameJointBrackets.ts の blockOnCorner)。
  * 選ぶ画面の寸法の欄(P-03): 高さを範囲で絞る(呼びの「高さ N」と同じ値。検索の寸法の語「高さ 50」でも探せる)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { blockBracketVolume, buildBlockBracketPart, type BlockDimensions, type BlockHole } from '../profiles/blockBracket.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -55,7 +56,7 @@ function rowOf(record: BlockBracketRecord): CatalogItemRow {
     densityMaterialId: record.material,
     dims: { slot: record.slot, width: record.width, depth: record.depth, height: record.height, holeCount: record.holes.length, massG: record.massG,
       ...blockMountDims(record.holes) },
-    evidence: { title: '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', edition: null,
+    evidence: { title: CATALOG_EVIDENCE_TITLES.aluminumStructures, edition: null,
       locator: `PDF ${record.page} 頁 部品の図(寸法)と質量の記入`, reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,

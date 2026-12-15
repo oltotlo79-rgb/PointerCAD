@@ -1,12 +1,15 @@
 import { ASSEMBLY_SCHEMA_VERSION } from './createAssemblyDocument.js';
 import { MANUAL_ORTHOGONAL_JOINT_SCHEMA } from './frame/manualOrthogonalJoint.js';
 import {
-  ASSEMBLY_FEATURE_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION,
+  ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_FEATURE_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION,
   type AssemblyDocument,
 } from './types.js';
 
 /** Base schema required by the current assembly contents, excluding authored worker poses. */
 export function assemblySchemaWithoutWorkerPoses(document: AssemblyDocument): number {
+  if (document.jointOccurrenceConnections?.some(({ bodyWeld }) => bodyWeld !== undefined)) {
+    return ASSEMBLY_BODY_WELD_SCHEMA;
+  }
   let required = ASSEMBLY_SCHEMA_VERSION;
   if (document.frameJoints?.length || document.accessorySets?.length) required = Math.max(required, 23);
   for (const mate of document.mates) {

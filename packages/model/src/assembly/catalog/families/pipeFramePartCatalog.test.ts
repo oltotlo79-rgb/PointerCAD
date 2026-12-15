@@ -45,7 +45,7 @@ describe('資料 2 のパイプ形のフレームのキャップとフット', (
         expect([row.standardLabel, row.materialLabel, row.verification, row.verified, row.simplified], record.key)
           .toEqual(['製造元の寸法に合わせた物', record.materialLabel, 'manufacturer-catalog', true, record.simplified]);
         expect([row.evidence.title, row.evidence.reference], record.key)
-          .toEqual(['資料 2 パイプ形のフレームの総合カタログ(製造元の寸法に合わせた物)', '']);
+          .toEqual(['パイプ形フレーム・部品の寸法表', '']);
         expect(row.evidence.locator).toBe(`PDF ${record.page} 頁 部品の図(段の寸法)と質量の記入`);
         const mass = record.massG === null ? '質量は資料に記入が無いので、形 × 密度' : '質量は資料の 1 個の値';
         expect(row.note, record.key).toBe(record.simplified.length > 0 ? `形は簡略(${record.simplified.join('・')})。${mass}` : mass);

@@ -44,7 +44,7 @@ export const WORK_PLANES: Readonly<Record<BaseWorkPlaneId, WorkPlane>> = {
   yz: { id: 'yz', origin: [0, 0, 0], axisU: [0, 1, 0], axisV: [0, 0, 1], normal: [1, 0, 0] },
 };
 
-export const DEFAULT_WORK_PLANE_ID: BaseWorkPlaneId = 'xy';
+export const DEFAULT_WORK_PLANE_ID = 'xy' satisfies BaseWorkPlaneId;
 
 export const WORK_PLANE_IDS: readonly BaseWorkPlaneId[] = ['xy', 'xz', 'yz'];
 

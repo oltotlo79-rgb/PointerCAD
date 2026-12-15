@@ -7,6 +7,7 @@
  * 簡略の形(`profiles/tSlot.ts`。溝の部屋の側面 45°、四隅の中空・中心の穴の周りの形・仕切りは作らない)。**質量は形から計算せず、
  * 行の単位質量 × 長さ**(`nominalMassG`。資料の断面性能の表、表に行が無い断面は図の頁の箱の値)。断面積・Ix・Iy・Zx・Zy は表の値を持つ(表示と記録用)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildMiteredSection, MITER_OPTION_SPECS, miteredMassLength, miteredSectionVolume } from '../miterOption.js';
@@ -88,7 +89,7 @@ function evidenceOf(record: TSlotCatalogRecord): CatalogItemRow['evidence'] {
     : record.massSource === 'box'
       ? `PDF ${record.tablePage} 頁 断面性能の表(断面積・Ix・Iy・Zx・Zy)／PDF ${record.figurePage} 頁 図の箱(単位質量)`
       : `PDF ${record.tablePage} 頁 断面性能の表(断面積・Ix・Iy・Zx・Zy・単位質量)`;
-  return { title: '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', edition: null,
+  return { title: CATALOG_EVIDENCE_TITLES.aluminumStructures, edition: null,
     locator: `PDF ${record.figurePage} 頁 断面の図(外形・溝・穴・角の丸み)／${properties}`, reference: '' };
 }
 

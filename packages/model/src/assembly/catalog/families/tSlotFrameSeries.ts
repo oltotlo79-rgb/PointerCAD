@@ -8,6 +8,7 @@
  * (`profiles/tSlot.ts`。部屋の側面 45°、中空・切り欠き・仕切り無しの中実)で作る。そのため形の体積は実物より大きく、**質量は形から計算せず、
  * 行の単位質量 × 長さで出す**(`nominalMassG`。部品表・切断の一覧)。重心は一様な断面なので形のままでよい。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildMiteredSection, MITER_OPTION_SPECS, miteredMassLength, miteredSectionVolume } from '../miterOption.js';
@@ -16,7 +17,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は値の種類だけを書く(頁の URL・読んだ日時は製品に入れない。統括の決定 案 A)。 */
 const T_SLOT_SERIES_EVIDENCE = {
-  title: '販売店の公開の頁の数値(製造元の寸法に合わせた物)',
+  title: CATALOG_EVIDENCE_TITLES.slotFrameSeries,
   edition: null,
 
   locator: '',

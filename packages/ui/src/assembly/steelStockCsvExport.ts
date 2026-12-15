@@ -5,10 +5,12 @@ import { buildSteelStockList, PRODUCT_CATALOG_REGISTRY, STEEL_EVIDENCE, type Ass
 import { saveFileAsThrough } from '../file/fileGateway.js';
 import { t } from '../i18n/t.js';
 import { familyKindKey } from './catalogFamilyChoices.js';
+import { catalogSteelCondition, catalogSteelGeometry, catalogSteelOptionText } from './catalogSteelReportText.js';
 import { steelShapeLabelKey } from './standardPartPicker.js';
 import { DEFAULT_STOCK_CUTTING, type StockCuttingSettings } from './stockCuttingSettings.js';
 import { catalogMiterNote, catalogStockCuttingRows, steelStockCuttingRows, stockCuttingView } from './stockCuttingView.js';
 import { activeDocumentKind } from '../store/documentKind.js';
+import { loadSteelStockCatalog } from './steelStockCatalogLoading.js';
 import { useAppStore } from '../store/useAppStore.js';
 
 const CONDITIONS = {
@@ -94,6 +96,7 @@ function unitMassNote(row: SteelStockList['catalogRows'][number]): string {
  * 持つ行は「資料の寸法と参考にした組立用の道具の画面の値で作った簡略の形」。
  */
 function catalogGeometry(row: SteelStockList['catalogRows'][number]): string {
+  if (row.steelStock !== undefined) return catalogSteelGeometry(row.steelStock.stock);
   const family = PRODUCT_CATALOG_REGISTRY.loaded(row.familyId);
   const item = family?.rows.find((candidate) => candidate.key === row.itemKey);
   const simplified = item?.simplified ?? [];
@@ -111,8 +114,11 @@ function catalogGeometry(row: SteelStockList['catalogRows'][number]): string {
 function catalogStockRows(stock: SteelStockList): (string | number)[][] {
   if (stock.catalogRows.length === 0) return [];
   const rows: (string | number)[][] = stock.catalogRows.map((row) => [t('assembly.steel.csv.cut'), row.materialLabel ?? '', '',
-    row.standardLabel, t(familyKindKey(row.kindKey)), row.size, '', row.lengthMm, row.quantity, row.totalLengthMm,
-    JSON.stringify(row.occurrencePaths), unitMassNote(row) + catalogMiterNote(row), '', t('assembly.steel.finishedUnknown'),
+    row.standardLabel, t(familyKindKey(row.kindKey)), row.size,
+    row.steelStock === undefined ? '' : catalogSteelCondition(row.steelStock.stock), row.lengthMm, row.quantity, row.totalLengthMm,
+    JSON.stringify(row.occurrencePaths), row.steelStock === undefined ? unitMassNote(row) + catalogMiterNote(row)
+      : [unitMassNote(row) + catalogMiterNote(row), catalogSteelOptionText(row.steelStock, 'full')].filter(Boolean).join(' / '),
+    '', t('assembly.steel.finishedUnknown'),
     row.catalogRevision, row.generatorRevision, catalogGeometry(row), row.standardLabel, '', '',
     row.standardLabel.match(/(?:JIS|ISO)\s+[A-Z]?\s*\d+(?:-\d+)?/u)?.[0] ?? '', '', '', t('assembly.steel.csv.profileSourceNone'),
     t('assembly.steel.csv.sameAsDimensionSource'), t('assembly.steel.csv.sameAsDimensionSource'), ...NO_STANDARD_EDITION]);
@@ -180,7 +186,8 @@ export async function exportSteelStockCsv(attempt: SteelStockCsvAttempt): Promis
   const ownerCurrent = (): boolean => {
     const state = useAppStore.getState();
     return activeDocumentKind(state) === 'assembly' && state.standardPartPickerOpen
-      && state.activeDocumentId === owner.activeDocumentId && state.assembly === assembly
+      && state.activeDocumentId === owner.activeDocumentId && state.documentVersion === owner.documentVersion
+      && state.assembly === assembly
       && state.assemblyLibrary === library && state.fileGateway === owner.fileGateway;
   };
   if (!ownerCurrent()) return;
@@ -196,6 +203,13 @@ export async function exportSteelStockCsv(attempt: SteelStockCsvAttempt): Promis
   attempt.error('');
   attempt.status('');
   try {
+    const loading = loadSteelStockCatalog(assembly, library);
+    if (loading !== null) {
+      const errors = await loading;
+      if (!current()) return;
+      const error = errors[0];
+      if (error !== undefined) { attempt.error(error); return; }
+    }
     const stock = buildSteelStockList(assembly, library.assemblies, library.parts);
     const saved = await saveFileAsThrough(owner.fileGateway, 'steel-stock-list.csv', 'csv',
       serializeSteelStockCsv(stock, owner.displaySettings.stockCutting), { signal: controller.signal, isCurrent: current });

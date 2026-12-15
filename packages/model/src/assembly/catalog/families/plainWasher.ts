@@ -10,12 +10,13 @@
  * 形は内径 d1・外径 d2・厚さ h の輪の簡略形状(`profiles/bush.ts` の管)。
  * 選ぶ画面の寸法の欄(P-03): 内径・外径を範囲で絞る(呼び径は行の寸法に無いので欄にしない)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const PLAIN_WASHER_EVIDENCE = {
-  title: '資料 K5-2 平座金の規格の抜粋(JIS B 1256-2008 並形・並形面取り・小形 部品等級 A)',
+  title: CATALOG_EVIDENCE_TITLES.plainWasher,
   edition: '2008',
 
   locator: 'PDF 1 頁(冊子 181 頁)規格寸法の表: 平座金の呼び径・内径 d1(基準寸法)・外径 d2(基準寸法)・厚さ h(基準寸法)',

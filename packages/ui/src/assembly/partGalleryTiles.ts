@@ -9,7 +9,7 @@
 import type { SteelSectionCatalog } from '@pointercad/model';
 
 import type { MessageKey } from '../i18n/t.js';
-import { isFamilyPickerCategory, type FamilyPickerCategory } from './catalogFamilyChoices.js';
+import { isFamilyPickerCategory, STEEL_STOCK_PICKER_CATEGORY, type FamilyPickerCategory } from './catalogFamilyChoices.js';
 import {
   FAMILY_PICKER_CATEGORIES, FAMILY_PICKER_CATEGORY_LABELS, STANDARD_PART_CATEGORY_LABELS, type PickerCategory, type PickerJumpTarget,
 } from './catalogSearch.js';
@@ -53,6 +53,15 @@ export const PART_TILES: readonly PartTile[] = [
   ...FAMILY_PICKER_CATEGORIES.map((category): PartTile => ({
     key: category, group: 'catalog', labelKey: FAMILY_PICKER_CATEGORY_LABELS[category], pick: { kind: 'category', category } })),
 ];
+
+const publishedSteelTile: PartTile = {
+  key: STEEL_STOCK_PICKER_CATEGORY, group: 'steel', labelKey: FAMILY_PICKER_CATEGORY_LABELS[STEEL_STOCK_PICKER_CATEGORY],
+  pick: { kind: 'category', category: STEEL_STOCK_PICKER_CATEGORY },
+};
+
+/** Place supplier-independent steel stock beside the existing structural section tiles. */
+export const PART_GALLERY_TILES: readonly PartTile[] = PART_TILES.flatMap((tile, index) =>
+  tile.group === 'steel' && PART_TILES[index + 1]?.group !== 'steel' ? [tile, publishedSteelTile] : [tile]);
 
 /** 窓の今の選択(今の札の印と、鋼材の札で鋼種を引き継ぐのに使う)。 */
 export interface PickerSelection {
@@ -196,6 +205,8 @@ function familyTileShapes(): Readonly<Record<FamilyPickerCategory, readonly Shap
       segment([5, -3], [16, -3]), segment([-3, 5], [-3, 16])],
     aluminumFrame: [polygon(sections.flat()), circle(3)],
     mechanical: [polygon(pulley), circle(5)],
+    [STEEL_STOCK_PICKER_CATEGORY]: [polygon([[-18, -3], [-5, 8], [18, 8], [5, -3]]),
+      segment([-18, -3], [-18, -7]), segment([-18, -7], [5, -7]), segment([5, -7], [18, 4]), segment([18, 4], [18, 8])],
   };
 }
 

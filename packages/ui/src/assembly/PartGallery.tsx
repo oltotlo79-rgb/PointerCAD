@@ -10,7 +10,7 @@ import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { t } from '../i18n/t.js';
 import type { PickerJumpTarget } from './catalogSearch.js';
 import {
-  isCurrentTile, PART_TILE_GROUPS, PART_TILES, partTileFigure, TILE_FIGURE, tileAction, type PartTile, type PickerSelection,
+  isCurrentTile, PART_TILE_GROUPS, PART_GALLERY_TILES, partTileFigure, TILE_FIGURE, tileAction, type PartTile, type PickerSelection,
 } from './partGalleryTiles.js';
 import './partGallery.css';
 
@@ -97,7 +97,7 @@ function TileButton({ tile, current, tabbable, onPick }: {
 
 export function PartGallery({ current, selection, onCategory, onJump, onFields }: PartGalleryProps): React.JSX.Element {
   const id = useId();
-  const currentKey = PART_TILES.find((tile) => isCurrentTile(tile, selection))?.key ?? PART_TILES[0].key;
+  const currentKey = PART_GALLERY_TILES.find((tile) => isCurrentTile(tile, selection))?.key ?? PART_GALLERY_TILES[0].key;
   const pick = (tile: PartTile): void => {
     const action = tileAction(tile, selection);
     if (action.kind === 'category') onCategory(action.value);
@@ -117,7 +117,7 @@ export function PartGallery({ current, selection, onCategory, onJump, onFields }
         aria-labelledby={`${id}-${group}`}>
         <span id={`${id}-${group}`} className="pcad-part-gallery__heading">{t(labelKey)}</span>
         <div className="pcad-part-gallery__tiles">
-          {PART_TILES.filter((tile) => tile.group === group).map((tile) => <TileButton key={tile.key} tile={tile}
+          {PART_GALLERY_TILES.filter((tile) => tile.group === group).map((tile) => <TileButton key={tile.key} tile={tile}
             current={tile.key === currentKey && isCurrentTile(tile, selection)} tabbable={tile.key === currentKey} onPick={pick} />)}
         </div>
       </div>)}

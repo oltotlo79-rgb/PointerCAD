@@ -79,7 +79,7 @@ describe('資料 1 の溝つきフレームの 3 族', () => {
       expect([row.standardLabel, row.materialLabel, row.densityMaterialId, row.verification, row.verified, row.note]).toEqual([
         '製造元の寸法に合わせた物', 'アルミ', 'aluminum', 'manufacturer-catalog', true, '内側の形は簡略。質量は単位質量の値']);
       expect([row.evidence.title, row.evidence.edition, row.evidence.reference]).toEqual([
-        '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', null, '']);
+        'アルミ構造材の寸法・断面性能表', null, '']);
     }
     expect(first.evidence.locator).toBe('PDF 42 頁 断面の図(外形・溝・穴・角の丸み)／PDF 384 頁 断面性能の表(断面積・Ix・Iy・Zx・Zy・単位質量)');
     expect(box.evidence.locator).toBe('PDF 174 頁 断面の図(外形・溝・穴・角の丸み)／PDF 174 頁 図の箱(Ix・Iy・Zx・Zy・単位質量。断面性能の表に行が無い)');

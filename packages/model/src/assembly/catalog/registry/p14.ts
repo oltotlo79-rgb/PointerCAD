@@ -1,3 +1,4 @@
+import { CATALOG_FAMILY_ID } from '../familyIds.js';
 import type { CatalogFamilyEntry } from '../types.js';
 
 /**
@@ -6,16 +7,16 @@ import type { CatalogFamilyEntry } from '../types.js';
  * 表は `load` の中の動的な読み込みで必要な時だけ読む(起動の時に読まない)。
  */
 export const P14_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [
-  { id: 'shaft-collar-specified', group: 'mechanical', kindKey: 'catalog.mechanical.kind.shaftCollar',
+  { id: CATALOG_FAMILY_ID.shaftCollarSpecified, group: 'mechanical', kindKey: 'catalog.mechanical.kind.shaftCollar',
     hint: { key: 'catalog.mechanical.shaftCollar.hint', rowLabel: 'specified' },
     load: async () => (await import('../families/shaftCollar.js')).SHAFT_COLLAR_FAMILY },
-  { id: 'linear-shaft-specified', group: 'mechanical', kindKey: 'catalog.mechanical.kind.linearShaft',
+  { id: CATALOG_FAMILY_ID.linearShaftSpecified, group: 'mechanical', kindKey: 'catalog.mechanical.kind.linearShaft',
     hint: { key: 'catalog.mechanical.linearShaft.hint', rowLabel: 'specified' },
     load: async () => (await import('../families/linearShaft.js')).LINEAR_SHAFT_FAMILY },
-  { id: 'shaft-holder-specified', group: 'mechanical', kindKey: 'catalog.mechanical.kind.shaftHolder',
+  { id: CATALOG_FAMILY_ID.shaftHolderSpecified, group: 'mechanical', kindKey: 'catalog.mechanical.kind.shaftHolder',
     hint: { key: 'catalog.mechanical.shaftHolder.hint', rowLabel: 'specified' },
     load: async () => (await import('../families/shaftHolder.js')).SHAFT_HOLDER_FAMILY },
-  { id: 'ball-screw-specified', group: 'mechanical', kindKey: 'catalog.mechanical.kind.ballScrew',
+  { id: CATALOG_FAMILY_ID.ballScrewSpecified, group: 'mechanical', kindKey: 'catalog.mechanical.kind.ballScrew',
     hint: { key: 'catalog.mechanical.ballScrew.hint', rowLabel: 'specified' },
     load: async () => (await import('../families/ballScrew.js')).BALL_SCREW_FAMILY },
 ];

@@ -9,6 +9,7 @@
  * 形は `profiles/taperPin.ts` の円すい台の簡略形状(a は長さの下限の決まりにだけ使う)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径を表の値で絞る(長さは指定の欄のまま)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import type { ExpressionValue } from '@pointercad/expression';
 
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -17,7 +18,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const TAPER_PIN_EVIDENCE = {
-  title: '資料 K5-7 テーパピンの規格の抜粋(JIS B 1352-1988 本体規格)',
+  title: CATALOG_EVIDENCE_TITLES.taperPin,
   edition: '1988',
 
   locator: 'PDF 9 頁(冊子 244 頁)JIS B 1352-1988 本体規格の表: 呼び径 d・a(約)、図の注のテーパ比 1/50',

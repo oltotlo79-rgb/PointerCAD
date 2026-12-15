@@ -6,6 +6,7 @@
  * 初めの値は、どの製造元の値でもない丸めた例(40・8・4・18・7・8・2、長さ 1000)。範囲は形が成り立つ条件だけ(根拠の無い上限は置かない)。
  * 長さを持つ族(stock 'linear')なので、置いた部品は切断の一覧の族の行に出る。質量は台帳のアルミ(aluminum)の密度による。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import { withName } from '../../standard/partPrimitives.js';
@@ -16,7 +17,7 @@ import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.
 
 /** 資料の値を使わない族の出どころの欄(題に、規格の行ではない事を書く。資料の番号・SHA・頁は無い)。 */
 const T_SLOT_FRAME_EVIDENCE = {
-  title: '寸法は利用者の指定(資料・規格・製造元の値を使わない汎用の形)',
+  title: CATALOG_EVIDENCE_TITLES.userFrameDimensions,
   edition: null,
 
   locator: '初めの値は丸めた例(どの製造元の値でもない)。溝の部屋の側面 45° は汎用の形の決まり',

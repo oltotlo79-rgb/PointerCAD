@@ -2,6 +2,22 @@ import { t } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { activeComponentPick } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { sinteredSleeveSupportDimensions } from './mechanicalMount.js';
+
+export function renderSinteredSleevePickGuide(pick: NonNullable<ReturnType<typeof activeComponentPick>>): React.JSX.Element | null {
+  if (pick.placement?.kind !== 'catalogItem') return null;
+  const support = sinteredSleeveSupportDimensions(pick.placement.familyId, pick.placement.itemKey);
+  if (support === null) return null;
+  const choosingAxis = pick.mountAxis === undefined;
+  const instructions = t(choosingAxis ? 'assembly.mechanicalMount.sleeveAxis' : 'assembly.mechanicalMount.sleeveSeat')
+    .replace('{diameter}', displayNumber(support.diameter).text)
+    .replace('{length}', displayNumber(support.length).text);
+  return <p className="pcad-popover__hint" aria-live="polite">
+    {pick.notice === 'notPlaced' ? t(choosingAxis ? 'assembly.mechanicalMount.sleeveAxisRejected'
+      : 'assembly.mechanicalMount.sleeveSeatRejected') : null}
+    {instructions}
+  </p>;
+}
 
 export function MechanicalBatchMountControl(): React.JSX.Element | null {
   const pick = useAppStore((state) => {
@@ -12,14 +28,15 @@ export function MechanicalBatchMountControl(): React.JSX.Element | null {
   if (pick === null || assembly === null || pick.mountBatch === undefined) return null;
 
   const sites = pick.mountBatch;
+  const sleeveGuide = renderSinteredSleevePickGuide(pick);
   return <section aria-label={t('assembly.mechanicalMount.batchLabel')}>
-    <p className="pcad-popover__hint" aria-live="polite">
+    {sleeveGuide ?? <p className="pcad-popover__hint" aria-live="polite">
       {t(pick.mountAxis === undefined ? 'assembly.mechanicalMount.batchAxis' : 'assembly.mechanicalMount.seat')}
-    </p>
+    </p>}
     {pick.mountAxis === undefined ? null : <button type="button" className="pcad-button" onClick={() => {
       useAppStore.getState().resetMechanicalMountAxis();
     }} title={t('assembly.mechanicalMount.axisAgain')}>{t('assembly.mechanicalMount.axisAgain')}</button>}
-    {pick.notice === 'notPlaced' ? <p role="alert">{t('assembly.mechanicalMount.invalid')}</p> : null}
+    {sleeveGuide === null && pick.notice === 'notPlaced' ? <p role="alert">{t('assembly.mechanicalMount.invalid')}</p> : null}
     {sites.length > 0 ? <ol>
       {sites.map(({ axis, contact }, index) => {
         const name = assembly.components.find((component) => component.id === axis.componentId)?.name ?? axis.componentId;

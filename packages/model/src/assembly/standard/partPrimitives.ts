@@ -230,10 +230,23 @@ export interface HexNutBody {
 }
 
 /** 六角ナットの体: 対辺 s の六角柱(高さ m)に、ねじの下穴径の通しのねじ穴(簡略の表し方)。 */
-export function buildHexNutBody(body: HexNutBody, thread: { readonly series: ThreadSeries; readonly pitch: number },
-  name: string): PartDocument {
+export function buildHexNutBody(body: HexNutBody, thread: NutThread, name: string): PartDocument {
+  return buildPolygonNutBody(body, thread, 6, name);
+}
+
+/** JIS B 1163 の公称簡略形。外形は正方形、中央に既存の通しねじ穴を置く。 */
+export function buildSquareNutBody(body: HexNutBody, thread: NutThread, name: string): PartDocument {
+  return buildPolygonNutBody(body, thread, 4, name);
+}
+
+interface NutThread {
+  readonly series: ThreadSeries;
+  readonly pitch: number;
+}
+
+function buildPolygonNutBody(body: HexNutBody, thread: NutThread, sides: 4 | 6, name: string): PartDocument {
   let document = createEmptyPartDocument();
-  const profile = regularPolygonProfile(document, 6, body.acrossFlats / 2);
+  const profile = regularPolygonProfile(document, sides, body.acrossFlats / 2);
   document = profile.document;
   const head = appendExtrude(document, profile.profile, expressionValueFromNumber(body.height));
   document = head.document;

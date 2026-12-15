@@ -88,7 +88,7 @@ export function springInputCode(error: Error): SpringInputCode | undefined {
 }
 
 /** 値を確かめる。断るときは日本語の Error。 */
-function checkSpringSpec(spec: SpringStepSpec): void {
+export function checkSpringSpec(spec: SpringStepSpec): void {
   if (!Number.isFinite(spec.coilDiameter) || spec.coilDiameter <= 0) {
     throw springError('geometry-spring-coil', COIL_DIAMETER_MESSAGE);
   }
@@ -113,7 +113,7 @@ function checkSpringSpec(spec: SpringStepSpec): void {
 }
 
 /** SpringStepSpec を、makeHelix.ts が受け取る HelixSpec へ詰め替える。掃引路の半径はコイル半径。 */
-function toHelixSpec(spec: SpringStepSpec): HelixSpec {
+export function toHelixSpec(spec: SpringStepSpec): HelixSpec {
   return {
     origin: spec.origin,
     direction: spec.direction,
@@ -154,6 +154,51 @@ export function makeSpringProfile(
   return keep(wireMaker.Wire());
 }
 
+/** Apply the existing constant circular profile and native solid acceptance to the supplied spine. */
+export function sweepSpringWire(oc: OpenCascadeInstance, spine: TopoDS_Wire,
+  frame: ReturnType<typeof helixStartFrame>, wireDiameter: number, keep: Allocations['keep']): TopoDS_Shape {
+  const profile = makeSpringProfile(oc, frame.point, frame.tangent, wireDiameter, keep);
+
+  const pipe = keep(new oc.BRepOffsetAPI_MakePipeShell(spine));
+  // Frenet(法線面を保つ)。SetMode_3(副法線を軸へ固定)でも同じ体積になるが、
+  // SetMode_2(軸に固定した平面)は断面が接線から大きく傾いて自己交差した
+  // ほぼ潰れた形になる(このファイル冒頭の注釈、実測)。
+  pipe.SetMode_1(true);
+  // 断面はすでに正しい位置と向きにあるので補正しない(makeSpringProfile が
+  // 接線に垂直な向きへ置いている)。
+  pipe.Add_1(profile, false, false);
+  if (!pipe.IsReady()) {
+    throw springError('geometry-spring-build', SWEEP_FAILED_MESSAGE);
+  }
+  pipe.Build(keep(new oc.Message_ProgressRange_1()));
+  // IsDone() を見る前に Shape() を呼ぶと C++ 例外が飛ぶ
+  // (makeThread.ts と同じ扱い)。
+  if (!pipe.IsDone()) {
+    throw springError('geometry-spring-build', SWEEP_FAILED_MESSAGE);
+  }
+
+  let shape: TopoDS_Shape;
+  if (pipe.MakeSolid()) {
+    shape = keep(pipe.Shape());
+  } else {
+    // 掃引した殻が閉じていなかったとき。殻をソリッドで包む。
+    const shell = keep(oc.TopoDS.Shell_1(keep(pipe.Shape())));
+    const solidMaker = keep(new oc.BRepBuilderAPI_MakeSolid_3(shell));
+    if (!solidMaker.IsDone()) {
+      throw springError('geometry-spring-build', SWEEP_FAILED_MESSAGE);
+    }
+    shape = keep(solidMaker.Shape());
+  }
+
+  if (!hasSolid(oc, shape) || belowMagnitude(measureVolume(oc, shape), MIN_SOLID_VOLUME_MM3)) {
+    throw springError('geometry-spring-not-solid', NOT_SOLID_MESSAGE);
+  }
+  if (!isValidShape(oc, shape)) {
+    throw springError('geometry-spring-not-solid', NOT_SOLID_MESSAGE);
+  }
+  return shape;
+}
+
 /**
  * ばね(FR-414)。対象を取らず、新しい形を作る。
  *
@@ -174,46 +219,7 @@ export function makeSpring(oc: OpenCascadeInstance, spec: SpringStepSpec): OcctS
     const helixSpec = toHelixSpec(spec);
     const spine = makeHelixWire(oc, helixSpec, keep);
     const { point, tangent } = helixStartFrame(helixSpec);
-    const profile = makeSpringProfile(oc, point, tangent, spec.wireDiameter, keep);
-
-    const pipe = keep(new oc.BRepOffsetAPI_MakePipeShell(spine));
-    // Frenet(法線面を保つ)。SetMode_3(副法線を軸へ固定)でも同じ体積になるが、
-    // SetMode_2(軸に固定した平面)は断面が接線から大きく傾いて自己交差した
-    // ほぼ潰れた形になる(このファイル冒頭の注釈、実測)。
-    pipe.SetMode_1(true);
-    // 断面はすでに正しい位置と向きにあるので補正しない(makeSpringProfile が
-    // 接線に垂直な向きへ置いている)。
-    pipe.Add_1(profile, false, false);
-    if (!pipe.IsReady()) {
-      throw springError('geometry-spring-build', SWEEP_FAILED_MESSAGE);
-    }
-    pipe.Build(keep(new oc.Message_ProgressRange_1()));
-    // IsDone() を見る前に Shape() を呼ぶと C++ 例外が飛ぶ
-    // (makeThread.ts と同じ扱い)。
-    if (!pipe.IsDone()) {
-      throw springError('geometry-spring-build', SWEEP_FAILED_MESSAGE);
-    }
-
-    let shape: TopoDS_Shape;
-    if (pipe.MakeSolid()) {
-      shape = keep(pipe.Shape());
-    } else {
-      // 掃引した殻が閉じていなかったとき。殻をソリッドで包む。
-      const shell = keep(oc.TopoDS.Shell_1(keep(pipe.Shape())));
-      const solidMaker = keep(new oc.BRepBuilderAPI_MakeSolid_3(shell));
-      if (!solidMaker.IsDone()) {
-        throw springError('geometry-spring-build', SWEEP_FAILED_MESSAGE);
-      }
-      shape = keep(solidMaker.Shape());
-    }
-
-    if (!hasSolid(oc, shape) || belowMagnitude(measureVolume(oc, shape), MIN_SOLID_VOLUME_MM3)) {
-      throw springError('geometry-spring-not-solid', NOT_SOLID_MESSAGE);
-    }
-    if (!isValidShape(oc, shape)) {
-      throw springError('geometry-spring-not-solid', NOT_SOLID_MESSAGE);
-    }
-
+    const shape = sweepSpringWire(oc, spine, { point, tangent }, spec.wireDiameter, keep);
     return { shape, delete: release };
   } catch (error) {
     release();

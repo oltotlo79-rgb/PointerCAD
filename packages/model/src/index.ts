@@ -1,3 +1,4 @@
+export { expandedMetalOpeningSample, type RaisedExpandedMetalSpec } from '@pointercad/kernel';
 /** 数の大きさを許容差と比べる共通の口(許容差の比較を手書きで足さずここへ集める。ui の面と押し出しの判定が使う)。 */
 export { belowMagnitude, exceedsMagnitude, magnitudeAtLeast, withinMagnitude } from './numericTolerance.js';
 export {
@@ -1237,11 +1238,13 @@ export { CATALOG_ITEM_REJECTION_CODES } from './assembly/catalog/rejection.js';
 /** 規格部品の族の登録口(族の表は必要な時だけ読む)。ui の文書を開く道・図面・選ぶ画面が ensure を待つ。 */
 export { CatalogDefinitionError, PRODUCT_CATALOG_REGISTRY } from './assembly/catalog/registry.js';
 export type { CatalogRegistry } from './assembly/catalog/registry.js';
+export { CATALOG_FAMILY_ID, STANDARD_CATALOG_ID } from './assembly/catalog/familyIds.js';
 /**
  * 読み込んだ族と行から、置く族の部品の保存の形を作る(ui の選ぶ画面が使う。版の書き忘れを起こさない)。
  * catalogItemNominalMass は族が持つ 1 個の質量(持つ部品は材質の密度が質量に効かないので、ui は材質の欄から外す)。
  */
-export { catalogItemNominalMass, catalogItemRejection, createCatalogItemSource } from './assembly/catalog/source.js';
+export { CATALOG_STRUCTURED_TEXT_LIMIT, catalogItemNominalMass, catalogItemRejection, createCatalogItemSource }
+  from './assembly/catalog/source.js';
 /** フレームの一括配置(J-01): 線の列から、長さを持つ部材 1 本ごとの長さと配置を出す(ui の店の動作が使う)。 */
 export { frameMemberSharedEnds, planFrameMembers } from './assembly/frame/frameMembers.js';
 /** 芯・内側・外側の寸法(配置の補助 P-B): 閉じた形の角の点を、部材の断面に合わせて芯の点へ換える(ui の一括配置の窓が使う)。 */
@@ -1626,7 +1629,15 @@ export type {
   JointOccurrenceResult,
   ResolvedJointOccurrence,
 } from './assembly/jointOccurrence.js';
-export type { JointOccurrenceConnection } from './assembly/types.js';
+export { ASSEMBLY_BODY_WELD_SCHEMA, bodyWeldTargetsAreDistinct } from './assembly/types.js';
+export type { JointOccurrenceConnection, OccurrenceBodyWeld } from './assembly/types.js';
+export { bodyWeldOccurrenceScope } from './assembly/welding/isolatedWeldScope.js';
+export { hasReachableWeldTargets, sameWeldOccurrence } from './assembly/welding/occurrenceBodyWeld.js';
+export {
+  applyWeldConstraintSuspension, planWeldConstraintSuspension, preservesWeldConstraints, resumeWeldConstraint, suspendedWeldConstraints,
+  type WeldConstraintKind, type WeldConstraintRef, type WeldConstraintConflict, type WeldConstraintSuspensionChoice,
+  type WeldConstraintSuspensionPlan,
+} from './assembly/welding/weldConstraintSuspension.js';
 export type {
   CommitJointOccurrenceResult,
   JointOccurrenceCommandContext,

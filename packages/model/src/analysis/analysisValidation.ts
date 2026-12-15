@@ -56,16 +56,32 @@ export function list<T>(value: unknown, path: string, maximum: number, read: (va
   if (!Array.isArray(value) || value.length > maximum) throw new InputIssue('size', path, 'Unsupported collection size');
   return value.map((item, index) => read(item, `${path}[${index}]`));
 }
+const legacyCatalogBeamFigure = /^資料 1 アルミ構造材の総合カタログ\(製造元の寸法に合わせた物\) PDF [1-9]\d* 頁 断面の図\(外形・溝・穴・角の丸み\)／/u;
+const legacyCatalogBeamTable = /^PDF [1-9]\d* 頁 断面性能の表\(断面積・Ix・Iy・Zx・Zy(?:・単位質量)?\)(?:／PDF [1-9]\d* 頁 図の箱\(単位質量\))?$/u;
+const legacyCatalogBeamBox = /^PDF [1-9]\d* 頁 図の箱\(Ix・Iy・Zx・Zy・単位質量。断面性能の表に行が無い\)$/u;
+
 export function propertySource(value: unknown, path: string): PropertySource {
+  return readPropertySource(value, path, false);
+}
+
+/** Read a legacy catalog section or frame without manufacturing a missing applicability condition. */
+export function beamSectionPropertySource(value: unknown, path: string): PropertySource {
+  return readPropertySource(value, path, true);
+}
+
+function readPropertySource(value: unknown, path: string, beamSection: boolean): PropertySource {
   const row = fields(value, ['kind', 'reference', 'condition'], path);
   if (row.kind !== 'user-supplied' && row.kind !== 'measured' && row.kind !== 'published') {
     throw new InputIssue('provenance', path, 'Unsupported property provenance');
   }
-  return {
-    kind: row.kind,
-    reference: text(row.reference, `${path}.reference`, 2048),
-    condition: text(row.condition, `${path}.condition`, 1024),
-  };
+  const reference = text(row.reference, `${path}.reference`, 2048);
+  if (beamSection && row.kind === 'published' && row.condition === '' && legacyCatalogBeamFigure.test(reference)) {
+    const locator = reference.replace(legacyCatalogBeamFigure, '');
+    if (legacyCatalogBeamTable.test(locator) || legacyCatalogBeamBox.test(locator)) {
+      return { kind: row.kind, reference, condition: '' };
+    }
+  }
+  return { kind: row.kind, reference, condition: text(row.condition, `${path}.condition`, 1024) };
 }
 export function readAnalysisSource(value: unknown, path: string): AnalysisSource {
   const source = fields(value, ['documentId', 'documentRevision', 'geometryRevision'], path);
@@ -82,7 +98,7 @@ function readCadAssociation(value: unknown, path: string): BeamCadAssociation {
   }
   return {
     expectedPartKey: text(row.expectedPartKey, `${path}.expectedPartKey`, 8192),
-    sectionFrameSource: propertySource(row.sectionFrameSource, `${path}.sectionFrameSource`),
+    sectionFrameSource: beamSectionPropertySource(row.sectionFrameSource, `${path}.sectionFrameSource`),
     shearCenterModel: row.shearCenterModel,
   };
 }
@@ -239,7 +255,7 @@ export function readBeamSections(value: unknown): BeamSection[] {
       id: text(row.id, `${path}.id`), area: number(row.area, `${path}.area`, true),
       iy: number(row.iy, `${path}.iy`, true), iz: number(row.iz, `${path}.iz`, true),
       torsionConstant: number(row.torsionConstant, `${path}.torsionConstant`, true),
-      shearFactor, source: propertySource(row.source, `${path}.source`),
+      shearFactor, source: beamSectionPropertySource(row.source, `${path}.source`),
     };
   });
 }

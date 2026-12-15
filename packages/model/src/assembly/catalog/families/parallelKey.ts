@@ -8,13 +8,14 @@
  * 形は `profiles/key.ts` の直方体の簡略形状。
  * 選ぶ画面の寸法の欄(P-03): 幅・高さを範囲で絞る(長さは指定の欄のまま)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildKeyPart, keyVolume } from '../profiles/key.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const PARALLEL_KEY_EVIDENCE = {
-  title: '資料 K5-7 両角平行キーの規格の抜粋(JIS B 1301-1996 新 JIS)',
+  title: CATALOG_EVIDENCE_TITLES.parallelKey,
   edition: '1996',
 
   locator: 'PDF 13 頁(冊子 248 頁)新 JIS 規格 両角平行キーの表: キーの呼び・b・h(基準寸法)',

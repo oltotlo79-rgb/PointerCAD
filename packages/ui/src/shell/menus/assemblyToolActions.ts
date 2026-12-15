@@ -1,4 +1,5 @@
-import { findComponent, frameSlotCandidates, releaseRigidGroup, rigidGroupsOf, type AssemblyDocument, type MateKind } from '@pointercad/model';
+import { findComponent, frameSlotCandidates, hasReachableWeldTargets,
+  releaseRigidGroup, rigidGroupsOf, type AssemblyDocument, type MateKind } from '@pointercad/model';
 import type { AppState } from '../../store/appState.js';
 import { activeComponentPick } from '../../store/componentPickActions.js';
 import { driveBeltReadiness } from '../../store/driveBeltActions.js';
@@ -10,7 +11,7 @@ import { startPlaceSubAssembly, startReplaceFromAssemblyTool } from '../../assem
 import { startCreatePart, startPlaceComponent, toggleSelectedFixed } from '../../assembly/placeComponentActions.js';
 import { openWorkerPose } from '../../assembly/workerPoseActions.js';
 import { selectedWeldId } from '../../assembly/filletWeldDraft.js';
-import { selectedCircularWeldId } from '../../store/circularWeldActions.js';
+import { circularWeldContext, selectedCircularWeldId } from '../../store/circularWeldActions.js';
 import { selectedJointRecordId } from '../../assembly/frameJointBracketDraft.js';
 import type { AssemblyMenuActionId, MateMenuAction } from './assemblyMenuItems.js';
 
@@ -35,7 +36,8 @@ export function isMateMenuAction(id: MateMenuAction): id is MateKind {
 }
 
 export function startAssemblyPartPlacement(deps?: Parameters<typeof startPlaceComponent>[0]): Promise<void> {
-  useAppStore.getState().cancelCircularWeld();
+  const state = useAppStore.getState();
+  state.cancelCircularWeld(state.assemblyCircularWeldDraft);
   cancelMate();
   return startPlaceComponent(deps);
 }
@@ -127,10 +129,13 @@ export function assemblyBuildReadiness(state: AppState, id: AssemblyMenuActionId
   }
   if (id === 'filletWeld' || id === 'circularFilletWeld') {
     if (!idle) return { ready: false, reasonKey: 'assembly.tool.placementBusy' };
-    // ビードを1つ選んでいれば、その溶接を直す。それ以外は新しい溶接(抑制していない部品が2つ要る)。
+    // ルートの選択済みビードを直す入口と、従来の2配置の入口を保つ。
     if (selectedCircularWeldId(state.assembly, state.selection) !== null
       || (id === 'filletWeld' && selectedWeldId(state.assembly, state.selection) !== null)) return { ready: true, reasonKey: null };
-    return state.assembly.components.filter((component) => !component.suppressed).length >= 2
+    if (state.assembly.components.filter((component) => !component.suppressed).length >= 2) return { ready: true, reasonKey: null };
+    // 1配置でも、部品内の別ボディか子の別配置まで届く時は、両方の溶接を始められる。
+    const context = state.assemblyView === null ? null : circularWeldContext(state.assembly, state.assemblyLibrary, state.assemblyView);
+    return context !== null && hasReachableWeldTargets(context)
       ? { ready: true, reasonKey: null } : { ready: false, reasonKey: 'assembly.filletWeld.needTwoComponents' };
   }
   if (id === 'jointCheck') {

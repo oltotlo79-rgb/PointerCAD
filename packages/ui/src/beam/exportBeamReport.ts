@@ -1,14 +1,35 @@
+import { catalogBeamSection } from '@pointercad/model';
+import type { BeamAnalysisDocument } from '@pointercad/model/beam-analysis';
 import { refuseReport, reportTime, saveReportPdf } from '../analysisReport/exportReport.js';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { legacyCatalogSectionReference } from './beamCatalogReference.js';
 import { buildBeamReport, type BeamReportInput } from './beamReport.js';
 import { beamDefinition, type BeamSession } from './beamSession.js';
-import { beamSourceIsCurrent } from './beamSource.js';
+import { beamCatalogOccurrences, beamSourceIsCurrent, type BeamSourceSnapshot } from './beamSource.js';
 import { prepareBeamAnalysis } from './prepareBeamAnalysis.js';
 
 /** 検証した形が今のままで、静解析の結果がある時だけ書き出せる(釦の押せる条件と同じ)。 */
 export function canExportBeamReport(session: BeamSession, reviewedIsCurrent: boolean): boolean {
   return reviewedIsCurrent && session.status !== 'running' && session.result?.kind === 'oofem-linear-beam-3d';
+}
+
+function reportConditions(document: BeamAnalysisDocument, reviewed: BeamSourceSnapshot): BeamAnalysisDocument {
+  const occurrences = beamCatalogOccurrences(reviewed.document, reviewed.resolved);
+  const bySection = new Map<string, (typeof document.members)[number] | null>();
+  for (const member of document.members) bySection.set(member.sectionId, bySection.has(member.sectionId) ? null : member);
+
+  const sections = document.sections.map(section => {
+    const member = bySection.get(section.id);
+    if (member?.cadSource === undefined) return section;
+    const occurrence = occurrences.get(JSON.stringify(member.occurrencePath));
+    if (occurrence?.occurrence.partKey !== member.cadSource.expectedPartKey) return section;
+    const reference = legacyCatalogSectionReference(
+      catalogBeamSection(occurrence.source), section.source, member.cadSource.sectionFrameSource,
+    );
+    return reference === null ? section : { ...section, source: { ...section.source, reference } };
+  });
+  return { ...document, sections };
 }
 
 /**
@@ -23,7 +44,7 @@ function reportInput(session: BeamSession, appVersion: string, exportedAt: Date)
   const prepared = prepareBeamAnalysis(reviewed, draft.definition);
   if (!prepared.ok || prepared.kind !== 'static') return null;
   return { analysisName: session.analysisId, documentName: reviewed.document.name, exportedAt: reportTime(exportedAt),
-    appVersion, members: session.members, conditions: prepared.document, result };
+    appVersion, members: session.members, conditions: reportConditions(prepared.document, reviewed), result };
 }
 
 /**

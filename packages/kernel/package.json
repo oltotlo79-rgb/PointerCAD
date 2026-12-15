@@ -78,6 +78,10 @@
       "types": "./dist/math/vectorArithmetic.d.ts",
       "default": "./src/math/vectorArithmetic.ts"
     },
+    "./math/solid-volume": {
+      "types": "./dist/math/solidVolume.d.ts",
+      "default": "./src/math/solidVolume.ts"
+    },
     "./math/magnitude": {
       "types": "./dist/math/magnitude.d.ts",
       "default": "./src/math/magnitude.ts"

@@ -1,0 +1,20 @@
+// Two independent readings of the nominal geometry in Appendix table 3.
+export const WOODRUFF_KEY_ROWS: readonly (readonly [callout: string, width: number, parentDiameter: number,
+  roundHeight: number, flatHeight: number, printedPage: number, row: number])[] = [
+  ["1x4", 1, 4, 1.4, 1.1, 8, 1],
+  ["1.5x7", 1.5, 7, 2.6, 2.1, 8, 2],
+  ["2x7", 2, 7, 2.6, 2.1, 8, 3],
+  ["2x10", 2, 10, 3.7, 3, 8, 4],
+  ["2.5x10", 2.5, 10, 3.7, 3, 8, 5],
+  ["3x13", 3, 13, 5, 4, 8, 7],
+  ["3x16", 3, 16, 6.5, 5.2, 8, 8],
+  ["4x16", 4, 16, 6.5, 5.2, 8, 10],
+  ["4x19", 4, 19, 7.5, 6, 8, 11],
+  ["5x16", 5, 16, 6.5, 5.2, 8, 12],
+  ["5x19", 5, 19, 7.5, 6, 8, 13],
+  ["5x22", 5, 22, 9, 7.2, 8, 14],
+  ["6x22", 6, 22, 9, 7.2, 8, 15],
+  ["6x25", 6, 25, 10, 8, 8, 16],
+  ["8x28", 8, 28, 11, 8.8, 9, 2],
+  ["10x32", 10, 32, 13, 10.4, 9, 5],
+];

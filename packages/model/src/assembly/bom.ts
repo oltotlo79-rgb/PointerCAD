@@ -12,7 +12,7 @@ import {
 } from '../appearance/densityMaterials.js';
 import { massFromVolume } from '../measure/massProperties.js';
 import type { MaterialBearingPartDocument } from './massProperties.js';
-import { catalogItemFallbackMaterialLabel, catalogItemNominalMass, catalogItemRow } from './catalog/source.js';
+import { catalogItemFallbackMaterialLabel, catalogItemNominalMass, catalogItemRow, catalogSteelStockUse } from './catalog/source.js';
 import { materialOf } from './massProperties.js';
 import { partKeyOf, type StandardPartSource } from './resolveAssembly.js';
 import type { AssemblyComponent, AssemblyDocument, BomSettings } from './types.js';
@@ -125,10 +125,14 @@ function nominalMassOf(component: AssemblyComponent): number | null {
   return component.source.kind === 'standardPart' ? catalogItemNominalMass(component.source) : null;
 }
 
-/** 部品にも部品文書にも材質が無い族の部品の、行の材質の表示(密度の材質を持たない行だけ)。ほかは null(今までどおり)。 */
+/** Show the catalog steel grade when placement still uses the row's default material. */
 function catalogMaterialLabelOf(component: AssemblyComponent, partDocument: MaterialBearingPartDocument | undefined): string | null {
-  if (component.materialId !== undefined || partDocument?.materialId !== undefined || component.source.kind !== 'standardPart') return null;
-  return catalogItemFallbackMaterialLabel(component.source);
+  const { source } = component;
+  if (source.kind !== 'standardPart') return null;
+  const material = component.materialId ?? partDocument?.materialId;
+  const row = catalogItemRow(source);
+  if (row?.steelStock !== undefined && (material === undefined || material === row.densityMaterialId)) return row.materialLabel ?? null;
+  return material === undefined ? catalogItemFallbackMaterialLabel(source) : null;
 }
 
 /**
@@ -211,7 +215,9 @@ export function buildBom(
     const configurationName = partDocument?.configurations.find((configuration) => configuration.id === partDocument.activeConfigurationId)?.name ?? null;
     const current = currentSizes.get(partKey) ?? (currentSizes.has(partKey) ? null : currentSizeSource(component));
     currentSizes.set(partKey, current);
-    const identityKey = current === null ? partKey : partKeyOf(current);
+    const source = component.source;
+    const steelStock = source.kind === 'standardPart' ? catalogSteelStockUse(source) : null;
+    const identityKey = steelStock?.pieceKey ?? (current === null ? partKey : partKeyOf(current));
     const identity = `${scope}\u0000${identityKey}\u0000${materialId}`;
     const found = grouped.get(identity);
     if (found !== undefined) {
@@ -222,7 +228,7 @@ export function buildBom(
     }
     const massEach = nominalMassOf(component) ?? massOf(partKey, materialId, currentResolved);
     const catalogLabel = catalogMaterialLabelOf(component, partDocument);
-    const standardDetails = component.source.kind === 'standardPart' ? bomStandardDetails(component.source) : undefined;
+    const standardDetails = source.kind === 'standardPart' ? bomStandardDetails(source, steelStock) : undefined;
     grouped.set(identity, {
       rowKey: rowKeyOf(scope, identityKey, materialId),
       number: nextNumber,

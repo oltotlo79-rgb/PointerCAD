@@ -20,7 +20,7 @@ it.each(specifiedFamilies)('%s は寸法指定の1行だけを持ち、入力欄
   expect(row.size).toBe('寸法指定');
   expect(row.standardLabel).toBe('寸法指定');
   expect(row.dims).toEqual({});
-  expect(row.evidence).toEqual({ title: '利用者が指定した寸法', edition: null, locator: '', reference: '' });
+  expect(row.evidence).toEqual({ title: '利用者指定の寸法', edition: null, locator: '', reference: '' });
   expect(row.verification).toBe('unverified');
   expect(row.verified).toBe(false);
   expect(row.materialLabel).toBeUndefined();

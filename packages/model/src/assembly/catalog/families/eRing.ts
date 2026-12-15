@@ -9,12 +9,13 @@
  * 溝の寸法(d2・m)と適用する軸径は形に入れず、行の寸法として持つ(部品表・確かめの参考)。
  * 選ぶ画面の寸法の欄(P-03): 内径・外径を範囲で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildRetainingRingPart, retainingRingVolume, type RetainingRingDimensions } from '../profiles/retainingRing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const E_RING_EVIDENCE = {
-  title: '資料 K5-6 E 形止め輪の規格の抜粋(JIS B 2804-2010)',
+  title: CATALOG_EVIDENCE_TITLES.eRing,
   edition: '2010',
 
   locator: 'PDF 35 頁(冊子 208 頁)E 形止め輪の表: d・D・H・t・b(約)・適用する軸径 d1・d2・m、表の注',

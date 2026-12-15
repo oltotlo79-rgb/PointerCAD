@@ -5,6 +5,7 @@
  * T 溝用のナットのねじの呼びは、今あるメートルねじの表(thread/metricThread.ts)の呼びから選び、並目のピッチと谷の径を使う。
  * 質量は台帳の材料の密度による(ブラケット・つなぎ板はアルミ、ナットは鋼)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import { METRIC_THREAD_DESIGNATIONS } from '../../../thread/metricThread.js';
@@ -17,7 +18,7 @@ import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.
 
 /** 資料の値を使わない族の出どころの欄(題に、規格の行ではない事を書く。資料の番号・SHA・頁は無い)。 */
 const FRAME_PART_EVIDENCE = {
-  title: '寸法は利用者の指定(資料・規格・製造元の値を使わない汎用の形)',
+  title: CATALOG_EVIDENCE_TITLES.userFrameDimensions,
   edition: null,
 
   locator: '初めの値は丸めた例(どの製造元の値でもない)',

@@ -11,13 +11,14 @@
  * 範囲の根拠: 上限は置かない。下限は 0 を超える長さ。形は `profiles/screw.ts` の簡略形状(六角穴は頭の上面から)。
  * 選ぶ画面の寸法の欄(P-01): 呼び径とピッチは決まった段の値なので、表にある値から選んで絞る(長さは行の値でなく式の欄なので絞らない)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildSocketHeadScrewPart, socketHeadScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const SOCKET_HEAD_CAP_SCREW_EVIDENCE = {
-  title: '資料 K5-4 六角穴付きボルトの規格の抜粋(JIS B 1176-2014)',
+  title: CATALOG_EVIDENCE_TITLES.socketHeadScrew,
   edition: '2014',
 
   locator: 'PDF 1〜2 頁(冊子 60〜61 頁)六角穴付きボルト規格表: d・P・b(参考)・dk(最大 ※2)・k(最大)・s(呼び)・t(最小)、表の注',

@@ -8,6 +8,7 @@
  * 形は両端の面取り・段・ねじ・穴を入れない円柱の簡略形状(`profiles/pin.ts` と同じ作り。ピンの族と同じ形の台本)。
  * 範囲は形が成り立つ条件だけ(軸径と長さが正。根拠の無い上限は置かない)。質量は全体を鋼とした概算。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -16,7 +17,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 資料の値を使わない族の出どころの欄(題に、規格の行ではない事を書く。資料の番号・SHA・頁は無い)。 */
 const LINEAR_SHAFT_EVIDENCE = {
-  title: '寸法は利用者の指定(資料・規格の値を使わない汎用の形)',
+  title: CATALOG_EVIDENCE_TITLES.userComponentDimensions,
   edition: null,
 
   locator: '初めの値は丸めた例(どの製造元の値でもない)',

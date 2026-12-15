@@ -8,6 +8,7 @@
  * - 端のキャップ: 端のキャップの族と同じ板だけの簡略の形(脚と穴は印)。質量は資料の 1 個の値。
  * - ブラケット素材: 2 枚の板の L に、角の斜めの面までの肉を足した包む形(角の空洞は抜かない)。質量は単位質量 × 長さ。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildMiteredSection, MITER_OPTION_SPECS, miteredMassLength, miteredSectionVolume } from '../miterOption.js';
@@ -78,7 +79,7 @@ export interface BracketStockRecord {
   readonly simplified: readonly string[];
 }
 
-const EVIDENCE_TITLE = '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)';
+const EVIDENCE_TITLE = CATALOG_EVIDENCE_TITLES.aluminumStructures;
 const FACES: readonly SmallFrameFace[] = ['top', 'bottom', 'left', 'right'];
 
 function evidence(page: number, what: string): CatalogItemRow['evidence'] {

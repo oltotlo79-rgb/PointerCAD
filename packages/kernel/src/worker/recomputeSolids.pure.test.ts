@@ -389,10 +389,11 @@ describe('段の種類(SolidStepSpec の union)', () => {
     sheetJoin: true,
     sheetBody: true,
     functionSurface: true,
+    raisedExpandedMetal: true,
   };
 
-  it('段の種類は35種で、既存の形状・板金・関数曲面・面の移動とつなぎを含む', () => {
-    expect(Object.keys(STEP_KINDS)).toHaveLength(35);
+  it('段の種類は36種で、既存の形状・板金・関数曲面・面の移動とつなぎを含む', () => {
+    expect(Object.keys(STEP_KINDS)).toHaveLength(36);
     expect(Object.keys(STEP_KINDS)).toContain('blend');
     expect(Object.keys(STEP_KINDS)).toContain('holeTranslate');
     expect(Object.keys(STEP_KINDS)).toContain('faceRotate');

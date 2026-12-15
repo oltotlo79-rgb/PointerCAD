@@ -172,7 +172,7 @@ describe('資料 1 の小さい部品の製品の行と照らす側の読み', (
         } else {
           expect([row.densityMaterialId, record.massG < box * metal / 1000], record.key).toEqual([record.material, true]);
         }
-        expect([row.evidence.title, row.evidence.locator], record.key).toEqual(['資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)',
+        expect([row.evidence.title, row.evidence.locator], record.key).toEqual(['アルミ構造材の寸法・断面性能表',
           `PDF ${record.page} 頁 部品の図(全体の寸法)と質量の記入`]);
       }
     }

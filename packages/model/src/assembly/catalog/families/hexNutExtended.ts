@@ -11,13 +11,14 @@
  * 形は今の六角ナットと同じ作り(`buildHexNutBody`: 対辺 S の六角柱・高さ m 最大・下穴径の通しのねじ穴)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・対辺(二面幅)は表の値で、高さ(m の最大)は範囲で絞る(3 族とも同じ欄)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { findMetricThread, threadMinorDiameter } from '../../../thread/metricThread.js';
 import { buildHexNutBody } from '../../standard/partPrimitives.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const HEX_NUT_EXTENDED_EVIDENCE = {
-  title: '資料 K4-5 六角ナットの規格の抜粋(JIS B 1181-2014 本体)',
+  title: CATALOG_EVIDENCE_TITLES.hexNut,
   edition: '2014',
 
   locator: 'PDF 1 頁(冊子 134 頁)の表: スタイル1・スタイル2 の全高 m(最大・最小)、六角低ナット 両面取りの m(基準・最小)、対辺 S(基準)',

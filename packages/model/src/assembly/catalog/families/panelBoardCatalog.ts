@@ -8,6 +8,7 @@
  * - 質量: 面積あたりの質量(kg/m²)を持つ行は 面積 × 面積あたりの質量、比重だけを持つ行は 体積 × 比重、どちらも無い行は
  *   部品表が形の体積 × 行の材質の密度で出す(null を返す)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import { withName } from '../../standard/partPrimitives.js';
@@ -45,7 +46,7 @@ export interface PanelBoardRecord {
   readonly sizeNote?: string;
 }
 
-const EVIDENCE_TITLE = '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)';
+const EVIDENCE_TITLE = CATALOG_EVIDENCE_TITLES.aluminumStructures;
 const GENERATOR_REVISION = 'panel-board-1';
 const DEFAULT_WIDTH = 600;
 const DEFAULT_HEIGHT = 400;
@@ -93,7 +94,7 @@ function rowOf(record: PanelBoardRecord): CatalogItemRow {
     ...(record.omitDefaultDensity === true ? { omitDefaultDensity: record.omitDefaultDensity } : {}),
     dims,
     evidence: record.page === null
-      ? { title: '製造元の個別製品仕様', edition: null, locator: '板厚・サイズ上限・質量欄', reference: '' }
+      ? { title: CATALOG_EVIDENCE_TITLES.panelBoard, edition: null, locator: '板厚・サイズ上限・質量欄', reference: '' }
       : { title: EVIDENCE_TITLE, edition: null, locator: `PDF ${record.page} 頁 取扱品目の表(板厚・質量・サイズの記入)`, reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,

@@ -60,7 +60,7 @@ describe('製造元の寸法に合わせたフレームの系列', () => {
       expect([row.standardLabel, row.note, row.materialLabel, row.densityMaterialId, row.verification])
         .toEqual(['製造元の寸法に合わせた物', '内側の形は簡略。質量は単位質量の値', 'アルミ', 'aluminum',
           'manufacturer-catalog']);
-      expect(row.evidence).toEqual({ title: '販売店の公開の頁の数値(製造元の寸法に合わせた物)', edition: null, locator: '',
+      expect(row.evidence).toEqual({ title: '溝付きアルミフレームの寸法表', edition: null, locator: '',
         reference: '' });
       expect(row.key).toMatch(/^s(6|8|10)-[0-9]+x[0-9]+$/u);
     }

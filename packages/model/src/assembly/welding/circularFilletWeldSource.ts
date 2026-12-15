@@ -33,6 +33,7 @@ interface CircularFilletWeldSavedOptions {
   readonly radialDirection: 1 | -1;
   readonly normalDirection: 1 | -1;
   readonly parents: readonly [CircularWeldSavedParent, CircularWeldSavedParent];
+  readonly bodyWeld?: true;
 }
  interface CircularFilletWeldSavedSource {
   readonly options: CircularFilletWeldSavedOptions;
@@ -90,18 +91,26 @@ function parent(value: unknown, role: 'plane' | 'cylinder'): CircularWeldSavedPa
     sourceKey: value.sourceKey, placementKey: value.placementKey, bodyFeatureId: value.bodyFeatureId, bodyKey: value.bodyKey, reference });
 }
 function options(value: unknown): CircularFilletWeldSavedOptions | null {
-  if (!wire(value) || !record(value, ['weldId', 'beadId', 'path', 'radialDirection', 'normalDirection', 'parents'])
+  if (!object(value)) return null;
+  const keys = ['weldId', 'beadId', 'path', 'radialDirection', 'normalDirection', 'parents'];
+  const bodyWeld = Object.hasOwn(value, 'bodyWeld');
+  if (bodyWeld && value.bodyWeld !== true) return null;
+  if (!wire(value) || !record(value, bodyWeld ? [...keys, 'bodyWeld'] : keys)
     || !text(value.weldId) || !text(value.beadId) || (value.radialDirection !== 1 && value.radialDirection !== -1)
     || (value.normalDirection !== 1 && value.normalDirection !== -1) || !Array.isArray(value.parents) || value.parents.length !== 2) return null;
   const path = readCircularWeldPathSnapshot(value.path), plane = parent(value.parents[0], 'plane'), cylinder = parent(value.parents[1], 'cylinder');
   if (path === null || plane === null || cylinder === null || !path.definition.intervals.some(row => row.beadId === value.beadId)
-    || plane.documentId !== cylinder.documentId || plane.documentId !== path.definition.evidence.source.documentId
-    || canonical(plane.occurrencePath) === canonical(cylinder.occurrencePath)) return null;
+    || plane.documentId !== cylinder.documentId || plane.documentId !== path.definition.evidence.source.documentId) return null;
+  const sameOccurrence = canonical(plane.occurrencePath) === canonical(cylinder.occurrencePath);
+  if (sameOccurrence !== bodyWeld || bodyWeld && (plane.ownerId !== cylinder.ownerId
+    || plane.sourceKey !== cylinder.sourceKey || plane.placementKey !== cylinder.placementKey
+    || plane.bodyFeatureId === cylinder.bodyFeatureId || plane.bodyKey === cylinder.bodyKey)) return null;
   const s = path.definition.evidence.source;
   if (![plane, cylinder].some(p => p.ownerId === s.ownerId && canonical(p.occurrencePath) === canonical(s.occurrencePath)
     && p.sourceKey === s.sourceKey && p.placementKey === s.placementKey && p.bodyFeatureId === s.bodyFeatureId && p.bodyKey === s.bodyKey)) return null;
   return owned({ weldId: value.weldId, beadId: value.beadId, path: path.definition,
-    radialDirection: value.radialDirection, normalDirection: value.normalDirection, parents: [plane, cylinder] });
+    radialDirection: value.radialDirection, normalDirection: value.normalDirection, parents: [plane, cylinder],
+    ...(bodyWeld ? { bodyWeld: true as const } : {}) });
 }
 
 export function createCircularFilletWeldSource(radialLegMm: number, normalLegMm: number, value: unknown): StandardPartSource | null {

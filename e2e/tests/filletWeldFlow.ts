@@ -82,10 +82,15 @@ export function field(page: Page, testId: string, title = TITLE): Locator {
 }
 
 /** 部品の画面で角材を作り、製品の「保存」で落とした .pcad のバイト列を返す(`createHoledPlatePartFile` と同じ手順)。 */
-async function createBlockPartFile(page: Page, info: TestInfo, app?: ElectronApplication): Promise<Uint8Array> {
+async function createBlockPartFile(page: Page, info: TestInfo, app?: ElectronApplication, sharedPart = false): Promise<Uint8Array> {
   await drawRectangle(page, ['0', '0'], [String(BLOCK.width), String(BLOCK.depth)]);
   await makeFace(page, ['線分1', '線分2', '線分3', '線分4']);
   await extrudeFace(page, '面1', String(BLOCK.height));
+  if (sharedPart) {
+    await drawRectangle(page, ['0', '14'], [String(BLOCK.width), String(BLOCK.depth)], '20');
+    await makeFace(page, ['線分5', '線分6', '線分7', '線分8']);
+    await extrudeFace(page, '面2', String(BLOCK.height));
+  }
   await waitForSettledRecompute(page);
   const bytes = new Uint8Array(await saveFlowFile(page, info.outputPath('weld-block.pcad'), app));
   await expect(statusText(page)).toHaveText('保存しました');
@@ -94,7 +99,7 @@ async function createBlockPartFile(page: Page, info: TestInfo, app?: ElectronApp
 }
 
 /** 画面の操作だけで、角材 2 つを置いた組立を用意してホーム視点にする(受入の検査 filletWeldAcceptFlow.ts も使う)。 */
-export async function blockAssembly(page: Page, info: TestInfo, app?: ElectronApplication): Promise<void> {
+export async function blockAssembly(page: Page, info: TestInfo, app?: ElectronApplication, sharedPart = false): Promise<void> {
   if (app === undefined) {
     await disableFilePickers(page);
     await page.goto('/');
@@ -102,17 +107,16 @@ export async function blockAssembly(page: Page, info: TestInfo, app?: ElectronAp
     expect(page.url()).toBe('app://pointercad/index.html');
   }
   await expect(page.locator('.pcad-viewport__empty-state')).toContainText('点をプロット');
-  const part = await createBlockPartFile(page, info, app);
+  const part = await createBlockPartFile(page, info, app, sharedPart);
   const token = await beginRecompute(page);
   await chooseToolMenuItem(page, 'ファイルのほかの操作', '新しいアセンブリ');
   await waitForRecompute(page, token);
   await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
-  await installAssemblyFileGateway(page, { parts: [
-    { fileName: '角材.pcad', bytes: part }, { fileName: '角材.pcad', bytes: part },
-  ] });
+  const row = { fileName: sharedPart ? '立つ板と底板.pcad' : '角材.pcad', bytes: part };
+  await installAssemblyFileGateway(page, { parts: sharedPart ? [row] : [row, row] });
   await placeQueuedPart(page, ['', '', '']);
-  await placeQueuedPart(page, STANDING_OFFSET.map(String));
-  await expect(componentRows(page)).toHaveCount(2);
+  if (!sharedPart) await placeQueuedPart(page, STANDING_OFFSET.map(String));
+  await expect(componentRows(page)).toHaveCount(sharedPart ? 1 : 2);
   await expect(page.locator('.pcad-tree__badge').filter({ hasText: /^固定$/u })).toHaveCount(1);
   await goHome(page);
 }
@@ -677,4 +681,42 @@ export function registerFilletWeldTests(
     expect(seen.errors).toEqual([]);
   });
 });
+}
+
+export function registerBodyFilletWeldTests(
+  test: typeof baseTest, appForPage: (page: Page) => ElectronApplication | undefined = () => undefined,
+): void {
+  test('同じ部品の二つの立体を直線溶接し、母材の配置を変えずその溶接を保存する', async ({ page }, info) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const app = appForPage(page);
+    await blockAssembly(page, info, app, true);
+    const before = await resolvedPoses(page);
+    await openAndPick(page);
+    await fillWeld(page, INPUT);
+    await expectReady(page, '35.75', '858');
+    const token = await beginRecompute(page);
+    await field(page, 'fillet-weld-commit').click();
+    await waitForRecompute(page, token);
+    await expect(componentRows(page)).toHaveCount(4);
+    expect((await resolvedPoses(page))[0]).toEqual(before[0]);
+    await resetAssemblyFileGateway(page);
+    const file = info.outputPath('body-straight-weld.pcada');
+    await saveFlowFile(page, file, app);
+    const read = await readDocumentBundle(await readFile(file), 'assembly');
+    if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('Same-part straight weld save did not decode');
+    const document = read.bundle.document, connection = document.jointOccurrenceConnections?.[0];
+    expect(document.schemaVersion).toBe(33);
+    expect(read.bundle.embeddedDocuments.size).toBe(1);
+    expect(connection?.componentIds).toEqual(document.components.slice(1).map(component => component.id));
+    expect(connection?.firstPath).toEqual([document.components[0].id]);
+    expect(connection?.secondPath).toEqual(connection?.firstPath);
+    expect(connection?.bodyWeld?.shape).toBe('straight');
+    expect(connection?.bodyWeld?.edge.bodyFeatureId).toBe(connection?.bodyWeld?.firstFace.bodyFeatureId);
+    expect(connection?.bodyWeld?.secondFace.bodyFeatureId).not.toBe(connection?.bodyWeld?.firstFace.bodyFeatureId);
+    await openSaveFlowFile(page, file, app);
+    await expect(componentRows(page)).toHaveCount(4);
+    await componentRows(page).nth(1).click();
+    await chooseToolMenuItem(page, '組む', TITLE);
+    await expectReady(page, '35.75', '858', EDIT_TITLE);
+  });
 }

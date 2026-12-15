@@ -101,7 +101,7 @@ function SheetForm({ drawing, embedded, saving, setSaving, pending }: {
           {PAPER_SIZES.map((paper) => <option key={paper.id} value={paper.id}>{paper.label}</option>)}
         </select></label>
         <label>{t('drawing.sheet.projection')}
-          <select className="pcad-field__input" value={projectionMethod} title={t('drawing.sheet.projectionGuide')}
+          <select className="pcad-field__input" aria-label={t('drawing.sheet.projection')} value={projectionMethod} title={t('drawing.sheet.projectionGuide')}
             onChange={(event) => { setProjectionMethod(event.currentTarget.value === 'first' ? 'first' : 'third'); }}>
             <option value="third">{t('drawing.sheet.projectionThird')}</option>
             <option value="first">{t('drawing.sheet.projectionFirst')}</option>

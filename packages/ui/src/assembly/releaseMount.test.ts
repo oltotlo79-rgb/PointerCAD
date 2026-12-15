@@ -1,5 +1,5 @@
 import { createAssemblyDocument, createEmptyPartDocument, resolveAssembly, resolvePart, EMPTY_PART_LIBRARY,
-  DEFAULT_COMPONENT_PLACEMENT, WORK_PLANES,
+  createCatalogItemSource, CATALOG_FAMILY_ID, DEFAULT_COMPONENT_PLACEMENT, PRODUCT_CATALOG_REGISTRY, WORK_PLANES,
   type AssemblyComponent, type PartDocument, type SolidBody } from '@pointercad/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as actions from './dragComponentActions.js';
@@ -51,7 +51,12 @@ const hostWithoutHole = (): SolidBody => solid('box', [plane(3, 3, [])], []);
 const bearing = (): SolidBody => solid('bearing', [plane(0, 0, [0]), cylinder(1, SEAT_RADIUS, [0, 0, 0], true, [0])],
   [circle(0, SEAT_RADIUS, [0, 0, 0])]);
 
-function openFixture(host: SolidBody): void {
+interface DragBearingFixture {
+  readonly source: AssemblyComponent['source'];
+  readonly body: SolidBody;
+}
+
+function openFixture(host: SolidBody, installed?: DragBearingFixture): void {
   const part: PartDocument = { ...createEmptyPartDocument(), solids: [{ id: 'box', name: 'box', kind: 'importedSolid',
     suppressed: false, shapeRef: 'box-shape', bodyKind: 'solid',
     source: { format: 'step', fileName: 'box.step', unit: 'mm', byteLength: 1 } }] };
@@ -60,7 +65,7 @@ function openFixture(host: SolidBody): void {
     { id: 'host', name: 'host', source: { kind: 'part', partRef: 'part' }, placement: DEFAULT_COMPONENT_PLACEMENT,
       fixed: true, visible: true, suppressed: false },
     { id: 'bearing', name: 'bearing', placement: DEFAULT_COMPONENT_PLACEMENT, fixed: false, visible: true, suppressed: false,
-      source: { kind: 'standardPart', catalog: 'deepGrooveBallBearing', size: '6206', options: {},
+      source: installed?.source ?? { kind: 'standardPart', catalog: 'deepGrooveBallBearing', size: '6206', options: {},
         catalogRevision: 'test-catalog', generatorRevision: 'test-generator' } },
   ];
   const document = { ...createAssemblyDocument('drop'), components };
@@ -70,7 +75,7 @@ function openFixture(host: SolidBody): void {
   if (bearingKey === undefined) throw new Error('the bearing needs a part key');
   useAppStore.getState().openAssembly(document, library);
   useAppStore.setState({ assemblyView: { sourceDocument: document, resolved,
-    bodies: new Map([['part', [host]], [bearingKey, [bearing()]]]),
+    bodies: new Map([['part', [host]], [bearingKey, [installed?.body ?? bearing()]]]),
     appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() }, isComputing: false, selectionKind: 'body' });
 }
 
@@ -84,9 +89,9 @@ function faceHit(faceIndex: number, partKey: string): AssemblyMateFaceHit {
 }
 
 /** 軸受を DROP まで動かして離す。hit が無い時は、束の前(Z)と同じく離した面を見ない。 */
-function dragBearing(host: SolidBody, hit?: () => AssemblyMateFaceHit) {
+function dragBearing(host: SolidBody, hit?: () => AssemblyMateFaceHit, installed?: DragBearingFixture) {
   resetTestStore();
-  openFixture(host);
+  openFixture(host, installed);
   expect(actions.beginComponentDrag('bearing', WORK_PLANES.xy, [0, 0, 0])).toBe(true);
   actions.moveComponentDrag([...DROP]);
   const finished = actions.finishComponentDrag([...DROP], {}, hit?.());
@@ -94,6 +99,40 @@ function dragBearing(host: SolidBody, hit?: () => AssemblyMateFaceHit) {
   const placed = state.assembly?.components.find(component => component.id === 'bearing');
   return { finished, position: placed?.placement.position.map(value => value.value),
     mates: state.assembly?.mates.map(mate => mate.kind), undo: state.assemblyUndoStack?.past.length };
+}
+
+interface CatalogShaftSpec {
+  readonly id: string;
+  readonly key: string;
+  readonly boreRadius: number;
+  readonly seat: boolean;
+}
+
+const CATALOG_SEAT_SPECS: readonly CatalogShaftSpec[] = [
+  { id: CATALOG_FAMILY_ID.thinOpenDeepGrooveBearing, key: '6800', boreRadius: 5, seat: true },
+  { id: CATALOG_FAMILY_ID.selfAligningBallCylindrical, key: '1200', boreRadius: 5, seat: true },
+  { id: CATALOG_FAMILY_ID.selfAligningRollerCylindrical, key: '22205', boreRadius: 12.5, seat: true },
+  { id: CATALOG_FAMILY_ID.sinteredBushStraight, key: 'd5-D8-L4', boreRadius: 2.5, seat: false },
+  { id: CATALOG_FAMILY_ID.linearBushClosedMetric, key: 'd3-D7-L10', boreRadius: 1.5, seat: false },
+  { id: CATALOG_FAMILY_ID.cylindricalThrustRollerBearing, key: '81102', boreRadius: 7.5, seat: false },
+];
+
+function expectCatalogShaftDisposition({ id, key, boreRadius: radius, seat }: CatalogShaftSpec): void {
+  const family = PRODUCT_CATALOG_REGISTRY.loaded(id);
+  const row = family?.rows.find((item) => item.key === key);
+  if (family === undefined || row === undefined) throw new Error(`Missing registered shaft specimen ${key}`);
+  const source = createCatalogItemSource(family, row);
+  const body = solid('bearing', [plane(0, 0, [0]), cylinder(1, radius, [0, 0, 0], false, [0])],
+    [circle(0, radius, [0, 0, 0])]);
+  const shaft = solid('box', [plane(3, 3, [8]), cylinder(4, radius, [4, 5, 0], true, [8])],
+    [circle(8, radius, [4, 5, 3])]);
+  const placed = dragBearing(shaft, () => faceHit(4, 'part'), { source, body });
+  expect(placed).toMatchObject({ finished: true, mates: seat ? ['concentric', 'coincident'] : [], undo: 1 });
+  const position: Point = seat ? [4, 5, 3] : DROP;
+  expect(placed.position?.[0]).toBeCloseTo(position[0], 9);
+  expect(placed.position?.[1]).toBeCloseTo(position[1], 9);
+  expect(placed.position?.[2]).toBeCloseTo(position[2], 9);
+  expect(useAppStore.getState().assembly?.components.find(({ id: key }) => key === 'bearing')?.source).toEqual(source);
 }
 
 describe('離した所での取り付け: 穴が無い・対象でない時は普通の移動として確定する(R6-J1)', () => {
@@ -116,7 +155,7 @@ describe('離した所での取り付け: 穴が無い・対象でない時は�
     expect(dragBearing(host(), () => faceHit(faceIndex, 'part'))).toEqual(ordinary);
   });
 
-  it('座の大きさに合う穴の面で離すと、穴の口に取り付け、同軸と一致の合致を 1 回の取り消しの単位で足す', () => {
+  it('座の大きさに合う穴の面で離すと、穴の口に取り付け、同軸と一致の合致を 1 回の取り消しの単位で足す', async () => {
     const mounted = dragBearing(hostWithHole(SEAT_RADIUS), () => faceHit(4, 'part'));
     expect(mounted.finished).toBe(true);
     expect(mounted.undo).toBe(1);
@@ -124,5 +163,8 @@ describe('離した所での取り付け: 穴が無い・対象でない時は�
     expect(mounted.position?.[0]).toBeCloseTo(4, 9);
     expect(mounted.position?.[1]).toBeCloseTo(5, 9);
     expect(mounted.position?.[2]).toBeCloseTo(3, 9);
+
+    await PRODUCT_CATALOG_REGISTRY.ensure(CATALOG_SEAT_SPECS.map(({ id }) => id));
+    for (const specimen of CATALOG_SEAT_SPECS) expectCatalogShaftDisposition(specimen);
   });
 });

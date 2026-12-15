@@ -26,11 +26,11 @@ import {
 import type { PickerJumpTarget } from '../assembly/catalogSearch.js';
 import { rememberPlacedPart } from '../assembly/recentStandardParts.js';
 import { hasMechanicalMountSite, mountedMechanicalBatch, type MechanicalMountSite } from '../assembly/mechanicalBatchMount.js';
-import { mechanicalContactFor, mountedMechanicalDocument, supportsMechanicalMount, supportsStandardBearingMount, type MechanicalMountChoice } from '../assembly/mechanicalMount.js';
+import { mechanicalContactFor, mountedMechanicalDocument, supportsMechanicalMount, supportsMechanicalMountShaft,
+  supportsStandardBearingMount, type MechanicalMountChoice } from '../assembly/mechanicalMount.js';
 import {
   currentSideSeatFace, mountedSideSeatDocument, sideSeatGeometryForChoice, supportsSideSeat, type SideSeatRequest,
 } from '../assembly/sideSeatMount.js';
-import { resolveCurrentMateTarget } from '../assembly/mateCommands.js';
 import { duplicateComponent, placementAtPoint, placementFromSources, placementNumbers, ZERO_PLACEMENT_SOURCES, type PlacementSources } from '../assembly/placeComponent.js';
 import {
   addPlacementTurn, clearedPlacementRotation, commitPendingPlacementTurn, NO_PLACEMENT_ROTATION, placementRotationQuaternion,
@@ -38,6 +38,7 @@ import {
   placementRotationWithAngles, type PlacementTurn,
 } from '../assembly/placementRotation.js';
 import type { PlacementPreviewGeometry } from '../assembly/placementPreviewGeometry.js';
+import { requiresMeasuredSpringPlacement } from '../assembly/measuredSpringPlacement.js';
 import type { StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
 import { editingDocumentKind } from './documentKind.js';
@@ -191,6 +192,15 @@ export function adjustedPlacementPose(state: AppState, pick: ComponentPick): Pla
   };
 }
 
+function placeCatalogAt(state: AppState, placement: Extract<PickPart, { readonly kind: 'catalogItem' }>,
+  target: Placement | Vec3, rotation: Quaternion | undefined, preview: PlacementPreviewGeometry | undefined): boolean {
+  if (!requiresMeasuredSpringPlacement(placement.familyId)) {
+    return state.placeCatalogItem(placement.familyId, placement.itemKey, placement.values, placement.accessory, target, rotation);
+  }
+  return preview?.phase === 'ready' && state.placeCatalogItemWithGeometry(placement.familyId, placement.itemKey, placement.values,
+    { accessory: placement.accessory, at: target, rotation, bodies: preview.bodies });
+}
+
 function placeAt(state: AppState, point: Vec3, pick: ComponentPick, set: SetState, get: () => AppState, adjusted?: Placement): boolean {
   const placement = pick.placement;
   if (placement === null) return false;
@@ -202,7 +212,7 @@ function placeAt(state: AppState, point: Vec3, pick: ComponentPick, set: SetStat
   const placed = placement.kind === 'standardPart'
     ? state.placeStandardPart(placement.category, placement.choiceKey, placement.lengthSource, placement.dimensionSeries,
       placement.threadSeries, { accessory: placement.accessory, at: target, rotation })
-    : state.placeCatalogItem(placement.familyId, placement.itemKey, placement.values, placement.accessory, target, rotation);
+    : placeCatalogAt(state, placement, target, rotation, pick.previewGeometry);
   // 置けた物を最近使った物に覚える(選ぶ窓の「置く」と同じ。K-07b)。
   if (placed) rememberPlacedPart(placement.recent);
   return placed;
@@ -461,8 +471,7 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
           return true;
         }
         if (pick.mountAxis === undefined) {
-          const resolved = resolveCurrentMateTarget(assembly, view, target);
-          if (!resolved.ok || resolved.target.kind !== 'cylinder' || resolved.target.axisOrigin === undefined) {
+          if (!supportsMechanicalMountShaft(assembly, view, mechanicalChoice(pick.placement), target)) {
             return refuse(pick, 'notPlaced');
           }
           set({ assemblyComponentPick: { ...pick, mountAxis: target, notice: null } });

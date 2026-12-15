@@ -7,6 +7,7 @@
  * 形は記入のある寸法だけで作る包む形(`profiles/pipeFrameSection.ts`)。入れていない所は行の簡略の印に出す。
  * 質量は行の単位質量 × 長さ(`nominalMassG`。資料の値)。Ix・Iy・Zx・Zy は資料の値を行に持つ(形から出す値とは違う)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildMiteredSection, MITER_OPTION_SPECS, miteredMassLength, miteredSectionVolume } from '../miterOption.js';
@@ -75,7 +76,7 @@ function rowOf(record: PipeFrameRecord): CatalogItemRow {
     materialLabel: 'アルミ',
     densityMaterialId: 'aluminum',
     dims,
-    evidence: { title: '資料 2 パイプ形のフレームの総合カタログ(製造元の寸法に合わせた物)', edition: null,
+    evidence: { title: CATALOG_EVIDENCE_TITLES.pipeFrame, edition: null,
       locator: `PDF ${record.page} 頁 断面の図と技術データ(寸法・単位質量・Ix・Iy・Zx・Zy)`, reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,

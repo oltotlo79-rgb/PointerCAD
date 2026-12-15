@@ -12,7 +12,7 @@ import {
   ASSEMBLY_DIMENSIONS_SCHEMA,
   DEFAULT_BOM_SETTINGS,
   DRIVE_RECORDS_SCHEMA,
-  ASSEMBLY_FEATURE_SCHEMA,
+  ASSEMBLY_BODY_WELD_SCHEMA,
   createDefaultNamedViews,
   createDefaultConfigurationsFromSources,
   type AssemblyDocument,
@@ -103,7 +103,7 @@ export const PCAD_SCHEMA_VERSION = 22;
 // Schema 27 preserves manual orthogonal joint records.
 export const PCAD_MAX_SCHEMA_VERSION = DRIVE_RECORDS_SCHEMA;
 /** 組立の読める上限(版 32)。作業員の記録(版 31)と、版 32 で足した合致・関節の基準・連動を持つ組立が名乗る。部品と図面の版 32 は別の意味(上の注)。 */
-export const PCAD_MAX_ASSEMBLY_SCHEMA_VERSION = ASSEMBLY_FEATURE_SCHEMA;
+export const PCAD_MAX_ASSEMBLY_SCHEMA_VERSION = ASSEMBLY_BODY_WELD_SCHEMA;
 
 /** 封筒に書くアプリ名。他のアプリの JSON を取り違えて読まないための目印。 */
 export const PCAD_APP_NAME = 'PointerCAD';

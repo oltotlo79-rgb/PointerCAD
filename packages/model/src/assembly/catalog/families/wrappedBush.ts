@@ -9,12 +9,13 @@
  * 形は管の簡略形状(`profiles/bush.ts`)。公差・圧入後の内径・許容荷重は扱わない。
  * 選ぶ画面の寸法の欄(P-03): 内径・外径・長さを範囲で絞る(行の表示の「内径 × 外径 × 長さ」と同じ寸法)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const WRAPPED_BUSH_EVIDENCE = {
-  title: '資料 K4-3 巻きブシュの寸法表(製造元の公開カタログ、英語版、内径 3〜28)',
+  title: CATALOG_EVIDENCE_TITLES.wrappedBush,
   edition: null,
 
   locator: 'PDF 1 頁(冊子 155〜156 頁)の表: 内径 φd・外径 φD・肉厚 T(155 頁)、長さ L ごとの品番の表(155〜156 頁)',

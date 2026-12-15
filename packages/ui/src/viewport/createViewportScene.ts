@@ -53,7 +53,7 @@ import type { createViewportMeshObservation } from './viewportMeshObservation.js
 import type { QuadViewId } from './quadLayout.js';
 import type { QuadCameraState } from './quadCamera.js';
 import type { GpuMeshBudget, SolidMeshAdmissionState } from './solidMeshAdmission.js';
-import type { AssemblyMateFaceHit as TypeAssemblyMateFaceHit } from './createAssemblyLayer.js';
+import type { AssemblyMateFaceHit as TypeAssemblyMateFaceHit, AssemblyWeldSurfaceHit } from './createAssemblyLayer.js';
 import {
   applySceneThemeColors, composeMeshReservation, createSceneConstruction, createSceneLayers, registerSceneLayerCleanup,
   type AssemblyOwnerStaleReason,
@@ -315,6 +315,7 @@ export interface ViewportScene {
   pickComponent(screenX: number, screenY: number, observation?: AssemblyComponentPickObservation): string | null;
   /** 「全体を表示」「選択に合わせる」(B-08c)が収める描画の一式。組立の画面は組立、部品の画面は立体とスケッチ。 */
   viewFitSource(kind: 'part' | 'assembly'): ViewFitSource;
+  pickAssemblyWeldSurface(screenX: number, screenY: number): AssemblyWeldSurfaceHit | null;
   pickAssemblyFace(screenX: number, screenY: number, observation?: AssemblyFacePickObservation, ignoredComponent?: string): TypeAssemblyMateFaceHit | null;
   /**
    * 部品の表示を、持ち主の失効(store に出ない台帳の受領の失効を含む)で片付けたまま、まだ作り直していないか。

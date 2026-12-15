@@ -1,8 +1,32 @@
-import type { AssemblyComponent, JointOccurrenceConnection } from '@pointercad/model';
+import { bodyWeldTargetsAreDistinct, type AssemblyComponent, type JointOccurrenceConnection,
+  type OccurrenceBodyWeld } from '@pointercad/model';
+import { readSubShapeRef, serializeSubShapeRef } from './shapeReferences.js';
 import {
   checkRecord, fieldProblem, indexPath, isUnknownArray, joinPath, readArray, readLiteral,
   type Checked,
 } from '../guards.js';
+
+const WELD_SHAPES = ['straight', 'circle'] as const;
+
+function readBodyWeld(value: unknown, path: string): Checked<OccurrenceBodyWeld> {
+  const record = checkRecord(value, path);
+  if (!record.ok) return record;
+  const shape = readLiteral(record.value, 'shape', path, WELD_SHAPES);
+  if (!shape.ok) return shape;
+  const firstFace = readSubShapeRef(record.value['firstFace'], joinPath(path, 'firstFace'));
+  if (!firstFace.ok) return firstFace;
+  const edge = readSubShapeRef(record.value['edge'], joinPath(path, 'edge'));
+  if (!edge.ok) return edge;
+  const secondFace = readSubShapeRef(record.value['secondFace'], joinPath(path, 'secondFace'));
+  if (!secondFace.ok) return secondFace;
+  const weld = { shape: shape.value, firstFace: firstFace.value, edge: edge.value, secondFace: secondFace.value };
+  return bodyWeldTargetsAreDistinct(weld) ? { ok: true, value: weld } : fieldProblem(path, 'type');
+}
+
+function serializeBodyWeld(weld: OccurrenceBodyWeld): OccurrenceBodyWeld {
+  return { shape: weld.shape, firstFace: serializeSubShapeRef(weld.firstFace), edge: serializeSubShapeRef(weld.edge),
+    secondFace: serializeSubShapeRef(weld.secondFace) };
+}
 
 const KINDS: readonly JointOccurrenceConnection['kind'][] = ['bolt', 'weld'];
 
@@ -48,7 +72,14 @@ export function readJointOccurrenceConnections(
       }
     }
     const firstKey = JSON.stringify(first.value), secondKey = JSON.stringify(second.value);
-    if (firstKey === secondKey) return fieldProblem(itemPath, 'type');
+    const body = Object.hasOwn(record.value, 'bodyWeld')
+      ? readBodyWeld(record.value['bodyWeld'], joinPath(itemPath, 'bodyWeld')) : null;
+    if (body !== null && !body.ok) return body;
+    if (body === null && firstKey === secondKey) return fieldProblem(itemPath, 'type');
+    if (body !== null && (kind.value !== 'weld' || firstKey !== secondKey || first.value.length !== 1
+      || components.find(component => component.id === first.value[0])?.source.kind !== 'part')) {
+      return fieldProblem(joinPath(itemPath, 'bodyWeld'), 'type');
+    }
     const generated = readArray(record.value, 'componentIds', itemPath);
     if (!generated.ok) return generated;
     if (generated.value.length === 0) return fieldProblem(joinPath(itemPath, 'componentIds'), 'type');
@@ -57,7 +88,9 @@ export function readJointOccurrenceConnections(
       if (typeof id !== 'string' || id.length === 0 || seenGenerated.has(id)
           || id === first.value[0] || id === second.value[0]) return fieldProblem(itemPath, 'type');
       const matches = components.filter(component => component.id === id);
-      if (matches.length !== 1 || matches[0]?.source.kind !== 'standardPart') {
+      const source = matches[0]?.source;
+      if (matches.length !== 1 || source?.kind !== 'standardPart'
+        || (body !== null && source.catalog !== 'filletWeld')) {
         return fieldProblem(itemPath, 'type');
       }
       seenGenerated.add(id);
@@ -66,7 +99,8 @@ export function readJointOccurrenceConnections(
     const key = JSON.stringify([kind.value, ...[firstKey, secondKey].sort(), [...componentIds].sort()]);
     if (seenConnections.has(key)) return fieldProblem(itemPath, 'type');
     seenConnections.add(key);
-    connections.push({ kind: kind.value, firstPath: first.value, secondPath: second.value, componentIds });
+    connections.push({ kind: kind.value, firstPath: first.value, secondPath: second.value, componentIds,
+      ...(body === null ? {} : { bodyWeld: body.value }) });
   }
   return { ok: true, value: connections };
 }
@@ -79,5 +113,6 @@ export function serializeJointOccurrenceConnections(
   // Reconstruct only durable fields, excluding transient selection/geometry references.
   return checked.value.map((connection): JointOccurrenceConnection => ({ kind: connection.kind,
     firstPath: [...connection.firstPath], secondPath: [...connection.secondPath],
-    componentIds: [...connection.componentIds] }));
+    componentIds: [...connection.componentIds],
+    ...(connection.bodyWeld === undefined ? {} : { bodyWeld: serializeBodyWeld(connection.bodyWeld) }) }));
 }

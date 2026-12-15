@@ -1,7 +1,8 @@
 /** Circular weld authoring state only. A saved snapshot never certifies current contact. */
 import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 import {
-  applyCircularFilletWeld, occurrenceEditScope, planCircularFilletWeld, readCircularFilletWeldSource, resolveCircularWeldSelection,
+  applyCircularFilletWeld, bodyWeldOccurrenceScope, createSubShapeReference, occurrenceEditScope, planCircularFilletWeld,
+  readCircularFilletWeldSource, resolveCircularWeldSelection, type WeldConstraintSuspensionPlan,
   resolveJointOccurrence, resolveSubShapeReference, segmentsFromLengthsAndGaps,
   type ApplyCircularFilletWeldResult, type AssemblyDocument, type CircularFilletWeldFailure, type CircularFilletWeldPlan, type CircularFilletWeldRequest,
   type CircularWeldPathEvidence, type JointOccurrenceCommandContext, type StandardPartSource, type SubShapeRef,
@@ -19,11 +20,11 @@ export interface CircularFilletWeldDraft {
 }
 export type CircularDraftFields = Partial<Pick<CircularFilletWeldDraft, 'mode' | 'start' | 'lengths' | 'gaps' | 'radialLeg'
   | 'normalLeg' | 'radialDirection' | 'normalDirection' | 'materialId'>>;
- type CircularDraftIssue = 'stale' | 'picks' | 'dimension' | 'segments' | 'material' | 'preview-changed';
+ type CircularDraftIssue = 'stale' | 'picks' | 'dimension' | 'segments' | 'material' | 'preview-changed' | 'saved-targets-unavailable';
 export type CircularDraftPreview = { readonly ok: true; readonly draft: CircularFilletWeldDraft; readonly context: JointOccurrenceCommandContext;
   readonly request: CircularFilletWeldRequest; readonly plan: CircularFilletWeldPlan;
   readonly scope?: NonNullable<ReturnType<typeof occurrenceEditScope>> }
-  | { readonly ok: false; readonly reason: CircularDraftIssue | CircularFilletWeldFailure };
+  | { readonly ok: false; readonly reason: CircularDraftIssue | CircularFilletWeldFailure; readonly conflictPlan?: WeldConstraintSuspensionPlan };
 
 const text = (value: number): string => exactExpressionValueFromNumber(value).source;
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -50,11 +51,15 @@ export function createCircularFilletWeldDraft(document: AssemblyDocument, weldId
     operation: 'create', weldId, draftEpoch: draftGeneration, picks: [], mode: 'continuous', start: '0', lengths: '', gaps: '',
     radialLeg: '', normalLeg: '', radialDirection: null, normalDirection: null, materialId: '', beadIds: [], savedSources: [] });
 }
+function isFreshDraftGeneration(draft: CircularFilletWeldDraft, generation: string): boolean {
+  return generation.trim().length > 0 && generation !== draft.draftEpoch;
+}
+
 /** Only an actual change consumes a fresh caller-issued epoch. */
 export function editCircularFilletWeldDraft(draft: CircularFilletWeldDraft, fields: CircularDraftFields, nextGeneration: string): CircularFilletWeldDraft | null {
   const next = { ...draft, ...fields };
   if (Object.entries(fields).every(([key, value]) => Reflect.get(draft, key) === value)) return draft;
-  if (!nextGeneration.trim() || nextGeneration === draft.draftEpoch) return null;
+  if (!isFreshDraftGeneration(draft, nextGeneration)) return null;
   return freezeDraft({ ...next, draftEpoch: nextGeneration });
 }
 export function circularFilletWeldPickKind(draft: CircularFilletWeldDraft): 'plane' | 'edge' | 'cylinder' | null {
@@ -62,9 +67,13 @@ export function circularFilletWeldPickKind(draft: CircularFilletWeldDraft): 'pla
 }
 export function appendCircularFilletWeldPick(draft: CircularFilletWeldDraft, pick: CircularDraftPick, nextGeneration: string): CircularFilletWeldDraft | null {
   const kind = circularFilletWeldPickKind(draft), f = pick.reference.fingerprint;
-  if (kind === null || !pick.path.length || !nextGeneration.trim() || nextGeneration === draft.draftEpoch
+  if (kind === null || !pick.path.length || !isFreshDraftGeneration(draft, nextGeneration)
     || (kind === 'edge' ? f.kind !== 'edge' || f.curveKind !== 'circle' : f.kind !== 'face' || f.surfaceKind !== kind)) return null;
-  if (kind === 'cylinder' && draft.picks[0] !== undefined && same(draft.picks[0].path, pick.path)) return null;
+  const first = draft.picks[0], edge = draft.picks[1];
+  if (kind === 'cylinder' && first !== undefined && same(first.path, pick.path)
+    && (first.reference.bodyFeatureId === pick.reference.bodyFeatureId || edge === undefined
+      || !same(edge.path, pick.path) || (edge.reference.bodyFeatureId !== first.reference.bodyFeatureId
+        && edge.reference.bodyFeatureId !== pick.reference.bodyFeatureId))) return null;
   return freezeDraft({ ...draft, picks: [...draft.picks, structuredClone(pick)], draftEpoch: nextGeneration });
 }
 
@@ -129,14 +138,71 @@ function currentFace(context: JointOccurrenceCommandContext, pick: CircularDraft
   return { path: [...pick.path], reference: structuredClone(found.match.reference), sourceKey: o.sourceKey, bodyKey: steps[0].key,
     placementKey: JSON.stringify([o.worldPlacement.position, o.worldPlacement.rotation]) };
 }
+function currentSavedCircle(context: JointOccurrenceCommandContext,
+  saved: CircularWeldPathEvidence['source']): SubShapeRef | null {
+  if (context.inputs.document.id !== saved.documentId) return null;
+  const current = resolveJointOccurrence(context.inputs, saved.occurrencePath, context.view);
+  if (!current.ok) return null;
+  const occurrence = current.occurrence;
+  if (occurrence.leafComponent.id !== saved.ownerId || occurrence.sourceKey !== saved.sourceKey) return null;
+  const steps = occurrence.resolvedPart.steps.filter(step => step.featureId === saved.bodyFeatureId && step.visible
+    && occurrence.resolvedPart.liveBodyIds.includes(step.featureId));
+  if (steps.length !== 1 || steps[0].key !== saved.bodyKey) return null;
+  const bodies = context.bodiesOf(occurrence)?.filter(body => body.featureId === saved.bodyFeatureId);
+  if (bodies?.length !== 1 || bodies[0].bodyKind !== 'solid') return null;
+  const reference = createSubShapeReference(bodies[0], 'edge', saved.edgeIndex);
+  return reference?.fingerprint.kind === 'edge' && reference.fingerprint.curveKind === 'circle' ? reference : null;
+}
+
+/** Suggest targets from the current resolved bodies. The normal preview still has to prove the original shape and contact. */
+function savedBodyWeldCircleEdge(context: JointOccurrenceCommandContext,
+  saved: NonNullable<ReturnType<typeof readCircularFilletWeldSource>>, current: CircularDraftPick['reference']) {
+  const document = context.inputs.document;
+  const beads = document.components.filter(component => component.source.kind === 'standardPart'
+    && readCircularFilletWeldSource(component.source)?.options.weldId === saved.options.weldId);
+  const ids = new Set(beads.map(bead => bead.id));
+  const matching = (document.jointOccurrenceConnections ?? []).filter(connection => connection.bodyWeld?.shape === 'circle'
+    && connection.componentIds.length === ids.size && connection.componentIds.every(id => ids.has(id)));
+  const weld = matching[0]?.bodyWeld;
+  if (matching.length !== 1 || weld === undefined || weld.edge.bodyFeatureId !== current.bodyFeatureId
+    || weld.edge.index !== current.index) return null;
+  return weld.edge;
+}
+
+export function restoreCircularWeldTargets(context: JointOccurrenceCommandContext, draft: CircularFilletWeldDraft,
+  nextGeneration: string): CircularFilletWeldDraft | null {
+  const source = draft.savedSources[0];
+  if (draft.operation !== 'replace' || draft.picks.length !== 0 || source === undefined || !isFreshDraftGeneration(draft, nextGeneration)
+    || context.inputs.document !== draft.sourceDocument || context.view.source !== context.inputs) return null;
+  const saved = readCircularFilletWeldSource(source);
+  if (saved === null || saved.options.weldId !== draft.weldId) return null;
+  const [plane, cylinder] = saved.options.parents;
+  const edge = saved.options.path.evidence.source;
+  const prefix = draft.editOwner ?? [];
+  const planePath = [...prefix, ...plane.occurrencePath], cylinderPath = [...prefix, ...cylinder.occurrencePath];
+  const scope = draft.editOwner === undefined ? null : same(planePath, cylinderPath)
+    ? bodyWeldOccurrenceScope(context, planePath) : occurrenceEditScope(context, planePath, cylinderPath);
+  if (draft.editOwner !== undefined && (scope === null || !same(draft.editOwner, scope.ownerPath))) return null;
+  const owner = scope?.context ?? context;
+  const current = currentSavedCircle(owner, edge);
+  if (current === null) return null;
+  const reference = saved.options.bodyWeld === true ? savedBodyWeldCircleEdge(owner, saved, current) : current;
+  if (reference === null) return null;
+  return freezeDraft({ ...draft, draftEpoch: nextGeneration, picks: structuredClone([
+    { path: planePath, reference: plane.reference }, { path: [...prefix, ...edge.occurrencePath], reference },
+    { path: cylinderPath, reference: cylinder.reference },
+  ]) });
+}
+
 export function previewCircularFilletWeldDraft(context: JointOccurrenceCommandContext, draft: CircularFilletWeldDraft): CircularDraftPreview {
   if (context.inputs.document !== draft.sourceDocument || context.inputs.document.id !== draft.documentId
     || JSON.stringify(context.inputs.document) !== draft.documentStamp
     || context.view.source !== context.inputs) return { ok: false, reason: 'stale' };
   const [planePick, edge, cylinderPick] = draft.picks;
-  if (!planePick || !edge || !cylinderPick || draft.picks.length !== 3 || same(planePick.path, cylinderPick.path)) return { ok: false, reason: 'picks' };
+  if (!planePick || !edge || !cylinderPick || draft.picks.length !== 3) return { ok: false, reason: 'picks' };
+  const sameOwner = same(planePick.path, cylinderPick.path);
   const scope = draft.operation === 'create' || draft.editOwner !== undefined
-    ? occurrenceEditScope(context, planePick.path, cylinderPick.path) : null;
+    ? sameOwner ? bodyWeldOccurrenceScope(context, planePick.path) : occurrenceEditScope(context, planePick.path, cylinderPick.path) : null;
   if (draft.editOwner !== undefined && (scope === null || !same(draft.editOwner, scope.ownerPath))) {
     return { ok: false, reason: 'owner-unavailable' };
   }

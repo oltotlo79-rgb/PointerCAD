@@ -1,7 +1,8 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
-  addComponent, addVec3, belowMagnitude, applyAccessorySet, findDeepGrooveBallBearing, PRODUCT_CATALOG_REGISTRY, createComponentFor, crossVec3, dotVec3, lengthVec3, quaternionFromAxisAngle, resolveSubShapeReference, scaleVec3,
-  subVec3, moveComponent, rigidGroupMemberIds, type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type MateTarget, type Quaternion, type Vec3,
+  CATALOG_FAMILY_ID, STANDARD_CATALOG_ID, addComponent, addVec3, belowMagnitude, applyAccessorySet, findDeepGrooveBallBearing, PRODUCT_CATALOG_REGISTRY, createComponentFor, crossVec3, dotVec3, lengthVec3, quaternionFromAxisAngle, resolveSubShapeReference, scaleVec3,
+  subVec3, moveComponent, rigidGroupMemberIds, withinMagnitude, type AccessoryChoices, type AccessorySetId,
+  type AssemblyDocument, type MateTarget, type Quaternion, type SolidBody, type SolidEdgeEntry, type SolidFaceEntry, type Vec3,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -11,10 +12,14 @@ import { commitMate, createMateDraft, resolveCurrentMateTarget } from './mateCom
 
 const Z: Vec3 = [0, 0, 1];
 const AXIS_SEAT_ANGULAR_TOLERANCE = 1e-6;
+const AXIS_SEAT_LENGTH_TOLERANCE = 1e-6;
 
-const RADIAL_BEARINGS = new Set([
-  'angular-contact-ball-bearing', 'cylindrical-roller-bearing-nu', 'cylindrical-roller-bearing-nj',
-  'cylindrical-roller-bearing-nup', 'cylindrical-roller-bearing-n', 'cylindrical-roller-bearing-nf',
+const RADIAL_BEARINGS = new Set<string>([
+  CATALOG_FAMILY_ID.selfAligningBallCylindrical,
+  CATALOG_FAMILY_ID.selfAligningRollerCylindrical,
+  CATALOG_FAMILY_ID.thinOpenDeepGrooveBearing,
+  CATALOG_FAMILY_ID.angularContactBallBearing, CATALOG_FAMILY_ID.cylindricalRollerBearingNu, CATALOG_FAMILY_ID.cylindricalRollerBearingNj,
+  CATALOG_FAMILY_ID.cylindricalRollerBearingNup, CATALOG_FAMILY_ID.cylindricalRollerBearingN, CATALOG_FAMILY_ID.cylindricalRollerBearingNf,
 ]);
 
 function radialSeat(d: number | undefined, D: number | undefined, width: number | undefined): number | null {
@@ -25,12 +30,13 @@ function radialSeat(d: number | undefined, D: number | undefined, width: number 
 
 /** Local Z of the face that meets the support. */
 function mechanicalSeatHeight(familyId: string, itemKey: string): number | null {
-  if (familyId === 'wrapped-bush') return 0;
+  if (familyId === CATALOG_FAMILY_ID.wrappedBush) return 0;
+  if (familyId === CATALOG_FAMILY_ID.sinteredBushStraight) return sinteredSleeveMount(itemKey) === null ? null : 0;
   if (RADIAL_BEARINGS.has(familyId)) {
     const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find((entry) => entry.key === itemKey);
     return row?.verified === true ? radialSeat(row.dims.boreDiameter, row.dims.outsideDiameter, row.dims.width) : null;
   }
-  if (familyId === 'cam-follower-stud-metric') {
+  if (familyId === CATALOG_FAMILY_ID.camFollowerStudMetric) {
     const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find((entry) => entry.key === itemKey);
     const width = row?.dims.ringWidth;
     const length = row?.dims.overallLength;
@@ -38,7 +44,7 @@ function mechanicalSeatHeight(familyId: string, itemKey: string): number | null 
     return row?.verified === true && width !== undefined && length !== undefined
       && Number.isFinite(width) && Number.isFinite(length) && width > 0 && width < length ? width : null;
   }
-  if (familyId !== 't-slot-adjuster') return null;
+  if (familyId !== CATALOG_FAMILY_ID.tSlotAdjuster) return null;
   const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find((entry) => entry.key === itemKey);
   const dims = row?.dims;
   if (dims?.padDiameter === undefined || dims.padThickness === undefined) return null;
@@ -47,7 +53,7 @@ function mechanicalSeatHeight(familyId: string, itemKey: string): number | null 
 }
 
 export function supportsFlatSeatDrag(familyId: string, itemKey: string): boolean {
-  return familyId !== 'cam-follower-stud-metric' && familyId !== 't-slot-adjuster'
+  return familyId !== CATALOG_FAMILY_ID.camFollowerStudMetric && familyId !== CATALOG_FAMILY_ID.tSlotAdjuster
     && mechanicalSeatHeight(familyId, itemKey) === 0;
 }
 
@@ -68,7 +74,7 @@ export function supportsStandardBearingMount(choiceKey: string): boolean {
 }
 
 function standardBearingSeat(choiceKey: string): number | null {
-  const selected = commitStandardPartChoice('deepGrooveBallBearing', choiceKey, '', 'annexJA', 'coarse');
+  const selected = commitStandardPartChoice(STANDARD_CATALOG_ID.deepGrooveBallBearing, choiceKey, '', 'annexJA', 'coarse');
   if (!selected.ok) return null;
   const row = findDeepGrooveBallBearing(selected.value.source.size);
   return row?.verified === true ? radialSeat(row.boreDiameter, row.outsideDiameter, row.width) : null;
@@ -125,20 +131,131 @@ function isAdjusterBoreSeat(view: AssemblyView, axis: MateTarget, seat: MateTarg
     && plane?.boundaryEdgeIndices?.includes(edge.index) === true);
 }
 
+interface SinteredSleeveMount {
+  readonly innerRadius: number;
+  readonly outerRadius: number;
+  readonly length: number;
+}
+
+function sinteredSleeveMount(itemKey: string): SinteredSleeveMount | null {
+  const row = PRODUCT_CATALOG_REGISTRY.loaded(CATALOG_FAMILY_ID.sinteredBushStraight)?.rows.find((entry) => entry.key === itemKey);
+  if (row?.verified !== true) return null;
+  const { innerDiameter, outerDiameter, length } = row.dims;
+  return innerDiameter !== undefined && outerDiameter !== undefined && length !== undefined
+    && radialSeat(innerDiameter, outerDiameter, length) !== null
+    ? { innerRadius: innerDiameter / 2, outerRadius: outerDiameter / 2, length } : null;
+}
+
+/** Show exactly the catalogue dimensions used by the compatible shaft check. */
+export function sinteredSleeveSupportDimensions(familyId: string, itemKey: string):
+{ readonly diameter: number; readonly length: number } | null {
+  if (familyId !== CATALOG_FAMILY_ID.sinteredBushStraight) return null;
+  const sleeve = sinteredSleeveMount(itemKey);
+  return sleeve === null ? null : { diameter: 2 * sleeve.innerRadius, length: sleeve.length };
+}
+
+function currentMountFace(view: AssemblyView, target: MateTarget): { body: SolidBody; face: SolidFaceEntry } | null {
+  if (target.kind !== 'subShape') return null;
+  const partKey = view.resolved.partKeys.get(target.componentId);
+  const bodies = partKey === undefined ? [] : view.bodies.get(partKey)?.filter((body) => body.featureId === target.ref.bodyFeatureId) ?? [];
+  const body = bodies[0];
+  if (bodies.length !== 1 || body?.isValid !== true || body.bodyKind !== 'solid') return null;
+  const resolved = resolveSubShapeReference(body, target.ref);
+  if (resolved.status !== 'matched' || resolved.match.geometry.kind !== 'face') return null;
+  const face = body.faces.find((entry) => entry.index === resolved.match.reference.index);
+  return face === undefined ? null : { body, face };
+}
+
+interface SleeveSupportSpan {
+  readonly origin: Vec3;
+  readonly axis: Vec3;
+  readonly from: number;
+  readonly to: number;
+}
+
+function sinteredShaft(view: AssemblyView, axis: MateTarget, sleeve: SinteredSleeveMount) {
+  const selected = currentMountFace(view, axis);
+  if (selected === null) return null;
+  const { surfaceKind, cylinderExterior, cylinderSpan, axis: direction, axisOrigin, radius } = selected.face;
+  if (surfaceKind !== 'cylinder' || cylinderExterior !== true || cylinderSpan == null
+    || direction === null || !withinMagnitude(lengthVec3(direction) - 1, AXIS_SEAT_ANGULAR_TOLERANCE)
+    || axisOrigin == null || !axisOrigin.every(Number.isFinite)
+    || radius === null || !withinMagnitude(radius - sleeve.innerRadius, AXIS_SEAT_LENGTH_TOLERANCE)) return null;
+  const [from, to] = cylinderSpan;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from
+    || to - from + AXIS_SEAT_LENGTH_TOLERANCE < sleeve.length) return null;
+  const support: SleeveSupportSpan = { origin: axisOrigin, axis: direction, from, to };
+  return { ...selected, support };
+}
+
+/** The shoulder opens onto the end of the actual supporting cylinder. */
+function sleeveSupportFromShoulder(support: SleeveSupportSpan, plane: SolidFaceEntry, center: Vec3, length: number): boolean {
+  if (plane.axis === null || !withinMagnitude(lengthVec3(plane.axis) - 1, AXIS_SEAT_ANGULAR_TOLERANCE)) return false;
+  const direction = dotVec3(support.axis, plane.axis);
+  if (!withinMagnitude(Math.abs(direction) - 1, AXIS_SEAT_ANGULAR_TOLERANCE)) return false;
+  const offset = subVec3(center, support.origin);
+  const t = dotVec3(offset, support.axis);
+  if (!withinMagnitude(lengthVec3(crossVec3(offset, support.axis)), AXIS_SEAT_LENGTH_TOLERANCE)
+    || !withinMagnitude(dotVec3(subVec3(center, plane.centroid), plane.axis), AXIS_SEAT_LENGTH_TOLERANCE)) return false;
+  const start = direction > 0 ? support.from : support.to;
+  const end = t + Math.sign(direction) * length;
+  return withinMagnitude(t - start, AXIS_SEAT_LENGTH_TOLERANCE)
+    && end >= support.from - AXIS_SEAT_LENGTH_TOLERANCE && end <= support.to + AXIS_SEAT_LENGTH_TOLERANCE;
+}
+
+function fullShoulderCircle(edge: SolidEdgeEntry): boolean {
+  return edge.curveKind === 'circle' && edge.radius !== null && edge.radius > 0 && edge.axis !== null
+    && edge.axisOrigin != null && withinMagnitude(edge.length - 2 * Math.PI * edge.radius, AXIS_SEAT_LENGTH_TOLERANCE);
+}
+
+function sinteredShaftSeat(view: AssemblyView, axis: MateTarget, seat: MateTarget, sleeve: SinteredSleeveMount): boolean {
+  const shaft = sinteredShaft(view, axis, sleeve);
+  const shoulder = currentMountFace(view, seat);
+  if (axis.componentId !== seat.componentId || shaft === null || shoulder === null || shaft.body !== shoulder.body
+    || shoulder.face.surfaceKind !== 'plane' || shoulder.face.boundaryEdgeIndices?.length !== 2) return false;
+  const edges = shaft.body.edges.filter((edge) => shoulder.face.boundaryEdgeIndices?.includes(edge.index) === true);
+  if (edges.length !== 2 || !edges.every(fullShoulderCircle)) return false;
+  const inner = edges.find((edge) => shaft.face.boundaryEdgeIndices?.includes(edge.index) === true);
+  const outer = edges.find((edge) => edge !== inner);
+  if (inner?.axisOrigin == null || inner.radius === null || outer?.axisOrigin == null || outer.radius === null) return false;
+  return withinMagnitude(inner.radius - sleeve.innerRadius, AXIS_SEAT_LENGTH_TOLERANCE)
+    && outer.radius > inner.radius
+    && outer.radius + AXIS_SEAT_LENGTH_TOLERANCE >= sleeve.outerRadius
+    && withinMagnitude(lengthVec3(subVec3(inner.axisOrigin, outer.axisOrigin)), AXIS_SEAT_LENGTH_TOLERANCE)
+    && sleeveSupportFromShoulder(shaft.support, shoulder.face, inner.axisOrigin, sleeve.length);
+}
+
+/** Accept the same shaft selected for the final two-mate action. */
+export function supportsMechanicalMountShaft(document: AssemblyDocument, view: AssemblyView,
+  choice: MechanicalMountChoice, target: MateTarget): boolean {
+  const resolved = resolveCurrentMateTarget(document, view, target);
+  if (!resolved.ok || resolved.target.kind !== 'cylinder' || resolved.target.axisOrigin === undefined) return false;
+  if (!('familyId' in choice) || choice.familyId !== CATALOG_FAMILY_ID.sinteredBushStraight) return true;
+  const sleeve = sinteredSleeveMount(choice.itemKey);
+  return sleeve !== null && sinteredShaft(view, target, sleeve) !== null;
+}
+
 /** Build one document with the part and both mates, or no document at all. */
 export function mountedMechanicalDocument(document: AssemblyDocument, view: AssemblyView,
   request: MechanicalMountRequest): AssemblyDocument | null {
   const seatHeight = 'standardBearing' in request ? standardBearingSeat(request.standardBearing)
     : mechanicalSeatHeight(request.familyId, request.itemKey);
   const geometry = mechanicalContactFor(document, view, request.axis, request.seat);
-  if ('familyId' in request && request.familyId === 't-slot-adjuster'
+  if ('familyId' in request && request.familyId === CATALOG_FAMILY_ID.tSlotAdjuster
     && !isAdjusterBoreSeat(view, request.axis, request.seat)) return null;
   if (seatHeight === null || geometry === null) return null;
+  let contactHeight = seatHeight;
+  if ('familyId' in request && request.familyId === CATALOG_FAMILY_ID.sinteredBushStraight) {
+    const sleeve = sinteredSleeveMount(request.itemKey);
+    if (sleeve === null || !sinteredShaftSeat(view, request.axis, request.seat, sleeve)) return null;
+    // A reversed sleeve bears on its other end and stays on the same side of the shoulder.
+    if (request.reversed) contactHeight = sleeve.length;
+  }
   const orientation = (seatHeight === 0 ? 1 : -1) * (request.reversed ? -1 : 1);
   const direction = scaleVec3(geometry.axis, geometry.seatSign * orientation);
-  const origin = subVec3(geometry.point, scaleVec3(direction, seatHeight));
+  const origin = subVec3(geometry.point, scaleVec3(direction, contactHeight));
   const picked = 'standardBearing' in request
-    ? commitStandardPartChoice('deepGrooveBallBearing', request.standardBearing, '', 'annexJA', 'coarse')
+    ? commitStandardPartChoice(STANDARD_CATALOG_ID.deepGrooveBallBearing, request.standardBearing, '', 'annexJA', 'coarse')
     : commitCatalogItemChoice(request.familyId, request.itemKey, request.values);
   if (!picked.ok) return null;
   const { source, name, materialId } = picked.value;
@@ -147,7 +264,7 @@ export function mountedMechanicalDocument(document: AssemblyDocument, view: Asse
     rotation: rotationToAxis(direction),
   } });
   const added = addComponent(document, materialId === undefined ? component : { ...component, materialId });
-  const seated = mountMates(added, component.id, request, { direction, targetAxis: geometry.axis, seatHeight, orientation });
+  const seated = mountMates(added, component.id, request, { direction, targetAxis: geometry.axis, seatHeight: contactHeight, orientation });
   if (seated === null || request.accessory === undefined) return seated;
   const accessory = applyAccessorySet(seated, component.id, request.accessory.setId, request.accessory.choices);
   return accessory.ok ? accessory.value.document : null;

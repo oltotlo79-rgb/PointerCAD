@@ -18,7 +18,9 @@ import { P06_CATALOG_FAMILIES } from './registry/p06.js';
 import { P07_CATALOG_FAMILIES } from './registry/p07.js';
 import { P09_CATALOG_FAMILIES } from './registry/p09.js';
 import { P11_CATALOG_FAMILIES } from './registry/p11.js';
+import { P13_CATALOG_FAMILIES } from './registry/p13.js';
 import { P14_CATALOG_FAMILIES } from './registry/p14.js';
+import { X14_CATALOG_FAMILIES } from './registry/x14.js';
 import type { CatalogFamily, CatalogFamilyEntry } from './types.js';
 
 /** 保存の形(`options.family`・`options.item`)が使う鍵。族の options の指定には使えない。 */
@@ -55,7 +57,12 @@ function catalogFamilyIssues(entry: CatalogFamilyEntry, family: CatalogFamily): 
   if (new Set(optionKeys).size !== optionKeys.length) issues.push('duplicate option key');
   for (const spec of family.options) {
     if (spec.key.trim() === '' || RESERVED_OPTION_KEYS.has(spec.key)) issues.push(`reserved or empty option key: ${spec.key}`);
-    if (spec.kind === 'choice' && !(spec.choices ?? []).includes(spec.defaultValue)) {
+    if (spec.choicePlaceholderKey !== undefined) {
+      const choices = spec.choices ?? [];
+      // The empty control is only a prompt. It must be outside the selectable and saved set.
+      if (spec.kind !== 'choice' || spec.defaultValue !== '' || spec.choicePlaceholderKey.trim() === ''
+        || choices.length === 0 || choices.some((choice) => choice.trim() === '')) issues.push(`invalid choice placeholder: ${spec.key}`);
+    } else if (spec.kind === 'choice' && !(spec.choices ?? []).includes(spec.defaultValue)) {
       issues.push(`default is not a choice: ${spec.key}`);
     }
   }
@@ -120,5 +127,7 @@ export const PRODUCT_CATALOG_REGISTRY: CatalogRegistry = createCatalogRegistry([
   ...P07_CATALOG_FAMILIES,
   ...P09_CATALOG_FAMILIES,
   ...P11_CATALOG_FAMILIES,
+  ...P13_CATALOG_FAMILIES,
   ...P14_CATALOG_FAMILIES,
+  ...X14_CATALOG_FAMILIES,
 ]);

@@ -21,7 +21,7 @@ export interface OcctEdgeHandle {
 
 const FULL_TURN = 2 * Math.PI;
 /** 角度の幅がこの値だけ 2π に足りなくても全周とみなす。 */
-const FULL_TURN_EPSILON = 1e-9;
+export const FULL_TURN_EPSILON = 1e-9;
 
 /** 2 点を結ぶ稜線を作る(FR-304)。 */
 export function makeSegmentEdge(

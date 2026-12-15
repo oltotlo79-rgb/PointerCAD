@@ -3,6 +3,7 @@ import type { BomColumnId, BomRow } from '@pointercad/model';
 
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { t, type MessageKey } from '../i18n/t.js';
+import { catalogSteelCondition, catalogSteelGeometry, catalogSteelOptionText } from './catalogSteelReportText.js';
 
 const STANDARD_DETAIL_LABELS: Readonly<Record<NonNullable<BomRow['standardDetails']>['confirmation'], MessageKey>> = {
   table: 'assembly.bom.source.table',
@@ -58,17 +59,22 @@ export function bomTableRows(
   return rows.map((row) => {
     const componentIds = bomSelectionIds(row);
     const mass = formatBomMassDetails(row.massTotal);
+    const steel = row.standardDetails?.steelStock;
+    const stockOptions = steel === undefined ? '' : catalogSteelOptionText(steel);
+    const name = stockOptions ? `${row.name} / ${stockOptions}` : row.name;
     return {
       key: row.rowKey,
       active: componentIds.some((id) => selected.has(id)),
       componentIds,
       massTitle: mass.full,
       ...(row.standardDetails === undefined ? {} : {
-        standardCells: [row.standardDetails.number, t(STANDARD_DETAIL_LABELS[row.standardDetails.confirmation])] as const,
+        standardCells: [row.standardDetails.number, steel === undefined ? t(STANDARD_DETAIL_LABELS[row.standardDetails.confirmation])
+          : [t(STANDARD_DETAIL_LABELS[row.standardDetails.confirmation]), catalogSteelCondition(steel.stock),
+            catalogSteelGeometry(steel.stock)].join(' / ')] as const,
       }),
       cells: {
         number: String(row.number),
-        name: row.name,
+        name,
         configuration: row.configurationName ?? '',
         quantity: String(row.quantity),
         // 材質の無い族の部品で、行が密度の材質を持たない時は行の材質の表示(既定の鋼と出さない。統括 22:5x の (d))。

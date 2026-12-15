@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import { buildCurvedTimingPulley } from '../profiles/curvedTimingSection.js';
@@ -75,7 +76,7 @@ function rowOf(series: Series, teeth: number, pitchDiameter: number, outsideDiam
     key: series + '-' + teeth, size: series + ' / ' + teeth, standardLabel: 'JIS B 1857-2:2015',
     dims: { teeth, pitch, pitchDiameter, outsideDiameter, grooveRadius, entranceRadius,
       centerDepth, centerOffset, flankDegrees },
-    evidence: { title: 'JIS B 1857-2', edition: '2015', locator: 'Tables 3 and 4',
+    evidence: { title: CATALOG_EVIDENCE_TITLES.curvedTimingPulley, edition: '2015', locator: 'Tables 3 and 4',
       reference: 'JIS B 1857-2:2015' },
     verified: true, verification: 'final-standard', note: '', omitDefaultDensity: true,
   };
@@ -90,6 +91,10 @@ const ROWS = SERIES.flatMap((series, index) => DIAMETERS.flatMap((diameters) => 
 function numberOf(value: string | undefined): number {
   const parsed = evaluateExpression(value ?? '');
   return parsed.ok ? parsed.value.value : Number.NaN;
+}
+
+function curvedPulleyName(row: CatalogItemRow): string {
+  return `歯付きプーリー H歯形 ${row.size}`;
 }
 
 export const CURVED_TIMING_PULLEY: CatalogFamily = {
@@ -109,13 +114,13 @@ export const CURVED_TIMING_PULLEY: CatalogFamily = {
     { key: 'bore', kind: 'lengthExpression', labelKey: 'catalog.mechanical.timingPulley.bore', defaultValue: '4' },
     { key: 'faceWidth', kind: 'lengthExpression', labelKey: 'catalog.mechanical.curvedTimingPulley.faceWidth', defaultValue: '12' },
   ],
-  partName: (row) => row.size,
+  partName: curvedPulleyName,
   build(row, values) {
     const dim = (key: string): number => row.dims[key] ?? Number.NaN;
     return buildCurvedTimingPulley({ toothCount: dim('teeth'), outsideDiameter: dim('outsideDiameter'),
       centerDepth: dim('centerDepth'), centerOffset: dim('centerOffset'), flankDegrees: dim('flankDegrees'),
       grooveRadius: dim('grooveRadius'), entranceRadius: dim('entranceRadius'), boreDiameter: numberOf(values.bore),
-      faceWidth: numberOf(values.faceWidth) }, row.size);
+      faceWidth: numberOf(values.faceWidth) }, curvedPulleyName(row));
   },
   nominalVolume: () => null,
 };

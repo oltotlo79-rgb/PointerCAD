@@ -171,6 +171,7 @@
     "welding.spec.ts",
     "workplane-3d.spec.ts",
     "x11-floating-viewport.spec.ts",
+    "x14-steel-stock.spec.ts",
     "z-math-input.spec.ts"
   ],
   "firefox-added": [
@@ -2017,6 +2018,11 @@
       "file": "x11-floating-viewport.spec.ts",
       "category": "firefox-project",
       "reason": "標準の両ブラウザーで設定・説明・ヘルプが可視領域の中に収まり、閉じた時に焦点が戻ることを確認する。"
+    },
+    {
+      "file": "x14-steel-stock.spec.ts",
+      "category": "firefox-project",
+      "reason": "鋼材の実測値と通常配置、保存再開、部品表・切断の実表示を両ブラウザーで確かめる。"
     },
     {
       "file": "z-math-input.spec.ts",

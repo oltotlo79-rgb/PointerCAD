@@ -68,9 +68,15 @@ async function expectHelpImages(help: Locator, minimum: number, files: readonly 
         && element.complete && element.naturalWidth > 0).length;
       const firstIncomplete = names.findIndex((name, index) => {
         const image = elements[index];
-        return !(image instanceof HTMLImageElement && image.complete
-          && image.naturalWidth === 1440 && image.naturalHeight === 900
-          && image.currentSrc.split(/[?#]/u, 1)[0]?.endsWith('/' + name));
+        if (!(image instanceof HTMLImageElement && image.complete
+          && image.naturalWidth === 1440 && image.naturalHeight === 900)) return true;
+        const source = new URL(image.currentSrc);
+        if (source.pathname.endsWith('/' + name)) return false;
+        // Desktop serves Vite's hashed asset under the app protocol; the original image stem is unchanged.
+        const packagedPrefix = '/assets/' + name.slice(0, -4) + '-';
+        return !(source.protocol === 'app:' && source.host === 'pointercad'
+          && source.pathname.startsWith(packagedPrefix)
+          && /^[A-Za-z0-9_-]{8}\.png$/u.test(source.pathname.slice(packagedPrefix.length)));
       });
       return { loaded, firstIncomplete };
     }, files);

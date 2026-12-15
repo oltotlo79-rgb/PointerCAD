@@ -24,6 +24,8 @@ export interface AssemblyFilletWeldDraft {
   readonly documentId: string;
   /** 直す溶接の id。新しい溶接では null(面と辺を選ぶ)。 */
   readonly weldId: string | null;
+  /** 参照を選び直す操作が開始された文書。開いた画面の文書が替わると使わない。 */
+  readonly reselectFrom?: AssemblyDocument;
   /** 選んだもの。順に 1 つ目の面・その部品の辺・2 つ目の面。 */
   readonly picks: readonly MateTarget[];
   /** 式の原文(mm)。脚長は 1 つ目の面の法線の向き(2 つ目の面に載る)・2 つ目の面の法線の向き。 */
@@ -41,7 +43,7 @@ export interface AssemblyFilletWeldDraft {
 }
 
 /** 欄の変更。文書・直す溶接・選んだものは変えない(選び直しは取消から)。 */
-export type FilletWeldDraftPatch = Partial<Omit<AssemblyFilletWeldDraft, 'documentId' | 'weldId' | 'picks'>>;
+export type FilletWeldDraftPatch = Partial<Omit<AssemblyFilletWeldDraft, 'documentId' | 'weldId' | 'picks' | 'reselectFrom'>>;
 
 export type FilletWeldValueField = 'legOnSecond' | 'legOnFirst' | 'start' | 'lengths' | 'gaps';
 
@@ -122,7 +124,13 @@ export function selectedWeldId(document: AssemblyDocument, selection: readonly s
 
 /** 選んだものを 1 つ足す。順(面・同じ部品の辺・別の部品の面)に合わないもの、直す時の選択は足さない(`null`)。 */
 export function appendFilletWeldPick(draft: AssemblyFilletWeldDraft, target: MateTarget): AssemblyFilletWeldDraft | null {
-  if (draft.weldId !== null || target.kind !== 'subShape' || draft.picks.length >= FILLET_WELD_PICK_COUNT) return null;
+  if ((draft.weldId !== null && draft.reselectFrom === undefined)
+      || target.kind !== 'subShape' || draft.picks.length >= FILLET_WELD_PICK_COUNT) return null;
+  if (draft.weldId !== null && draft.reselectFrom !== undefined) {
+    const bead = weldSegmentsOf(draft.reselectFrom).get(draft.weldId)?.[0];
+    const options = bead?.source.kind === 'standardPart' ? filletWeldSegmentOptions(bead.source.options) : null;
+    if (options === null || target.componentId !== options.parts[draft.picks.length === 2 ? 1 : 0]) return null;
+  }
   if (target.ref.fingerprint.kind !== filletWeldPickKind(draft)) return null;
   const firstComponent = draft.picks[0]?.componentId;
   if (draft.picks.length === 1 && target.componentId !== firstComponent) return null;
@@ -166,7 +174,7 @@ export function filletWeldSegments(
 }
 
 /** 予告と確定が読む、いまの文書・形・部品の版。 */
-interface FilletWeldDraftContext {
+export interface FilletWeldDraftContext {
   readonly document: AssemblyDocument;
   readonly resolve: WeldGeometryResolver;
   /** 当たりの判定(ビードの足元が実際の面に載るか)に使う、各部品のいまのボディ。 */
@@ -210,11 +218,14 @@ function savedContactLength(document: AssemblyDocument, weldId: string): number 
 
 /** 予告。文書は変えない。 */
 export function previewFilletWeldDraft(context: FilletWeldDraftContext, draft: AssemblyFilletWeldDraft): FilletWeldDraftPreview {
+  if (draft.reselectFrom !== undefined && context.document !== draft.reselectFrom) {
+    return { kind: 'issue', issue: { kind: 'stale' } };
+  }
   const legOnSecond = measured(draft.legOnSecondSource);
   if (legOnSecond === null) return { kind: 'issue', issue: { kind: 'value', field: 'legOnSecond' } };
   const legOnFirst = measured(draft.legOnFirstSource);
   if (legOnFirst === null) return { kind: 'issue', issue: { kind: 'value', field: 'legOnFirst' } };
-  if (draft.weldId !== null) {
+  if (draft.weldId !== null && draft.reselectFrom === undefined) {
     const segments = filletWeldSegments(draft, savedContactLength(context.document, draft.weldId));
     if ('kind' in segments) return { kind: 'issue', issue: segments };
     return { kind: 'plan', result: planFilletWeldEdit(context.document,
@@ -232,9 +243,13 @@ export function previewFilletWeldDraft(context: FilletWeldDraftContext, draft: A
   if (!bound.ok) return { kind: 'plan', result: { ok: false, rejections: bound.rejections } };
   const segments = filletWeldSegments(draft, bound.edge.length);
   if ('kind' in segments) return { kind: 'issue', issue: segments };
-  return { kind: 'plan', result: planFilletWeld(context.document, {
-    first: bound.first, edge: bound.edge, second: bound.second, legOnSecond, legOnFirst, segments, materialId: draft.materialId,
-  }, context.partRevisions, context.bodiesOf) };
+  const selection = { first: bound.first, edge: bound.edge, second: bound.second };
+  const values = { legOnSecond, legOnFirst, segments, materialId: draft.materialId };
+  const result = draft.weldId === null
+    ? planFilletWeld(context.document, { ...selection, ...values }, context.partRevisions, context.bodiesOf)
+    : planFilletWeldEdit(context.document, { ...values, weldId: draft.weldId, selection },
+      context.partRevisions, context.bodiesOf);
+  return { kind: 'plan', result };
 }
 
 /** 確定。いまの形で計画し直し、予告と同じ計画の時だけ新しい文書を返す。それ以外は文書を変えない。 */

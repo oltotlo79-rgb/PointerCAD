@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createAssemblyDocument } from '@pointercad/model';
 import { circularWeldFixture } from '../assembly/circularWeld.testSupport.js';
 import { startJoint, startMate } from '../assembly/mateActions.js';
+import { returnFromWeldMeshGuide, weldMeshSelectionActive, weldSurfaceSelectionActive } from '../assembly/weldMeshReplacement.js';
+import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 import { circularWeldContext } from './circularWeldActions.js';
 import { resetTestStore } from './testing/createTestStore.js';
 import { useAppStore } from './useAppStore.js';
@@ -16,7 +18,9 @@ async function ready(deep = false) {
     bodies: f.bodies, appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() };
   useAppStore.setState({ assemblyView: view });
   expect(useAppStore.getState().beginCircularWeld()).toBe(true);
-  useAppStore.getState().updateCircularWeldDraft({ radialLeg: '3', normalLeg: '4', radialDirection: 1,
+  const editing = useAppStore.getState(), initial = editing.assemblyCircularWeldDraft;
+  if (initial === null) throw new Error('Circular weld draft was not opened');
+  editing.updateCircularWeldDraft(initial, { radialLeg: '3', normalLeg: '4', radialDirection: 1,
     normalDirection: 1, materialId: 'stainless', mode: 'intermittent', lengths: '10,10', gaps: '5' });
   for (const pick of [f.choices.plane, f.choices.edge, f.choices.cylinder]) expect(useAppStore.getState().pickCircularWeldTarget(pick)).toBe(true);
   const state = useAppStore.getState(), draft = state.assemblyCircularWeldDraft, preview = state.assemblyCircularWeldPreview;
@@ -54,7 +58,7 @@ describe('circular weld authoring integration', () => {
     if (change === 'cancel') useAppStore.setState({ cancelRequestCount: before.cancelRequestCount + 1 });
     if (change === 'generation') useAppStore.setState({ requestedGeneration: before.requestedGeneration + 1 });
     if (change === 'session') useAppStore.setState({ activeDocumentId: before.activeDocumentId + '-next' });
-    if (change === 'draft') useAppStore.getState().updateCircularWeldDraft({ normalLeg: '5' });
+    if (change === 'draft') useAppStore.getState().updateCircularWeldDraft(f.draft, { normalLeg: '5' });
     expect(useAppStore.getState().commitCircularWeld(f.draft, f.preview)).toBe(false);
     expect(useAppStore.getState().assembly).toBe(before.assembly);
     expect(useAppStore.getState().assemblyUndoStack).toBe(before.assemblyUndoStack);
@@ -62,14 +66,37 @@ describe('circular weld authoring integration', () => {
 
   it('keeps typed values on reselection and makes cancel a document-free operation', async () => {
     const f = await ready(), before = useAppStore.getState();
-    before.reselectCircularWeld();
+    expect(before.reselectCircularWeld(f.draft)).toBe(true);
     const draft = useAppStore.getState().assemblyCircularWeldDraft;
     expect(draft?.picks).toEqual([]);
     expect(draft?.radialLeg).toBe('3'); expect(draft?.lengths).toBe('10,10');
     expect(draft?.draftEpoch).not.toBe(f.draft.draftEpoch);
     expect(useAppStore.getState().commitCircularWeld(f.draft, f.preview)).toBe(false);
-    useAppStore.getState().cancelCircularWeld();
+    expect(useAppStore.getState().cancelCircularWeld(f.draft)).toBe(false);
+    expect(useAppStore.getState().assemblyCircularWeldDraft).toBe(draft);
+    expect(useAppStore.getState().cancelCircularWeld(draft)).toBe(true);
     expect(useAppStore.getState().assemblyCircularWeldDraft).toBeNull();
+    expect(useAppStore.getState().assembly).toBe(before.assembly);
+    expect(useAppStore.getState().assemblyUndoStack).toBe(before.assemblyUndoStack);
+
+    const leaf = f.document.components[0];
+    if (leaf?.source.kind !== 'part') throw new Error('The exact replacement fixture needs a live part');
+    useAppStore.setState({ assemblyWeldMeshGuide: { phase: 'done', assembly: f.document, library: f.library,
+      target: { documentId: before.activeDocumentId, assembly: f.document, library: f.library, draft: f.draft,
+        path: [leaf.id], hostPartRef: leaf.source.partRef, bodyFeatureId: 'extrude-1', partKey: leaf.source.partRef,
+        name: leaf.name, meshOnly: true } } });
+    const guide = useAppStore.getState().assemblyWeldMeshGuide;
+    if (guide?.phase !== 'done') throw new Error('No completed mesh replacement to return from');
+    returnFromWeldMeshGuide({ ...guide });
+    expect(useAppStore.getState().assemblyWeldMeshGuide).toBe(guide);
+    returnFromWeldMeshGuide(guide);
+    const resumed = useAppStore.getState(), active = resumed.assemblyCircularWeldDraft;
+    expect(resumed.assemblyWeldMeshGuide).toBeNull();
+    expect(active).toMatchObject({ operation: 'create', picks: [], radialLeg: '3', normalLeg: '4',
+      lengths: '10,10', gaps: '5', materialId: 'stainless' });
+    expect(active?.draftEpoch).not.toBe(f.draft.draftEpoch);
+    expect(resumed.assemblyCircularWeldPreview?.ok).not.toBe(true);
+    expect(resumed.cancelCircularWeld(active)).toBe(true);
     expect(useAppStore.getState().assembly).toBe(before.assembly);
     expect(useAppStore.getState().assemblyUndoStack).toBe(before.assemblyUndoStack);
   });
@@ -86,6 +113,13 @@ describe('circular weld authoring integration', () => {
     expect(useAppStore.getState().assemblyCircularWeldDraft?.operation).toBe('replace');
     expect(useAppStore.getState().assemblyCircularWeldDraft?.picks).toEqual([]);
     expect(useAppStore.getState().assemblyCircularWeldPreview).toBeNull();
+    const reopened = useAppStore.getState();
+    expect(weldMeshSelectionActive(reopened)).toBe(false);
+    const source = reopened.assembly;
+    if (source === null) throw new Error('No opened weld assembly');
+    expect(weldSurfaceSelectionActive({ ...reopened, isComputing: false, assemblyView: f.view })).toBe(false);
+    expect(weldSurfaceSelectionActive({ ...reopened, isComputing: false,
+      assemblyView: { ...f.view, sourceDocument: source, source: jointOccurrenceInputsOf(source, reopened.assemblyLibrary) } })).toBe(true);
   });
 
   it.each(['undo', 'redo', 'open', 'close', 'straight', 'mate', 'joint', 'mate-face', 'joint-face', 'bolt'] as const)('clears authoring when %s changes its lifetime', async action => {

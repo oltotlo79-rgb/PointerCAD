@@ -612,7 +612,10 @@ export interface BooleanStepSpec {
  */
 export type BooleanOperation = BooleanStepSpec['operation'];
 
+import type { RaisedExpandedMetalSpec } from './occt/expandedMetalBoundary.js';
+
 export type SolidStepSpec =
+  | { readonly kind: 'raisedExpandedMetal'; readonly recipe: RaisedExpandedMetalSpec }
   | FunctionSurfaceStepSpec
   | ExtrudeStepSpec
   | RevolveStepSpec
@@ -1399,6 +1402,11 @@ export interface ChamferStepSpec {
  * らせんを掃引してばねを作る 1 手順(FR-414)。
  * 対象を取らない(押し出し・回転・縫合と同じ「新しいボディを作る」段)。
  */
+export type MeasuredSpringEnd =
+  | { readonly kind: 'straight'; readonly length: number }
+  | { readonly kind: 'bend'; readonly radius: number; readonly sweepDegrees: number; readonly clockingDegrees: number;
+      readonly leadLength: number; readonly tailLength: number };
+
 export interface SpringStepSpec {
   readonly kind: 'spring';
   /** らせんの軸の始点(mm)。線材の中心はここから coilDiameter/2 離れた位置で始まる。 */
@@ -1414,6 +1422,7 @@ export interface SpringStepSpec {
   /** 巻数。0 より大きい。整数でなくてよい。上限は 200。 */
   readonly turns: number;
   readonly handedness: 'right' | 'left';
+  readonly catalogEnds?: { readonly first: MeasuredSpringEnd; readonly second: MeasuredSpringEnd };
 }
 
 /**

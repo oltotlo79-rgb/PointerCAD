@@ -1,4 +1,5 @@
-import { catalogItemRow } from './catalog/source.js';
+import type { CatalogSteelStockUse } from './catalog/catalogSteelStockUse.js';
+import { catalogItemRow, catalogSteelStockUse } from './catalog/source.js';
 import type { StandardPartSource } from './resolveAssembly.js';
 import { ADDED_DEEP_GROOVE_BALL_BEARINGS } from './standard/bearings.js';
 import { legacyStandardDimensionRow, standardPartRejection } from './standard/buildStandardPart.js';
@@ -6,6 +7,7 @@ import { steelProductFromSource } from './standard/steelCatalog.js';
 
 interface BomStandardDetails {
   readonly number: string;
+  readonly steelStock?: CatalogSteelStockUse;
   readonly confirmation: 'table' | 'final-standard' | 'manufacturer-catalog' | 'draft' | 'tool-screen' | 'unverified';
 }
 
@@ -17,14 +19,16 @@ function documentedStandardNumber(label: string): string {
 }
 
 /** Report the saved dimension row's evidence level, without deriving it from the displayed part name. */
-export function bomStandardDetails(source: StandardPartSource): BomStandardDetails | undefined {
+export function bomStandardDetails(source: StandardPartSource,
+  steelStock = catalogSteelStockUse(source)): BomStandardDetails | undefined {
   if (source.catalog === 'filletWeld') return undefined;
   if (source.catalog === 'catalogItem') {
     const row = catalogItemRow(source);
     if (row === null) return NO_EVIDENCE;
     const confirmation = row.valueSource?.kind === 'toolScreen' ? 'tool-screen'
       : !row.verified && row.verification !== 'draft' ? 'unverified' : row.verification;
-    return { number: documentedStandardNumber(row.standardLabel), confirmation };
+    return { number: documentedStandardNumber(row.standardLabel), confirmation,
+      ...(steelStock === null ? {} : { steelStock }) };
   }
   const steel = steelProductFromSource(source);
   if (steel !== undefined) {

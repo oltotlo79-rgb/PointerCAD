@@ -18,6 +18,7 @@ import { evaluateExpression } from '@pointercad/expression';
 import type { Vec3 } from '../../sketch/vec3.js';
 import { accessoryHostOf } from '../accessories/accessoryHost.js';
 import { TIMING_PULLEY_FAMILY_ID, TIMING_PULLEY_WHEEL_FRAME, timingPulleyToothCount } from '../catalog/families/timingPulleyWheel.js';
+import { CATALOG_FAMILY_ID } from '../catalog/familyIds.js';
 import { PRODUCT_CATALOG_REGISTRY } from '../catalog/registry.js';
 import type { CatalogFamily, CatalogItemRow } from '../catalog/types.js';
 import type { ComponentSource } from '../types.js';
@@ -65,11 +66,18 @@ export interface DriveCatalog {
  */
 function catalogPulleyWheel(source: ComponentSource): DriveCatalogWheel | null {
   const host = accessoryHostOf(source, PRODUCT_CATALOG_REGISTRY);
-  if (host?.kind !== 'catalogItem'
-    || (host.family.id !== TIMING_PULLEY_FAMILY_ID && host.family.id !== 'timing-pulley-jis-h')) return null;
+  if (host?.kind !== 'catalogItem') return null;
+  if (host.family.id === CATALOG_FAMILY_ID.measuredSprocket) {
+    const dims = host.family.dimensionsFor?.(host.row, host.values);
+    if (dims === undefined) return null;
+    const { teeth, pitch, faceWidth } = dims;
+    return teeth === undefined || pitch === undefined || faceWidth === undefined ? null
+      : { size: { type: 'sprocket', toothCount: teeth, pitch }, ...TIMING_PULLEY_WHEEL_FRAME, catalogFaceWidthMm: faceWidth };
+  }
+  if (host.family.id !== TIMING_PULLEY_FAMILY_ID && host.family.id !== CATALOG_FAMILY_ID.timingPulleyJisH) return null;
   const pitch = driveRowPitch(host.row);
   const toothCount = timingPulleyToothCount(host.row);
-  const explicitWidth = host.family.id === 'timing-pulley-jis-h' ? evaluateExpression(host.values.faceWidth ?? '') : null;
+  const explicitWidth = host.family.id === CATALOG_FAMILY_ID.timingPulleyJisH ? evaluateExpression(host.values.faceWidth ?? '') : null;
   const faceWidth = explicitWidth === null ? host.row.dims.faceWidthMin : explicitWidth.ok ? explicitWidth.value.value : undefined;
   if (pitch === null || toothCount === null || faceWidth === undefined || !Number.isFinite(faceWidth) || faceWidth <= 0) return null;
   return { size: { type: 'toothedPulley', toothCount, pitch }, ...TIMING_PULLEY_WHEEL_FRAME, catalogFaceWidthMm: faceWidth };

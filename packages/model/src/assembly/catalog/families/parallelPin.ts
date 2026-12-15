@@ -13,6 +13,7 @@
  * 形は面取りを入れない円柱(`profiles/pin.ts`)で、面取りは長さの下限の決まりにだけ使う。
  * 選ぶ画面の寸法の欄(P-03): 呼び径(行の径)を表の値で絞る(長さは指定の欄のまま)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import type { ExpressionValue } from '@pointercad/expression';
 
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -21,7 +22,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const PARALLEL_PIN_EVIDENCE = {
-  title: '資料 K4-4 平行ピンの規格の抜粋(JIS B 1354 の新旧の表)',
+  title: CATALOG_EVIDENCE_TITLES.parallelPin,
   edition: '2012',
 
   locator: 'PDF 1 頁(冊子 242 頁): JIS B 1354-2012 の表の呼び径 d・c(約)、改正年度対照表の 2012 年の材料',

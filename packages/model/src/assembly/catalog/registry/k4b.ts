@@ -1,3 +1,4 @@
+import { CATALOG_FAMILY_ID } from '../familyIds.js';
 import type { CatalogFamilyEntry } from '../types.js';
 
 /**
@@ -6,17 +7,17 @@ import type { CatalogFamilyEntry } from '../types.js';
  * 表は `load` の中の動的な読み込みで必要な時だけ読む(起動の時に読まない)。
  */
 export const K4B_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [
-  { id: 'parallel-pin', group: 'mechanical', kindKey: 'catalog.mechanical.kind.parallelPin',
+  { id: CATALOG_FAMILY_ID.parallelPin, group: 'mechanical', kindKey: 'catalog.mechanical.kind.parallelPin',
     load: async () => (await import('../families/parallelPin.js')).PARALLEL_PIN_FAMILY },
-  { id: 'hex-nut-style1-extended', group: 'mechanical', kindKey: 'catalog.mechanical.kind.hexNutStyle1',
+  { id: CATALOG_FAMILY_ID.hexNutStyle1Extended, group: 'mechanical', kindKey: 'catalog.mechanical.kind.hexNutStyle1',
     load: async () => (await import('../families/hexNutExtended.js')).HEX_NUT_STYLE1_FAMILY },
-  { id: 'hex-nut-style2', group: 'mechanical', kindKey: 'catalog.mechanical.kind.hexNutStyle2',
+  { id: CATALOG_FAMILY_ID.hexNutStyle2, group: 'mechanical', kindKey: 'catalog.mechanical.kind.hexNutStyle2',
     load: async () => (await import('../families/hexNutExtended.js')).HEX_NUT_STYLE2_FAMILY },
-  { id: 'hex-nut-thin', group: 'mechanical', kindKey: 'catalog.mechanical.kind.hexNutThin',
+  { id: CATALOG_FAMILY_ID.hexNutThin, group: 'mechanical', kindKey: 'catalog.mechanical.kind.hexNutThin',
     load: async () => (await import('../families/hexNutExtended.js')).HEX_NUT_THIN_FAMILY },
-  { id: 'compression-spring', group: 'mechanical', kindKey: 'catalog.mechanical.kind.compressionSpring',
+  { id: CATALOG_FAMILY_ID.compressionSpring, group: 'mechanical', kindKey: 'catalog.mechanical.kind.compressionSpring',
     hint: { key: 'catalog.mechanical.spring.hint', rowLabel: 'specified' },
     load: async () => (await import('../families/compressionSpring.js')).COMPRESSION_SPRING_FAMILY },
-  { id: 'keyway-stepped-shaft', group: 'mechanical', kindKey: 'catalog.mechanical.kind.keywaySteppedShaft',
+  { id: CATALOG_FAMILY_ID.keywaySteppedShaft, group: 'mechanical', kindKey: 'catalog.mechanical.kind.keywaySteppedShaft',
     load: async () => (await import('../families/keywaySteppedShaft.js')).KEYWAY_STEPPED_SHAFT_FAMILY },
 ];

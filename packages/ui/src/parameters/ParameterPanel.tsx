@@ -52,7 +52,7 @@ import { openParameterCsvThrough } from '../file/fileGateway.js';
 import { exportParameterCsv } from './parameterCsvExport.js';
 import { PARAMETER_UNIT_KEYS } from './parameterUnitKeys.js';
 import { focusByAriaLabelIn } from './focusRestore.js';
-import { parameterCsvIssueMessage, parameterCsvOpenFailure, parameterOperationFailure } from './parameterFailureMessage.js';
+import { parameterCsvIssueMessage, parameterCsvOpenFailure, parameterCsvReadIssueMessage, parameterOperationFailure } from './parameterFailureMessage.js';
 import { applyParameterCsvPreview,prepareParameterCsvForStore, type ParameterCsvPreview } from './parameterCsvActions.js';
 
 /** 表の中で打ちかけになっている欄の種類。 */
@@ -244,7 +244,7 @@ function parameterPanelActions({
       }
       const parsed = parseParameterCsv(picked.bytes);
       if (!parsed.ok) {
-        setCsvIssues(parsed.diagnostics.map(parameterCsvIssueMessage));
+        setCsvIssues(parsed.diagnostics.map(parameterCsvReadIssueMessage));
         return;
       }
       const preview = await prepareParameterCsvForStore(parsed.records, { signal: controller.signal });

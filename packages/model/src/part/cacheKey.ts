@@ -1,3 +1,5 @@
+import type { SpringStepSpec } from '@pointercad/kernel';
+
 import type { PointReference } from '../sketch/types.js';
 import type { HoleCenterAnchor, HolePlacementRole } from '../geometry/subShapeOrigin.js';
 import type { HoleTranslateKeyMaterial, FaceRotateKeyMaterial } from './directEditOperations.js';
@@ -414,6 +416,7 @@ export interface SpringKeyMaterial {
   readonly turns: number;
   /** 'right' | 'left'。 */
   readonly handedness: string;
+  readonly catalogEnds?: NonNullable<SpringStepSpec['catalogEnds']>;
 }
 
 /**
@@ -796,6 +799,7 @@ export interface ImportedSolidKeyMaterial {
  * `targetKey` と `transforms` を差し替えたものとして表すため。
  */
 export type SolidStepKeyMaterial =
+  | { readonly kind: 'raisedExpandedMetal'; readonly inputSignature: string }
   | { readonly kind: 'functionSurface'; readonly inputSignature: string }
   | ExtrudeKeyMaterial
   | RevolveKeyMaterial
@@ -857,6 +861,12 @@ export function keyExactNumber(value: number): string {
     return 'x';
   }
   return String(value === 0 ? 0 : value);
+}
+
+function springEndKey(end: NonNullable<SpringStepSpec['catalogEnds']>['first']): string {
+  if (end.kind === 'straight') return `straight(${keyExactNumber(end.length)})`;
+  const values = [end.radius, end.sweepDegrees, end.clockingDegrees, end.leadLength, end.tailLength];
+  return `bend(${values.map(keyExactNumber).join(',')})`;
 }
 
 const FNV_PRIME_32 = 0x01000193;
@@ -1259,6 +1269,7 @@ function keyThreadMaterial(material: ThreadKeyMaterial): string {
  */
 export function keyMaterialText(material: SolidStepKeyMaterial): string {
   switch (material.kind) {
+    case 'raisedExpandedMetal': return `raisedExpandedMetal{input=${JSON.stringify(material.inputSignature)}}`;
     case 'extrude':
       // 後から足した5欄は既定なら出さない(keyExtrudeExtras の注釈、冒頭の決め 3)。
       return (
@@ -1310,17 +1321,22 @@ export function keyMaterialText(material: SolidStepKeyMaterial): string {
         `;distance2=${keyNumber(material.distance2)}` +
         `;swapReferenceFace=${keyBoolean(material.swapReferenceFace)}}`
       );
-    case 'spring':
-      // 全長(length)と derived は混ぜない(SpringKeyMaterial の注釈を参照)。
+    case 'spring': {
+      // Legacy bodies keep their old cache key. Measured ends are ordered and use exact keys.
+      const ends = material.catalogEnds;
+      const numberKey = ends === undefined ? keyNumber : keyExactNumber;
+      const vectorKey = ends === undefined ? keyVec3 : (value: KeyVec3) => value.map(numberKey).join(',');
+      const endKey = ends === undefined ? '' : `;first=${springEndKey(ends.first)};second=${springEndKey(ends.second)}`;
       return (
-        `spring{origin=${keyVec3(material.origin)}` +
-        `;direction=${keyVec3(material.direction)}` +
-        `;coilDiameter=${keyNumber(material.coilDiameter)}` +
-        `;wireDiameter=${keyNumber(material.wireDiameter)}` +
-        `;pitch=${keyNumber(material.pitch)}` +
-        `;turns=${keyNumber(material.turns)}` +
-        `;handedness=${material.handedness}}`
+        `spring{origin=${vectorKey(material.origin)}` +
+        `;direction=${vectorKey(material.direction)}` +
+        `;coilDiameter=${numberKey(material.coilDiameter)}` +
+        `;wireDiameter=${numberKey(material.wireDiameter)}` +
+        `;pitch=${numberKey(material.pitch)}` +
+        `;turns=${numberKey(material.turns)}` +
+        `;handedness=${material.handedness}${endKey}}`
       );
+    }
     case 'primitive':
       // originQuery と targetKey を必ず混ぜる(PrimitiveKeyMaterial の注釈を参照)。
       return (

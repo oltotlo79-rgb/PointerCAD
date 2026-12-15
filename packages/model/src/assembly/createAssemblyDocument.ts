@@ -9,6 +9,7 @@
  * 解決(形の再計算と配置の合成)は `assembly/resolveAssembly.ts`の担当にする。
  */
 
+import { STANDARD_CATALOG_ID } from './catalog/familyIds.js';
 import { createDefaultNamedViews } from '../part/namedViews.js';
 import { expressionValueFromNumber } from '@pointercad/expression';
 
@@ -85,35 +86,35 @@ export const JOINT_KINDS: readonly JointKind[] = ['revolute', 'slider', 'cylindr
  * **寸法表(行と数値)は `assembly/standard/**`が持つ。**
  */
 export const STANDARD_CATALOG_IDS: readonly StandardCatalogId[] = [
-  'hexBolt',
-  'hexNut',
-  'plainWasher',
-  'springWasher',
-  'socketHeadCapScrew',
-  'panHeadScrew',
-  'deepGrooveBallBearing',
-  'equalAngle',
-  'channel',
-  'hBeam',
+  STANDARD_CATALOG_ID.hexBolt,
+  STANDARD_CATALOG_ID.hexNut,
+  STANDARD_CATALOG_ID.plainWasher,
+  STANDARD_CATALOG_ID.springWasher,
+  STANDARD_CATALOG_ID.socketHeadCapScrew,
+  STANDARD_CATALOG_ID.panHeadScrew,
+  STANDARD_CATALOG_ID.deepGrooveBallBearing,
+  STANDARD_CATALOG_ID.equalAngle,
+  STANDARD_CATALOG_ID.channel,
+  STANDARD_CATALOG_ID.hBeam,
   // 溶接のビードの区間(assembly/welding)。鋼材のカタログの並びを変えないよう、その前に置く。
-  'filletWeld',
+  STANDARD_CATALOG_ID.filletWeld,
   // 族の登録口の部品(assembly/catalog)。同じ理由で鋼材のカタログの前に置く。
-  'catalogItem',
+  STANDARD_CATALOG_ID.catalogItem,
   // 材質別の鋼材の表 r2 の断面(角形鋼管・不等辺山形鋼・I 形鋼)。同じ理由で r1 の鋼材のカタログの前に置く。
-  'rectTube',
-  'unequalAngle',
-  'iBeam',
+  STANDARD_CATALOG_ID.rectTube,
+  STANDARD_CATALOG_ID.unequalAngle,
+  STANDARD_CATALOG_ID.iBeam,
   // r2 に 2026-11-15 に足した断面(軽量形鋼 6 つ・CT 形鋼)。同じ理由で r1 の鋼材のカタログの前に置く。
-  'lightChannel',
-  'lightZ',
-  'lightAngle',
-  'lipChannel',
-  'lipZ',
-  'hatSection',
-  'ctSection',
-  'flatBar',
-  'roundBar',
-  'steelPipe',
+  STANDARD_CATALOG_ID.lightChannel,
+  STANDARD_CATALOG_ID.lightZ,
+  STANDARD_CATALOG_ID.lightAngle,
+  STANDARD_CATALOG_ID.lipChannel,
+  STANDARD_CATALOG_ID.lipZ,
+  STANDARD_CATALOG_ID.hatSection,
+  STANDARD_CATALOG_ID.ctSection,
+  STANDARD_CATALOG_ID.flatBar,
+  STANDARD_CATALOG_ID.roundBar,
+  STANDARD_CATALOG_ID.steelPipe,
 ];
 
 /** 部品表の列の一覧(FR-611 の 4 列 + 質量)。並びが既定の列順でもある。 */

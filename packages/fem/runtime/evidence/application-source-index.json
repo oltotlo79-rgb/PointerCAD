@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-15T15:16:06.891726+09:00",
+  "actualTime": "2026-12-16T00:46:33.387800+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -6863,8 +6863,8 @@
       "source": "packages/io/src/pcad/assemblyJson.test.ts"
     },
     "packages/io/src/pcad/assemblyJson.ts": {
-      "sha256": "130d2d0d3915ebfc130c1a4fc4e2fcebdb6b3e6b7093ec81833525609b3525b9",
-      "bytes": 86222,
+      "sha256": "c416273b689a469a1ff108eb340e7ca3ab449f021d789d2d19b3a4c05499d885",
+      "bytes": 86786,
       "source": "packages/io/src/pcad/assemblyJson.ts"
     },
     "packages/io/src/pcad/assemblyOccurrenceConnections.test.ts": {
@@ -6898,8 +6898,8 @@
       "source": "packages/io/src/pcad/catalogItemPersistence.test.ts"
     },
     "packages/io/src/pcad/catalogRegistryPersistence.test.ts": {
-      "sha256": "6047859450145153c88ee082ad173f973e220293db748dc5a825cbcdc1b23ca7",
-      "bytes": 11705,
+      "sha256": "07a05de9a648e8a7edb5e459ee769b290b789efcee3cfe92ba6b8950fc0c639e",
+      "bytes": 22630,
       "source": "packages/io/src/pcad/catalogRegistryPersistence.test.ts"
     },
     "packages/io/src/pcad/circularFilletWeldRoundtrip.test.ts": {
@@ -7068,8 +7068,8 @@
       "source": "packages/io/src/pcad/codecs/historyTargets.ts"
     },
     "packages/io/src/pcad/codecs/jointOccurrenceConnections.ts": {
-      "sha256": "4ba23bb802adf967bc5dbcbabd39278b824bd58e98eec5f519bb2aaf2bad722a",
-      "bytes": 4420,
+      "sha256": "731d9d5f1d9dc978c54f732997b7fcb0a11226a9d09b4297eb7ab99599c003b3",
+      "bytes": 6374,
       "source": "packages/io/src/pcad/codecs/jointOccurrenceConnections.ts"
     },
     "packages/io/src/pcad/codecs/manualOrthogonalJoints.ts": {
@@ -7183,8 +7183,8 @@
       "source": "packages/io/src/pcad/codecs/solidModify.ts"
     },
     "packages/io/src/pcad/codecs/solidPrimitives.ts": {
-      "sha256": "9284259a21fc29102f8713ea3c53ae96a8a37c1c6aeb4f7a762a6d80da93daeb",
-      "bytes": 12318,
+      "sha256": "e3860cb994f74304c975aac7f0c09b1fa51577626a84f2a2f87401b4648a3e10",
+      "bytes": 12201,
       "source": "packages/io/src/pcad/codecs/solidPrimitives.ts"
     },
     "packages/io/src/pcad/codecs/solidProfiles.ts": {
@@ -7582,6 +7582,11 @@
       "bytes": 7933,
       "source": "packages/io/src/pcad/k6CatalogPersistence.test.ts"
     },
+    "packages/io/src/pcad/legacyBeamCatalogReferences.test.ts": {
+      "sha256": "2d5123fe948aed2ce72e650e6f5715efdba551511b8741790561fe0aac212d66",
+      "bytes": 6504,
+      "source": "packages/io/src/pcad/legacyBeamCatalogReferences.test.ts"
+    },
     "packages/io/src/pcad/legacyCircularWeldKeys.test.ts": {
       "sha256": "df297e12e51c0ac290abe538edbc5d9bd8798f71740c4a810dd94e6b91b314d1",
       "bytes": 7521,
@@ -7738,8 +7743,8 @@
       "source": "packages/io/src/pcad/schema.test.ts"
     },
     "packages/io/src/pcad/schema.ts": {
-      "sha256": "963a6c95085ce7097bee3f7da5ee8a5e816c8308240bc4e83d0e30f905b02b56",
-      "bytes": 37172,
+      "sha256": "26705cb44e832e66fba402889a8bd210c7384c36b0b967247137b47d74aaebf8",
+      "bytes": 37176,
       "source": "packages/io/src/pcad/schema.ts"
     },
     "packages/io/src/pcad/schemaVersion24.test.ts": {
@@ -7876,6 +7881,11 @@
       "sha256": "11461e82668161df37c7d9fb74e82d5e6fb9bc777b5149cf535354632d9ca90c",
       "bytes": 5032,
       "source": "packages/io/src/pcad/writeDiagnostic.ts"
+    },
+    "packages/io/src/pcad/x14SteelStockPersistence.test.ts": {
+      "sha256": "8f7f2374a44bbbcc3dd98342aba33b0919a7feb308eac37094ca26898dd7c209",
+      "bytes": 8829,
+      "source": "packages/io/src/pcad/x14SteelStockPersistence.test.ts"
     },
     "packages/io/src/pcad/zip64Compatibility.test.ts": {
       "sha256": "90586a10a89fae3301fc9d0c672b032f1524af95e643d2f5ff5818d47b8d8337",
@@ -8028,8 +8038,8 @@
       "source": "packages/io/vitest.config.ts"
     },
     "packages/kernel/package.json": {
-      "sha256": "cafd9b4ca1c05b53269fcb5671af2fab6e68be083788cdb80586b553855312f5",
-      "bytes": 3860,
+      "sha256": "35739ab1baaf991d6bc7f577b4e459c4a2203988438e548159061f5c52564396",
+      "bytes": 3886,
       "source": "packages/kernel/package.json"
     },
     "packages/kernel/src/client/createKernelWorker.ts": {
@@ -8048,8 +8058,8 @@
       "source": "packages/kernel/src/client/occtModuleBroker.ts"
     },
     "packages/kernel/src/index.ts": {
-      "sha256": "914cb65b330942a07f64ba7e8c62c2b44d61a6814d34b8a869204e5de3888217",
-      "bytes": 21717,
+      "sha256": "88dc33d1763e1d9522f6ad6999d229d797daf1a113456e201e054ead2446ceda",
+      "bytes": 21357,
       "source": "packages/kernel/src/index.ts"
     },
     "packages/kernel/src/math/magnitude.test.ts": {
@@ -8061,6 +8071,11 @@
       "sha256": "88d61de4353d9961d5611e0a977a2f41fb5cc970f05989a2ae288fc60c5d86b5",
       "bytes": 1606,
       "source": "packages/kernel/src/math/magnitude.ts"
+    },
+    "packages/kernel/src/math/solidVolume.ts": {
+      "sha256": "692592a99dbb9cc5ec39194fb34ae24950acb21bce2b4f44dbf87dd2f2e25081",
+      "bytes": 133,
+      "source": "packages/kernel/src/math/solidVolume.ts"
     },
     "packages/kernel/src/math/splineInterpolation.test.ts": {
       "sha256": "c46de37f0738d55ae791260be654969e98dc702375daf06ad3006da34ba72284",
@@ -8203,8 +8218,8 @@
       "source": "packages/kernel/src/occt/booleanOp.test.ts"
     },
     "packages/kernel/src/occt/booleanOp.ts": {
-      "sha256": "e2b8d33a166330beb05ee323d7f6773b77dbe5538be7fb34d1be6274efb32b23",
-      "bytes": 18256,
+      "sha256": "511e891be4e292dbb331c18513a5e9a7bd019104c5ac7e6c6413dd66cef4c509",
+      "bytes": 17680,
       "source": "packages/kernel/src/occt/booleanOp.ts"
     },
     "packages/kernel/src/occt/booleanPattern.test.ts": {
@@ -8411,6 +8426,11 @@
       "sha256": "c7ef9ce67fc67160e66db18a21d3158e01ce3fcfbbcd696f8e476537049d1396",
       "bytes": 10362,
       "source": "packages/kernel/src/occt/exchangeShared.ts"
+    },
+    "packages/kernel/src/occt/expandedMetalBoundary.ts": {
+      "sha256": "714530cc533bffdc808c5508fe8cdeb15ae09652903658026f0df03973924077",
+      "bytes": 15431,
+      "source": "packages/kernel/src/occt/expandedMetalBoundary.ts"
     },
     "packages/kernel/src/occt/exportMesh.test.ts": {
       "sha256": "61e993d3476aeb9eb2e43279402b53d4aaba168dd66194bfb160d07de25fa5a5",
@@ -8722,6 +8742,11 @@
       "bytes": 19127,
       "source": "packages/kernel/src/occt/makeEmboss.ts"
     },
+    "packages/kernel/src/occt/makeExpandedMetalBoundary.ts": {
+      "sha256": "2ad7a2b09446d681460a86363f81cb2d251227543a593555d64d5d32f8c50221",
+      "bytes": 6285,
+      "source": "packages/kernel/src/occt/makeExpandedMetalBoundary.ts"
+    },
     "packages/kernel/src/occt/makeFillet.test.ts": {
       "sha256": "9cc4dad0e42ac908b1aa529500a47ccbd7fd49215268dadef170ce5f928cffa8",
       "bytes": 21208,
@@ -8782,6 +8807,11 @@
       "bytes": 62021,
       "source": "packages/kernel/src/occt/makeHole.ts"
     },
+    "packages/kernel/src/occt/makeMeasuredSpring.ts": {
+      "sha256": "e3af1b753fedf6f1a0f07d87bb89bd91f7ee936e85dba32cd700504b9064b70e",
+      "bytes": 2519,
+      "source": "packages/kernel/src/occt/makeMeasuredSpring.ts"
+    },
     "packages/kernel/src/occt/makeOffsetWire.test.ts": {
       "sha256": "dbaaf6af802cf8e3a7f8cf16d17752b8f2ce026b9c2a8e410751cf8b0f986c52",
       "bytes": 12908,
@@ -8813,8 +8843,8 @@
       "source": "packages/kernel/src/occt/makePrimitive.test.ts"
     },
     "packages/kernel/src/occt/makePrimitive.ts": {
-      "sha256": "faccda2f3a5a7f786d1e2a379d4e0fe3cbd39a6fdb3eb3b3d8b006615110ce0a",
-      "bytes": 21149,
+      "sha256": "828fa016d28c79b3da47fa37a0cf232157459442ee5b83c8bf2563b7306a7291",
+      "bytes": 20623,
       "source": "packages/kernel/src/occt/makePrimitive.ts"
     },
     "packages/kernel/src/occt/makeProjection.test.ts": {
@@ -8938,8 +8968,8 @@
       "source": "packages/kernel/src/occt/makeSketchEdges.test.ts"
     },
     "packages/kernel/src/occt/makeSketchEdges.ts": {
-      "sha256": "d4964cdc51156db9c286dbf52b0bd357d3cbfd06a32524abbc3bc1ef77e4d41a",
-      "bytes": 4964,
+      "sha256": "e19f6854cbdceb75e078654d54df0c8c109c7be25cb641c2f3175c046f4912b0",
+      "bytes": 4862,
       "source": "packages/kernel/src/occt/makeSketchEdges.ts"
     },
     "packages/kernel/src/occt/makeSketchFillet2d.test.ts": {
@@ -8958,8 +8988,8 @@
       "source": "packages/kernel/src/occt/makeSolidSweep.test.ts"
     },
     "packages/kernel/src/occt/makeSolidSweep.ts": {
-      "sha256": "272450c053cfae25899611c5121cbe996326f30a9a2d4ba14b37020e39222232",
-      "bytes": 27299,
+      "sha256": "2c045336f8cf13fbc83ce92536436b9c81a63f8c08fb55af043b55a7748a2840",
+      "bytes": 26491,
       "source": "packages/kernel/src/occt/makeSolidSweep.ts"
     },
     "packages/kernel/src/occt/makeSplineEdge.test.ts": {
@@ -8978,8 +9008,8 @@
       "source": "packages/kernel/src/occt/makeSpring.test.ts"
     },
     "packages/kernel/src/occt/makeSpring.ts": {
-      "sha256": "ad99dec83539cd6879fb8413e04670ef92b6fb62c70c7de80aff28612e820f7c",
-      "bytes": 11006,
+      "sha256": "88fc408e030257cf398af868ffd901bfbfa669ab963628ee3046ed192258eeb4",
+      "bytes": 11131,
       "source": "packages/kernel/src/occt/makeSpring.ts"
     },
     "packages/kernel/src/occt/makeSurface.test.ts": {
@@ -9091,6 +9121,11 @@
       "sha256": "d696ebd10d6344f91f266a17e2cf0fefc7b8a3700fe1c0667bc1d2492dccc9c6",
       "bytes": 13306,
       "source": "packages/kernel/src/occt/measureShape.ts"
+    },
+    "packages/kernel/src/occt/measuredSpringPath.ts": {
+      "sha256": "67682207f1dfe95152eee7c89db9271fdc476c92df72945cd78b8b26cb3d7da9",
+      "bytes": 6664,
+      "source": "packages/kernel/src/occt/measuredSpringPath.ts"
     },
     "packages/kernel/src/occt/meshCoordinateFrame.test.ts": {
       "sha256": "b159f2fcb28a9b44770ff80dfd6dd3d14ce89e4caaf369938d64fbeea16cc3f0",
@@ -9788,8 +9823,8 @@
       "source": "packages/kernel/src/testing/sheet-metal-join.testSupport.ts"
     },
     "packages/kernel/src/types.ts": {
-      "sha256": "d775ebd7b60b2c31d3cf4d96baec3fd6090a5a83fdb284bb23f875917e9d9fb1",
-      "bytes": 123663,
+      "sha256": "5c938de6ec69084d84c2c7e14e9d225fc6c43af38ed30ff134ee594bb305fbb3",
+      "bytes": 124208,
       "source": "packages/kernel/src/types.ts"
     },
     "packages/kernel/src/vite-env.d.ts": {
@@ -9978,8 +10013,8 @@
       "source": "packages/kernel/src/worker/recognizeCachedSheetMetal.ts"
     },
     "packages/kernel/src/worker/recomputeSolids.pure.test.ts": {
-      "sha256": "ee1c95f56418888fbb9814b93e4007a292cd9b4ea2ec5cd1398c9222dfc1702a",
-      "bytes": 19871,
+      "sha256": "8ca7b8d71fea27d68b57be88afaaf79134c2ac8c0b810028c188362ed5c5e6c5",
+      "bytes": 19425,
       "source": "packages/kernel/src/worker/recomputeSolids.pure.test.ts"
     },
     "packages/kernel/src/worker/recomputeSolids.test.ts": {
@@ -9988,8 +10023,8 @@
       "source": "packages/kernel/src/worker/recomputeSolids.test.ts"
     },
     "packages/kernel/src/worker/recomputeSolids.ts": {
-      "sha256": "faabf3d116afdde261ca8a56a18c6b3918c9185b74bea77e1f3329c2515589be",
-      "bytes": 94686,
+      "sha256": "53267c29aba4a27c2ec17e32ac1dd36d3675624957aab0605f7ad395a98776fe",
+      "bytes": 94270,
       "source": "packages/kernel/src/worker/recomputeSolids.ts"
     },
     "packages/kernel/src/worker/runtimePhaseJournal.test.ts": {
@@ -10123,8 +10158,8 @@
       "source": "packages/model/src/analysis/analysisPropertyEvidenceEquality.test.ts"
     },
     "packages/model/src/analysis/analysisValidation.ts": {
-      "sha256": "2995ef12cf924c9bd729c48a12923bcfa3533355960bee69ab6966dbd590ed92",
-      "bytes": 24908,
+      "sha256": "27625ad8a4a9f42378c4b6ec0131e696e0ef92cdb4da5565f0f5decf62610ba3",
+      "bytes": 25733,
       "source": "packages/model/src/analysis/analysisValidation.ts"
     },
     "packages/model/src/analysis/axialBoltInput.ts": {
@@ -10178,8 +10213,8 @@
       "source": "packages/model/src/analysis/beamInputs.testSupport.ts"
     },
     "packages/model/src/analysis/beamInputs.ts": {
-      "sha256": "cafa1d1c31b8b6c3d700cab52cba9b2a83924eb6515010177e3c1d3dcdeb4c02",
-      "bytes": 47366,
+      "sha256": "09e04f879f3f0978915752e873a8048c9f8a25824d958a1ddd21efd8a03e3d4c",
+      "bytes": 46624,
       "source": "packages/model/src/analysis/beamInputs.ts"
     },
     "packages/model/src/analysis/beamMetadata.testSupport.ts": {
@@ -10303,13 +10338,13 @@
       "source": "packages/model/src/analysis/cadWeldThroatFrame.ts"
     },
     "packages/model/src/analysis/catalogBeamSection.test.ts": {
-      "sha256": "f259edc922a6a7efbb0e5800af4294cd1bc5d59697ddf851260d474dd316540f",
-      "bytes": 6778,
+      "sha256": "1caade2c092c5cd0a17cfae4c8f78a07b88c8cf84fc3e2a8644b8af716b8b007",
+      "bytes": 6787,
       "source": "packages/model/src/analysis/catalogBeamSection.test.ts"
     },
     "packages/model/src/analysis/catalogBeamSection.ts": {
-      "sha256": "7b60920f783caff1d8b003ec611b09974665c9c5da7b956279fde3c0d038808e",
-      "bytes": 2602,
+      "sha256": "c1a833ae90d3d8dae81affb8fabee358e035816bc1844e6fe643d815520e6da2",
+      "bytes": 3397,
       "source": "packages/model/src/analysis/catalogBeamSection.ts"
     },
     "packages/model/src/analysis/catalogStrengthMaterials.test.ts": {
@@ -10688,18 +10723,18 @@
       "source": "packages/model/src/assembly/bom.test.ts"
     },
     "packages/model/src/assembly/bom.ts": {
-      "sha256": "e4fba72916fc9eaa44cb6b021d0243f0fe0a00a3cb9529915bf5225cdc80e77f",
-      "bytes": 13450,
+      "sha256": "37f2f4faba19303f7675fdddf4efbd400870d9d6aefe32fc6393fe75c2cf907f",
+      "bytes": 13751,
       "source": "packages/model/src/assembly/bom.ts"
     },
     "packages/model/src/assembly/bomStandardDetails.ts": {
-      "sha256": "3d1e45c9a4ba79eaa7314e7651bfbe670778f6a6049774b356d1db8200c8fb59",
-      "bytes": 2325,
+      "sha256": "a03c99d403ea25c2ac27fee426e2e566aa372df6fb461c1592644d1981340d3e",
+      "bytes": 2529,
       "source": "packages/model/src/assembly/bomStandardDetails.ts"
     },
     "packages/model/src/assembly/catalog/catalogFilterFields.test.ts": {
-      "sha256": "60a8061f191f22ab5c69ad831c52bb66d13812d4e0ed8a4ebc9d71f881c82de6",
-      "bytes": 10919,
+      "sha256": "e9f8141f25d30ca931e1bff230995a61c42e31677078dc923f959e253175c85c",
+      "bytes": 16504,
       "source": "packages/model/src/assembly/catalog/catalogFilterFields.test.ts"
     },
     "packages/model/src/assembly/catalog/catalogItem.test.ts": {
@@ -10708,9 +10743,19 @@
       "source": "packages/model/src/assembly/catalog/catalogItem.test.ts"
     },
     "packages/model/src/assembly/catalog/catalogRowDefaults.test.ts": {
-      "sha256": "7c1ae6d8bd54e7ac1384ec4ea320f452c485fde2ffbdbd7020f98810a5137610",
-      "bytes": 2508,
+      "sha256": "6558895c90e4b752ab4dda345edb6418388b5d62c21941e99327424e462a91f4",
+      "bytes": 12257,
       "source": "packages/model/src/assembly/catalog/catalogRowDefaults.test.ts"
+    },
+    "packages/model/src/assembly/catalog/catalogSteelStockUse.ts": {
+      "sha256": "7d153c39dced9d94323f2660c5db94ff818c57f66f6ee0e376965cb6083c4993",
+      "bytes": 2161,
+      "source": "packages/model/src/assembly/catalog/catalogSteelStockUse.ts"
+    },
+    "packages/model/src/assembly/catalog/evidenceTitles.ts": {
+      "sha256": "4c6e65e3d7e2704c371e4bc9e5d9792de543c1b3d6c24b19ea22a270d9353a0b",
+      "bytes": 3852,
+      "source": "packages/model/src/assembly/catalog/evidenceTitles.ts"
     },
     "packages/model/src/assembly/catalog/families/accessoryBoxOracle.fixture.json": {
       "sha256": "ce1b098b7b60c0528efdf9355827e1b9df18249f78cf1aa13c1444df6a30badc",
@@ -10728,18 +10773,18 @@
       "source": "packages/model/src/assembly/catalog/families/accessoryBoxRows.ts"
     },
     "packages/model/src/assembly/catalog/families/aluminumSections.test.ts": {
-      "sha256": "9b38a313c875ef6d0dbf4445fe7ee02a17df98f5e7f69102838f7b97d7422a2f",
-      "bytes": 13161,
+      "sha256": "8dcbd31e456bac1a1c710a0c2a2727fe960adba7f86a0b2a0106b6f8ffe3bf98",
+      "bytes": 12948,
       "source": "packages/model/src/assembly/catalog/families/aluminumSections.test.ts"
     },
     "packages/model/src/assembly/catalog/families/aluminumSections.ts": {
-      "sha256": "ee7eedeec4d5987b0da71c5c50577194a076a863b82c421626f4212ebebf54a8",
-      "bytes": 7797,
+      "sha256": "a67fd3a4676551f4a6f9e320d3af161e035b36b98c6a9568a717ea52bbda2886",
+      "bytes": 7687,
       "source": "packages/model/src/assembly/catalog/families/aluminumSections.ts"
     },
     "packages/model/src/assembly/catalog/families/angularContactBallBearing.ts": {
-      "sha256": "1c2516e83ba6a0788d6fc6d018adeb3049c959d7d5ab411744b0b54bbb4a413e",
-      "bytes": 7016,
+      "sha256": "edf4f27fa67e812623279986df800426ce54ce841ee8f159dc47d1dfd37449bb",
+      "bytes": 6935,
       "source": "packages/model/src/assembly/catalog/families/angularContactBallBearing.ts"
     },
     "packages/model/src/assembly/catalog/families/angularContactBallBearingOracle.test.ts": {
@@ -10753,13 +10798,13 @@
       "source": "packages/model/src/assembly/catalog/families/ballScrew.test.ts"
     },
     "packages/model/src/assembly/catalog/families/ballScrew.ts": {
-      "sha256": "de1a0ae23ff77e9f4b56ed9150f6bda209c74c052e63f7e9d5f660b25968429b",
-      "bytes": 9513,
+      "sha256": "6661012348f16c1c017d6d3844e8d457c7a49137909124298b6081766aff9ad9",
+      "bytes": 9583,
       "source": "packages/model/src/assembly/catalog/families/ballScrew.ts"
     },
     "packages/model/src/assembly/catalog/families/blockBracketCatalog.ts": {
-      "sha256": "67923d925466c453ab615b098abc786f988a4bb5f30b11ecdca2064f5a64dfd1",
-      "bytes": 5121,
+      "sha256": "fe04aa58c8363480db77fbc75fc6265265bb059111c72ef9db6fdc6beeb3fef7",
+      "bytes": 5037,
       "source": "packages/model/src/assembly/catalog/families/blockBracketCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/blockBracketOracle.fixture.json": {
@@ -10793,8 +10838,8 @@
       "source": "packages/model/src/assembly/catalog/families/bossFootRows.ts"
     },
     "packages/model/src/assembly/catalog/families/buttonHeadScrew.ts": {
-      "sha256": "04b5079a5a0c03259c7ad943600c1169197dd854806cdff1022b9a205d0a7a7b",
-      "bytes": 4326,
+      "sha256": "2805a1edfc77d9c3dfd1d9493b4f09521d33f3ce5c94d0754e89ce2be7c4b448",
+      "bytes": 4272,
       "source": "packages/model/src/assembly/catalog/families/buttonHeadScrew.ts"
     },
     "packages/model/src/assembly/catalog/families/buttonHeadScrewOracle.test.ts": {
@@ -10803,8 +10848,8 @@
       "source": "packages/model/src/assembly/catalog/families/buttonHeadScrewOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/cRing.ts": {
-      "sha256": "95de3411193145295b1f346d95d318348f5509dd1e27083fbbdc4d7db623e700",
-      "bytes": 9966,
+      "sha256": "d18c938ec95d1e7772a08e9d76b140d309e314be41ca8051dd45838703c884ee",
+      "bytes": 9864,
       "source": "packages/model/src/assembly/catalog/families/cRing.ts"
     },
     "packages/model/src/assembly/catalog/families/cRingOracle.fixture.json": {
@@ -10818,8 +10863,8 @@
       "source": "packages/model/src/assembly/catalog/families/cRingOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/camFollower.ts": {
-      "sha256": "bd6621ca4a6ab1f1628ec8d6bad6451c3ea8b012859b0f66bdbbd0bda3957729",
-      "bytes": 4899,
+      "sha256": "8df68fa72bf87e66be3594571610daef74ab1a58ef28b5cf2ed7610744750161",
+      "bytes": 4815,
       "source": "packages/model/src/assembly/catalog/families/camFollower.ts"
     },
     "packages/model/src/assembly/catalog/families/camFollowerOracle.test.ts": {
@@ -10858,13 +10903,13 @@
       "source": "packages/model/src/assembly/catalog/families/capFootLockRows.ts"
     },
     "packages/model/src/assembly/catalog/families/casterCatalog.test.ts": {
-      "sha256": "f3eca1abcd1d56a27b3855eb02f497d9a992f4e16ef263ea2b989b5c016a2a59",
-      "bytes": 7207,
+      "sha256": "81beac3424baba28d3d33a62a02098f8ff1e20c4426f1f440ddd88cf55a9f490",
+      "bytes": 7135,
       "source": "packages/model/src/assembly/catalog/families/casterCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/casterCatalog.ts": {
-      "sha256": "067279f0bb177d9c3f32764706ebbcfbb7214b8c82d494e13dea70d6db5fde9c",
-      "bytes": 9067,
+      "sha256": "2eff5503362aa3a408e13b3d9ca24ce52291bcd4f15c3910eab0ea27348a7253",
+      "bytes": 8912,
       "source": "packages/model/src/assembly/catalog/families/casterCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/casterOracle.fixture.json": {
@@ -10902,9 +10947,19 @@
       "bytes": 4076,
       "source": "packages/model/src/assembly/catalog/families/chamferedFootBaseRows.ts"
     },
+    "packages/model/src/assembly/catalog/families/checkerPlateClip.ts": {
+      "sha256": "8ae526eb46f211f0a5837f82f25f585e1a6a8cdba03c5be728158bbcd05d8d80",
+      "bytes": 4930,
+      "source": "packages/model/src/assembly/catalog/families/checkerPlateClip.ts"
+    },
+    "packages/model/src/assembly/catalog/families/classicalVPulley.ts": {
+      "sha256": "797dc92d33f7e5a534dfee4dda0e1fda8ed8e09fb914078fe424a91f229a4722",
+      "bytes": 8135,
+      "source": "packages/model/src/assembly/catalog/families/classicalVPulley.ts"
+    },
     "packages/model/src/assembly/catalog/families/coldCountersunkRivet.ts": {
-      "sha256": "812e0dc0aab1273d27c135369e566b9828cfaa88e7f6689a605a497e97d07676",
-      "bytes": 5313,
+      "sha256": "c563e7f8a99b8da0cbcbd8f31576e1f65c107c9404f456e8db05850f1b8262b6",
+      "bytes": 5384,
       "source": "packages/model/src/assembly/catalog/families/coldCountersunkRivet.ts"
     },
     "packages/model/src/assembly/catalog/families/coldCountersunkRivetOracle.test.ts": {
@@ -10918,8 +10973,8 @@
       "source": "packages/model/src/assembly/catalog/families/compressionSpring.test.ts"
     },
     "packages/model/src/assembly/catalog/families/compressionSpring.ts": {
-      "sha256": "2d9581d0b4919800b544144c4ba1380d9cff1f86cd2b09ec609e8bac6dd5aebe",
-      "bytes": 4188,
+      "sha256": "dad28acee2919de68ef2d678a13a3340767ce536bcd94db9b6ad60c4afc2dd80",
+      "bytes": 4088,
       "source": "packages/model/src/assembly/catalog/families/compressionSpring.ts"
     },
     "packages/model/src/assembly/catalog/families/connectorBoxOracle.fixture.json": {
@@ -10953,8 +11008,8 @@
       "source": "packages/model/src/assembly/catalog/families/connectorBoxSeriesRows.ts"
     },
     "packages/model/src/assembly/catalog/families/countersunkSocketScrew.ts": {
-      "sha256": "3205eaa36192ba73e4f6eaaf718deef1861a92186c5b7181a7e2c4749e5bfec6",
-      "bytes": 4523,
+      "sha256": "cdddb6435f4ab84267947bb658952aa3395ca9b10b60d646480d657ba4636033",
+      "bytes": 4480,
       "source": "packages/model/src/assembly/catalog/families/countersunkSocketScrew.ts"
     },
     "packages/model/src/assembly/catalog/families/countersunkSocketScrewOracle.test.ts": {
@@ -10963,8 +11018,8 @@
       "source": "packages/model/src/assembly/catalog/families/countersunkSocketScrewOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/crossRecessedScrew.ts": {
-      "sha256": "fd877c658107944eb4499c6c0af7bcb73260e53c046a656d11ae0f9f6582cb1b",
-      "bytes": 6786,
+      "sha256": "4cf5ef2d618cb2c418c92a732eec0fc797b4a94fd5c4f4415a839793dbe5a1bf",
+      "bytes": 6700,
       "source": "packages/model/src/assembly/catalog/families/crossRecessedScrew.ts"
     },
     "packages/model/src/assembly/catalog/families/crossRecessedScrewOracle.test.ts": {
@@ -10973,24 +11028,59 @@
       "source": "packages/model/src/assembly/catalog/families/crossRecessedScrewOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/curvedTimingPulley.ts": {
-      "sha256": "8884cc21cf67329a16988a33613ef579952655b61f689601adb9921fde82839b",
-      "bytes": 5519,
+      "sha256": "6daa44952d3e980618389dc6e155e029488bee21cf8a25075baedfa03fdda079",
+      "bytes": 5737,
       "source": "packages/model/src/assembly/catalog/families/curvedTimingPulley.ts"
     },
+    "packages/model/src/assembly/catalog/families/curvedTimingPulleyBomDesignation.test.ts": {
+      "sha256": "3ec49cf06bef125500353933416a70a2998cd366102abf2b75d6a18a0cc5c5b4",
+      "bytes": 2102,
+      "source": "packages/model/src/assembly/catalog/families/curvedTimingPulleyBomDesignation.test.ts"
+    },
     "packages/model/src/assembly/catalog/families/curvedTimingPulleyOracle.test.ts": {
-      "sha256": "87f481cb1a359bca35ed0aded5d30fac5e69520eb63bd9d9b604735868a280ae",
-      "bytes": 5193,
+      "sha256": "ea28438bf9953e85ccc59743e721e79178dddf54068601693c7b6fa08e1c0349",
+      "bytes": 5535,
       "source": "packages/model/src/assembly/catalog/families/curvedTimingPulleyOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/cylindricalRollerBearing.ts": {
-      "sha256": "31a3ddc5a32656e52309e303ccef30c4e20406b48d04ace8afc4cc67453c2953",
-      "bytes": 10090,
+      "sha256": "4a5af05d469a1ba621b0855168eb0ec200f1ed1520237c3d9ea9766153c76398",
+      "bytes": 9969,
       "source": "packages/model/src/assembly/catalog/families/cylindricalRollerBearing.ts"
     },
     "packages/model/src/assembly/catalog/families/cylindricalRollerBearingOracle.test.ts": {
       "sha256": "c2b21bc6376dda52be6f6e6ea6119897e4a03aa8d08c8504144fafa16c3dc8e6",
       "bytes": 6459,
       "source": "packages/model/src/assembly/catalog/families/cylindricalRollerBearingOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/cylindricalSelfAligningBearingOracle.test.ts": {
+      "sha256": "eed7430f6ebd84609bbf8e07e8ec7e27d6ad952c5b9148421fdec093ca61431c",
+      "bytes": 1802,
+      "source": "packages/model/src/assembly/catalog/families/cylindricalSelfAligningBearingOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/cylindricalSelfAligningBearingRows.ts": {
+      "sha256": "b5a05ba21a4421930d1f195940fdf5406f4a08a55617a92411f0fe70776c765c",
+      "bytes": 8336,
+      "source": "packages/model/src/assembly/catalog/families/cylindricalSelfAligningBearingRows.ts"
+    },
+    "packages/model/src/assembly/catalog/families/cylindricalSelfAligningBearings.ts": {
+      "sha256": "3c979bc4a401465e9b74b8dd46a8e06d0500203fbc2e158ca3631f66a7451246",
+      "bytes": 3459,
+      "source": "packages/model/src/assembly/catalog/families/cylindricalSelfAligningBearings.ts"
+    },
+    "packages/model/src/assembly/catalog/families/cylindricalThrustRollerBearing.ts": {
+      "sha256": "fd510512b43378ca33dc26d961dd98853a563265b9fff7023a4c6e49e0fe11b1",
+      "bytes": 2048,
+      "source": "packages/model/src/assembly/catalog/families/cylindricalThrustRollerBearing.ts"
+    },
+    "packages/model/src/assembly/catalog/families/cylindricalThrustRollerBearingOracle.test.ts": {
+      "sha256": "44cd036abd01dda094df3304b2c50c03bde5a1c2e4f048ed62ae848c789fc52e",
+      "bytes": 2263,
+      "source": "packages/model/src/assembly/catalog/families/cylindricalThrustRollerBearingOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/cylindricalThrustRollerBearingRows.ts": {
+      "sha256": "19f3132c67738399e4d9fe8a2f90924dad18ae83e748e24477bce7782a9304e0",
+      "bytes": 2278,
+      "source": "packages/model/src/assembly/catalog/families/cylindricalThrustRollerBearingRows.ts"
     },
     "packages/model/src/assembly/catalog/families/dBracketOracle.fixture.json": {
       "sha256": "aa958a2e60fee7185ade5cfe4b2c06a81e31bb1c90ee34256f6a1265f2e7c831",
@@ -11007,9 +11097,24 @@
       "bytes": 8419,
       "source": "packages/model/src/assembly/catalog/families/dBracketRows.ts"
     },
+    "packages/model/src/assembly/catalog/families/discSpringCatalog.test.ts": {
+      "sha256": "15c811af43afd8fd6c0259c08b07f8f16a39c27d7cfeeff3ccf051df4eed7f7e",
+      "bytes": 3519,
+      "source": "packages/model/src/assembly/catalog/families/discSpringCatalog.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/discSpringCatalog.ts": {
+      "sha256": "6daa0ab927ea6596400d65917a7ee8dcb676986415ca925590b0054bf586c28f",
+      "bytes": 2441,
+      "source": "packages/model/src/assembly/catalog/families/discSpringCatalog.ts"
+    },
+    "packages/model/src/assembly/catalog/families/discSpringCatalogRows.ts": {
+      "sha256": "b8e062d849b3f45f8ab972b87f491f2d66d14580e41f3b4930b319041751c8f7",
+      "bytes": 4693,
+      "source": "packages/model/src/assembly/catalog/families/discSpringCatalogRows.ts"
+    },
     "packages/model/src/assembly/catalog/families/eRing.ts": {
-      "sha256": "0602eef0f0fa8f28a66c8321289619d8610a7fa500f9971e1b791b1467d26ddb",
-      "bytes": 4162,
+      "sha256": "5c61c877df48709773a02cadc556cd511b11d17244fb631db3f630a5c0a4c45c",
+      "bytes": 4116,
       "source": "packages/model/src/assembly/catalog/families/eRing.ts"
     },
     "packages/model/src/assembly/catalog/families/eRingOracle.test.ts": {
@@ -11063,8 +11168,8 @@
       "source": "packages/model/src/assembly/catalog/families/extraFootBaseRows.ts"
     },
     "packages/model/src/assembly/catalog/families/flangeNut.ts": {
-      "sha256": "4f5b6bf56cab8b87733c9fc353e962b0346ed22bb316dd174ebd749562338a51",
-      "bytes": 3817,
+      "sha256": "342ff8f919ef0aa3a8f4026a3187610274438dd5f225ef923906e4126bf26eae",
+      "bytes": 3761,
       "source": "packages/model/src/assembly/catalog/families/flangeNut.ts"
     },
     "packages/model/src/assembly/catalog/families/flangeNutOracle.test.ts": {
@@ -11108,13 +11213,13 @@
       "source": "packages/model/src/assembly/catalog/families/frameOutlineRows.ts"
     },
     "packages/model/src/assembly/catalog/families/framePartCatalog.test.ts": {
-      "sha256": "fecb39979ccf3224f12133a299a92effd3ca3e7ddb6e779347ed9d92b6f2bc24",
-      "bytes": 41357,
+      "sha256": "bf53204f6022cd481c3f29afd29622d9d827136dc758157fccae57d36f523b94",
+      "bytes": 40788,
       "source": "packages/model/src/assembly/catalog/families/framePartCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/framePartCatalog.ts": {
-      "sha256": "161a8ce20fca3e18ba33cc8c458314d7da469456a21d6d19d2513bc3c977f291",
-      "bytes": 41704,
+      "sha256": "ead9b28fdae6463869590cdac8fb7cbc5bec4d03c97731e532c2efc25bfbf986",
+      "bytes": 40949,
       "source": "packages/model/src/assembly/catalog/families/framePartCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/framePartNutKernel.test.ts": {
@@ -11143,13 +11248,13 @@
       "source": "packages/model/src/assembly/catalog/families/frameParts.test.ts"
     },
     "packages/model/src/assembly/catalog/families/frameParts.ts": {
-      "sha256": "46cd86bd25a6454ff0b5060839f90dcd875d688bd589cd9cc0663089ad2ff192",
-      "bytes": 7261,
+      "sha256": "cda22c37be4ecb94581ceca946471569077f89dda1505e04fae7c411081e8b66",
+      "bytes": 7140,
       "source": "packages/model/src/assembly/catalog/families/frameParts.ts"
     },
     "packages/model/src/assembly/catalog/families/gearNormalModule.ts": {
-      "sha256": "11d4e47cbb204ae0df7142735754436a14fa46aaa5dbbc399f3be15cf15997c3",
-      "bytes": 1736,
+      "sha256": "12ffccf33c7d8312b03bd31d492f188598b585fe1945f44bc5c4d5cb62466689",
+      "bytes": 1811,
       "source": "packages/model/src/assembly/catalog/families/gearNormalModule.ts"
     },
     "packages/model/src/assembly/catalog/families/gearNormalModuleOracle.test.ts": {
@@ -11172,9 +11277,19 @@
       "bytes": 2864,
       "source": "packages/model/src/assembly/catalog/families/hardBracketRows.ts"
     },
+    "packages/model/src/assembly/catalog/families/headlessTaperKey.ts": {
+      "sha256": "9db7db24daac6d133edc09538f29f8da6a45c105fb14c311d5a4057b30a61421",
+      "bytes": 3198,
+      "source": "packages/model/src/assembly/catalog/families/headlessTaperKey.ts"
+    },
+    "packages/model/src/assembly/catalog/families/headlessTaperKeyOracle.test.ts": {
+      "sha256": "0acbcce029c6f0663c61f35225926184ecb2cd131f19c45fc3a9c1ab7fb72888",
+      "bytes": 2575,
+      "source": "packages/model/src/assembly/catalog/families/headlessTaperKeyOracle.test.ts"
+    },
     "packages/model/src/assembly/catalog/families/hexBoltMain.ts": {
-      "sha256": "95373a2998e33d3134807209b1c6d89062392bf2c76ffb9a287adc5ae0c1070a",
-      "bytes": 6614,
+      "sha256": "91568aa74aa31f4255c369f6a94d04ae9352426fee10c4708ee49e5752df0e84",
+      "bytes": 6508,
       "source": "packages/model/src/assembly/catalog/families/hexBoltMain.ts"
     },
     "packages/model/src/assembly/catalog/families/hexBoltMainOracle.test.ts": {
@@ -11183,8 +11298,8 @@
       "source": "packages/model/src/assembly/catalog/families/hexBoltMainOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/hexNutExtended.ts": {
-      "sha256": "5a253c921a1dd0856149796aeb7a33c26eb307d8d17b96123d566bd46d6a7b5c",
-      "bytes": 7200,
+      "sha256": "8304644231f52788e61e139cb785d70e266a67432c9ba562c33c34c673d77e69",
+      "bytes": 7102,
       "source": "packages/model/src/assembly/catalog/families/hexNutExtended.ts"
     },
     "packages/model/src/assembly/catalog/families/hexNutOracle.test.ts": {
@@ -11198,8 +11313,8 @@
       "source": "packages/model/src/assembly/catalog/families/involuteGear.test.ts"
     },
     "packages/model/src/assembly/catalog/families/involuteGear.ts": {
-      "sha256": "58bb90defc4d7452fb063582c0d5f615bcfe64875ea197aba61d135a0bfcb983",
-      "bytes": 8922,
+      "sha256": "1ecf7b5958f2034ce67346c816227251eff2abac75d45390fcf49c71f584e307",
+      "bytes": 9002,
       "source": "packages/model/src/assembly/catalog/families/involuteGear.ts"
     },
     "packages/model/src/assembly/catalog/families/involuteGearCircles.test.ts": {
@@ -11213,8 +11328,8 @@
       "source": "packages/model/src/assembly/catalog/families/k4aRegistry.test.ts"
     },
     "packages/model/src/assembly/catalog/families/keywaySteppedShaft.ts": {
-      "sha256": "fcbc90977bf33f7356970d5b82aab9211806269aa105bf39e20467b248312e8a",
-      "bytes": 6248,
+      "sha256": "7575b43a478fb213894dff3b1ae0770bbf034c227c92a8f5577cb8884cf83043",
+      "bytes": 6268,
       "source": "packages/model/src/assembly/catalog/families/keywaySteppedShaft.ts"
     },
     "packages/model/src/assembly/catalog/families/keywaySteppedShaftOracle.test.ts": {
@@ -11238,9 +11353,44 @@
       "source": "packages/model/src/assembly/catalog/families/linearShaft.test.ts"
     },
     "packages/model/src/assembly/catalog/families/linearShaft.ts": {
-      "sha256": "9c7a06e132396de0456242b7dff278384acd0cca0d638289934df803a1ad0cfb",
-      "bytes": 3180,
+      "sha256": "cf6aea4bc397ea15fc21192cccd542f144dcb0e9ec4de91734ece03937cec6ec",
+      "bytes": 3145,
       "source": "packages/model/src/assembly/catalog/families/linearShaft.ts"
+    },
+    "packages/model/src/assembly/catalog/families/measuredFlangedCoupling.ts": {
+      "sha256": "2d63e0f18df989bc99cb3fcdc9fa0de9c4182832f0effac26c31c50bdee83392",
+      "bytes": 4020,
+      "source": "packages/model/src/assembly/catalog/families/measuredFlangedCoupling.ts"
+    },
+    "packages/model/src/assembly/catalog/families/measuredRibbedPulley.ts": {
+      "sha256": "7f0269e29fae093368f14ec69c1cfd02a892afb622320cadb1fdb2acd61b2b2f",
+      "bytes": 4822,
+      "source": "packages/model/src/assembly/catalog/families/measuredRibbedPulley.ts"
+    },
+    "packages/model/src/assembly/catalog/families/measuredSpring.ts": {
+      "sha256": "5d31f863b4fdc06be8f1f3fc661614abdba4e62ff67b7db842b002531f91bc61",
+      "bytes": 9154,
+      "source": "packages/model/src/assembly/catalog/families/measuredSpring.ts"
+    },
+    "packages/model/src/assembly/catalog/families/measuredSprocket.ts": {
+      "sha256": "34535cf5407381945b3931ba1f97ee4d54d81d58c2e1f798fdc4a9b419728df8",
+      "bytes": 4786,
+      "source": "packages/model/src/assembly/catalog/families/measuredSprocket.ts"
+    },
+    "packages/model/src/assembly/catalog/families/metricBushingEnvelopeOracle.test.ts": {
+      "sha256": "981d92e4d7488347e1d14e08c1004ee4f110d1fa9750998e9bdf0e93d06938f8",
+      "bytes": 1912,
+      "source": "packages/model/src/assembly/catalog/families/metricBushingEnvelopeOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/metricBushingEnvelopeRows.ts": {
+      "sha256": "a7348c59b91119cb741611c65011357859c794727b58869c394ef31571bacc76",
+      "bytes": 2569,
+      "source": "packages/model/src/assembly/catalog/families/metricBushingEnvelopeRows.ts"
+    },
+    "packages/model/src/assembly/catalog/families/metricBushingEnvelopes.ts": {
+      "sha256": "787d3d919c4eea603a32bbf8cee319c29577b7e60620a3d0fe378854ff78abe5",
+      "bytes": 2948,
+      "source": "packages/model/src/assembly/catalog/families/metricBushingEnvelopes.ts"
     },
     "packages/model/src/assembly/catalog/families/movablePartBoxOracle.fixture.json": {
       "sha256": "61978cd7c2d3e6450b1a553620f3dcc23380c2f1f94fa036e7f1595f75f0d2a3",
@@ -11258,8 +11408,8 @@
       "source": "packages/model/src/assembly/catalog/families/movablePartBoxRows.ts"
     },
     "packages/model/src/assembly/catalog/families/needleRollerBearing.ts": {
-      "sha256": "4e991901b68b8ce6b0a55fa2f106be771b081f92e5128a47b0f3a6bb23f84943",
-      "bytes": 4707,
+      "sha256": "e65137581f39631ff428966751059930a5731f17b493fba8c1575643d95437d7",
+      "bytes": 4627,
       "source": "packages/model/src/assembly/catalog/families/needleRollerBearing.ts"
     },
     "packages/model/src/assembly/catalog/families/needleRollerBearingOracle.test.ts": {
@@ -11268,8 +11418,8 @@
       "source": "packages/model/src/assembly/catalog/families/needleRollerBearingOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/oRing.ts": {
-      "sha256": "947b74ee3c155fb59429494e7d231ddbcd8bd3906f226727d49ab33fb74b610d",
-      "bytes": 6283,
+      "sha256": "14f28150474082d574e1cb17d3048c956c89e7568d5502165cf48f8b2620c221",
+      "bytes": 6172,
       "source": "packages/model/src/assembly/catalog/families/oRing.ts"
     },
     "packages/model/src/assembly/catalog/families/oRingOracle.test.ts": {
@@ -11283,13 +11433,13 @@
       "source": "packages/model/src/assembly/catalog/families/oilSeal.test.ts"
     },
     "packages/model/src/assembly/catalog/families/oilSeal.ts": {
-      "sha256": "0100f6ae335226ed1bc12b0ac2620b0b75a72b5fa88781f073d1ada95120f5a6",
-      "bytes": 3386,
+      "sha256": "6a3ca6af604a8e9da029d809df9f32e546ab24508f4d8f3c53aae938d06e7203",
+      "bytes": 3349,
       "source": "packages/model/src/assembly/catalog/families/oilSeal.ts"
     },
     "packages/model/src/assembly/catalog/families/p14SpecifiedOracle.test.ts": {
-      "sha256": "bd8f7dcb05d491497ee0144a414105081cb3cf9bba4105f5e0b51de11a894a4f",
-      "bytes": 1530,
+      "sha256": "5ef740af940c585be457e0c40ffabd0abd156f232d9888237ffa98065cc939bb",
+      "bytes": 1524,
       "source": "packages/model/src/assembly/catalog/families/p14SpecifiedOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/panelBoardCatalog.test.ts": {
@@ -11298,8 +11448,8 @@
       "source": "packages/model/src/assembly/catalog/families/panelBoardCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/panelBoardCatalog.ts": {
-      "sha256": "61138912fa29df128c2359e954afa61b59d62f528a41fac3986d48602f953e3f",
-      "bytes": 11273,
+      "sha256": "db2c937b031dcfe93263694087597ff0a5cf181edda196ffd6d80580c5d80eca",
+      "bytes": 11117,
       "source": "packages/model/src/assembly/catalog/families/panelBoardCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/panelBoardOracle.fixture.json": {
@@ -11323,8 +11473,8 @@
       "source": "packages/model/src/assembly/catalog/families/panelPartCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/panelPartCatalog.ts": {
-      "sha256": "da03f4defba8aa754a0d18e5ac404a9f13574a36bfef67bdd5cce5b72f034494",
-      "bytes": 15511,
+      "sha256": "398b63d4a7ebc60cb7df777153caf4baf66e1f229add987bbf17659e17001abc",
+      "bytes": 15409,
       "source": "packages/model/src/assembly/catalog/families/panelPartCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/panelPartOracle.fixture.json": {
@@ -11343,8 +11493,8 @@
       "source": "packages/model/src/assembly/catalog/families/panelPartRows.ts"
     },
     "packages/model/src/assembly/catalog/families/parallelKey.ts": {
-      "sha256": "4205d75b38645c423d9e2aeb01c885a057710c683bdc2fe3765dbffd04f02d0d",
-      "bytes": 3335,
+      "sha256": "f5b32f0f54a1b399ddcad0a75b9d9cd66c90409473c3f88145c152cfc47e8751",
+      "bytes": 3292,
       "source": "packages/model/src/assembly/catalog/families/parallelKey.ts"
     },
     "packages/model/src/assembly/catalog/families/parallelKeyOracle.test.ts": {
@@ -11353,8 +11503,8 @@
       "source": "packages/model/src/assembly/catalog/families/parallelKeyOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/parallelPin.ts": {
-      "sha256": "422e5d797d04c252cf6af83edb2f6971c342c8700beeee7838cf1d989eb8e246",
-      "bytes": 4896,
+      "sha256": "45d6ffae6e9ae2141caea520732733c74ae4a8d91620d1ae20c573953f9c077c",
+      "bytes": 4836,
       "source": "packages/model/src/assembly/catalog/families/parallelPin.ts"
     },
     "packages/model/src/assembly/catalog/families/parallelPinOracle.test.ts": {
@@ -11388,13 +11538,13 @@
       "source": "packages/model/src/assembly/catalog/families/pipeFittingPartOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFittingParts.ts": {
-      "sha256": "be4fe3e63067b07b3d2e561dc441dda7fae073366cee6421268a014fd54f283d",
-      "bytes": 12093,
+      "sha256": "25c14022e28cbf636c050ca43ce8ec72b762d14c6d5c6d017bfb96f30b004832",
+      "bytes": 11855,
       "source": "packages/model/src/assembly/catalog/families/pipeFittingParts.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFittings.ts": {
-      "sha256": "2355542996674e10643171286af2f01fd0e9b07d653b6f8fa0d02fa00e2a4dab",
-      "bytes": 5368,
+      "sha256": "83a3d611a31b134969fd3f70284aac69c69e00d01cb9de8a9d1a6e9f330cb10f",
+      "bytes": 5252,
       "source": "packages/model/src/assembly/catalog/families/pipeFittings.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFlangeOracle.fixture.json": {
@@ -11408,18 +11558,18 @@
       "source": "packages/model/src/assembly/catalog/families/pipeFlangeOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFlanges.ts": {
-      "sha256": "22a8e22593fbaf3311d3c1d6debc4c91921f31efcb4385da3165834a35507672",
-      "bytes": 6147,
+      "sha256": "78990a032255486d3b7a4e9ea877f5e35cccc6e8f7805fab82ad1374f1fdbd87",
+      "bytes": 6079,
       "source": "packages/model/src/assembly/catalog/families/pipeFlanges.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFrameCatalog.test.ts": {
-      "sha256": "9ba3abd33da751fe72d20f23e323bb0d48311c316352185d8a0b5ebfb447ab15",
-      "bytes": 9402,
+      "sha256": "74adae61d8a7673c873ef8cde2bcfa1b28bcf0b0950ef5269d18108d81fdb5c0",
+      "bytes": 9222,
       "source": "packages/model/src/assembly/catalog/families/pipeFrameCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFrameCatalog.ts": {
-      "sha256": "4e176a38a4a22011cc4add40cae76cc58fa7fcaa6a093b70a5c7564e7a175d0e",
-      "bytes": 10716,
+      "sha256": "e731ea8597d63ca43eb7f63ae6af8b3cd06940100ae811a17e5ff2cb3d4f7725",
+      "bytes": 10545,
       "source": "packages/model/src/assembly/catalog/families/pipeFrameCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFrameOracle.fixture.json": {
@@ -11433,13 +11583,13 @@
       "source": "packages/model/src/assembly/catalog/families/pipeFrameOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFramePartCatalog.test.ts": {
-      "sha256": "928d3e60176a20a32aa6274ba2e44138b3618d8f242182ef6487f418f3ecc2ee",
-      "bytes": 5654,
+      "sha256": "c9c97493a61a8e8b55f9e53c58b99855a564d4c2d67ca214345053ce812830c5",
+      "bytes": 5520,
       "source": "packages/model/src/assembly/catalog/families/pipeFramePartCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFramePartCatalog.ts": {
-      "sha256": "c4b89fcf24e6e92e2461e0748388a570c51651e30390d7ff760655220891bda5",
-      "bytes": 5595,
+      "sha256": "c2543a3b6cbb3b2059a8c696be314cc190aca2b6a996d62520e99378342658c4",
+      "bytes": 5503,
       "source": "packages/model/src/assembly/catalog/families/pipeFramePartCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeFramePartOracle.fixture.json": {
@@ -11463,8 +11613,8 @@
       "source": "packages/model/src/assembly/catalog/families/pipeFrameRows.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeLongPartCatalog.ts": {
-      "sha256": "03e9b09275d3da1cb71f4185b7c8bbebdee631f4504eb2bf8f591cf7ac439e63",
-      "bytes": 1551,
+      "sha256": "b32439809c18b976797a4979a81eab0e0bd007b0c5e36ec19760b76b45e92439",
+      "bytes": 1534,
       "source": "packages/model/src/assembly/catalog/families/pipeLongPartCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/pipeLongPartOracle.fixture.json": {
@@ -11483,13 +11633,13 @@
       "source": "packages/model/src/assembly/catalog/families/pipeLongPartRows.ts"
     },
     "packages/model/src/assembly/catalog/families/plainWasher.ts": {
-      "sha256": "62cb1bab1353f372bacc9b6588a97c55269c6dd4fb7015ee008507b076925457",
-      "bytes": 5585,
+      "sha256": "ca458d8b98e0f05a0d1b7227aa841292a39a74abc24c58ad70b2cec33e9d3163",
+      "bytes": 5485,
       "source": "packages/model/src/assembly/catalog/families/plainWasher.ts"
     },
     "packages/model/src/assembly/catalog/families/plainWasherLarge.ts": {
-      "sha256": "9dd5376134f9e948c9ee9d2a3efc18869e34925dcf20b6b0ff7e908d36c729b2",
-      "bytes": 3644,
+      "sha256": "bff49b8737cfa2d50974d066049489564a0b1e577f23932cfb68d7c84e6ea53c",
+      "bytes": 3592,
       "source": "packages/model/src/assembly/catalog/families/plainWasherLarge.ts"
     },
     "packages/model/src/assembly/catalog/families/plainWasherLargeOracle.test.ts": {
@@ -11507,9 +11657,14 @@
       "bytes": 6350,
       "source": "packages/model/src/assembly/catalog/families/platePadAdjuster.test.ts"
     },
+    "packages/model/src/assembly/catalog/families/pulleySprocketOracle.test.ts": {
+      "sha256": "8356a97591495927d406de8e4b1dac7fe7c16e84d606d1587aa5053f8b314c05",
+      "bytes": 6774,
+      "source": "packages/model/src/assembly/catalog/families/pulleySprocketOracle.test.ts"
+    },
     "packages/model/src/assembly/catalog/families/resinPipeCatalog.ts": {
-      "sha256": "5c79c81147733ab027c0c979a9400bb4da5a6efa6de0baec1566b2fa69b1b404",
-      "bytes": 3265,
+      "sha256": "d0b83d66fc2018f00794f3e0b61d0698588ff46e12dfd3fd3cff869b71805cfc",
+      "bytes": 3227,
       "source": "packages/model/src/assembly/catalog/families/resinPipeCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/resinPipeOracle.fixture.ts": {
@@ -11522,9 +11677,14 @@
       "bytes": 3270,
       "source": "packages/model/src/assembly/catalog/families/resinPipeOracle.test.ts"
     },
+    "packages/model/src/assembly/catalog/families/retainingGrooveShaft.ts": {
+      "sha256": "252abde430936f21d779bbb2ab3fba6b86661c3a5c8c726f7434e8cc37d79ce9",
+      "bytes": 4507,
+      "source": "packages/model/src/assembly/catalog/families/retainingGrooveShaft.ts"
+    },
     "packages/model/src/assembly/catalog/families/rollerFollower.ts": {
-      "sha256": "223631ce20190ab9b58a1735cecee206e9390b43ad494164300c08c11e6217a8",
-      "bytes": 4072,
+      "sha256": "281b88106b192375c9377bd91a91a36c63ce2499edec3c81e7dd3af5a041f56b",
+      "bytes": 4010,
       "source": "packages/model/src/assembly/catalog/families/rollerFollower.ts"
     },
     "packages/model/src/assembly/catalog/families/rollerFollowerOracle.test.ts": {
@@ -11548,8 +11708,8 @@
       "source": "packages/model/src/assembly/catalog/families/roundCornerCapRows.ts"
     },
     "packages/model/src/assembly/catalog/families/setScrew.ts": {
-      "sha256": "be0c03ca87b221b1238c022756de5f465b7bd33cd2e948359956d19d92182e98",
-      "bytes": 9338,
+      "sha256": "3045fcc952d8e45a3b1a2dd6b99884ee5606a462a5a8d05ebe51b5b7a768a925",
+      "bytes": 9210,
       "source": "packages/model/src/assembly/catalog/families/setScrew.ts"
     },
     "packages/model/src/assembly/catalog/families/setScrewOracle.test.ts": {
@@ -11563,9 +11723,14 @@
       "source": "packages/model/src/assembly/catalog/families/shaftCollar.test.ts"
     },
     "packages/model/src/assembly/catalog/families/shaftCollar.ts": {
-      "sha256": "b2a2d29cb0b22e9f098acfd7343242bd08a3d49addf10d85a19a5af7fe7dc0bc",
-      "bytes": 3467,
+      "sha256": "08224d1416bc20a95a4dc2b630400eab5ec8fabb3cf067669ed74cd4a2bcf4d5",
+      "bytes": 3430,
       "source": "packages/model/src/assembly/catalog/families/shaftCollar.ts"
+    },
+    "packages/model/src/assembly/catalog/families/shaftCouplingSpringOracle.test.ts": {
+      "sha256": "e947a4f76f66edcdae743df8defc062d69e68a18f792c3f2eb32f13c3fd1c881",
+      "bytes": 7674,
+      "source": "packages/model/src/assembly/catalog/families/shaftCouplingSpringOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/shaftHolder.test.ts": {
       "sha256": "b9c9a5ce99fbdebbc370cb05c51206406e497a63cf5be3a2a68adab9c1688fad",
@@ -11573,13 +11738,13 @@
       "source": "packages/model/src/assembly/catalog/families/shaftHolder.test.ts"
     },
     "packages/model/src/assembly/catalog/families/shaftHolder.ts": {
-      "sha256": "b9bdd62ed0b600280202ba8135e9d22212ca5cedbb5b7fe9fd7ed19bfe3bde8a",
-      "bytes": 6052,
+      "sha256": "5df60d15bcec32cfb85c87112cb951f80ff5f00423f7c7e8980e6213573692e4",
+      "bytes": 6122,
       "source": "packages/model/src/assembly/catalog/families/shaftHolder.ts"
     },
     "packages/model/src/assembly/catalog/families/sheetFixingPlateCatalog.ts": {
-      "sha256": "571f824c5a4d4595d68026db93c3b153174e2fe2f516efee979f638ba0c3d726",
-      "bytes": 2521,
+      "sha256": "3f8f27cc33cddaa0cb170de4c6b784e07f4b0e395eca86d178b7c7c704b79bab",
+      "bytes": 2523,
       "source": "packages/model/src/assembly/catalog/families/sheetFixingPlateCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/sheetFixingPlateOracle.test.ts": {
@@ -11608,8 +11773,8 @@
       "source": "packages/model/src/assembly/catalog/families/smallFrameCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/smallFrameCatalog.ts": {
-      "sha256": "09adda126a3559922586520d22e30b4f058d9e151b3c3a0067bdf8700aebbfa1",
-      "bytes": 16450,
+      "sha256": "7500378295a269e35d5570ab2f2b64d5f1076b6f63fc3c6adf9641fe776271c2",
+      "bytes": 16212,
       "source": "packages/model/src/assembly/catalog/families/smallFrameCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/smallFrameOracle.fixture.json": {
@@ -11628,8 +11793,8 @@
       "source": "packages/model/src/assembly/catalog/families/smallFrameRows.ts"
     },
     "packages/model/src/assembly/catalog/families/smallPartBoxCatalog.ts": {
-      "sha256": "906073fda19a84931920f4e0d4cb5ac05b2c15eac7e0cc8665c240e4d9340738",
-      "bytes": 6480,
+      "sha256": "2920ecc1f7884b805e9dfa2e99e49c2d2de74b0cddb6f3b404718e2c67289f42",
+      "bytes": 6425,
       "source": "packages/model/src/assembly/catalog/families/smallPartBoxCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/smallPartBoxOracle.fixture.json": {
@@ -11638,8 +11803,8 @@
       "source": "packages/model/src/assembly/catalog/families/smallPartBoxOracle.fixture.json"
     },
     "packages/model/src/assembly/catalog/families/smallPartBoxOracle.test.ts": {
-      "sha256": "df685fb7682d5814a524bcf68297fbaa475f7fc1ac3cf29f42dbbde21309fe96",
-      "bytes": 12905,
+      "sha256": "f96285c69c88452ccfe6132849ae741361a282851236405340490f27d04b655c",
+      "bytes": 12684,
       "source": "packages/model/src/assembly/catalog/families/smallPartBoxOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/smallPartBoxRows.ts": {
@@ -11648,8 +11813,8 @@
       "source": "packages/model/src/assembly/catalog/families/smallPartBoxRows.ts"
     },
     "packages/model/src/assembly/catalog/families/socketHeadCapScrew.ts": {
-      "sha256": "96e110592db5861f77bb8be4860ead0338f3df6673cec62d4ebd31a5996692e6",
-      "bytes": 5279,
+      "sha256": "89b9452c1abe12ba0723fa6700beb774a7a7b9da0be31df27eeb90405ec4212e",
+      "bytes": 5228,
       "source": "packages/model/src/assembly/catalog/families/socketHeadCapScrew.ts"
     },
     "packages/model/src/assembly/catalog/families/socketHeadCapScrewOracle.test.ts": {
@@ -11663,8 +11828,8 @@
       "source": "packages/model/src/assembly/catalog/families/specifiedMechanicalGeometry.ts"
     },
     "packages/model/src/assembly/catalog/families/splitPin.ts": {
-      "sha256": "5ddb40458e0af6e347900bca3072a8d7daa02841880da64ce95e2a6f77cf272e",
-      "bytes": 4328,
+      "sha256": "155de2654671400ae090f86d617f7ec04e092b4f740c0d20bdfaa89ff600c9a1",
+      "bytes": 4281,
       "source": "packages/model/src/assembly/catalog/families/splitPin.ts"
     },
     "packages/model/src/assembly/catalog/families/splitPinOracle.test.ts": {
@@ -11673,8 +11838,8 @@
       "source": "packages/model/src/assembly/catalog/families/splitPinOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/springWasher.ts": {
-      "sha256": "de9f519546bbcc62a75bdfb91843a5fcc9acaed4a366c7a56bbdf4b06d8e2329",
-      "bytes": 5355,
+      "sha256": "8ffd559e28970b3076df34f94c293608ed4ad12ef3f3cc6e2d1f3f72e0cc7d79",
+      "bytes": 5289,
       "source": "packages/model/src/assembly/catalog/families/springWasher.ts"
     },
     "packages/model/src/assembly/catalog/families/springWasherOracle.test.ts": {
@@ -11682,14 +11847,89 @@
       "bytes": 5087,
       "source": "packages/model/src/assembly/catalog/families/springWasherOracle.test.ts"
     },
+    "packages/model/src/assembly/catalog/families/squareNut.ts": {
+      "sha256": "5a204fbfadfac77ff28cb41c9f68c5c40d1dd79ca4c60bc42571bffc7e08b1c2",
+      "bytes": 3067,
+      "source": "packages/model/src/assembly/catalog/families/squareNut.ts"
+    },
+    "packages/model/src/assembly/catalog/families/squareNutOracle.test.ts": {
+      "sha256": "ac08a64af181d88e44b5e9c2c6e41aac72e407b857a71dba850281b8974d4b1d",
+      "bytes": 2399,
+      "source": "packages/model/src/assembly/catalog/families/squareNutOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelCheckerPlate.ts": {
+      "sha256": "b66125288306241cd20861c449df5a5721eec6adbe3047070d906a454c7a8c5d",
+      "bytes": 16487,
+      "source": "packages/model/src/assembly/catalog/families/steelCheckerPlate.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelCheckerPlateData.ts": {
+      "sha256": "5e067dc3d520a9db5fa37d8a7105ac0934f63e052a16d260f408f69491c5ec35",
+      "bytes": 827,
+      "source": "packages/model/src/assembly/catalog/families/steelCheckerPlateData.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelPlateStock.ts": {
+      "sha256": "7a8b34d805a496081050a05edb3fa75b447a024dec9709dd62abf15a0d867e39",
+      "bytes": 2934,
+      "source": "packages/model/src/assembly/catalog/families/steelPlateStock.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelPlateStockData.ts": {
+      "sha256": "ac3e4259ba4f2bc03f10fb37964836eb4235bb92ef0a646fa5f71be7f8c49892",
+      "bytes": 13944,
+      "source": "packages/model/src/assembly/catalog/families/steelPlateStockData.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelRoadPlate.ts": {
+      "sha256": "d23f9391c2a3f7199d01ec66dcb4a28812833f7499024b82411a75176827db3e",
+      "bytes": 6649,
+      "source": "packages/model/src/assembly/catalog/families/steelRoadPlate.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/barAndPipeFamily.ts": {
+      "sha256": "f51ef54970f9f8e25c89cf8fdccb13e0832c4a2b3fec73c7226bab780b0ef012",
+      "bytes": 9713,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/barAndPipeFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/barAndPipeProfile.ts": {
+      "sha256": "eddb6efff485f4cac8db91c84768da5b20c93feb5236bcb6371850b0aaf9e8d3",
+      "bytes": 3292,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/barAndPipeProfile.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/barAndPipeRows.ts": {
+      "sha256": "34ba3798b020d86fd89f509a65c49accfeddf2f03ee47180b6c2e09d31228c31",
+      "bytes": 129862,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/barAndPipeRows.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/barAndPipeTypes.ts": {
+      "sha256": "9d899976ba72aaf166580588e61bed8f35b11a1a196ac441c8d410481191eb4f",
+      "bytes": 662,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/barAndPipeTypes.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/columnBackingStockFamily.ts": {
+      "sha256": "4bf834f58beaecf47a5fbf457c7123d508663bd4fb8dd7bed9e5b2f1b8ec7af1",
+      "bytes": 9299,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/columnBackingStockFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/expandedStockFamily.ts": {
+      "sha256": "43f04977ea0f6a88918d878819fd5f7c1673b38932aec5cd51b408fe95007de2",
+      "bytes": 5138,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/expandedStockFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/expandedStockRows.ts": {
+      "sha256": "d50586232d11ac3c909788e0adc7d1e34360d96c312e99d5ca253df4df56e09d",
+      "bytes": 8613,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/expandedStockRows.ts"
+    },
+    "packages/model/src/assembly/catalog/families/steelStock/rebarStockFamily.ts": {
+      "sha256": "c1f30b7a5b0fa9da694ffe89629417bc3427fd2bfdda375333f4da5202489a60",
+      "bytes": 9670,
+      "source": "packages/model/src/assembly/catalog/families/steelStock/rebarStockFamily.ts"
+    },
     "packages/model/src/assembly/catalog/families/tSlotFittingCatalog.test.ts": {
       "sha256": "4110ebc166acd70f3dece9af84f33b236bc1c447f83df903f7aa1484fa54e825",
       "bytes": 7769,
       "source": "packages/model/src/assembly/catalog/families/tSlotFittingCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/tSlotFittingCatalog.ts": {
-      "sha256": "b3da1d9f7bad6b6f324c1f81c7d1ff2dccee889186183559f7bfe7273757da03",
-      "bytes": 8035,
+      "sha256": "730673b991e4792f5cea4933c7009cb92d80ad54a35beaf32165e71f47844c82",
+      "bytes": 7901,
       "source": "packages/model/src/assembly/catalog/families/tSlotFittingCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/tSlotFittingOracle.fixture.json": {
@@ -11713,33 +11953,33 @@
       "source": "packages/model/src/assembly/catalog/families/tSlotFrame.test.ts"
     },
     "packages/model/src/assembly/catalog/families/tSlotFrame.ts": {
-      "sha256": "def2fc6c5c74cf7d5a3de0666fdecd9d4ff490d62cf5d862d29234184031b273",
-      "bytes": 5113,
+      "sha256": "e49d97b4d3b569e4c0325cbbdddcd68f7cacd1fbdfe950e7b37002fbdb0fbfc6",
+      "bytes": 5034,
       "source": "packages/model/src/assembly/catalog/families/tSlotFrame.ts"
     },
     "packages/model/src/assembly/catalog/families/tSlotFrameCatalog.test.ts": {
-      "sha256": "e588159d22e221dad340f0cc795dbbf618b71c53a0eccd51df96cdd28492357a",
-      "bytes": 21797,
+      "sha256": "cd4f08919e79928cdb58cf0ea3ee6eba68f2eb26f3e193ad737cabe282cbe8e6",
+      "bytes": 21465,
       "source": "packages/model/src/assembly/catalog/families/tSlotFrameCatalog.test.ts"
     },
     "packages/model/src/assembly/catalog/families/tSlotFrameCatalog.ts": {
-      "sha256": "62077da8f3d561ddf6c5e0e7ba14cee50ab88bec7520152d780bbbf495bb5606",
-      "bytes": 17190,
+      "sha256": "5d23cdbdc160695b9e6bc6b2e7c2bd89b46516efdb4ff2d71705a97a9166754d",
+      "bytes": 16940,
       "source": "packages/model/src/assembly/catalog/families/tSlotFrameCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/tSlotFrameSeries.test.ts": {
-      "sha256": "4716bef28c75b3fbd97118ef0ecb874e31ff0a3ec23ad35b8b7328f79f739b34",
-      "bytes": 10588,
+      "sha256": "d5f6d247a03eb1284269a0b5185d9e6e0863fe66cb3d91b35ee828b642582aef",
+      "bytes": 10417,
       "source": "packages/model/src/assembly/catalog/families/tSlotFrameSeries.test.ts"
     },
     "packages/model/src/assembly/catalog/families/tSlotFrameSeries.ts": {
-      "sha256": "2751f7781121dee5aa3ce499b5e63f5a89f691505c7d50a53b597f173d649b2d",
-      "bytes": 6184,
+      "sha256": "b9c44f8f4f0cbe8b738ec9e1ec8165a0e11f7ba9d61b81a780eb823844a23549",
+      "bytes": 6116,
       "source": "packages/model/src/assembly/catalog/families/tSlotFrameSeries.ts"
     },
     "packages/model/src/assembly/catalog/families/taperPin.ts": {
-      "sha256": "680bb8e4e60779ff224b37a740958df6e0228a2c596ff6ec8650417587960dfc",
-      "bytes": 3789,
+      "sha256": "1a409b3f1da9d78fbe5f2b851b8423adb5a5c56b624f91b8252709769d2a6509",
+      "bytes": 3733,
       "source": "packages/model/src/assembly/catalog/families/taperPin.ts"
     },
     "packages/model/src/assembly/catalog/families/taperPinOracle.test.ts": {
@@ -11747,9 +11987,44 @@
       "bytes": 2499,
       "source": "packages/model/src/assembly/catalog/families/taperPinOracle.test.ts"
     },
+    "packages/model/src/assembly/catalog/families/taperedSelfAligningBallBearing.ts": {
+      "sha256": "ef4d9d9ff983ac8071984fb4f6a724d29f665a1917acde63efcecd7bce6e3241",
+      "bytes": 5211,
+      "source": "packages/model/src/assembly/catalog/families/taperedSelfAligningBallBearing.ts"
+    },
+    "packages/model/src/assembly/catalog/families/taperedSelfAligningBallBearingOracle.test.ts": {
+      "sha256": "84c1d2fa365e93e188a79dce6286657b90a371360cbca42543bc90cc45d7a3ae",
+      "bytes": 3718,
+      "source": "packages/model/src/assembly/catalog/families/taperedSelfAligningBallBearingOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/taperedSelfAligningRollerBearing.ts": {
+      "sha256": "05ff3368707379c800991ab5374ebaf8f5a709aa92981abec9b642f9b797b48f",
+      "bytes": 6185,
+      "source": "packages/model/src/assembly/catalog/families/taperedSelfAligningRollerBearing.ts"
+    },
+    "packages/model/src/assembly/catalog/families/taperedSelfAligningRollerBearingOracle.test.ts": {
+      "sha256": "565830412de71a163a48782ba37db565362d1414d1882bfa12028e5f9cd61a0a",
+      "bytes": 4470,
+      "source": "packages/model/src/assembly/catalog/families/taperedSelfAligningRollerBearingOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/thinOpenDeepGrooveBearing.ts": {
+      "sha256": "2093996052a21d6004ce8075b319d13f33363a5d6ed5caa4aac4ba57a0db0f74",
+      "bytes": 2231,
+      "source": "packages/model/src/assembly/catalog/families/thinOpenDeepGrooveBearing.ts"
+    },
+    "packages/model/src/assembly/catalog/families/thinOpenDeepGrooveBearingOracle.test.ts": {
+      "sha256": "6563b5b3f21b4c4a0c937610582e803df5b429eb3d8dfc3c1c65573a9cad6c55",
+      "bytes": 4696,
+      "source": "packages/model/src/assembly/catalog/families/thinOpenDeepGrooveBearingOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/thinOpenDeepGrooveBearingRows.ts": {
+      "sha256": "65b71c3717d6fe30c9804882898302c19be879b9a07054ffc5a8dfa8deaf6723",
+      "bytes": 3329,
+      "source": "packages/model/src/assembly/catalog/families/thinOpenDeepGrooveBearingRows.ts"
+    },
     "packages/model/src/assembly/catalog/families/thrustBallBearing.ts": {
-      "sha256": "2059d52244210036cb3461a670531a20858cff9b90d2486b5731896e030fbb9d",
-      "bytes": 5209,
+      "sha256": "cbb4616b7e11e17217f05b63f4abd53a1b87a3ef0fed86556d0ec1bde9a34e0e",
+      "bytes": 5142,
       "source": "packages/model/src/assembly/catalog/families/thrustBallBearing.ts"
     },
     "packages/model/src/assembly/catalog/families/thrustBallBearingOracle.test.ts": {
@@ -11758,8 +12033,8 @@
       "source": "packages/model/src/assembly/catalog/families/thrustBallBearingOracle.test.ts"
     },
     "packages/model/src/assembly/catalog/families/timingBeltProfiles.ts": {
-      "sha256": "339aa80c8e199abde22693bf7d50199d40e27474285491f9ddf6657888cd4acf",
-      "bytes": 3780,
+      "sha256": "e6550e3bae1053ce6477f534777dd6bb0ac7d9474ab0ebc536e77333e690e484",
+      "bytes": 3863,
       "source": "packages/model/src/assembly/catalog/families/timingBeltProfiles.ts"
     },
     "packages/model/src/assembly/catalog/families/timingBeltProfilesOracle.test.ts": {
@@ -11773,8 +12048,8 @@
       "source": "packages/model/src/assembly/catalog/families/timingPulley.test.ts"
     },
     "packages/model/src/assembly/catalog/families/timingPulley.ts": {
-      "sha256": "0356cd76a23dab4119e16ce3ce0bdc35a9ad8f7c034df7208f6ec76baf2fbeb0",
-      "bytes": 9560,
+      "sha256": "60fa3c758438397a8935a1dd838b2641d0dcb168d57064e99e170510da75a733",
+      "bytes": 9477,
       "source": "packages/model/src/assembly/catalog/families/timingPulley.ts"
     },
     "packages/model/src/assembly/catalog/families/timingPulleyBomName.test.ts": {
@@ -11798,8 +12073,8 @@
       "source": "packages/model/src/assembly/catalog/families/timingPulleyWheel.ts"
     },
     "packages/model/src/assembly/catalog/families/weldedMeshCatalog.ts": {
-      "sha256": "e9958302448ef3c2dd59883a7c8493c8d3fd2b1d4ae83b82507e372354ff25db",
-      "bytes": 5935,
+      "sha256": "466500bab5f28e0e246797e139cce140934e0351f902adcbf4c605df016c671c",
+      "bytes": 5889,
       "source": "packages/model/src/assembly/catalog/families/weldedMeshCatalog.ts"
     },
     "packages/model/src/assembly/catalog/families/weldedMeshOracle.test.ts": {
@@ -11807,15 +12082,115 @@
       "bytes": 3395,
       "source": "packages/model/src/assembly/catalog/families/weldedMeshOracle.test.ts"
     },
+    "packages/model/src/assembly/catalog/families/woodruffKeyOracle.test.ts": {
+      "sha256": "92f2e9ea87358271c510b330f18d54a440391f2772179b402486e257bd56714d",
+      "bytes": 2360,
+      "source": "packages/model/src/assembly/catalog/families/woodruffKeyOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/woodruffKeyRows.ts": {
+      "sha256": "a8ed70465a389e392e7fbd1b73e62a41ae4ad78e3caa70f9dd1fce14e58378c1",
+      "bytes": 819,
+      "source": "packages/model/src/assembly/catalog/families/woodruffKeyRows.ts"
+    },
+    "packages/model/src/assembly/catalog/families/woodruffKeys.ts": {
+      "sha256": "a7d88850fd4d3d73ee66d3c5df7543580dff2ad0cf327965397be3c51e54320d",
+      "bytes": 2647,
+      "source": "packages/model/src/assembly/catalog/families/woodruffKeys.ts"
+    },
     "packages/model/src/assembly/catalog/families/wrappedBush.ts": {
-      "sha256": "df9e53eb9cd21c1f76f01d0456278687e9cdad9f28af969034ac80766ee84a2b",
-      "bytes": 4354,
+      "sha256": "2b6b5bfeb59eb08b5d69bbe38fbc761d7141d9b4b8c65597a15d016411a53d22",
+      "bytes": 4263,
       "source": "packages/model/src/assembly/catalog/families/wrappedBush.ts"
     },
     "packages/model/src/assembly/catalog/families/wrappedBushOracle.test.ts": {
       "sha256": "ff657805ba619e6a52b652caac3490f567fe61c719517137b9040be4c18377f7",
       "bytes": 5178,
       "source": "packages/model/src/assembly/catalog/families/wrappedBushOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/antiSlipMeasurements.ts": {
+      "sha256": "bfa069438a776bf004318fc9e4029faf6178856aaafc0bb255c213b8ccc95572",
+      "bytes": 5715,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/antiSlipMeasurements.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/antiSlipPlateFamily.ts": {
+      "sha256": "40b6172e939cef291e42269c00a710bec26171b8295a2fa7cdde820210ec1b98",
+      "bytes": 7541,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/antiSlipPlateFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/channelDesignFamily.ts": {
+      "sha256": "1eb71ea0061b61e97b8d6c53f25b4a644b44504a4996ad7cc7432efb08a0620d",
+      "bytes": 2559,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/channelDesignFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/deckFamily.ts": {
+      "sha256": "83e093d517e7673b6ba6e0bed50791f2ed4aba1072807651b7f3c2eb2de0b273",
+      "bytes": 3108,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/deckFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/measuredJoint.ts": {
+      "sha256": "b3efa0623bdedbab77bd2d092cf08fb26ad70439f28c470c31d0ed70175dee40",
+      "bytes": 8763,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/measuredJoint.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/measuredRailFamilies.ts": {
+      "sha256": "a598525ad6a6564f4c8808d92f8969f0b6b34e153087aa0657007d8299989690",
+      "bytes": 11773,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/measuredRailFamilies.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/measuredRailOutline.ts": {
+      "sha256": "2c9aff291048cb010726f32cc4a94ba318fb0df1c7802a50858b446d98225e31",
+      "bytes": 7385,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/measuredRailOutline.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/parallelChannelFamily.ts": {
+      "sha256": "a40739fb0a7a152162005914da899ed868940516972a38e1c260488c6a9909ad",
+      "bytes": 3095,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/parallelChannelFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/railFamily.ts": {
+      "sha256": "58515894c8724a2fbe963f9f1fcb645a6032174bcd030451efd6aa55ac8865ca",
+      "bytes": 8513,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/railFamily.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/sectionGeometry.ts": {
+      "sha256": "e4e58b8ac8442271c4c648d6e4a7771167c0fe39228e036d0cee2164241780fe",
+      "bytes": 7017,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/sectionGeometry.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/sectionRows.ts": {
+      "sha256": "672524fbf5c55c29c5fa7701699f0deeec9a4657f5be0573dd34f712b7e3884d",
+      "bytes": 7524,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/sectionRows.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/sourcedDeckProfiles.ts": {
+      "sha256": "fc4671c11bf4def5ec1aa91106cb61e6ddb493caf90656a375c6b653787e5b80",
+      "bytes": 51806,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/sourcedDeckProfiles.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/sourcedRolledSections.ts": {
+      "sha256": "d2a09c19da19389ff6a16bb8a4cf91f6d7ef20626e9cba37fb5176acc4f3eb0b",
+      "bytes": 4295,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/sourcedRolledSections.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/stockFamilies.ts": {
+      "sha256": "c8b0a6c4bcf967d320d0b60208081ca1544abd821c8a163eecda6dc54861fcef",
+      "bytes": 5193,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/stockFamilies.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14Sections/types.ts": {
+      "sha256": "7283c30ab166ff58723e3d5bfcec44d1b3b372274283b886a7168304da740134",
+      "bytes": 836,
+      "source": "packages/model/src/assembly/catalog/families/x14Sections/types.ts"
+    },
+    "packages/model/src/assembly/catalog/families/x14SteelStockOracle.test.ts": {
+      "sha256": "1b8c6308004610c85f6d49f932ddb984f433b9830f10c410959fa3102a72c070",
+      "bytes": 6132,
+      "source": "packages/model/src/assembly/catalog/families/x14SteelStockOracle.test.ts"
+    },
+    "packages/model/src/assembly/catalog/familyIds.ts": {
+      "sha256": "0fab3054c7410199d7c78b85c194867ffb7563774368e728c414711c72bd20df",
+      "bytes": 6933,
+      "source": "packages/model/src/assembly/catalog/familyIds.ts"
     },
     "packages/model/src/assembly/catalog/legacySourceFreeze.test.ts": {
       "sha256": "31460b62afc27a4e26ff4fd770fd2575ffa1158ff944a6bc46fa3d8544bed131",
@@ -11852,6 +12227,16 @@
       "bytes": 6219,
       "source": "packages/model/src/assembly/catalog/profiles/aluminumSection.ts"
     },
+    "packages/model/src/assembly/catalog/profiles/annularPulleyPart.ts": {
+      "sha256": "752a50ec2e6da507db8e20b22da3814359f5ba40eba408eef36c96083e197d92",
+      "bytes": 3159,
+      "source": "packages/model/src/assembly/catalog/profiles/annularPulleyPart.ts"
+    },
+    "packages/model/src/assembly/catalog/profiles/annularPulleyRim.ts": {
+      "sha256": "c3ca49da8cea26ecd1e34890dc11b00db64ebb79ffe17cb564eec4546987f664",
+      "bytes": 6835,
+      "source": "packages/model/src/assembly/catalog/profiles/annularPulleyRim.ts"
+    },
     "packages/model/src/assembly/catalog/profiles/blockBracket.test.ts": {
       "sha256": "ed981aa9c6551dc0d871c2b12565970a65183e17317940eff0d14001cfbaafd8",
       "bytes": 3844,
@@ -11861,6 +12246,11 @@
       "sha256": "847fa21faa2c5f249562ebe3c8544bb69479eca995fec377071771039137df70",
       "bytes": 10388,
       "source": "packages/model/src/assembly/catalog/profiles/blockBracket.ts"
+    },
+    "packages/model/src/assembly/catalog/profiles/buildMeasuredCouplingHub.ts": {
+      "sha256": "c6de9618f6c6bbb73f47ccf0a0973ff22fa8f26b711fc235d8c46f14e034bb46",
+      "bytes": 4470,
+      "source": "packages/model/src/assembly/catalog/profiles/buildMeasuredCouplingHub.ts"
     },
     "packages/model/src/assembly/catalog/profiles/bush.ts": {
       "sha256": "7e3756d8617a4986d97b41c1ba58f8265e7d54b50173f7ee7156998147b8a039",
@@ -11886,6 +12276,11 @@
       "sha256": "f17d19ecbfb75782d08da2bacff1b875044f523d18daf8bef32266033d10dc56",
       "bytes": 6229,
       "source": "packages/model/src/assembly/catalog/profiles/curvedTimingSection.ts"
+    },
+    "packages/model/src/assembly/catalog/profiles/discSpring.ts": {
+      "sha256": "ab92757a5619ef956d0fc47b02e5c338d0f6852c1f28272d3a82e4e173c61eaf",
+      "bytes": 3601,
+      "source": "packages/model/src/assembly/catalog/profiles/discSpring.ts"
     },
     "packages/model/src/assembly/catalog/profiles/flangeNut.ts": {
       "sha256": "000329fd78cc2f3514a64e2959c42e187764f00914f51918a395f2edfd5a7008",
@@ -11916,6 +12311,16 @@
       "sha256": "5212b008258cbf534ae904b8d1d7ae3ebb1557efa8e8159c341d3d90d8a02d0c",
       "bytes": 1407,
       "source": "packages/model/src/assembly/catalog/profiles/key.ts"
+    },
+    "packages/model/src/assembly/catalog/profiles/measureFlangedCoupling.ts": {
+      "sha256": "a536cb95fc376591c8edb87b74d364d47533ebe9d939db89a755d29b08ba4b60",
+      "bytes": 4843,
+      "source": "packages/model/src/assembly/catalog/profiles/measureFlangedCoupling.ts"
+    },
+    "packages/model/src/assembly/catalog/profiles/measuredSprocket.ts": {
+      "sha256": "aea653189ffa94eecb99f8a83b3bd847825f186b57f89be31213f00d9d3a7f04",
+      "bytes": 7861,
+      "source": "packages/model/src/assembly/catalog/profiles/measuredSprocket.ts"
     },
     "packages/model/src/assembly/catalog/profiles/oRing.ts": {
       "sha256": "2e6954cb3302a876206e3bb7fce91cabdee832586f8b182cd8f6033b23485caf",
@@ -11962,15 +12367,30 @@
       "bytes": 13028,
       "source": "packages/model/src/assembly/catalog/profiles/pipeFrameSection.ts"
     },
+    "packages/model/src/assembly/catalog/profiles/planMeasuredFlangedCoupling.ts": {
+      "sha256": "c2eec977822027400ad0206e2df3915c7b0b874b8863ff8516f732b4558ad7ed",
+      "bytes": 5348,
+      "source": "packages/model/src/assembly/catalog/profiles/planMeasuredFlangedCoupling.ts"
+    },
     "packages/model/src/assembly/catalog/profiles/radialBearing.ts": {
       "sha256": "3f408955adcbacda46545cb09d0ea386d516ed1f1faf2fd3030b99514414d84f",
       "bytes": 2374,
       "source": "packages/model/src/assembly/catalog/profiles/radialBearing.ts"
     },
+    "packages/model/src/assembly/catalog/profiles/readMeasuredFlangedCoupling.ts": {
+      "sha256": "ca951f1e1ad1f07e63f3b4939dea8f91b77774aa5ce6f46a2082842acb6f2df3",
+      "bytes": 4900,
+      "source": "packages/model/src/assembly/catalog/profiles/readMeasuredFlangedCoupling.ts"
+    },
     "packages/model/src/assembly/catalog/profiles/retainingRing.ts": {
       "sha256": "837cf0398fc524a41d24d1c55dbdccf873a0ed045b611c96b1de7ad23e78e614",
       "bytes": 2631,
       "source": "packages/model/src/assembly/catalog/profiles/retainingRing.ts"
+    },
+    "packages/model/src/assembly/catalog/profiles/ribbedPulleyRim.ts": {
+      "sha256": "f63eb8f6d6d4f699c3502aca337321ecb7789772ad9b3e28197f60a35a3466d4",
+      "bytes": 4819,
+      "source": "packages/model/src/assembly/catalog/profiles/ribbedPulleyRim.ts"
     },
     "packages/model/src/assembly/catalog/profiles/roundedRack.ts": {
       "sha256": "aaa701e1243a0cdfc4d7e4968c2959e79af6df719b357bd19f3cd9200d32ed7c",
@@ -12028,8 +12448,8 @@
       "source": "packages/model/src/assembly/catalog/profiles/stackedPart.ts"
     },
     "packages/model/src/assembly/catalog/profiles/steppedShaft.ts": {
-      "sha256": "62316eea53ab3daa850999feabc68bffa303d9076dcd66df95376e3bf38b5a7c",
-      "bytes": 1980,
+      "sha256": "09687efbd13ed88a21dbd89f1cc6d08c1b3d9549c84e73d22243169ff45e577b",
+      "bytes": 2576,
       "source": "packages/model/src/assembly/catalog/profiles/steppedShaft.ts"
     },
     "packages/model/src/assembly/catalog/profiles/tSlot.test.ts": {
@@ -12047,6 +12467,11 @@
       "bytes": 1704,
       "source": "packages/model/src/assembly/catalog/profiles/taperPin.ts"
     },
+    "packages/model/src/assembly/catalog/profiles/taperedBearingEnvelope.ts": {
+      "sha256": "677d2b95318b9b49507896efdb8456332e0391175d1b948f488c934081847ea7",
+      "bytes": 1492,
+      "source": "packages/model/src/assembly/catalog/profiles/taperedBearingEnvelope.ts"
+    },
     "packages/model/src/assembly/catalog/profiles/thrustBearing.ts": {
       "sha256": "6dd3861588cb9275a03e96ce76e46774198ed08241fe6dcd3eb0703ebc5a1635",
       "bytes": 3829,
@@ -12057,60 +12482,135 @@
       "bytes": 10386,
       "source": "packages/model/src/assembly/catalog/profiles/timingPulley.ts"
     },
+    "packages/model/src/assembly/catalog/profiles/woodruffAndTaperKeys.ts": {
+      "sha256": "11c441a8c749f7b4ee687bce80fe3063dcab11acf29bae245e959bf23e6d18d7",
+      "bytes": 4388,
+      "source": "packages/model/src/assembly/catalog/profiles/woodruffAndTaperKeys.ts"
+    },
     "packages/model/src/assembly/catalog/registry.ts": {
-      "sha256": "5a67988ec0656d511cf064f3e755860fee5bef5efca8ae01c18bcd3fe9ab84e5",
-      "bytes": 6338,
+      "sha256": "b859f1c420f54fd6017bf0fac7461a9355ae80336e3f23ef7c6f10ad7192f735",
+      "bytes": 6945,
       "source": "packages/model/src/assembly/catalog/registry.ts"
     },
     "packages/model/src/assembly/catalog/registry/k28.ts": {
-      "sha256": "e59b61458e4b80575de77bbec1e4feca22ae7a29e300417167e044b4f8fca00e",
-      "bytes": 2094,
+      "sha256": "49a81b6e2610c976e055ffe53fa78f17fb29cfa9e54992c2a859f4b58374e544",
+      "bytes": 2149,
       "source": "packages/model/src/assembly/catalog/registry/k28.ts"
     },
     "packages/model/src/assembly/catalog/registry/k4a.ts": {
-      "sha256": "929a87c0058b1b672c17ce9bd48e89cfa6d852e20c5d84bc0a0a119070f2494f",
-      "bytes": 1039,
+      "sha256": "87f325154eb4c2f14dfa95889650534e288185b217f61146932a288048e467bc",
+      "bytes": 1105,
       "source": "packages/model/src/assembly/catalog/registry/k4a.ts"
     },
     "packages/model/src/assembly/catalog/registry/k4b.ts": {
-      "sha256": "d856be139e7649843eb4059b5951f6324c59aa8eb2f751d97b31c54a4bfcf3d0",
-      "bytes": 1781,
+      "sha256": "251742febed6d7da248b2ed86c62c8f78b3b6b28f593f813f447047baa5b5a1e",
+      "bytes": 1919,
       "source": "packages/model/src/assembly/catalog/registry/k4b.ts"
     },
     "packages/model/src/assembly/catalog/registry/k5.ts": {
-      "sha256": "e64d5207b76c7e2b28ebaca5081ffe19219dc7193274ab04d538176cb52c857f",
-      "bytes": 7851,
+      "sha256": "29dea194e07118f9490cdb09f7cdcd727523baafbbdaccf271a0ec2beb056236",
+      "bytes": 8297,
       "source": "packages/model/src/assembly/catalog/registry/k5.ts"
     },
     "packages/model/src/assembly/catalog/registry/k6.ts": {
-      "sha256": "8c41c2f359ac8a9fb68f9aa03c09c2c584a2ac8fbe0cc0aa8c20443dd3126c1f",
-      "bytes": 17673,
+      "sha256": "4bb7b9d2142e75855145e39e3d9f29428193c77b9ba2d99259be055c73e89dd9",
+      "bytes": 18126,
       "source": "packages/model/src/assembly/catalog/registry/k6.ts"
     },
+    "packages/model/src/assembly/catalog/registry/measuredCouplingIdentity.ts": {
+      "sha256": "79792b1b37094527a588c5726e0e6e035e41b95ca61ff7583936cdc39d25b41a",
+      "bytes": 570,
+      "source": "packages/model/src/assembly/catalog/registry/measuredCouplingIdentity.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/measuredSpringIdentity.ts": {
+      "sha256": "2acd097c12b12ed35da7b692f8f7c338898f46e32bf5e86a4e85cae977865196",
+      "bytes": 545,
+      "source": "packages/model/src/assembly/catalog/registry/measuredSpringIdentity.ts"
+    },
     "packages/model/src/assembly/catalog/registry/p06.ts": {
-      "sha256": "261449b0ea1e80b3ca17817e3c90e1e6f07324fdc01d5455c0f04ff9fcc2e767",
-      "bytes": 1616,
+      "sha256": "cba360d74034f3e746a350b75e6cbe1200ba5648467e3ab18eeb26e9144f36c9",
+      "bytes": 1750,
       "source": "packages/model/src/assembly/catalog/registry/p06.ts"
     },
     "packages/model/src/assembly/catalog/registry/p07.ts": {
-      "sha256": "c94fae0c1f4d57d6c7149838efeee13054359b182bba8ea31fa65461ad46665f",
-      "bytes": 1236,
+      "sha256": "8251b071412691d14d619854a532d9254c4a1f5c9b2e9990d66a6fbaa71a2b4c",
+      "bytes": 2050,
       "source": "packages/model/src/assembly/catalog/registry/p07.ts"
     },
+    "packages/model/src/assembly/catalog/registry/p07Classical.ts": {
+      "sha256": "6548afd0cfc1c494eab8f6ae556a92cbfbc06ef151cee6f8ac2980b2ff77a3a8",
+      "bytes": 503,
+      "source": "packages/model/src/assembly/catalog/registry/p07Classical.ts"
+    },
     "packages/model/src/assembly/catalog/registry/p09.ts": {
-      "sha256": "56ee3a421fa16b6359b0b4f06614cc17480de68a11ce7b798c697ff3c6cda421",
-      "bytes": 871,
+      "sha256": "7c79d687399402ecbfcb307b72a7bd434992e182bd0e1127da29c26685d6ee3b",
+      "bytes": 4227,
       "source": "packages/model/src/assembly/catalog/registry/p09.ts"
     },
     "packages/model/src/assembly/catalog/registry/p11.ts": {
-      "sha256": "59b6848566c6773ff29b610c791c06405a56c76faca64c2a6a70cff44a4fb7c5",
-      "bytes": 581,
+      "sha256": "7c2ed868ee4ae78413ea346c7e3802ec37e05ba9c06b5af6cff5a1a1a5c214ba",
+      "bytes": 1513,
       "source": "packages/model/src/assembly/catalog/registry/p11.ts"
     },
+    "packages/model/src/assembly/catalog/registry/p13.ts": {
+      "sha256": "7b7348a815de36db9646ec700a4e625fb187d0a4e93aa3c9faab0cc128b43099",
+      "bytes": 1346,
+      "source": "packages/model/src/assembly/catalog/registry/p13.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/p13Identity.ts": {
+      "sha256": "521ced067952e3114007a9e3a4d8fe61570d50f79227a8c494ec8b9dc1d6fc96",
+      "bytes": 148,
+      "source": "packages/model/src/assembly/catalog/registry/p13Identity.ts"
+    },
     "packages/model/src/assembly/catalog/registry/p14.ts": {
-      "sha256": "aea90e6977003fbb37ab6eeebf3ca7f4f122c9c46201cc22b4496a1a3b4aa718",
-      "bytes": 1682,
+      "sha256": "114263f1e7a9914a0c711122d073db47fcb8df6eb2570a9958b95814d1249fad",
+      "bytes": 1791,
       "source": "packages/model/src/assembly/catalog/registry/p14.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/retainingShaftIdentity.ts": {
+      "sha256": "a8e98e6b0878322fb75b3685fc0810b4b35844beafc781fa9bee8895dcaf0ea1",
+      "bytes": 165,
+      "source": "packages/model/src/assembly/catalog/registry/retainingShaftIdentity.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14.ts": {
+      "sha256": "d22142fd1c0c80298c78714eb63a054d075b60d5370076a9e065dba52cc0f586",
+      "bytes": 849,
+      "source": "packages/model/src/assembly/catalog/registry/x14.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14AntiSlip.ts": {
+      "sha256": "40ac6c0be52683322a1ed16bf7b2d432b8c41018cabc2a571834b574b07ae0c8",
+      "bytes": 325,
+      "source": "packages/model/src/assembly/catalog/registry/x14AntiSlip.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14BarsAndPipes.ts": {
+      "sha256": "beb0e384a1b1139dc1925a1ebb5f985b06d87920d2284a81625fa2ad0de070d8",
+      "bytes": 1962,
+      "source": "packages/model/src/assembly/catalog/registry/x14BarsAndPipes.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14Checker.ts": {
+      "sha256": "86966b28994cde39d194e8ddf9a11a162e011846f069ab65bfd55e4c1e31fed4",
+      "bytes": 317,
+      "source": "packages/model/src/assembly/catalog/registry/x14Checker.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14Expanded.ts": {
+      "sha256": "7684667a58506739722a6258de2eb0d2eff6db8a359d5d3a1de78d7af0f7f1a0",
+      "bytes": 407,
+      "source": "packages/model/src/assembly/catalog/registry/x14Expanded.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14MeasuredSections.ts": {
+      "sha256": "efbbaacbaf1bcdf38058127b4504f1b4c534eda93071274c96436664e13b626e",
+      "bytes": 543,
+      "source": "packages/model/src/assembly/catalog/registry/x14MeasuredSections.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14RoadPlate.ts": {
+      "sha256": "b8f4cd53a16fdc1a533c7fbcd2256f49c54dd3f156b6754697a8e3fa89360676",
+      "bytes": 308,
+      "source": "packages/model/src/assembly/catalog/registry/x14RoadPlate.ts"
+    },
+    "packages/model/src/assembly/catalog/registry/x14Sections.ts": {
+      "sha256": "8c54171260ddf8357bdf4bf6d645751ddec4d9e70d001d708f4898a3e41776f9",
+      "bytes": 1242,
+      "source": "packages/model/src/assembly/catalog/registry/x14Sections.ts"
     },
     "packages/model/src/assembly/catalog/rejection.ts": {
       "sha256": "f12ee15b0017d87dbf17a2438c8246a7afb5c14807de14b79ea01414b8b3ba51",
@@ -12118,8 +12618,8 @@
       "source": "packages/model/src/assembly/catalog/rejection.ts"
     },
     "packages/model/src/assembly/catalog/source.ts": {
-      "sha256": "e4d8aed1fd99ed61ea2520ec3f397dddee073560b14607239ba10efbfcc3c9ae",
-      "bytes": 9986,
+      "sha256": "7356d853ff1660e78a4b5c334b4a9a1efeb286a7be54a3318f8d226b1e9ac52e",
+      "bytes": 10673,
       "source": "packages/model/src/assembly/catalog/source.ts"
     },
     "packages/model/src/assembly/catalog/stockList.test.ts": {
@@ -12128,13 +12628,13 @@
       "source": "packages/model/src/assembly/catalog/stockList.test.ts"
     },
     "packages/model/src/assembly/catalog/stockList.ts": {
-      "sha256": "ec291586ce2acc3d7e162c83c7ad42d1db4aee902893aa9e95ce282e90d7eafb",
-      "bytes": 5662,
+      "sha256": "27999454bcef923e8074d95ddd94858040bc6ea341eebb2b8053ff7915b42de3",
+      "bytes": 5896,
       "source": "packages/model/src/assembly/catalog/stockList.ts"
     },
     "packages/model/src/assembly/catalog/types.ts": {
-      "sha256": "df49cc20554e498466dc173473799d7ede15b8cb9b98fc8f6cdbc440d35195e4",
-      "bytes": 15359,
+      "sha256": "5ef2a6048c634ff97ca6945c2bcad3e68080ed6d4085151dd18623a3722940ca",
+      "bytes": 16115,
       "source": "packages/model/src/assembly/catalog/types.ts"
     },
     "packages/model/src/assembly/catalogVariantReplacement.ts": {
@@ -12283,13 +12783,13 @@
       "source": "packages/model/src/assembly/contextReferenceKernel.test.ts"
     },
     "packages/model/src/assembly/createAssemblyDocument.test.ts": {
-      "sha256": "e87c00bc2cc48f09a373ebc3358dbba872de5637529fd45a1f63b58b6042b1c2",
-      "bytes": 12632,
+      "sha256": "36165b1468a927f1e06232ea1e40db91024a1bca7ac562e7f827a8513b4cc6f7",
+      "bytes": 12666,
       "source": "packages/model/src/assembly/createAssemblyDocument.test.ts"
     },
     "packages/model/src/assembly/createAssemblyDocument.ts": {
-      "sha256": "2c96c4393e58734dd9a25aecb7439c761c6d4ed3cb2854e99cbe9e855c0d89a4",
-      "bytes": 7336,
+      "sha256": "070ffc4c58f724425afc7a04071dddaf5de9c0e30a55ba8a461a41e45f5ace69",
+      "bytes": 7848,
       "source": "packages/model/src/assembly/createAssemblyDocument.ts"
     },
     "packages/model/src/assembly/dimensionMove.test.ts": {
@@ -12348,8 +12848,8 @@
       "source": "packages/model/src/assembly/drive/driveAxes.ts"
     },
     "packages/model/src/assembly/drive/driveCatalog.ts": {
-      "sha256": "dae308135eeaa8bb5bbebdab5e3f4b202c04e833781c5602462ffd6ae11eb05a",
-      "bytes": 6013,
+      "sha256": "d0e5b4dc4a641702c19cb428ffb1b62960bc449faa9e173ac432398e0aa9f1da",
+      "bytes": 6549,
       "source": "packages/model/src/assembly/drive/driveCatalog.ts"
     },
     "packages/model/src/assembly/drive/driveFamilies.test.ts": {
@@ -12988,8 +13488,8 @@
       "source": "packages/model/src/assembly/jointOccurrenceEdit.test.ts"
     },
     "packages/model/src/assembly/jointOccurrenceSelection.ts": {
-      "sha256": "dcb97ad8e4b0425016e9bf202c85ae024062be65026b85d186c9a49d4acd36aa",
-      "bytes": 11999,
+      "sha256": "149bbd7ec7d44aba1b9723d40e4211359f6a8fcd219de3682a462b6bb76db95e",
+      "bytes": 19565,
       "source": "packages/model/src/assembly/jointOccurrenceSelection.ts"
     },
     "packages/model/src/assembly/jointOccurrenceWeldEdit.test.ts": {
@@ -13308,13 +13808,13 @@
       "source": "packages/model/src/assembly/standard/hexBoltEvidence.ts"
     },
     "packages/model/src/assembly/standard/partPrimitives.ts": {
-      "sha256": "11cd4807baa84a567ca352547168b4b06281069c02075524dee06aa832cc25e1",
-      "bytes": 10330,
+      "sha256": "b7edaed4ac26add5129f3becacaabe70441c23752fa33b56ccec13d098ba569d",
+      "bytes": 10537,
       "source": "packages/model/src/assembly/standard/partPrimitives.ts"
     },
     "packages/model/src/assembly/standard/profileExtrusion.ts": {
-      "sha256": "d5b3372e30deca6d59244c1f5df6b659ed57038962822c0abc30137d72fa97ec",
-      "bytes": 4127,
+      "sha256": "10ddb33f94d998f0304c3986c6e77c88b2fc30fe967e75c3a74a25a4c9697b28",
+      "bytes": 4759,
       "source": "packages/model/src/assembly/standard/profileExtrusion.ts"
     },
     "packages/model/src/assembly/standard/profileMiter.ts": {
@@ -13658,8 +14158,8 @@
       "source": "packages/model/src/assembly/subAssembly.ts"
     },
     "packages/model/src/assembly/types.ts": {
-      "sha256": "b818237ef993f5501217281dff0a727d272a982e41414de421c9fb6da366546d",
-      "bytes": 26759,
+      "sha256": "3fd1f41e4bd0a6cbefb4be173ade7a65c8facbeb8c8bccca71cdd71ade95d518",
+      "bytes": 27854,
       "source": "packages/model/src/assembly/types.ts"
     },
     "packages/model/src/assembly/welding/applyCircularFilletWeld.test.ts": {
@@ -13668,8 +14168,8 @@
       "source": "packages/model/src/assembly/welding/applyCircularFilletWeld.test.ts"
     },
     "packages/model/src/assembly/welding/applyCircularFilletWeld.ts": {
-      "sha256": "a7cba7b13e0cf76f66e68d02017a70a84a502392400a333f59eeb38bded221c7",
-      "bytes": 4388,
+      "sha256": "aaf0ce9203efd207ebdf8ecb0525a9f3da4b094a90e0a91eca5b90ecc32a56f5",
+      "bytes": 4181,
       "source": "packages/model/src/assembly/welding/applyCircularFilletWeld.ts"
     },
     "packages/model/src/assembly/welding/applyFilletWeld.test.ts": {
@@ -13678,8 +14178,8 @@
       "source": "packages/model/src/assembly/welding/applyFilletWeld.test.ts"
     },
     "packages/model/src/assembly/welding/applyFilletWeld.ts": {
-      "sha256": "498db2c67874eb66c3f7d26ab55a36e9d6008482675130e5fda94f13470cfd14",
-      "bytes": 5579,
+      "sha256": "319ae3858bf2f736f8faabc392bf6fb4ed0dd46456d0143073d3fdc9c63a34c5",
+      "bytes": 5695,
       "source": "packages/model/src/assembly/welding/applyFilletWeld.ts"
     },
     "packages/model/src/assembly/welding/applyFilletWeldReplacementIds.test.ts": {
@@ -13693,8 +14193,8 @@
       "source": "packages/model/src/assembly/welding/bindWeldSelection.test.ts"
     },
     "packages/model/src/assembly/welding/bindWeldSelection.ts": {
-      "sha256": "479e1abbd8df181322230297a06793e2647d09d01ade88d20156a77ab7dc2abb",
-      "bytes": 20345,
+      "sha256": "aecc4cae532c4fe7f5c5f635a2249756bd3a4885be45c23fe845e1d8a2271146",
+      "bytes": 31142,
       "source": "packages/model/src/assembly/welding/bindWeldSelection.ts"
     },
     "packages/model/src/assembly/welding/circularFilletWeldGeometry.test.ts": {
@@ -13718,8 +14218,8 @@
       "source": "packages/model/src/assembly/welding/circularFilletWeldSource.test.ts"
     },
     "packages/model/src/assembly/welding/circularFilletWeldSource.ts": {
-      "sha256": "feb7e3d093517ce39159dafb7553268ee8169da3d24e2af167481736caa34a1e",
-      "bytes": 9563,
+      "sha256": "49055862f3e82d14b697b164d6912e7826ed2a33b3b174c689f51d01e7e9e693",
+      "bytes": 10014,
       "source": "packages/model/src/assembly/welding/circularFilletWeldSource.ts"
     },
     "packages/model/src/assembly/welding/circularWeldContact.test.ts": {
@@ -13728,8 +14228,8 @@
       "source": "packages/model/src/assembly/welding/circularWeldContact.test.ts"
     },
     "packages/model/src/assembly/welding/circularWeldContact.ts": {
-      "sha256": "d1e5438f415ad84a327fcd61c446526a5526329760cc93db9217dc93c6fcc5ee",
-      "bytes": 16792,
+      "sha256": "4d71e0bbe44d8556a9c6109329b2c149bd12a9f67668c04160b2d2f7c566f344",
+      "bytes": 16716,
       "source": "packages/model/src/assembly/welding/circularWeldContact.ts"
     },
     "packages/model/src/assembly/welding/circularWeldContactKernel.test.ts": {
@@ -13793,8 +14293,8 @@
       "source": "packages/model/src/assembly/welding/filletWeldPart.ts"
     },
     "packages/model/src/assembly/welding/isolatedWeldScope.ts": {
-      "sha256": "27d103ed5810e5f8547fb0e2c6715cd23d80938162ebf193ec8ee62bcfed8833",
-      "bytes": 3624,
+      "sha256": "f78d9333a650d88bdb963a216368b01d8135492c458a7cc6cdf50cd60842690b",
+      "bytes": 4044,
       "source": "packages/model/src/assembly/welding/isolatedWeldScope.ts"
     },
     "packages/model/src/assembly/welding/obliqueFilletWeld.test.ts": {
@@ -13802,14 +14302,19 @@
       "bytes": 24450,
       "source": "packages/model/src/assembly/welding/obliqueFilletWeld.test.ts"
     },
+    "packages/model/src/assembly/welding/occurrenceBodyWeld.ts": {
+      "sha256": "b1b96eb6a286548e281674c12e36c435ca86eb5eabac60316c222f2e32349a5c",
+      "bytes": 11870,
+      "source": "packages/model/src/assembly/welding/occurrenceBodyWeld.ts"
+    },
     "packages/model/src/assembly/welding/planCircularFilletWeld.test.ts": {
       "sha256": "a87418b27d8ac91a8ee115575af48926b342e1425b2dd4fbf5f75a320b2d8fb6",
       "bytes": 16297,
       "source": "packages/model/src/assembly/welding/planCircularFilletWeld.test.ts"
     },
     "packages/model/src/assembly/welding/planCircularFilletWeld.ts": {
-      "sha256": "a93a4fc2b9c43efcff54ec954878cd84ee502efcde721e947b143d509715274e",
-      "bytes": 19629,
+      "sha256": "54e80d23c36f2048bc99ad5f3f87188c52c98d4ad17c2d62ecdcdf470f619378",
+      "bytes": 21231,
       "source": "packages/model/src/assembly/welding/planCircularFilletWeld.ts"
     },
     "packages/model/src/assembly/welding/planFilletWeld.test.ts": {
@@ -13818,8 +14323,8 @@
       "source": "packages/model/src/assembly/welding/planFilletWeld.test.ts"
     },
     "packages/model/src/assembly/welding/planFilletWeld.ts": {
-      "sha256": "7b664f0c3343f090c0a39dfee84d9b24801e88c1176ef9a332890c85a1d0ceb2",
-      "bytes": 32986,
+      "sha256": "4da0c522100a31f51cd20b8e5c8e1e262c0e3b6d42ec10f5f1f3c989140045ef",
+      "bytes": 34112,
       "source": "packages/model/src/assembly/welding/planFilletWeld.ts"
     },
     "packages/model/src/assembly/welding/scopedAssemblyCommit.test.ts": {
@@ -13847,6 +14352,11 @@
       "bytes": 14881,
       "source": "packages/model/src/assembly/welding/types.ts"
     },
+    "packages/model/src/assembly/welding/weldConstraintSuspension.ts": {
+      "sha256": "75c7ef865424d34fe732a8d89c171773fc37b27f376806c5bd27b6a9be5e9844",
+      "bytes": 11387,
+      "source": "packages/model/src/assembly/welding/weldConstraintSuspension.ts"
+    },
     "packages/model/src/assembly/welding/weldContact.test.ts": {
       "sha256": "969cac325dc09793b79b2611bc87d8acfa806ce96cf5f4a48b1de4ef7f1cceb5",
       "bytes": 5082,
@@ -13856,6 +14366,16 @@
       "sha256": "e7286abefbfa08ff83291dbac86dd33fc36a27aee09d8725519f4440650c5e48",
       "bytes": 15932,
       "source": "packages/model/src/assembly/welding/weldContact.ts"
+    },
+    "packages/model/src/assembly/welding/weldReplacementRemoval.ts": {
+      "sha256": "55a67d7cd6d16c58d09e9c885992fc6eeffa1986ae1e4b7b35c099e86625e8d4",
+      "bytes": 3436,
+      "source": "packages/model/src/assembly/welding/weldReplacementRemoval.ts"
+    },
+    "packages/model/src/assembly/welding/x07WeldTransactions.test.ts": {
+      "sha256": "a472b5bfc4374af235dc420eec25deca1f4e6c92b2a7e02c7e4971365aaf9573",
+      "bytes": 4738,
+      "source": "packages/model/src/assembly/welding/x07WeldTransactions.test.ts"
     },
     "packages/model/src/assembly/workerGeometry.ts": {
       "sha256": "182a03c6be960aaac6d062d9e5ec32db90d8552affce4161e13de541c2377d79",
@@ -13873,8 +14393,8 @@
       "source": "packages/model/src/assembly/workerPose.ts"
     },
     "packages/model/src/assembly/workerPoseDocument.ts": {
-      "sha256": "909fd3891523364550a090f04e344991a6b73bfb834a221be36c4fc1f0a7effe",
-      "bytes": 1610,
+      "sha256": "6b3e7ab952c8ea39abdf3ab163e5a933cdb67e734958ec29745a4a6eae23d49a",
+      "bytes": 1772,
       "source": "packages/model/src/assembly/workerPoseDocument.ts"
     },
     "packages/model/src/desktopOcctTransport.ts": {
@@ -13908,8 +14428,8 @@
       "source": "packages/model/src/diff/compareDocuments.test.ts"
     },
     "packages/model/src/diff/compareDocuments.ts": {
-      "sha256": "cf215fe752f0040a6593bd9d21e0e3ed9e850992184ddf8fbc203e64ccdf7001",
-      "bytes": 10685,
+      "sha256": "d25e2dc158f15e8fe4ef250411ce1d3715d96e26f4b672baf8107a4c4f9e673c",
+      "bytes": 10552,
       "source": "packages/model/src/diff/compareDocuments.ts"
     },
     "packages/model/src/diff/compareDriveRecords.test.ts": {
@@ -14723,8 +15243,8 @@
       "source": "packages/model/src/history/undoStack.ts"
     },
     "packages/model/src/index.ts": {
-      "sha256": "6d8a4c7569181e69c81d8137e8404f78ccbb528f98523669f1c493a630ce3e9b",
-      "bytes": 83508,
+      "sha256": "23b2fbf60f0991fba42cb7c8fbb9a9bd5db08225a3cbda29fe01aacfea455dfc",
+      "bytes": 84383,
       "source": "packages/model/src/index.ts"
     },
     "packages/model/src/kernelBridge.drawing.test.ts": {
@@ -14893,8 +15413,8 @@
       "source": "packages/model/src/kernelBridge/solidConversions.ts"
     },
     "packages/model/src/kernelBridge/solidRequests.ts": {
-      "sha256": "d614af61946156b45b46e2a552f92e744c99e1148130c7e837ba181c26d39c9a",
-      "bytes": 21870,
+      "sha256": "f8d9263260f664a3fab1694bf889522775baf7505035d089a3e1fd495305079e",
+      "bytes": 21541,
       "source": "packages/model/src/kernelBridge/solidRequests.ts"
     },
     "packages/model/src/kernelBridge/splineMath.ts": {
@@ -15173,8 +15693,8 @@
       "source": "packages/model/src/part/cacheKey.test.ts"
     },
     "packages/model/src/part/cacheKey.ts": {
-      "sha256": "bbc72a37036997740117bd85d42d6ded23c7aa39927672401ecbf70771deba11",
-      "bytes": 71099,
+      "sha256": "77ee38f90f835064ba4a61ae9b9f3d3d654c933831f8b094146dc9364d6ccc2d",
+      "bytes": 70627,
       "source": "packages/model/src/part/cacheKey.ts"
     },
     "packages/model/src/part/configurationDefaults.ts": {
@@ -15258,8 +15778,8 @@
       "source": "packages/model/src/part/documentChange.test.ts"
     },
     "packages/model/src/part/documentChange.ts": {
-      "sha256": "8e1df090129bc180c94afb7d768723dc801b012a1e5c2822793e0f4da5e4df09",
-      "bytes": 5126,
+      "sha256": "e15de757ebeb1c7370c9b9b9b0b8b167531e168d49c4b3e3acdebbb41dc2e510",
+      "bytes": 5103,
       "source": "packages/model/src/part/documentChange.ts"
     },
     "packages/model/src/part/documentFunctions.ts": {
@@ -15473,8 +15993,8 @@
       "source": "packages/model/src/part/recomputePart.test.ts"
     },
     "packages/model/src/part/recomputePart.ts": {
-      "sha256": "ef9cfcfb0c1843ba8851c4938cb86016462d848e2b5fd228f13d3dd4eca0b18e",
-      "bytes": 72737,
+      "sha256": "ee858249be15ab129b3ef0b85596332082d94be85ac3870a72084455db623f55",
+      "bytes": 71385,
       "source": "packages/model/src/part/recomputePart.ts"
     },
     "packages/model/src/part/reevaluatePart.test.ts": {
@@ -15518,8 +16038,8 @@
       "source": "packages/model/src/part/resolvePart.test.ts"
     },
     "packages/model/src/part/resolvePart.ts": {
-      "sha256": "4781f22468d41aa56a46d6b98466a8fb73a715e28e63b7840d697542d7fcfe98",
-      "bytes": 186815,
+      "sha256": "5361257e24f1a94f7a640df98a14fe96c2e20a03b2d76169af124504b2aa2bf0",
+      "bytes": 187443,
       "source": "packages/model/src/part/resolvePart.ts"
     },
     "packages/model/src/part/resolveReferences.test.ts": {
@@ -15593,8 +16113,8 @@
       "source": "packages/model/src/part/solidPlanKeyMachining.ts"
     },
     "packages/model/src/part/solidPlanKeyMaterial.ts": {
-      "sha256": "a2ddc210f0eebee1123c7a07e1fc620422ed646930f223b19c704e29f70c4bcd",
-      "bytes": 12397,
+      "sha256": "1a2581e322761d5074336092c451ed6d185b53c672158a9dbfa1dcc2a45af75c",
+      "bytes": 12656,
       "source": "packages/model/src/part/solidPlanKeyMaterial.ts"
     },
     "packages/model/src/part/solidSketchReferences.ts": {
@@ -15603,8 +16123,8 @@
       "source": "packages/model/src/part/solidSketchReferences.ts"
     },
     "packages/model/src/part/solidStepPlan.ts": {
-      "sha256": "7900a68df6b109f9b2080b8bda65ad76f7976f6bf68022580e1186d88cc7b6ae",
-      "bytes": 34483,
+      "sha256": "da9f89c7466ba764670fc5bf962e2d5a106543a2d0798088081816a034740f6c",
+      "bytes": 34097,
       "source": "packages/model/src/part/solidStepPlan.ts"
     },
     "packages/model/src/part/subShapeCache.test.ts": {
@@ -15678,8 +16198,8 @@
       "source": "packages/model/src/part/timelineOrder.ts"
     },
     "packages/model/src/part/types.ts": {
-      "sha256": "4f5c2fd6acbc83b2084a4374c0d3120327d7f69e75f94aedcb6acdb3ebd7a85f",
-      "bytes": 86510,
+      "sha256": "489d9ae60f253989538b555ba7f4afbfb1f808fa4195e3701bb5197d53c14e8d",
+      "bytes": 86895,
       "source": "packages/model/src/part/types.ts"
     },
     "packages/model/src/part/unresolvedMathProblems.test.ts": {
@@ -16583,8 +17103,8 @@
       "source": "packages/model/src/sketch/planeMath.test.ts"
     },
     "packages/model/src/sketch/planeMath.ts": {
-      "sha256": "5d87463d1bb082bc6101cce8b1c4886ae519c11e67cdec1fa7b257a53c1ef656",
-      "bytes": 9140,
+      "sha256": "a95920177540ce8e4f0855ce78e5d9e0639cac598e03c3daace1fadccf30cadb",
+      "bytes": 8944,
       "source": "packages/model/src/sketch/planeMath.ts"
     },
     "packages/model/src/sketch/projectionFailureText.ts": {
@@ -16868,8 +17388,8 @@
       "source": "packages/test-utils/src/beamAssertionPolicy.test.ts"
     },
     "packages/test-utils/src/browserProjectCoverage.json": {
-      "sha256": "410439da54931b02a5d1d95681f265549f17d588cc412c282f9e4247bdbd8046",
-      "bytes": 72888,
+      "sha256": "6816b41318aae3db4f456cdcd1d4205e031eda1e75bdcb9a41bfb72609a2418d",
+      "bytes": 73149,
       "source": "packages/test-utils/src/browserProjectCoverage.json"
     },
     "packages/test-utils/src/browserProjectCoverage.test.ts": {
@@ -16878,8 +17398,8 @@
       "source": "packages/test-utils/src/browserProjectCoverage.test.ts"
     },
     "packages/test-utils/src/catalogFamilyListsPolicy.test.ts": {
-      "sha256": "b4bf6c817c43bad5e333c3e41cce187107869267110a612f56a6ced2bf12885c",
-      "bytes": 25306,
+      "sha256": "20051db1d61bbf65b7d4b2b42360d3c093667c89c5e8f9bdffec130a1549722e",
+      "bytes": 37953,
       "source": "packages/test-utils/src/catalogFamilyListsPolicy.test.ts"
     },
     "packages/test-utils/src/ciRetryPolicy.test.ts": {
@@ -17143,8 +17663,8 @@
       "source": "packages/test-utils/src/splineArithmeticBoundary.test.ts"
     },
     "packages/test-utils/src/standardSourceNames.test.ts": {
-      "sha256": "97927d4c93026683c40803c937ffe3a996df378b9f17200c07906112cfbedfbb",
-      "bytes": 2854,
+      "sha256": "c55aa5da7cc13ba6b4cd178e382de906b7ad13eeb42ca3e2dc7efa5d3537c339",
+      "bytes": 3073,
       "source": "packages/test-utils/src/standardSourceNames.test.ts"
     },
     "packages/test-utils/src/testFileCoverage.test.ts": {
@@ -17438,8 +17958,8 @@
       "source": "packages/ui/src/assembly/AssemblyPropertyPanel.test.ts"
     },
     "packages/ui/src/assembly/AssemblyPropertyPanel.tsx": {
-      "sha256": "8d94a15b4836fba547ba3ef0043391dbb8f9a03ba61dfc4bfd5b9a8247822121",
-      "bytes": 25130,
+      "sha256": "96754b373643c5ce3e1e83dec15dffb495d336072d9716998acace82f9b64c81",
+      "bytes": 25616,
       "source": "packages/ui/src/assembly/AssemblyPropertyPanel.tsx"
     },
     "packages/ui/src/assembly/AssemblyRenderControls.tsx": {
@@ -17493,8 +18013,8 @@
       "source": "packages/ui/src/assembly/CatalogFamilyPicker.test.tsx"
     },
     "packages/ui/src/assembly/CatalogFamilyPicker.tsx": {
-      "sha256": "0e61364f944792e13e731c9a982f54db19ef586f9850abb9489100993ee184fb",
-      "bytes": 27640,
+      "sha256": "5a2704a84917dfb7f4472befbb6110b30d344dfd33fdd9274f03daf69a815210",
+      "bytes": 34216,
       "source": "packages/ui/src/assembly/CatalogFamilyPicker.tsx"
     },
     "packages/ui/src/assembly/CatalogLoadStatus.test.tsx": {
@@ -17513,18 +18033,18 @@
       "source": "packages/ui/src/assembly/CatalogSizeTable.tsx"
     },
     "packages/ui/src/assembly/CatalogStockTable.tsx": {
-      "sha256": "91d3eb16ff415a4cfb2ea02d25eb0bcfdd873efdfe16b0e4f5dd2fcefb77fd4f",
-      "bytes": 2656,
+      "sha256": "fae971951e4befae2de1e4388e14b4dc499e6205f339ec2fce3c8ddf43502b67",
+      "bytes": 3315,
       "source": "packages/ui/src/assembly/CatalogStockTable.tsx"
     },
     "packages/ui/src/assembly/CircularFilletWeldPopover.test.tsx": {
-      "sha256": "0f1a52cd66f2a8dc12e6a5b8c1f140cd27620ef8fa902d15f15324675b8e1cce",
-      "bytes": 15281,
+      "sha256": "b38b29245cf81ac90e2a0ab53d8e55ad366422d805c3669e2fb5424c07a8fa08",
+      "bytes": 15235,
       "source": "packages/ui/src/assembly/CircularFilletWeldPopover.test.tsx"
     },
     "packages/ui/src/assembly/CircularFilletWeldPopover.tsx": {
-      "sha256": "805d404d06d17b5229a856fa81e3e94a7d6fa85143181b3c2292bcae22b8b8c5",
-      "bytes": 12736,
+      "sha256": "3794ee382af8a71c31fa5e6fa80498a4aac894fcd22ecfd9858eb5ff037fb869",
+      "bytes": 13696,
       "source": "packages/ui/src/assembly/CircularFilletWeldPopover.tsx"
     },
     "packages/ui/src/assembly/ComponentLookForm.tsx": {
@@ -17548,8 +18068,8 @@
       "source": "packages/ui/src/assembly/DimensionFigure.test.tsx"
     },
     "packages/ui/src/assembly/DimensionFigure.tsx": {
-      "sha256": "9eb7f51bd77c22b5ae2881dfcc21adfd81e2cc955c2d352fe302526d4da8471c",
-      "bytes": 6227,
+      "sha256": "38863a5bb561cdae6fc79b4aa1c63f8879c2e16f0bf3cb6d1cc4ae165f120dd0",
+      "bytes": 8044,
       "source": "packages/ui/src/assembly/DimensionFigure.tsx"
     },
     "packages/ui/src/assembly/DimensionMovePopover.tsx": {
@@ -17583,13 +18103,13 @@
       "source": "packages/ui/src/assembly/FilletWeldChildDefinitionConfirm.test.tsx"
     },
     "packages/ui/src/assembly/FilletWeldPopover.test.tsx": {
-      "sha256": "86936a8809abe9426723a2e7abc0c37a0b75afa95a5c0412d1fce47a943ceccb",
-      "bytes": 8437,
+      "sha256": "64be61e2fb7ea816bd21ac96ab505ffd5c264a23544d12fcb25323604fdfcb34",
+      "bytes": 8818,
       "source": "packages/ui/src/assembly/FilletWeldPopover.test.tsx"
     },
     "packages/ui/src/assembly/FilletWeldPopover.tsx": {
-      "sha256": "2dd3b26efb8fd389ef905c638f257c44cf3f403297f8e9ef244b4a189e9903e0",
-      "bytes": 13084,
+      "sha256": "d64beb570524ba826d1fa76e2e001dd378c3cbcd56ad2685bbcb9894606cfe6f",
+      "bytes": 14224,
       "source": "packages/ui/src/assembly/FilletWeldPopover.tsx"
     },
     "packages/ui/src/assembly/FrameDoorDetails.tsx": {
@@ -17657,9 +18177,14 @@
       "bytes": 15682,
       "source": "packages/ui/src/assembly/MatePopover.tsx"
     },
+    "packages/ui/src/assembly/MeasuredSpringOptions.tsx": {
+      "sha256": "c5b6e5f74a4d9ffa6bad4772243765e852be893e65f91a030b6f70e3823aae45",
+      "bytes": 7420,
+      "source": "packages/ui/src/assembly/MeasuredSpringOptions.tsx"
+    },
     "packages/ui/src/assembly/MechanicalBatchMountControl.tsx": {
-      "sha256": "336f0d7cfa08593f2139fde8e5a700e8c0c064e4d4e52129281ea55faedb9703",
-      "bytes": 2930,
+      "sha256": "e09da5adbd6669c7f8b85a9b01b1285513fbb6fddb2e4672f6b2361b8568ab91",
+      "bytes": 3939,
       "source": "packages/ui/src/assembly/MechanicalBatchMountControl.tsx"
     },
     "packages/ui/src/assembly/MemberBulkEditDetails.tsx": {
@@ -17683,8 +18208,8 @@
       "source": "packages/ui/src/assembly/MemberStretchPopover.tsx"
     },
     "packages/ui/src/assembly/PartGallery.tsx": {
-      "sha256": "899adecfd2404522255953527aa8d235b9fbe85eb6baa737cad445ea44c6624d",
-      "bytes": 8106,
+      "sha256": "8b6bc1a2d5ef1c6413c063fec6711e22287a3e23ed9d1b21dfa493f863e69325",
+      "bytes": 8138,
       "source": "packages/ui/src/assembly/PartGallery.tsx"
     },
     "packages/ui/src/assembly/PickerSearch.test.tsx": {
@@ -17748,8 +18273,8 @@
       "source": "packages/ui/src/assembly/StandardPartPickerPanel.test.tsx"
     },
     "packages/ui/src/assembly/StandardPartPickerPanel.tsx": {
-      "sha256": "13657afdb979d3761e132228a7735719c9398c27c1c81ea2fd486706abe623cb",
-      "bytes": 40688,
+      "sha256": "112db84c097ac2269c3d4787f5f22f052751f1523b106b50b2cff36bc9e1c63e",
+      "bytes": 40700,
       "source": "packages/ui/src/assembly/StandardPartPickerPanel.tsx"
     },
     "packages/ui/src/assembly/StandardPartVariant.tsx": {
@@ -17786,6 +18311,21 @@
       "sha256": "9d332ffa52c26130f2da6c744082b2be0406227557fef33b290149494212af57",
       "bytes": 2012,
       "source": "packages/ui/src/assembly/SuppressedJointActions.tsx"
+    },
+    "packages/ui/src/assembly/WeldConstraintConflictFields.tsx": {
+      "sha256": "d5b07f7e53350e661370086240f5061f0d070873e89b0ed97a6239f7281fb2c5",
+      "bytes": 1727,
+      "source": "packages/ui/src/assembly/WeldConstraintConflictFields.tsx"
+    },
+    "packages/ui/src/assembly/WeldConstraintResumeControls.tsx": {
+      "sha256": "84635579c48832c411b7e1630813fb3da7e958eb4c4773bd15826c6ba03eddf1",
+      "bytes": 4272,
+      "source": "packages/ui/src/assembly/WeldConstraintResumeControls.tsx"
+    },
+    "packages/ui/src/assembly/WeldMeshReplacementPopover.tsx": {
+      "sha256": "c6ae2ba8b2211a7161e2343d1172013b717c9767d954045787e6b01cf83f1b25",
+      "bytes": 3269,
+      "source": "packages/ui/src/assembly/WeldMeshReplacementPopover.tsx"
     },
     "packages/ui/src/assembly/WorkerPoseFields.test.tsx": {
       "sha256": "bc5289643dced2a3b28e6aca6ae293361ffc7f9918ea1d6923286b6ccd519cfa",
@@ -17898,8 +18438,8 @@
       "source": "packages/ui/src/assembly/attachAssembly.test.ts"
     },
     "packages/ui/src/assembly/attachAssembly.ts": {
-      "sha256": "2e683867662bfe1810b44841eae5bfeca0beb4add047b083834326ed6dbc7075",
-      "bytes": 72110,
+      "sha256": "d9ccc6029e84fef7c1dddf7a7c48c428a592b59cd3b2ad819e6f6d1fb191f74e",
+      "bytes": 72805,
       "source": "packages/ui/src/assembly/attachAssembly.ts"
     },
     "packages/ui/src/assembly/attachAssemblyInterference.test.ts": {
@@ -17958,23 +18498,23 @@
       "source": "packages/ui/src/assembly/bomTableRows.test.ts"
     },
     "packages/ui/src/assembly/bomTableRows.ts": {
-      "sha256": "4b10e5656789d930cfec1fea4c1abad9bfa8425e98ff3aa0226ae07151a38c04",
-      "bytes": 3458,
+      "sha256": "070fa250c0f5083918df7bc75210418663ce41ee310448c9fc8cc7bca8fd8666",
+      "bytes": 3970,
       "source": "packages/ui/src/assembly/bomTableRows.ts"
     },
     "packages/ui/src/assembly/catalogDimensionFocus.ts": {
-      "sha256": "92a77f4d12b39c5c7c92997337ad966ea9fdffe3d7104e4fb0f49bfb7d920467",
-      "bytes": 5150,
+      "sha256": "132c2f4bf8456b61628c94911e87c78f81318a09a413633f2ac138253472913c",
+      "bytes": 5930,
       "source": "packages/ui/src/assembly/catalogDimensionFocus.ts"
     },
     "packages/ui/src/assembly/catalogFamilyChoices.ts": {
-      "sha256": "8a98108ff4a6a7a4efb4c865f071f64605f57233c9578cf57280869b4954ef88",
-      "bytes": 16073,
+      "sha256": "504130703d52ff66cdf2a4d845df0159d8aa2ec1f331f667ce0abeabf1953034",
+      "bytes": 16324,
       "source": "packages/ui/src/assembly/catalogFamilyChoices.ts"
     },
     "packages/ui/src/assembly/catalogFamilyGroups.tsx": {
-      "sha256": "f5bb95582f802f15f577aaee6ae6378bfd51e28da03c40e63b4d58b34962ea9a",
-      "bytes": 3286,
+      "sha256": "7501b427acad5dd30a29d0196baaf215c1450da7e374ebf86a22434175369eb5",
+      "bytes": 5055,
       "source": "packages/ui/src/assembly/catalogFamilyGroups.tsx"
     },
     "packages/ui/src/assembly/catalogFamilyLoading.test.ts": {
@@ -18008,8 +18548,8 @@
       "source": "packages/ui/src/assembly/catalogSearch.test.ts"
     },
     "packages/ui/src/assembly/catalogSearch.ts": {
-      "sha256": "731fb04c5d94de53d2ca267ba2dd99fa92b4701262767f297c0d067928f6e42b",
-      "bytes": 20014,
+      "sha256": "aee903aa4b27a98cdc5741722065937e9be1c48ca765738f920956875be6ae62",
+      "bytes": 20305,
       "source": "packages/ui/src/assembly/catalogSearch.ts"
     },
     "packages/ui/src/assembly/catalogSizeTable.css": {
@@ -18017,14 +18557,19 @@
       "bytes": 1807,
       "source": "packages/ui/src/assembly/catalogSizeTable.css"
     },
+    "packages/ui/src/assembly/catalogSteelReportText.ts": {
+      "sha256": "e0d78516400344b50f608833b7ddff3e0239e6b3278c867a7b4b5f48a19a3c2a",
+      "bytes": 2095,
+      "source": "packages/ui/src/assembly/catalogSteelReportText.ts"
+    },
     "packages/ui/src/assembly/childWeldDefinitionCount.test.ts": {
       "sha256": "a30e82e685858de8e51fabb1076c8cf212c293dff5f3c188d3aab03aee30af53",
       "bytes": 7323,
       "source": "packages/ui/src/assembly/childWeldDefinitionCount.test.ts"
     },
     "packages/ui/src/assembly/childWeldDefinitionEdit.ts": {
-      "sha256": "7a5d17c96021c9460fcfe492f6a86f6945dbfe5030a6a125cbd3bd13bdc6cbf5",
-      "bytes": 8458,
+      "sha256": "9ebdc236b36b0a6984451da0073b870ffe45d4172244d9b34c3addec4b6f2d70",
+      "bytes": 10163,
       "source": "packages/ui/src/assembly/childWeldDefinitionEdit.ts"
     },
     "packages/ui/src/assembly/circularFilletWeldDraft.test.ts": {
@@ -18033,8 +18578,8 @@
       "source": "packages/ui/src/assembly/circularFilletWeldDraft.test.ts"
     },
     "packages/ui/src/assembly/circularFilletWeldDraft.ts": {
-      "sha256": "11528491f0be8c9a2ff4342d72af32d7e2f9a2a36577a3177c93c1c3b65648fe",
-      "bytes": 14960,
+      "sha256": "f11c0f5254c9975cc9a1720f0033227650f539f201fb28ee7978b440b6023287",
+      "bytes": 19537,
       "source": "packages/ui/src/assembly/circularFilletWeldDraft.ts"
     },
     "packages/ui/src/assembly/circularWeld.testSupport.ts": {
@@ -18138,8 +18683,8 @@
       "source": "packages/ui/src/assembly/dimensionTable.test.ts"
     },
     "packages/ui/src/assembly/dimensionTable.ts": {
-      "sha256": "33291229c2f19f59cfc2e365c3ca077543bf86b9bb66f3dcf0704f7e636ff7c5",
-      "bytes": 19963,
+      "sha256": "e33f76e27628583c569dd923f8404259bcf71977c627dbe62fca4eceacb9629f",
+      "bytes": 21120,
       "source": "packages/ui/src/assembly/dimensionTable.ts"
     },
     "packages/ui/src/assembly/documentModeSwitch.test.ts": {
@@ -18207,14 +18752,19 @@
       "bytes": 1925,
       "source": "packages/ui/src/assembly/filletWeldBodies.testSupport.ts"
     },
+    "packages/ui/src/assembly/filletWeldBodyReadiness.test.ts": {
+      "sha256": "4f6c1a68d3398c33576f9e05dc686fe7abbfe3f07ed4156a92e87290e4f5e3a2",
+      "bytes": 5825,
+      "source": "packages/ui/src/assembly/filletWeldBodyReadiness.test.ts"
+    },
     "packages/ui/src/assembly/filletWeldDraft.test.ts": {
       "sha256": "c913cf507decfba8ad6340783c719b3588c384620b810dd0efbaf6697431cabb",
       "bytes": 17834,
       "source": "packages/ui/src/assembly/filletWeldDraft.test.ts"
     },
     "packages/ui/src/assembly/filletWeldDraft.ts": {
-      "sha256": "64e12616c0121be4919ca2b3467732721def6904db99a6bb682f0458f10cd5fc",
-      "bytes": 14592,
+      "sha256": "2d89a2e94830899fd86111c3ad3288e50f8653d96c5fdcd84e023355b0dd9a69",
+      "bytes": 15372,
       "source": "packages/ui/src/assembly/filletWeldDraft.ts"
     },
     "packages/ui/src/assembly/filletWeldDuplicateDraft.test.ts": {
@@ -18226,6 +18776,11 @@
       "sha256": "f3afaf6cc728982b5dcf04cd02bbd15ed1d5b6757f578587e0556dc13eb5d978",
       "bytes": 32913,
       "source": "packages/ui/src/assembly/filletWeldStore.test.ts"
+    },
+    "packages/ui/src/assembly/filletWeldWindowOwner.ts": {
+      "sha256": "9b2c25b2d093a7ff756aa87f19f5c124301b65d13c2c1a7c40a0b4a667bb453f",
+      "bytes": 1817,
+      "source": "packages/ui/src/assembly/filletWeldWindowOwner.ts"
     },
     "packages/ui/src/assembly/frameCatalogChoices.test.ts": {
       "sha256": "69a23ed989fa71dfa4567f6cc1422ebd9e8e6872f4a0e47142a47004307d20e7",
@@ -18412,14 +18967,19 @@
       "bytes": 946,
       "source": "packages/ui/src/assembly/mateTargetMessage.ts"
     },
+    "packages/ui/src/assembly/measuredSpringPlacement.ts": {
+      "sha256": "ec875dd8a3afd5775a178c14530c5353824033a346e8c586efb91f466aaf0ce3",
+      "bytes": 1727,
+      "source": "packages/ui/src/assembly/measuredSpringPlacement.ts"
+    },
     "packages/ui/src/assembly/mechanicalBatchMount.ts": {
       "sha256": "62bb9db481207cece2b7754c5effb88dd7f8e00fab6a5f8b40d29b96d657ea98",
       "bytes": 1896,
       "source": "packages/ui/src/assembly/mechanicalBatchMount.ts"
     },
     "packages/ui/src/assembly/mechanicalMount.ts": {
-      "sha256": "7a68f1efa56904af401695be7483f3328d40218548c552503841f7d046886dd1",
-      "bytes": 11725,
+      "sha256": "77def3c92207609120e535dd404f54703e1c2de853f378f240c0b3db98118a8d",
+      "bytes": 19144,
       "source": "packages/ui/src/assembly/mechanicalMount.ts"
     },
     "packages/ui/src/assembly/memberBulkEditActions.test.ts": {
@@ -18503,8 +19063,8 @@
       "source": "packages/ui/src/assembly/nestedWeldDraft.test.ts"
     },
     "packages/ui/src/assembly/nestedWeldDraft.ts": {
-      "sha256": "e81ee815f84df69ec60fff883c5be878c7c14777ba9b5d0e1cd6708f4d9726c6",
-      "bytes": 14636,
+      "sha256": "3d442746c948fdf1f8044bc71704921a16960437cb4fdf4e0536728bd8983341",
+      "bytes": 16747,
       "source": "packages/ui/src/assembly/nestedWeldDraft.ts"
     },
     "packages/ui/src/assembly/nestedWeldEdit.test.ts": {
@@ -18563,8 +19123,8 @@
       "source": "packages/ui/src/assembly/partGalleryTiles.test.ts"
     },
     "packages/ui/src/assembly/partGalleryTiles.ts": {
-      "sha256": "364ed30e0cb5d63e84a85137fba1b99b7a828b36449e8f7e1129f303b5dc3b15",
-      "bytes": 14917,
+      "sha256": "2e5cd5c6b15c267b02ac86402d443d8854d44df9cbf314fe75f1f8854e3af319",
+      "bytes": 15455,
       "source": "packages/ui/src/assembly/partGalleryTiles.ts"
     },
     "packages/ui/src/assembly/partOccurrenceCount.ts": {
@@ -18628,8 +19188,8 @@
       "source": "packages/ui/src/assembly/placementEstimate.test.ts"
     },
     "packages/ui/src/assembly/placementEstimate.ts": {
-      "sha256": "04ee64c092fdb56180de8b3bfdf474e979d683ecd64299fb637a92e097108256",
-      "bytes": 14752,
+      "sha256": "cb7c0b2f9a5ecf574769351597cbea84bf671182256d29921f0c11b7155e3dcb",
+      "bytes": 14831,
       "source": "packages/ui/src/assembly/placementEstimate.ts"
     },
     "packages/ui/src/assembly/placementGhost.test.ts": {
@@ -18693,8 +19253,8 @@
       "source": "packages/ui/src/assembly/refreshPartActions.test.ts"
     },
     "packages/ui/src/assembly/releaseMount.test.ts": {
-      "sha256": "d26f11b1d99a7e144140b656cbb84d4db5d00dcc09f56f5d69a05a3cccbbba4d",
-      "bytes": 7602,
+      "sha256": "fa59b09e78e724222046cb759c6d04756af5d1f0ff4632ca37141a8365247e6b",
+      "bytes": 10060,
       "source": "packages/ui/src/assembly/releaseMount.test.ts"
     },
     "packages/ui/src/assembly/replaceActions.ts": {
@@ -18778,8 +19338,8 @@
       "source": "packages/ui/src/assembly/standardPartPicker.test.ts"
     },
     "packages/ui/src/assembly/standardPartPicker.ts": {
-      "sha256": "bd132f95ee3e8f3996617c3ff21abf1b8147fff4a68156ee3cc15949dd92251d",
-      "bytes": 19213,
+      "sha256": "dd31069a9e0a68fde9a4ac1cae6f1ad37917c09a4c9704112d0c0c10e84b8716",
+      "bytes": 20887,
       "source": "packages/ui/src/assembly/standardPartPicker.ts"
     },
     "packages/ui/src/assembly/steelBendCutList.test.ts": {
@@ -18827,14 +19387,19 @@
       "bytes": 3583,
       "source": "packages/ui/src/assembly/steelSectionFields.tsx"
     },
+    "packages/ui/src/assembly/steelStockCatalogLoading.ts": {
+      "sha256": "1b8df1c026092269d11d6aa9c1e684901eb20c9f957b986ad465942453921f87",
+      "bytes": 3334,
+      "source": "packages/ui/src/assembly/steelStockCatalogLoading.ts"
+    },
     "packages/ui/src/assembly/steelStockCsvExport.test.ts": {
       "sha256": "87d89570f20f53617271e2982ee71fe3ac782312bf692c64611be39b2c6e9bac",
       "bytes": 37889,
       "source": "packages/ui/src/assembly/steelStockCsvExport.test.ts"
     },
     "packages/ui/src/assembly/steelStockCsvExport.ts": {
-      "sha256": "b4a348ff0d1fa28175ea98bf7f1300246c6963489c993cfa23fa175903450648",
-      "bytes": 13900,
+      "sha256": "b9db657581f9e429044d27d11d3efd05b01a11d53504c9a0224397f594b997f0",
+      "bytes": 14522,
       "source": "packages/ui/src/assembly/steelStockCsvExport.ts"
     },
     "packages/ui/src/assembly/steelToPart.test.ts": {
@@ -18858,8 +19423,8 @@
       "source": "packages/ui/src/assembly/stockCuttingView.test.ts"
     },
     "packages/ui/src/assembly/stockCuttingView.ts": {
-      "sha256": "b4d7ee2efa6beb80922c6d6de0828c09760c26f91e2b67800ee03c2cc7d3387f",
-      "bytes": 4146,
+      "sha256": "924830ac81af9dbc27fb07942f214cbcedca591a78597a6d3cce191166fa4e6e",
+      "bytes": 4347,
       "source": "packages/ui/src/assembly/stockCuttingView.ts"
     },
     "packages/ui/src/assembly/subAssemblyJointControls.test.tsx": {
@@ -18872,10 +19437,25 @@
       "bytes": 18346,
       "source": "packages/ui/src/assembly/suppressedJointActions.test.tsx"
     },
+    "packages/ui/src/assembly/useMeasuredSpringSubmission.ts": {
+      "sha256": "a68294f925833c0b68565f9afc83cf0e6d307ae928b681783f35996632d51e4b",
+      "bytes": 2897,
+      "source": "packages/ui/src/assembly/useMeasuredSpringSubmission.ts"
+    },
     "packages/ui/src/assembly/usePlacementPreviewGeometry.ts": {
-      "sha256": "c932a7857bc8e9e2f1bb25049346b7142a7dbed4eacf0eed604b660b79a48e45",
-      "bytes": 4011,
+      "sha256": "2964f50ee0b751a1b1693bd624d5f5e934a3414699a35e0a55575d7dd6c98119",
+      "bytes": 4410,
       "source": "packages/ui/src/assembly/usePlacementPreviewGeometry.ts"
+    },
+    "packages/ui/src/assembly/weldConstraintWorkflow.tsx": {
+      "sha256": "19dc939a207454f9f3b63f35af7da69d2f364a2f2d3773cbbdcd4aa19eab4748",
+      "bytes": 3539,
+      "source": "packages/ui/src/assembly/weldConstraintWorkflow.tsx"
+    },
+    "packages/ui/src/assembly/weldMeshReplacement.ts": {
+      "sha256": "22472a24bed6d230d2d265874f9b1a348e6f7f7b67c4269b483c3ef8fa4ea211",
+      "bytes": 14907,
+      "source": "packages/ui/src/assembly/weldMeshReplacement.ts"
     },
     "packages/ui/src/assembly/weldPlacement.testSupport.ts": {
       "sha256": "5fdacab71bccb9658c9a95f7460a930547b27f795e6460ba8a9d21544f80a7de",
@@ -18938,13 +19518,13 @@
       "source": "packages/ui/src/beam/BeamCatalogMaterial.tsx"
     },
     "packages/ui/src/beam/BeamCatalogSection.test.tsx": {
-      "sha256": "e0e9d483ff1e2ba80681b91478d682c0528543ec9af0f00001312713b95ef07d",
-      "bytes": 6545,
+      "sha256": "8f0c9a2233d65f2939fb52d963a823aed67df80fd4e95249cd25c0668964191d",
+      "bytes": 7216,
       "source": "packages/ui/src/beam/BeamCatalogSection.test.tsx"
     },
     "packages/ui/src/beam/BeamCatalogSection.tsx": {
-      "sha256": "4e94e995776ed20f107b15115158b2515d9d6a0b3a0dc90422e4c0b8a220b66c",
-      "bytes": 1733,
+      "sha256": "1167aaf4145f6109a4a2fca438cac5fd97e4ecd12662c3ee1b10e2823068f194",
+      "bytes": 1978,
       "source": "packages/ui/src/beam/BeamCatalogSection.tsx"
     },
     "packages/ui/src/beam/BeamContactDefinitions.tsx": {
@@ -19217,6 +19797,11 @@
       "bytes": 537,
       "source": "packages/ui/src/beam/beamBuckling.testSupport.ts"
     },
+    "packages/ui/src/beam/beamCatalogReference.ts": {
+      "sha256": "9574d0cef3d4803037ecb246a1bc852e82f8480743cb4a1c3e25b4efa9b806b6",
+      "bytes": 606,
+      "source": "packages/ui/src/beam/beamCatalogReference.ts"
+    },
     "packages/ui/src/beam/beamContact.testSupport.ts": {
       "sha256": "cd217ca63b4f71d6c59feedd2de1597b932e345aa49d5618f019d40db45660c6",
       "bytes": 3421,
@@ -19388,8 +19973,8 @@
       "source": "packages/ui/src/beam/exportBeamReport.test.ts"
     },
     "packages/ui/src/beam/exportBeamReport.ts": {
-      "sha256": "aafab7ad598f6a0e3c29c368e1629dec920274215210d19b00d94929a798a26d",
-      "bytes": 3014,
+      "sha256": "646b721136d50132afdae929695ca5e4d4ae58f03521e1e586173f11a7b5fd72",
+      "bytes": 4284,
       "source": "packages/ui/src/beam/exportBeamReport.ts"
     },
     "packages/ui/src/beam/prepareBeamAnalysis.friction.test.ts": {
@@ -19853,8 +20438,8 @@
       "source": "packages/ui/src/drawing/DrawingSheetPanel.test.tsx"
     },
     "packages/ui/src/drawing/DrawingSheetPanel.tsx": {
-      "sha256": "5127c43b74b89ebee1cd20aac2a028b3aac7b3dcf96941e090e23f04af5b5d6c",
-      "bytes": 11412,
+      "sha256": "5083b73aa124490d33f2a4284d84170a4a17312e6ae87560824043e3e10ce8ea",
+      "bytes": 11455,
       "source": "packages/ui/src/drawing/DrawingSheetPanel.tsx"
     },
     "packages/ui/src/drawing/DrawingTablePanel.tsx": {
@@ -21708,8 +22293,8 @@
       "source": "packages/ui/src/i18n/ja/analysisReport.json"
     },
     "packages/ui/src/i18n/ja/assembly.json": {
-      "sha256": "3cb5cebb0319eedb18c22b195bbd8afcf61d622fca641ce81356f07356459a6f",
-      "bytes": 167788,
+      "sha256": "2ccdf6de6cb784651291d36876406a8a57432b0ae75e4dec835e9852059dc98a",
+      "bytes": 171690,
       "source": "packages/ui/src/i18n/ja/assembly.json"
     },
     "packages/ui/src/i18n/ja/assemblyRefusal.json": {
@@ -21728,8 +22313,8 @@
       "source": "packages/ui/src/i18n/ja/beam.json"
     },
     "packages/ui/src/i18n/ja/catalog.json": {
-      "sha256": "557c3ffd6becd57eb74a1406226cbce46aef83288bfe5d425c6f1b4c60e5dd05",
-      "bytes": 94025,
+      "sha256": "6cf87286f4434c4d5572b98cf071df31b33200af963eda4f65e784b0f32b7bd1",
+      "bytes": 110223,
       "source": "packages/ui/src/i18n/ja/catalog.json"
     },
     "packages/ui/src/i18n/ja/commands.json": {
@@ -21818,8 +22403,8 @@
       "source": "packages/ui/src/i18n/ja/numericInput.json"
     },
     "packages/ui/src/i18n/ja/parameters.json": {
-      "sha256": "32001ff629a63599ed0c543c433e058020d03e019847c76de0dc53b0b4a534cd",
-      "bytes": 12449,
+      "sha256": "7283dd017b2d19919520e9369f7f2990a0b17204df43545b99b4cdebe9ba3c09",
+      "bytes": 12366,
       "source": "packages/ui/src/i18n/ja/parameters.json"
     },
     "packages/ui/src/i18n/ja/plasticBar.json": {
@@ -22508,8 +23093,8 @@
       "source": "packages/ui/src/parameters/ParameterPanel.test.ts"
     },
     "packages/ui/src/parameters/ParameterPanel.tsx": {
-      "sha256": "c7bdc47a93ce51b1a471c1991babbddf283a0486d653682fab9b637602a290af",
-      "bytes": 40266,
+      "sha256": "d10398af2c027806102faa1d04a82b7a3f0e0d53e7889138b3cea5678a0ab2ae",
+      "bytes": 39494,
       "source": "packages/ui/src/parameters/ParameterPanel.tsx"
     },
     "packages/ui/src/parameters/UnresolvedMathPanel.tsx": {
@@ -22608,8 +23193,8 @@
       "source": "packages/ui/src/parameters/parameterCsvExport.ts"
     },
     "packages/ui/src/parameters/parameterFailureMessage.ts": {
-      "sha256": "62faa90b1fe359285a106fbeb7a50b5962d89397b833daf3b1f32d3fa6239abc",
-      "bytes": 1846,
+      "sha256": "08482e7ef113e7b5bc23cb77336fb94a07a521d4bcb2dbbc5fcfcd047a5254e1",
+      "bytes": 2284,
       "source": "packages/ui/src/parameters/parameterFailureMessage.ts"
     },
     "packages/ui/src/parameters/parameterSearch.test.ts": {
@@ -23368,8 +23953,8 @@
       "source": "packages/ui/src/shell/AppShell.tsx"
     },
     "packages/ui/src/shell/AssemblyOverlays.tsx": {
-      "sha256": "7d354375f0956dab0b98906acf074581f27cbfe39cc3ade417a2bede8199136a",
-      "bytes": 2580,
+      "sha256": "16190dd36bc56e1e24e0e8c846757e5bb62405e1d6963ebd2226da88feeaa0d6",
+      "bytes": 2711,
       "source": "packages/ui/src/shell/AssemblyOverlays.tsx"
     },
     "packages/ui/src/shell/AssemblyTree.tsx": {
@@ -23688,8 +24273,8 @@
       "source": "packages/ui/src/shell/menus/assemblyMenuItems.ts"
     },
     "packages/ui/src/shell/menus/assemblyToolActions.ts": {
-      "sha256": "6b8b377685ae976bb6c96b77160ca68df7650b7a70b95199408b6fcd26703cdb",
-      "bytes": 13725,
+      "sha256": "31754cbf3f13a838659fdfa92617883991788de7ec68148628133e4e88e68b29",
+      "bytes": 14145,
       "source": "packages/ui/src/shell/menus/assemblyToolActions.ts"
     },
     "packages/ui/src/shell/menus/fileMenuItems.ts": {
@@ -25733,8 +26318,8 @@
       "source": "packages/ui/src/store/assemblyCrossLevelMotion.test.ts"
     },
     "packages/ui/src/store/assemblyDocumentActions.ts": {
-      "sha256": "dcf5100f0031f2c435719dc889865f39dc738030274fd6d617d5eda62a15e627",
-      "bytes": 14433,
+      "sha256": "3556e5f2d7423df603adfb7312b3f18b304a21212b04c51d78ce598d67783c4a",
+      "bytes": 14558,
       "source": "packages/ui/src/store/assemblyDocumentActions.ts"
     },
     "packages/ui/src/store/assemblyDriveSync.test.ts": {
@@ -25788,8 +26373,8 @@
       "source": "packages/ui/src/store/assemblySlice.test.ts"
     },
     "packages/ui/src/store/assemblySlice.ts": {
-      "sha256": "275722dca94dca6bfd1fc0a4f566451ba8a58c01a5e2cbf118a9e00266937a01",
-      "bytes": 35422,
+      "sha256": "b638b0478b9cc6ddee5ab981e1b5313d634101bc320c4678aa66025ceb2b4c78",
+      "bytes": 35836,
       "source": "packages/ui/src/store/assemblySlice.ts"
     },
     "packages/ui/src/store/attachKernel.test.ts": {
@@ -25853,13 +26438,13 @@
       "source": "packages/ui/src/store/childWeldDefinitionEdit.test.ts"
     },
     "packages/ui/src/store/circularWeldActions.test.ts": {
-      "sha256": "ac83096abc03c69be5a5c4ebdfd40b1139e3d9bbeeded44f3de5a4aed022ee37",
-      "bytes": 7211,
+      "sha256": "1150942975cb707ac77c8565c9fc13b5960202adb692dd2c45144ba00e7420ac",
+      "bytes": 9708,
       "source": "packages/ui/src/store/circularWeldActions.test.ts"
     },
     "packages/ui/src/store/circularWeldActions.ts": {
-      "sha256": "28ad8c03198e6572a56a0cc2ede34c0503c3fb04f832e4353d922f1eb6282994",
-      "bytes": 8996,
+      "sha256": "0b2e550ac5f6dcd6e524a0b0305628efd0dbd6323b373b5dde113759ce448648",
+      "bytes": 11638,
       "source": "packages/ui/src/store/circularWeldActions.ts"
     },
     "packages/ui/src/store/componentPickActions.test.ts": {
@@ -25868,8 +26453,8 @@
       "source": "packages/ui/src/store/componentPickActions.test.ts"
     },
     "packages/ui/src/store/componentPickActions.ts": {
-      "sha256": "6b5a0325f6f952ce313f7a144359ea90f3f76cba69b81ff6685457766e0c5628",
-      "bytes": 39682,
+      "sha256": "13bde9ae61bed7373986f30391128734b850d7d67bc8621bac67aa6e6868199e",
+      "bytes": 40253,
       "source": "packages/ui/src/store/componentPickActions.ts"
     },
     "packages/ui/src/store/constraintSlice.test.ts": {
@@ -25988,8 +26573,8 @@
       "source": "packages/ui/src/store/fileSlice.ts"
     },
     "packages/ui/src/store/filletWeldActions.ts": {
-      "sha256": "1e25d52b4593c685ced8c6bedc500db4b3f915f0f0b52dbe92fac1ff0688453c",
-      "bytes": 19515,
+      "sha256": "c475dbdce08abe7a6243148bc08b69e6cb1e192b5393e18b723c230e8ed6a240",
+      "bytes": 30625,
       "source": "packages/ui/src/store/filletWeldActions.ts"
     },
     "packages/ui/src/store/frameEdgePickActions.test.ts": {
@@ -26178,8 +26763,8 @@
       "source": "packages/ui/src/store/solidPlasticSlice.ts"
     },
     "packages/ui/src/store/standardPartPlacementActions.ts": {
-      "sha256": "bb3d21554352205a2615af38d03921b38238ed5f22873de2e1d36a50a761a373",
-      "bytes": 9636,
+      "sha256": "897fb4e55096cf1b91d14bc472a87061bdd2fe18fc22044840add117873b0367",
+      "bytes": 10234,
       "source": "packages/ui/src/store/standardPartPlacementActions.ts"
     },
     "packages/ui/src/store/steelPlacementUndo.test.ts": {
@@ -26398,8 +26983,8 @@
       "source": "packages/ui/src/viewcube/ViewCube.test.tsx"
     },
     "packages/ui/src/viewcube/ViewCube.tsx": {
-      "sha256": "3cffc245ee9e89435caa16373fc30ccbcfa16116c69e16e1550d7b91124154bd",
-      "bytes": 18024,
+      "sha256": "84d246f3002f79e48d6cf3ca8ebc5dbc0f5514dbab58ce06548c1920b6aaa780",
+      "bytes": 18814,
       "source": "packages/ui/src/viewcube/ViewCube.tsx"
     },
     "packages/ui/src/viewcube/createViewCubeScene.test.ts": {
@@ -26408,8 +26993,8 @@
       "source": "packages/ui/src/viewcube/createViewCubeScene.test.ts"
     },
     "packages/ui/src/viewcube/createViewCubeScene.ts": {
-      "sha256": "5746e35f266d8045177a31487d4d02f7fe30a9c85a0b68bc6da2aaf3a5e2fd76",
-      "bytes": 12399,
+      "sha256": "e7dc9d82d6d705150dc64122ca0ea1492a0cd7c272866eec1291ac30b584910e",
+      "bytes": 11417,
       "source": "packages/ui/src/viewcube/createViewCubeScene.ts"
     },
     "packages/ui/src/viewcube/faceTexture.ts": {
@@ -26418,9 +27003,14 @@
       "source": "packages/ui/src/viewcube/faceTexture.ts"
     },
     "packages/ui/src/viewcube/viewCube.css": {
-      "sha256": "08464e006a30bec0697600f22618ef5eac21c2d6e5e7ce45e19ec56759a1c3d7",
-      "bytes": 4117,
+      "sha256": "ef371007162210074f989240a569011304d91c475b52f061c03161a507c4d6c4",
+      "bytes": 4243,
       "source": "packages/ui/src/viewcube/viewCube.css"
+    },
+    "packages/ui/src/viewcube/viewCubeAxisLayout.ts": {
+      "sha256": "3f1eef0dcac3f5e7df1d9f2c5956cbe8c5b4a6cbfe033d5a0593c0ff8eae6c8b",
+      "bytes": 7614,
+      "source": "packages/ui/src/viewcube/viewCubeAxisLayout.ts"
     },
     "packages/ui/src/viewcube/viewCubeCamera.test.ts": {
       "sha256": "4ea0d808e8aa5d615c501f87f1b41740e0d4b4cac997e0754a6088bad731dda6",
@@ -26518,13 +27108,13 @@
       "source": "packages/ui/src/viewport/assemblyRenderProxy.ts"
     },
     "packages/ui/src/viewport/attachAssemblyInteraction.test.ts": {
-      "sha256": "4c311df04544936d4817f96083cf3e509726fa85e0832d1b2da38dd93f8f7c31",
-      "bytes": 137516,
+      "sha256": "c76e63c02f7fefcdb96944a2ce4f556f008e93d708f6cc721bf03fde7ddf0366",
+      "bytes": 140206,
       "source": "packages/ui/src/viewport/attachAssemblyInteraction.test.ts"
     },
     "packages/ui/src/viewport/attachAssemblyInteraction.ts": {
-      "sha256": "fe4d9812385dd1a0dc4e1e16aa436981c024727088a38f757302ac4f95430cd9",
-      "bytes": 78366,
+      "sha256": "b8757624600d77e10ac1ec6792e6d23c249bc0bc235880a3a721a55d53fc4022",
+      "bytes": 80690,
       "source": "packages/ui/src/viewport/attachAssemblyInteraction.ts"
     },
     "packages/ui/src/viewport/attachCameraControls.ts": {
@@ -26693,8 +27283,8 @@
       "source": "packages/ui/src/viewport/createAssemblyLayer.test.ts"
     },
     "packages/ui/src/viewport/createAssemblyLayer.ts": {
-      "sha256": "cb6ce8c1f65b215a2e221076f7f9204caea5b092deba46cc5f92a1778eb72f56",
-      "bytes": 99984,
+      "sha256": "2603f36fdb7650b3deb12f168ca2a0cfbfea0dd75fc4e114fd3d8eff6587e190",
+      "bytes": 102389,
       "source": "packages/ui/src/viewport/createAssemblyLayer.ts"
     },
     "packages/ui/src/viewport/createCanvasImageCache.test.ts": {
@@ -26818,8 +27408,8 @@
       "source": "packages/ui/src/viewport/createViewportScene.test.ts"
     },
     "packages/ui/src/viewport/createViewportScene.ts": {
-      "sha256": "fbfceeacdb417e397e5e7e9e76445da130d8445ac2bba8963ab887781f5945cd",
-      "bytes": 31654,
+      "sha256": "f3b009824c40114088cf327661896330f7d9df4ea5ffcf44f4ef9d7d98bc4c2b",
+      "bytes": 31770,
       "source": "packages/ui/src/viewport/createViewportScene.ts"
     },
     "packages/ui/src/viewport/createWorkerLayer.test.ts": {
@@ -27368,8 +27958,8 @@
       "source": "packages/ui/src/viewport/viewportRepairPreview.ts"
     },
     "packages/ui/src/viewport/viewportSceneAssemblyDisplay.ts": {
-      "sha256": "1ec942c5ddd58e7014faea904e04a2fdd9a57f12764baffe246cbaf0d490ba85",
-      "bytes": 12763,
+      "sha256": "4b0e31462936290da9a6f9e8fdc3515a9a7a0ee228326b6310f5545b94bda572",
+      "bytes": 13103,
       "source": "packages/ui/src/viewport/viewportSceneAssemblyDisplay.ts"
     },
     "packages/ui/src/viewport/viewportSceneCapture.ts": {
@@ -28003,7 +28593,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "7d15d52c642e4bcf88ef54f0d77749244831982810c84d2232db1a00c1476079",
+  "archiveSha256": "aa0450e4ea6cbdbbeb51e75617b4498b56eb92c27f1309bcfd7dd8bd290d3d89",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -28013,7 +28603,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "99ab6676c833b2842782fac7732a260561d4d59658745054aaa27046bb247e38",
+  "derivedFrom": "30f054c5be6ffacd1cd882a0f757cc7fe8ea8cdb4d4e4e40c7869d94deb5b1cf",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -28104,15 +28694,15 @@
     "domain": {
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
       "gitHead": "2e62271d149c5a721b8f81d2cce1eeb7a7c9a8f9",
-      "members": 5600,
-      "membersSha256": "10c73d10f2daa6a09bdb1f836372f8f66274e19404b28fd94d06d3c56ef5c5e0"
+      "members": 5718,
+      "membersSha256": "504217ec22f987b05f84d1f7103eb74ff83b5314dcdd6232ea842e123dbb4094"
     },
     "delta": {
-      "updated": 416,
-      "new": 85,
+      "updated": 530,
+      "new": 203,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "a3ce6358a22415b2b15e8d587a34ca6415ffbed7aa1c2c44b796ee819a5c59fa"
+    "deltaSha256": "cb49e22d3e665015687516832dca45472f5cbda8409dabbe5f8fbe50048fbc4f"
   }
 }

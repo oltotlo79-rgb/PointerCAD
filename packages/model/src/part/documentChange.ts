@@ -48,6 +48,7 @@ const SHAPE_FIELDS: Readonly<
   Record<keyof PartDocument, ((document: PartDocument) => unknown) | null>
 > = {
   steelStockSource: null,
+  expandedCatalogShape: (document) => document.expandedCatalogShape,
   id: null,
   name: null,
   schemaVersion: null,

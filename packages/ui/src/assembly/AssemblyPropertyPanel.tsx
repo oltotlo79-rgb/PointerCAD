@@ -9,11 +9,13 @@ import { useAppStore } from '../store/useAppStore.js';
 import { assemblyPartEditRefusal } from '../store/partEditActions.js';
 import { EmptyBoxIcon } from '../shell/icons.js';
 import { JointSliderControls } from './AssemblyMotionControls.js';
+import { WeldConstraintResumeControls } from './WeldConstraintResumeControls.js';
 import { SavedSideSeatControls } from './SavedSideSeatControls.js';
 import { ComponentRotationForm } from './ComponentRotationForm.js';
 import { ComponentPoseForm } from './ComponentPoseForm.js';
 import { ComponentLookForm } from './ComponentLookForm.js';
 import { SeparatePartEditButton } from './SeparatePartEditButton.js';
+import { MeasuredSpringOptions } from './MeasuredSpringOptions.js';
 import { SteelToPartButton } from './SteelToPartButton.js';
 import { CopyPlacePointButton } from './PlacePointButton.js';
 import { AssemblyStabilitySection } from './AssemblyStabilitySection.js';
@@ -231,6 +233,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
         <dt>{t('assembly.property.range')}</dt><dd>{joint.minValue?.source ?? t('assembly.property.unlimited')} – {joint.maxValue?.source ?? t('assembly.property.unlimited')}</dd>
       </dl>
       <JointSliderControls joint={joint} idPrefix="property" />
+      {document === null ? null : <WeldConstraintResumeControls document={document} kind="joint" id={joint.id} />}
       {joint.kind === 'revolute' && !joint.suppressed ? <>
         <CouplingGroup title={t('assembly.gear.title')} hint={t('assembly.gear.equation').replace('{a}', joint.name)}>
           {(document?.mechanismCouplings ?? []).filter(c => c.kind === 'gear').filter(c => c.jointAId === joint.id || c.jointBId === joint.id)
@@ -282,6 +285,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
           view?.diagnosis,
         ))}</dd>
       </dl>
+      {document === null ? null : <WeldConstraintResumeControls document={document} kind="mate" id={mate.id} />}
     </section>
   ) : (
     <section key={propertySectionKey('component', component.id)} className="pcad-section">
@@ -311,7 +315,10 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
         ? <><BeginPartEditButton componentId={component.id} />
           <SeparatePartEditButton componentId={component.id} partRef={component.source.partRef} />
           <AssemblyContextReferenceForm key={`context:${component.id}`} componentId={component.id} /></> : null}
-      {component.source.kind === 'standardPart' ? <SteelToPartButton componentId={component.id} source={component.source} /> : null}
+      {component.source.kind === 'standardPart' ? <>
+        <SteelToPartButton componentId={component.id} source={component.source} />
+        <MeasuredSpringOptions componentId={component.id} source={component.source} />
+      </> : null}
       {component.source.kind === 'subAssembly'
         ? <SubAssemblyJointControls key={`subJoints:${component.id}`} path={[component.id]} /> : null}
     </section>

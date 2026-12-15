@@ -49,6 +49,7 @@ export class DocumentComparisonDuplicateIdentifier extends Error {
 // 追加項目を無言で比較対象から落とさない。新しい保存欄は型検査で分類を要求する。
 const FIELDS = {
   steelStockSource: 'document',
+  expandedCatalogShape: 'document',
   beamAnalysisInputs: 'document',
   id: 'identity', name: 'document', schemaVersion: 'format', mathParameterSerial: 'serial', patternSlotHighWater: 'serial',
   unresolvedMathProblems: 'entries', mathGeometry: 'document', featureNotes: 'entries', featureFolders: 'entries', sketches: 'entries', activeSketchId: 'view',

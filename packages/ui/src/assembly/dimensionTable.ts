@@ -52,6 +52,7 @@ export interface DimensionFigurePart {
   readonly key: string;
   /** 線図を作る部品文書(置く時と同じ道で作る)。作れない時は null。 */
   readonly build: () => PartDocument | null;
+  readonly expandedMetalLongSide?: string;
   readonly rows: readonly DimensionRow[];
   readonly marks: readonly DimensionMark[];
   readonly outlineDimensions?: readonly { readonly axis: DimensionFigureAxis; readonly key: string;
@@ -67,11 +68,23 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
   ['innerDiameter', L('catalog.dimension.innerDiameter')], ['boreDiameter', L('catalog.dimension.innerDiameter')],
   ['outerDiameter', L('catalog.dimension.outerDiameter')], ['outsideDiameter', L('catalog.dimension.outerDiameter')],
   ['appliedDiameter', L('catalog.dimension.grooveSeatDiameter')],
+  ['grooveSeatExact', L('catalog.dimension.grooveSeatExact')],
+  ['grooveEndMinimum', L('catalog.dimension.grooveEndMinimum')],
+  ['grooveEndDistance', L('catalog.mechanical.grooveShaft.endDistance')],
   ['boltCircleDiameter', L('catalog.dimension.boltCircleDiameter')],
   ['mountingHoleDiameter', L('catalog.dimension.mountingHoleDiameter')],
   ['grooveLength', L('catalog.mechanical.keywayShaft.length')],
   ['grooveDiameter', L('catalog.dimension.grooveShaftDiameter')], ['grooveWidth', L('catalog.dimension.grooveShaftWidth')],
   ['width', L('catalog.dimension.width')], ['height', L('catalog.dimension.height')], ['depth', L('catalog.dimension.depth')],
+  ['datumWidth', L('catalog.dimension.datumWidth')],
+  ['faceWidth', L('catalog.dimension.faceWidth')],
+  ['minimumDatumDiameter', L('catalog.dimension.minimumDatumDiameter')],
+  ['grooveMouthRadiusMin', L('catalog.dimension.grooveMouthRadiusMin')],
+  ['grooveMouthRadiusMax', L('catalog.dimension.grooveMouthRadiusMax')],
+  ['grooveRootRadiusMin', L('catalog.dimension.grooveRootRadiusMin')],
+  ['grooveRootRadiusMax', L('catalog.dimension.grooveRootRadiusMax')],
+  ['rimEdgeRadiusMin', L('catalog.dimension.rimEdgeRadiusMin')],
+  ['rimEdgeRadiusMax', L('catalog.dimension.rimEdgeRadiusMax')],
   ['nominalWidth', L('catalog.dimension.nominalWidth')], ['faceWidthMin', L('catalog.dimension.faceWidthMin')],
   ['length', L('catalog.dimension.length')], ['overallLength', L('catalog.dimension.overallLength')],
   ['totalHeight', L('catalog.dimension.totalHeight')], ['thickness', L('catalog.dimension.thickness')],
@@ -80,6 +93,8 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
   ['flangeThickness', L('catalog.dimension.flangeThickness')], ['flangeDiameter', L('catalog.dimension.flangeDiameter')],
   ['normalModule', L('catalog.dimension.gearNormalModule')], ['addendum', L('catalog.dimension.gearAddendum')],
   ['dedendum', L('catalog.dimension.gearDedendum')],
+  ['teeth', L('catalog.mechanical.measuredSprocket.teeth', '')], ['pitchDiameter', L('catalog.dimension.pitchDiameter')],
+  ['rootDiameter', L('catalog.mechanical.measuredSprocket.rootDiameter')],
   ['pitch', L('catalog.dimension.pitch')], ['threadPitch', L('catalog.dimension.pitch')],
   ['acrossFlats', L('catalog.dimension.acrossFlats')], ['headDiameter', L('catalog.dimension.headDiameter')],
   ['headHeight', L('catalog.dimension.headHeight')], ['headWidth', L('catalog.dimension.headWidth')],
@@ -265,6 +280,7 @@ export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: R
     build: () => buildStandardPartFromSource(selected) ?? buildStandardPartFromSource(createCatalogItemSource(family, row)),
     outlineDimensions: familyOutlineDimensions(family, row, selected.options),
     rows: [...dims, ...entered],
+    ...(family.id === 'steel-stock-expanded-sheets' ? { expandedMetalLongSide: selected.options.longAxis ?? '' } : {}),
     marks,
   };
 }

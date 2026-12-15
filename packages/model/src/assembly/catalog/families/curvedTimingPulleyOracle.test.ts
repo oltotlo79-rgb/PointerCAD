@@ -123,6 +123,13 @@ describe('JIS B 1857-2 の歯付きプーリー H 歯形の行', () => {
   it('どの行も、ピッチ円直径と歯先円直径が表 4 の読みと一致する', () => {
     expect(rows.map((row) => [row.key, row.dims.pitchDiameter, row.dims.outsideDiameter]))
       .toEqual(rows.map((row) => [row.key, ...(TABLE_4.get(row.key) ?? [])]));
+    for (const { key, dims } of rows) {
+      const [profile = '', toothCount = ''] = key.split('-');
+      const pitch = Number(profile.slice(1, -1));
+      const teeth = Number(toothCount);
+      expect([dims.pitch, dims.teeth, dims.pitchDiameter], key)
+        .toEqual([pitch, teeth, Number((teeth * pitch / Math.PI).toFixed(2))]);
+    }
   });
 
   it('どの行も、溝の形が表 3 の読みの歯数の区分と一致する', () => {

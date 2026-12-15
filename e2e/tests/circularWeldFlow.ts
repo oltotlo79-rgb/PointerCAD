@@ -1,11 +1,11 @@
 /// <reference lib="dom" />
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test as baseTest, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
-import { readDocumentBundle } from '../../packages/io/src/index.js';
+import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
 import { createKernelApi } from '../../packages/kernel/src/worker/kernelApi.js';
 import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
 import { createDirectKernelBridge, recomputePart, buildStandardPartFromSource, readCircularFilletWeldSource,
-  type AssemblyDocument } from '../../packages/model/src/index.js';
+  type AssemblyDocument, type Mate } from '../../packages/model/src/index.js';
 import { chooseToolMenuItem, installAssemblyFileGateway, openToolMenu, readAssemblyStats, resetAssemblyFileGateway, toolMenuPanel } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, disableFilePickers, fileAction, goHome, placeQueuedPart, resolvedPoses } from './boltedJointTestSupport.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
@@ -20,7 +20,7 @@ const dialog = (page: Page, editing = false) => page.getByRole('dialog', { name:
 const field = (page: Page, name: string, editing = false) => dialog(page, editing).getByTestId('circular-weld-' + name);
 
 /** Public authoring only: plate [-25,25]^2 x [-2,0], cylinder R10 x [0,10]. */
-async function makeAssembly(page: Page, info: TestInfo, app?: ElectronApplication): Promise<void> {
+async function makeAssembly(page: Page, info: TestInfo, app?: ElectronApplication, sharedPart = false): Promise<void> {
   if (app === undefined) { await disableFilePickers(page); await page.goto('/'); }
   else expect(page.url()).toBe('app://pointercad/index.html');
   await waitForStartupReady(page);
@@ -28,9 +28,11 @@ async function makeAssembly(page: Page, info: TestInfo, app?: ElectronApplicatio
   await makeFace(page, ['線分1', '線分2', '線分3', '線分4']);
   await extrudeFace(page, '面1', '2');
   await waitForSettledRecompute(page);
-  const plate = new Uint8Array(await saveFlowFile(page, info.outputPath('circular-plate.pcad'), app));
-  await fileAction(page, '新規').click();
-  await expect(page.locator('.pcad-viewport__empty-state')).toBeVisible();
+  const plate = sharedPart ? null : new Uint8Array(await saveFlowFile(page, info.outputPath('circular-plate.pcad'), app));
+  if (!sharedPart) {
+    await fileAction(page, '新規').click();
+    await expect(page.locator('.pcad-viewport__empty-state')).toBeVisible();
+  }
   await openToolMenu(page, '作る');
   await toolMenuPanel(page, '作る').getByRole('button', { name: '円柱', exact: true }).click();
   await expect(popoverTitle(page)).toHaveText('円柱を置く');
@@ -43,9 +45,13 @@ async function makeAssembly(page: Page, info: TestInfo, app?: ElectronApplicatio
   token = await beginRecompute(page);
   await chooseToolMenuItem(page, 'ファイルのほかの操作', '新しいアセンブリ');
   await waitForRecompute(page, token);
-  await installAssemblyFileGateway(page, { parts: [{ fileName: '板.pcad', bytes: plate }, { fileName: '円柱.pcad', bytes: cylinder }] });
-  await placeQueuedPart(page, ['', '', '']); await placeQueuedPart(page, ['', '', '']);
-  await expect(componentRows(page)).toHaveCount(2); await goHome(page);
+  const parts = plate === null ? [{ fileName: '板と円柱.pcad', bytes: cylinder }]
+    : [{ fileName: '板.pcad', bytes: plate }, { fileName: '円柱.pcad', bytes: cylinder }];
+  await installAssemblyFileGateway(page, { parts });
+  await placeQueuedPart(page, ['', '', '']);
+  if (plate !== null) await placeQueuedPart(page, ['', '', '']);
+  await expect(componentRows(page)).toHaveCount(parts.length);
+  await goHome(page);
 }
 
 async function pickThree(page: Page, editing = false): Promise<void> {
@@ -59,10 +65,54 @@ async function pickThree(page: Page, editing = false): Promise<void> {
   await expect(field(page, 'prompt', editing)).toHaveText(uiMessage('assembly', 'assembly.circularFilletWeld.picked'));
 }
 
-async function saved(path: string): Promise<AssemblyDocument> {
+async function savedArchive(path: string) {
   const result = await readDocumentBundle(await readFile(path), 'assembly');
   if (!result.ok || result.bundle.kind !== 'assembly') throw new Error('Circular assembly save did not decode');
-  return result.bundle.document;
+  return result.bundle;
+}
+
+async function saved(path: string): Promise<AssemblyDocument> {
+  return (await savedArchive(path)).document;
+}
+
+async function fillQuarterWeld(page: Page): Promise<void> {
+  for (const [name, source] of [['radialLeg', '3'], ['normalLeg', '4'], ['start', '0'], ['lengths', '5*pi']] as const) {
+    await field(page, name).fill(source);
+  }
+  await field(page, 'radialDirection').selectOption('1');
+  await field(page, 'normalDirection').selectOption('1');
+  await field(page, 'material').selectOption('steel');
+  await expect(field(page, 'commit')).toBeEnabled();
+}
+
+async function saveAssemblyArchive(page: Page, info: TestInfo, name: string, app?: ElectronApplication) {
+  await resetAssemblyFileGateway(page);
+  const path = info.outputPath(name + '.pcada');
+  await saveFlowFile(page, path, app);
+  return { path, archive: await savedArchive(path) };
+}
+
+function parallelFixtureMate(document: AssemblyDocument, id: string, name: string, element: 'xy' | 'xz', suppressed = false): Mate {
+  return { id, name, kind: 'parallel', flipped: false, suppressed,
+    a: { kind: 'origin', componentId: document.components[0].id, element },
+    b: { kind: 'origin', componentId: document.components[1].id, element } };
+}
+
+async function assemblyWithWeldConflicts(page: Page, info: TestInfo, app?: ElectronApplication) {
+  await makeAssembly(page, info, app);
+  const { archive } = await saveAssemblyArchive(page, info, 'weld-conflict-source', app);
+  const source = archive.document;
+  const mates = [
+    parallelFixtureMate(source, 'mate-1', '平行の拘束その一', 'xy'),
+    parallelFixtureMate(source, 'mate-2', '平行の拘束その二', 'xz'),
+    parallelFixtureMate(source, 'mate-3', '元から停止している拘束', 'xy', true),
+  ];
+  const fixture = info.outputPath('weld-conflicts.pcada');
+  await writeFile(fixture, await writeDocumentBundle({ ...archive, document: { ...source, mates } }));
+  await openSaveFlowFile(page, fixture, app);
+  await expect(componentRows(page)).toHaveCount(2);
+  await goHome(page);
+  return mates;
 }
 function beadOf(document: AssemblyDocument) {
   const rows = document.components.filter(c => c.source.kind === 'standardPart' && c.source.catalog === 'filletWeld');
@@ -205,6 +255,85 @@ export function registerCircularWeldTests(test: typeof baseTest, appForPage: (pa
       const after = await saved(afterPath); expect(after).toEqual(document);
       expect(beadOf(after).source).toEqual(original.source); expect(await resolvedPoses(page)).toEqual(welded);
       expect(errors).toEqual([]);
+    });
+    test('同じ部品の板と円柱を溶接し、使った組立だけ新しい版で保存して再選択できる', async ({ page }, info) => {
+      const app = appForPage(page);
+      await makeAssembly(page, info, app, true);
+      const before = await saveAssemblyArchive(page, info, 'body-weld-before', app);
+      const pose = await resolvedPoses(page);
+      expect(before.archive.document.schemaVersion).toBe(22);
+      expect(before.archive.embeddedDocuments.size).toBe(1);
+      await chooseToolMenuItem(page, '組む', title());
+      await pickThree(page);
+      await fillQuarterWeld(page);
+      const token = await beginRecompute(page);
+      await field(page, 'commit').click();
+      await waitForRecompute(page, token);
+      await expect(componentRows(page)).toHaveCount(2);
+      const after = await saveAssemblyArchive(page, info, 'body-weld-after', app);
+      const document = after.archive.document, connection = document.jointOccurrenceConnections?.[0];
+      expect(document.schemaVersion).toBe(33);
+      expect(after.archive.embeddedDocuments).toEqual(before.archive.embeddedDocuments);
+      expect(connection?.firstPath).toEqual([before.archive.document.components[0].id]);
+      expect(connection?.secondPath).toEqual(connection?.firstPath);
+      expect(connection?.bodyWeld?.shape).toBe('circle');
+      expect(connection?.bodyWeld?.firstFace.bodyFeatureId).not.toBe(connection?.bodyWeld?.secondFace.bodyFeatureId);
+      expect((await resolvedPoses(page))[0]).toEqual(pose[0]);
+      await history(page, '元に戻す');
+      await expect(componentRows(page)).toHaveCount(1);
+      await history(page, 'やり直す');
+      await expect(componentRows(page)).toHaveCount(2);
+      await openSaveFlowFile(page, after.path, app);
+      await expect(componentRows(page)).toHaveCount(2);
+      await componentRows(page).nth(1).click();
+      await chooseToolMenuItem(page, '組む', title());
+      await expect(field(page, 'commit', true)).toBeDisabled();
+      await pickThree(page, true);
+      await expect(field(page, 'commit', true)).toBeEnabled();
+      await field(page, 'cancel', true).click();
+      const cancelled = await saveAssemblyArchive(page, info, 'body-weld-cancel', app);
+      expect(cancelled.archive.document).toEqual(document);
+    });
+    test('溶接には競合する拘束を個別に選び、確定と履歴を一緒に扱う', async ({ page }, info) => {
+      const app = appForPage(page);
+      const mates = await assemblyWithWeldConflicts(page, info, app);
+      await chooseToolMenuItem(page, '組む', title());
+      await pickThree(page);
+      for (const [name, source] of [['radialLeg', '3'], ['normalLeg', '4'], ['start', '0'], ['lengths', '5*pi']] as const) {
+        await field(page, name).fill(source);
+      }
+      await field(page, 'radialDirection').selectOption('1');
+      await field(page, 'normalDirection').selectOption('1');
+      await field(page, 'material').selectOption('steel');
+      const group = dialog(page).getByRole('group', { name: uiMessage('assembly', 'assembly.weldConstraints.conflicts'), exact: true });
+      const first = group.getByRole('checkbox', { name: /平行の拘束その一/u });
+      const second = group.getByRole('checkbox', { name: /平行の拘束その二/u });
+      await expect(group.getByRole('checkbox')).toHaveCount(2);
+      await expect(first).not.toBeChecked();
+      await expect(second).not.toBeChecked();
+      const beforeChoice = await owner(page);
+      await first.check();
+      await expect(field(page, 'commit')).toBeDisabled();
+      await expect(componentRows(page)).toHaveCount(2);
+      expect(await owner(page)).toEqual(beforeChoice);
+      await second.check();
+      await expect(field(page, 'commit')).toBeEnabled();
+      expect(await owner(page)).toEqual(beforeChoice);
+      const token = await beginRecompute(page);
+      await field(page, 'commit').click();
+      await waitForRecompute(page, token);
+      await expect(componentRows(page)).toHaveCount(3);
+      const welded = await saveAssemblyArchive(page, info, 'weld-conflicts-after', app);
+      expect(welded.archive.document.mates).toEqual([{ ...mates[0], suppressed: true }, { ...mates[1], suppressed: true }, mates[2]]);
+      expect(welded.archive.document.schemaVersion).toBe(22);
+      await history(page, '元に戻す');
+      await expect(componentRows(page)).toHaveCount(2);
+      const undone = await saveAssemblyArchive(page, info, 'weld-conflicts-undone', app);
+      expect(undone.archive.document.mates).toEqual(mates);
+      await history(page, 'やり直す');
+      await expect(componentRows(page)).toHaveCount(3);
+      const redone = await saveAssemblyArchive(page, info, 'weld-conflicts-redone', app);
+      expect(redone.archive.document.mates).toEqual(welded.archive.document.mates);
     });
   });
 }

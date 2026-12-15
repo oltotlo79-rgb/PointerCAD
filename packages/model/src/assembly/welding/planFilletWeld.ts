@@ -294,6 +294,15 @@ function obliqueFrame(midpoint: Vec3, length: number, firstNormal: Vec3, secondN
 export function planFilletWeld(
   document: AssemblyDocument, request: FilletWeldRequest, partRevisions: ReadonlyMap<string, string>, bodiesOf: WeldBodyLookup,
 ): FilletWeldPlanResult {
+  return planSelectedFilletWeld(document, request, partRevisions, bodiesOf);
+}
+
+type FilletWeldReplacement = Pick<FilletWeldPlan, 'weldId' | 'sourceIdentities' | 'replacedComponentIds'>;
+
+function planSelectedFilletWeld(
+  document: AssemblyDocument, request: FilletWeldRequest, partRevisions: ReadonlyMap<string, string>, bodiesOf: WeldBodyLookup,
+  replacement?: FilletWeldReplacement,
+): FilletWeldPlanResult {
   const out = legAndMaterialRejections(request.legOnSecond, request.legOnFirst, request.materialId);
   if (request.first.componentId === request.second.componentId) {
     out.push(reject('sameComponent', { componentId: request.first.componentId }));
@@ -358,14 +367,15 @@ export function planFilletWeld(
   const frame = interiorAngle === null ? rightAngleFrame(midpoint, along, zAxis, edge.length, a.normal, b.normal)
     : obliqueFrame(midpoint, edge.length, a.normal, b.normal, cosine);
   return finishPlan(document, {
-    weldId: nextWeldId(document), firstComponentId: a.component.id, secondComponentId: b.component.id, frame,
+    weldId: replacement?.weldId ?? nextWeldId(document), firstComponentId: a.component.id, secondComponentId: b.component.id, frame,
     contactLength: edge.length, legOnSecond: request.legOnSecond, legOnFirst: request.legOnFirst,
     segments: request.segments.map((segment) => ({ start: segment.start, length: segment.length })),
     materialId: request.materialId, interiorAngle,
     ...(b.cylindricalRadius === undefined ? {} : { cylindricalRadius: b.cylindricalRadius }),
     ...(b.cylindricalSide === undefined ? {} : { cylindricalSide: b.cylindricalSide }),
-    sourceIdentities: { [a.component.id]: identity(a.component, partRevisions), [b.component.id]: identity(b.component, partRevisions) },
-    replacedComponentIds: [],
+    sourceIdentities: replacement?.sourceIdentities
+      ?? { [a.component.id]: identity(a.component, partRevisions), [b.component.id]: identity(b.component, partRevisions) },
+    replacedComponentIds: replacement?.replacedComponentIds ?? [],
   }, a.component, b.component, bodiesOf, b.selectedCylinder);
 }
 
@@ -375,6 +385,15 @@ export interface FilletWeldEditRequest {
   readonly legOnFirst: number;
   readonly segments: readonly WeldSegmentSpec[];
   readonly materialId: string;
+  /** 現在の実部品から選び直した面・辺・面。文書へ入力として保存しない。 */
+  readonly selection?: Pick<FilletWeldRequest, 'first' | 'edge' | 'second'>;
+}
+
+function replacementOf(weldId: string, participants: readonly AssemblyComponent[], segments: readonly AssemblyComponent[],
+  partRevisions: ReadonlyMap<string, string>): FilletWeldReplacement {
+  const sourceIdentities: Record<string, string> = {};
+  for (const component of [...participants, ...segments]) sourceIdentities[component.id] = identity(component, partRevisions);
+  return { weldId, sourceIdentities, replacedComponentIds: segments.map((component) => component.id) };
 }
 
 /**
@@ -448,6 +467,16 @@ export function planFilletWeldEdit(
     else if (group === undefined || component.rigidGroupId !== group) out.push(reject('weldDamaged', { weldId: request.weldId, componentId }));
     else participants.push(component);
   }
+  if (request.selection !== undefined) {
+    if (out.length > 0) return { ok: false, rejections: out };
+    const { first, second } = request.selection;
+    if (first.componentId !== firstComponentId || second.componentId !== secondComponentId
+      || segments.some(component => component.suppressed || component.rigidGroupId !== group)) {
+      return { ok: false, rejections: [reject('weldDamaged', { weldId: request.weldId })] };
+    }
+    return planSelectedFilletWeld(document, { ...request, ...request.selection }, partRevisions, bodiesOf,
+      replacementOf(request.weldId, participants, segments, partRevisions));
+  }
   out.push(...stationRejections(request.segments, contactLength));
   // 内角は保存した値のまま。新しい脚長でも断面を確かめ直す(脚を長くすると平行に近い当たりは扱えない・脚を短く
   // すると細すぎる)。脚長そのものの誤り(invalidDimension)は上で断っているので、その時は理由を重ねない。
@@ -458,14 +487,13 @@ export function planFilletWeldEdit(
   if (out.length > 0) return { ok: false, rejections: out };
   // 溶接した2部品の出どころと配置も、ビードと同じく確定の直前に照合する(計画の後に部品が変わった・
   // 抑制された・消された・版が変わったら、ビードが変わっていなくても足さない)。
-  const sourceIdentities: Record<string, string> = {};
-  for (const component of [...participants, ...segments]) sourceIdentities[component.id] = identity(component, partRevisions);
   const [first, second] = participants;
   if (first === undefined || second === undefined) return { ok: false, rejections: [reject('weldMissing', { weldId: request.weldId })] };
   return finishPlan(document, {
-    weldId: request.weldId, firstComponentId, secondComponentId, frame, contactLength, legOnSecond: request.legOnSecond, legOnFirst: request.legOnFirst,
+    ...replacementOf(request.weldId, participants, segments, partRevisions),
+    firstComponentId, secondComponentId, frame, contactLength, legOnSecond: request.legOnSecond, legOnFirst: request.legOnFirst,
     segments: request.segments.map((segment) => ({ start: segment.start, length: segment.length })),
-    materialId: request.materialId, interiorAngle, sourceIdentities, replacedComponentIds: segments.map((component) => component.id),
+    materialId: request.materialId, interiorAngle,
     ...(cylindricalRadius === undefined ? {} : { cylindricalRadius }),
     ...(cylindricalSide === undefined ? {} : { cylindricalSide }),
   }, first, second, bodiesOf);

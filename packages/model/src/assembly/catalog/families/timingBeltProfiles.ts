@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
 import type { DriveProfile } from '../../drive/driveCatalog.js';
 import { createDriveBeltFamily } from '../../drive/driveFamilies.js';
@@ -17,7 +18,7 @@ function beltRow([designation, pitch, toothAngle, toothBaseWidth, toothHeight, t
   return {
     key: designation, size: designation, standardLabel: 'JIS B 1856:2018 / ISO 5296:2012',
     dims: { pitch, toothAngle, toothBaseWidth, toothHeight, toothRootRadius, toothTipRadius, backOffset: totalHeight - toothHeight - landOffset, landOffset },
-    evidence: { title: 'JIS B 1856 / ISO 5296', edition: '2018 / 2012', locator: 'JIS Table 2 and Table 8; ISO pitch length tables',
+    evidence: { title: CATALOG_EVIDENCE_TITLES.timingBeltProfiles, edition: '2018 / 2012', locator: 'JIS Table 2 and Table 8; ISO pitch length tables',
       reference: 'JIS B 1856:2018' },
     verification: 'final-standard', verified: true, note: '', omitDefaultDensity: true,
   };

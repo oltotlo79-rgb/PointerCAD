@@ -12,13 +12,14 @@
  * 形は `profiles/setScrew.ts` の簡略形状(先のくぼみ・面取り・丸みは入れない)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(4 族とも同じ欄。長さは指定の欄のまま)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildSetScrewPart, setScrewVolume, type SetScrewDimensions, type SetScrewPoint } from '../profiles/setScrew.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const SET_SCREW_EVIDENCE = {
-  title: '資料 K5-4 六角穴付き止めねじの規格の抜粋(JIS B 1177-2007)',
+  title: CATALOG_EVIDENCE_TITLES.socketSetScrew,
   edition: '2007',
 
   locator: 'PDF 28 頁(冊子 87 頁)規格寸法の表: d・P・s(呼び)・t(最小)1 欄と 2 欄・dz(最大)・dp(最大)・z(最大)・dt(最大)、'

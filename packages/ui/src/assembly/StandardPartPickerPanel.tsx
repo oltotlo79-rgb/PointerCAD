@@ -17,7 +17,7 @@ import { pickedAccessory, standardAccessoryOptionsFor } from './accessoryChoice.
 import { DimensionFigure } from './DimensionFigure.js';
 import { standardFigurePart } from './dimensionTable.js';
 import {
-  defaultLengthSource, entryKeyOf, FAMILY_PICKER_CATEGORIES, FAMILY_PICKER_CATEGORY_LABELS, pickerJumpState, STANDARD_PART_CATEGORY_LABELS,
+  defaultLengthSource, entryKeyOf, FAMILY_PICKER_FIELD_CATEGORIES, FAMILY_PICKER_CATEGORY_LABELS, pickerJumpState, STANDARD_PART_CATEGORY_LABELS,
   type CatalogFamilyStart, type PickerCategory, type PickerJumpTarget, standardPlacedTarget,
 } from './catalogSearch.js';
 import { PickerSearch } from './PickerSearch.js';
@@ -62,7 +62,7 @@ function categoryFrom(value: string): StandardPartCategory | null {
 /** 分類の欄の選択肢: 今の 8 分類と、登録口の族の「配管」「アルミフレーム」「機械要素」(保存には使わない値)。 */
 function categoryOptions(): React.JSX.Element[] {
   return [...PICKER_STANDARD_PART_CATEGORIES.map((item) => <option key={item} value={item}>{t(STANDARD_PART_CATEGORY_LABELS[item])}</option>),
-    ...FAMILY_PICKER_CATEGORIES.map((item) => <option key={item} value={item}>{t(FAMILY_PICKER_CATEGORY_LABELS[item])}</option>)];
+    ...FAMILY_PICKER_FIELD_CATEGORIES.map((item) => <option key={item} value={item}>{t(FAMILY_PICKER_CATEGORY_LABELS[item])}</option>)];
 }
 
 const STANDARD_VERIFICATION_LABELS = {

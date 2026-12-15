@@ -1,14 +1,22 @@
 import {
   addComponent, applyAccessorySet, createComponentFor, DEFAULT_APPEARANCE,
-  type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Placement, type Quaternion, type Vec3,
+  type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Placement, type Quaternion, type SolidBody, type Vec3,
 } from '@pointercad/model';
 import { commitCatalogItemChoice } from '../assembly/catalogFamilyChoices.js';
+import { measuredSpringPlacementMatches, requiresMeasuredSpringPlacement } from '../assembly/measuredSpringPlacement.js';
 import { placementAtPoint } from '../assembly/placeComponent.js';
 import { slottedPlacementHosts, steelPlacementHosts } from '../assembly/slottedPlacementPriority.js';
 import { frameMembersDocument, type FrameMembersPlacement, type FrameMembersRequest } from '../assembly/frameMembersPlacement.js';
 import { commitStandardPartChoice, type StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
 import { endComponentPickFor } from './componentPickActions.js';
+
+interface CatalogPlacementOptions {
+  readonly accessory?: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices } | undefined;
+  readonly at?: PlacementTarget | undefined;
+  readonly rotation?: Quaternion | undefined;
+  readonly bodies?: readonly SolidBody[];
+}
 
 export interface StandardPartPlacementSlice {
   readonly openStandardPartPicker: () => boolean;
@@ -32,6 +40,8 @@ export interface StandardPartPlacementSlice {
    */
   readonly placeCatalogItem: (familyId: string, itemKey: string, values?: Readonly<Record<string, string>>,
     accessory?: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices }, at?: PlacementTarget, rotation?: Quaternion) => boolean;
+  readonly placeCatalogItemWithGeometry: (familyId: string, itemKey: string,
+    values: Readonly<Record<string, string>> | undefined, options: CatalogPlacementOptions) => boolean;
   /** 長さを持つ族の行を、線の列に沿って 1 本ずつ並べる(J-01)。全部を 1 回で入れる(Undo 1 回)。作れない時は何も置かずに理由。 */
   readonly placeFrameMembers: (request: FrameMembersRequest) => FrameMembersPlacement;
 }
@@ -84,11 +94,12 @@ function placePickedPart(get: () => AppState, set: (partial: Pick<AppState, 'sta
 /** 選ぶ画面の族の行を、長さなどの指定の値で置く(`placeCatalogItem`)。 */
 function placeCatalogItemFor(get: () => AppState, set: (partial: Pick<AppState, 'standardPartPickerOpen'>) => void,
   familyId: string, itemKey: string, values: Readonly<Record<string, string>> | undefined,
-  extra: { readonly accessory: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices } | undefined; readonly at?: PlacementTarget;
-    readonly rotation?: Quaternion }): boolean {
+  extra: CatalogPlacementOptions): boolean {
   const selected = commitCatalogItemChoice(familyId, itemKey, values);
+  if (!selected.ok || (requiresMeasuredSpringPlacement(familyId)
+    && !measuredSpringPlacementMatches(selected.value.source, extra.bodies))) return false;
   const accessory = extra.accessory;
-  return selected.ok && placePickedPart(get, set, selected.value, accessory === undefined ? undefined : (document, componentId) => {
+  return placePickedPart(get, set, selected.value, accessory === undefined ? undefined : (document, componentId) => {
     const applied = applyAccessorySet(document, componentId, accessory.setId, accessory.choices);
     return applied.ok ? applied.value.document : null;
   }, poseOf(extra.at, extra.rotation));
@@ -134,6 +145,8 @@ export function createStandardPartPlacementActions(set: (patch: Partial<AppState
     },
     placeCatalogItem: (familyId, itemKey, values, accessory, at, rotation) =>
       placeCatalogItemFor(get, set, familyId, itemKey, values, { accessory, at, rotation }),
+    placeCatalogItemWithGeometry: (familyId, itemKey, values, options) =>
+      placeCatalogItemFor(get, set, familyId, itemKey, values, options),
     placeFrameMembers: (request) => placeFrameMembersFor(get, set, request),
   };
 }

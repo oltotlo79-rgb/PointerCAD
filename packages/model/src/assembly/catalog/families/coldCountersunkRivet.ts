@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
 
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../../../part/createPartDocument.js';
@@ -26,7 +27,7 @@ function countersunkRows(diameters: readonly (readonly [number, number])[], angl
   dims: { nominalDiameter, headDiameter, countersinkAngle: angle, height: angle === 90 ? (headDiameter - nominalDiameter) / 2
       : (headDiameter - nominalDiameter) / (2 * Math.tan(angle * Math.PI / 360)) },
   omitDefaultDensity: true,
-  evidence: { title: '冷間成形リベット', edition: '1995',
+  evidence: { title: CATALOG_EVIDENCE_TITLES.coldRivet, edition: '1995',
     locator: `皿リベット d=${nominalDiameter} / Dk / ${String(angle)}°`, reference: '' },
   verification: 'manufacturer-catalog',
   verified: true, note: '',

@@ -9,12 +9,13 @@
  * 形は簡略形状(`profiles/camFollower.ts`)。荷重・質量・回転の性能は扱わない。
  * 選ぶ画面の寸法の欄(P-03): 外径・外輪の幅・全長は範囲で、スタッドのねじの呼び径とピッチは表の値で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildCamFollowerPart, camFollowerVolume, type CamFollowerDimensions } from '../profiles/camFollower.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const CAM_FOLLOWER_EVIDENCE = {
-  title: '資料 K4-2 カムフォロアの寸法表(製造元の公開カタログ、2006 年版)',
+  title: CATALOG_EVIDENCE_TITLES.camFollower,
   edition: '2006',
 
   locator: 'PDF 5 頁(冊子 7〜8 頁)カムフォロア(メートル系)の表: 主要寸法 D・C・d、各部寸法 G・G1・B1・B2',

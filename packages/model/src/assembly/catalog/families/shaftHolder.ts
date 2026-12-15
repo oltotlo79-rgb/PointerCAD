@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression, expressionValueFromNumber as mm } from '@pointercad/expression';
 
 import { appendSolid, nextSolidId, nextSolidName } from '../../../part/createPartDocument.js';
@@ -8,7 +9,7 @@ import { canBuildMechanicalVolume, hasMechanicalClearance } from './specifiedMec
 
 const row: CatalogItemRow = {
   key: 'specified', size: '寸法指定', standardLabel: '寸法指定', omitDefaultDensity: true,
-  dims: {}, evidence: { title: '利用者が指定した寸法', edition: null, locator: '', reference: '' },
+  dims: {}, evidence: { title: CATALOG_EVIDENCE_TITLES.userDimensions, edition: null, locator: '', reference: '' },
   verification: 'unverified', verified: false, note: '',
   simplified: ['支持ブロック・軸の通し穴・取付穴で表す。割りと固定ねじは省略。'],
 };

@@ -9,20 +9,25 @@
 import type { SubShapeRef } from '../../geometry/subShapeRef.js';
 import type { MateSubShapeGeometry } from '../../kernelBridge.js';
 import { findComponent } from '../assemblyEdit.js';
-import type { AssemblyComponent, AssemblyDocument } from '../types.js';
-import { componentSourceKey } from '../fastening/frames.js';
+import type { AssemblyComponent, AssemblyDocument, JointOccurrenceConnection } from '../types.js';
+import { componentSourceKey, validPlacement } from '../fastening/frames.js';
 import type { FilletWeldRejection, WeldEdgeSelection, WeldFaceSelection } from './types.js';
 import type { FilletWeldPlan, FilletWeldRequest } from './types.js';
 import type { JointOccurrencePath } from '../jointOccurrence.js';
-import type { PartLibrary } from '../partLibrary.js';
-import { occurrenceEditScope } from './isolatedWeldScope.js';
+import { canonicalTextOf, type PartLibrary } from '../partLibrary.js';
+import { withinMagnitude } from '../../numericTolerance.js';
+import { bodyWeldOccurrenceScope, occurrenceEditScope } from './isolatedWeldScope.js';
+import { installOccurrenceBodyWeld, prepareOccurrenceBodyWeld, sameWeldOccurrence } from './occurrenceBodyWeld.js';
 import { appendJointOccurrenceComponents, jointOccurrenceStamp, occurrenceForGeometryComponent,
-  prepareJointOccurrencePair, sameJointOccurrencePreview, type CommitJointOccurrenceResult,
+  prepareExistingWeldPair, prepareWeldOccurrencePair, replaceJointOccurrenceWeld, sameJointOccurrencePreview,
+  storedWeldPose, type CommitJointOccurrenceResult,
   type JointOccurrenceCommandContext, type JointOccurrenceCommandFailure,
   type JointOccurrencePreviewStamp } from '../jointOccurrenceSelection.js';
 import { nextWeldId, planFilletWeld, planFilletWeldEdit, weldSegmentsOf, type FilletWeldEditRequest } from './planFilletWeld.js';
-import { applyFilletWeld, removeFilletWeld } from './applyFilletWeld.js';
+import { applyFilletWeld, weldSegmentPlacement } from './applyFilletWeld.js';
 import { buildFilletWeldPart, createFilletWeldSource, filletWeldLegs, filletWeldSegmentOptions } from './filletWeldPart.js';
+import { WELD_DIRECTION_TOLERANCE, WELD_LENGTH_TOLERANCE_MM } from './types.js';
+import type { WeldConstraintSuspensionPlan } from './weldConstraintSuspension.js';
 
 /** 画面で選んだ部分形状(部品と参照)。 */
 export interface FilletWeldPick {
@@ -123,16 +128,97 @@ export interface OccurrenceWeldPicks {
 }
 export type OccurrenceWeldChoices = Omit<FilletWeldRequest, 'first' | 'second' | 'edge'>;
 export type OccurrenceWeldPreview =
-  | { readonly ok: true; readonly plan: FilletWeldPlan; readonly stamp: JointOccurrencePreviewStamp }
+  | { readonly ok: true; readonly plan: FilletWeldPlan; readonly stamp: JointOccurrencePreviewStamp; readonly bodyWeldStamp?: string }
   | { readonly ok: false; readonly reason: JointOccurrenceCommandFailure | 'invalid-pick' | 'geometry-rejected';
-      readonly rejections: readonly FilletWeldRejection[] };
+      readonly rejections: readonly FilletWeldRejection[]; readonly conflictPlan?: WeldConstraintSuspensionPlan };
+
+function straightWeldBodyScene(context: JointOccurrenceCommandContext,
+  prepared: NonNullable<ReturnType<typeof prepareOccurrenceBodyWeld>>, replace: JointOccurrenceConnection | null) {
+  const { pair, occurrence } = prepared;
+  const document = context.inputs.document;
+  const existing = (document.jointOccurrenceConnections ?? []).flatMap(connection =>
+    connection !== replace && connection.bodyWeld?.shape === 'straight'
+      && sameWeldOccurrence(connection.firstPath, occurrence.path) ? connection.componentIds : []);
+  const ids = new Set(existing);
+  const beads = document.components.flatMap(component => {
+    if (!ids.has(component.id) || component.suppressed) return [];
+    const live = context.view.resolved.placements.get(component.id);
+    return live === undefined ? [] : [{ ...component, placement: storedWeldPose(live) }];
+  });
+  return { ...pair.geometryDocument, components: [...pair.geometryDocument.components, ...beads] };
+}
+
+function matchesSavedBodyWeldFrame(context: JointOccurrenceCommandContext, plan: FilletWeldPlan,
+  connection: JointOccurrenceConnection): boolean {
+  return connection.componentIds.every(id => {
+    const component = findComponent(context.inputs.document, id);
+    const placement = context.view.resolved.placements.get(id);
+    const options = component?.source.kind === 'standardPart' ? filletWeldSegmentOptions(component.source.options) : null;
+    if (options === null || placement === undefined || options.parts[0] !== plan.firstComponentId
+      || options.parts[1] !== plan.secondComponentId || options.weldId !== plan.weldId) return false;
+    const expected = weldSegmentPlacement(plan.frame, options.station);
+    if (expected === null) return false;
+    return expected.position.every((axis, index) => withinMagnitude(axis.value - placement.position[index], WELD_LENGTH_TOLERANCE_MM))
+      && [1, -1].some(sign => expected.rotation.every((axis, index) =>
+        withinMagnitude(axis - sign * placement.rotation[index], WELD_DIRECTION_TOLERANCE)));
+  });
+}
+
+function planStraightBodyWeld(context: JointOccurrenceCommandContext, picks: OccurrenceWeldPicks,
+  choices: OccurrenceWeldChoices, replace: JointOccurrenceConnection | null = null, weldId?: string, reselect = false) {
+  const invalid: OccurrenceWeldPreview = { ok: false, reason: 'invalid-pick', rejections: [] };
+  if (!sameWeldOccurrence(picks.first.path, picks.edge.path) || !sameWeldOccurrence(picks.edge.path, picks.second.path)) {
+    return { preview: invalid };
+  }
+  const prepared = prepareOccurrenceBodyWeld(context, picks.first.path, { shape: 'straight',
+    firstFace: picks.first.ref, edge: picks.edge.ref, secondFace: picks.second.ref });
+  if (prepared === null) return { preview: invalid };
+  const { pair, selection } = prepared;
+  const scene = straightWeldBodyScene(context, prepared, replace);
+  const bound = bindFilletWeldSelection(scene, {
+    first: { componentId: pair.first.occurrenceKey, ref: selection.firstFace },
+    edge: { componentId: pair.first.occurrenceKey, ref: selection.edge },
+    second: { componentId: pair.second.occurrenceKey, ref: selection.secondFace },
+  }, (component, ref) => {
+    if (component.id === pair.first.occurrenceKey) {
+      return ref.fingerprint.kind === 'edge' ? prepared.edge.match.geometry : prepared.first.match.geometry;
+    }
+    return component.id === pair.second.occurrenceKey ? prepared.second.match.geometry : null;
+  }, pair.revisions);
+  if (!bound.ok) return { preview: { ok: false, reason: 'geometry-rejected', rejections: bound.rejections } satisfies OccurrenceWeldPreview };
+  const planResult = planFilletWeld(scene, { ...choices, first: bound.first, edge: bound.edge, second: bound.second },
+    pair.revisions, prepared.bodiesOf);
+  if (!planResult.ok) return { preview: { ok: false, reason: 'geometry-rejected', rejections: planResult.rejections } satisfies OccurrenceWeldPreview };
+  const plan = { ...planResult.plan, weldId: weldId ?? nextWeldId(context.inputs.document) };
+  if (replace !== null && !reselect && !matchesSavedBodyWeldFrame(context, plan, replace)) {
+    return { preview: { ok: false, reason: 'geometry-rejected', rejections: [{ code: 'weldDamaged', detail: { weldId: plan.weldId } }] } satisfies OccurrenceWeldPreview };
+  }
+  const preview: OccurrenceWeldPreview = { ok: true, plan, bodyWeldStamp: prepared.stamp,
+    stamp: jointOccurrenceStamp(context, pair, [plan, prepared.stamp, replace]) };
+  return { preview, prepared, scene };
+}
+
+function commitStraightBodyWeld(context: JointOccurrenceCommandContext, picks: OccurrenceWeldPicks,
+  choices: OccurrenceWeldChoices, current: Extract<OccurrenceWeldPreview, { readonly ok: true }>,
+  replace: JointOccurrenceConnection | null = null, reselect = false): CommitJointOccurrenceResult {
+  const refuse = (): CommitJointOccurrenceResult => ({ ok: false, document: context.inputs.document, reason: 'preview-changed' });
+  const result = planStraightBodyWeld(context, picks, choices, replace, current.plan.weldId, reselect);
+  if (!result.preview.ok || result.prepared === undefined || result.scene === undefined
+    || result.preview.bodyWeldStamp !== current.bodyWeldStamp
+    || canonicalTextOf(result.preview.plan) !== canonicalTextOf(current.plan)) return refuse();
+  const applied = applyFilletWeld(result.scene, result.preview.plan, result.prepared.pair.revisions);
+  if (!applied.ok) return refuse();
+  const ids = new Set(applied.componentIds);
+  return installOccurrenceBodyWeld(context, result.prepared,
+    applied.document.components.filter(component => ids.has(component.id)), replace);
+}
 
 function previewInWeldOwner(context: JointOccurrenceCommandContext,
   picks: OccurrenceWeldPicks, choices: OccurrenceWeldChoices): OccurrenceWeldPreview {
   if (JSON.stringify(picks.edge.path) !== JSON.stringify(picks.first.path)) {
     return { ok: false, reason: 'invalid-pick', rejections: [] };
   }
-  const prepared = prepareJointOccurrencePair(context, picks.first.path, picks.second.path);
+  const prepared = prepareWeldOccurrencePair(context, picks.first.path, picks.second.path);
   if (!prepared.ok) return { ...prepared, rejections: [] };
   const pair = prepared.pair;
   const bound = bindFilletWeldSelection(pair.geometryDocument, {
@@ -156,7 +242,8 @@ function previewInWeldOwner(context: JointOccurrenceCommandContext,
 
 function scopedWeld(context: JointOccurrenceCommandContext, picks: OccurrenceWeldPicks) {
   if (JSON.stringify(picks.edge.path) !== JSON.stringify(picks.first.path)) return null;
-  const scope = occurrenceEditScope(context, picks.first.path, picks.second.path);
+  const scope = sameWeldOccurrence(picks.first.path, picks.second.path)
+    ? bodyWeldOccurrenceScope(context, picks.first.path) : occurrenceEditScope(context, picks.first.path, picks.second.path);
   if (scope === null) return null;
   const first = scope.localPath(picks.first.path);
   const second = scope.localPath(picks.second.path);
@@ -165,11 +252,19 @@ function scopedWeld(context: JointOccurrenceCommandContext, picks: OccurrenceWel
     second: { ...picks.second, path: second } } };
 }
 
+function previewStraightWeld(context: JointOccurrenceCommandContext, picks: OccurrenceWeldPicks,
+  choices: OccurrenceWeldChoices): OccurrenceWeldPreview {
+  if (!sameWeldOccurrence(picks.first.path, picks.second.path)) return previewInWeldOwner(context, picks, choices);
+  if (picks.first.path.length !== 1) return { ok: false, reason: 'owner-unavailable', rejections: [] };
+  return planStraightBodyWeld(context, picks, choices).preview;
+}
+
 export function previewOccurrenceFilletWeld(context: JointOccurrenceCommandContext,
   picks: OccurrenceWeldPicks, choices: OccurrenceWeldChoices): OccurrenceWeldPreview {
   const scoped = scopedWeld(context, picks);
-  if (scoped === null) return previewInWeldOwner(context, picks, choices);
-  const preview = previewInWeldOwner(scoped.scope.context, scoped.picks, choices);
+  const preview = scoped === null
+    ? previewStraightWeld(context, picks, choices) : previewStraightWeld(scoped.scope.context, scoped.picks, choices);
+  if (scoped === null) return preview;
   if (!preview.ok) return preview;
   return { ...preview, stamp: { source: context.inputs,
     identity: JSON.stringify([picks.first.path, picks.second.path, scoped.scope.worldAnchor, preview.stamp.identity]) } };
@@ -186,8 +281,8 @@ export function commitOccurrenceFilletWeld(context: JointOccurrenceCommandContex
     return { ok: false, document: context.inputs.document, reason: 'preview-changed' };
   }
   const scoped = scopedWeld(context, picks);
-  if (scoped === null) return commitInWeldOwner(context, picks, current);
-  const local = commitInWeldOwner(scoped.scope.context, scoped.picks, current);
+  if (scoped === null) return commitInWeldOwner(context, picks, choices, current);
+  const local = commitInWeldOwner(scoped.scope.context, scoped.picks, choices, current);
   if (!local.ok) return { ...local, document: context.inputs.document };
   const applied = scoped.scope.commit(local.document);
   return applied === null ? { ok: false, document: context.inputs.document, reason: 'owner-unavailable' }
@@ -195,9 +290,11 @@ export function commitOccurrenceFilletWeld(context: JointOccurrenceCommandContex
 }
 
 function commitInWeldOwner(context: JointOccurrenceCommandContext,
-  picks: OccurrenceWeldPicks, current: Extract<OccurrenceWeldPreview, { readonly ok: true }>): CommitJointOccurrenceResult {
+  picks: OccurrenceWeldPicks, choices: OccurrenceWeldChoices,
+  current: Extract<OccurrenceWeldPreview, { readonly ok: true }>): CommitJointOccurrenceResult {
+  if (sameWeldOccurrence(picks.first.path, picks.second.path)) return commitStraightBodyWeld(context, picks, choices, current);
   const document = context.inputs.document;
-  const prepared = prepareJointOccurrencePair(context, picks.first.path, picks.second.path);
+  const prepared = prepareWeldOccurrencePair(context, picks.first.path, picks.second.path);
   if (!prepared.ok) return { ok: false, document, reason: prepared.reason };
   const pair = prepared.pair;
   // Source checks refer to the geometry scene, but saved weldParts must name the
@@ -211,7 +308,7 @@ function commitInWeldOwner(context: JointOccurrenceCommandContext,
 export type OccurrenceWeldEditFailure = JointOccurrenceCommandFailure
   | 'weld-association-missing' | 'weld-association-ambiguous' | 'weld-association-damaged' | 'geometry-rejected';
 export type OccurrenceWeldEditPreview =
-  | { readonly ok: true; readonly plan: FilletWeldPlan; readonly stamp: JointOccurrencePreviewStamp }
+  | Extract<OccurrenceWeldPreview, { readonly ok: true }>
   | { readonly ok: false; readonly reason: OccurrenceWeldEditFailure; readonly rejections: readonly FilletWeldRejection[] };
 export type CommitOccurrenceWeldEditResult = Extract<CommitJointOccurrenceResult, { readonly ok: true }>
   | (Extract<OccurrenceWeldEditPreview, { readonly ok: false }> & { readonly document: AssemblyDocument });
@@ -221,11 +318,26 @@ function editFailure(reason: OccurrenceWeldEditFailure,
   return { ok: false, reason, rejections };
 }
 
+type OccurrenceWeldEditSceneResult =
+  | ReturnType<typeof editFailure>
+  | { readonly body: NonNullable<ReturnType<typeof savedStraightBodyWeld>> }
+  | {
+      readonly ok: true;
+      readonly pair: Extract<ReturnType<typeof prepareExistingWeldPair>, { readonly ok: true }>['pair'];
+      readonly scene: AssemblyDocument;
+      readonly connection: JointOccurrenceConnection;
+      readonly connectionIndex: number;
+      readonly beads: readonly AssemblyComponent[];
+    };
+
 /** Restore the existing edit scene from actual leaves and the entire saved bead
  * association. Root aggregate bodies never substitute for child geometry.
  */
-function occurrenceWeldEditScene(context: JointOccurrenceCommandContext, request: FilletWeldEditRequest) {
+function occurrenceWeldEditScene(context: JointOccurrenceCommandContext,
+  request: FilletWeldEditRequest): OccurrenceWeldEditSceneResult {
   const document = context.inputs.document;
+  const body = savedStraightBodyWeld(document, request.weldId);
+  if (body !== null) return { body };
   const beads = weldSegmentsOf(document).get(request.weldId);
   if (beads === undefined || beads.length === 0) return editFailure('weld-association-missing');
   const ids = new Set(beads.map(component => component.id));
@@ -243,7 +355,7 @@ function occurrenceWeldEditScene(context: JointOccurrenceCommandContext, request
   if (connections.some(entry => ids.has(entry.firstPath[0]) || ids.has(entry.secondPath[0]))) {
     return editFailure('weld-association-damaged');
   }
-  const prepared = prepareJointOccurrencePair(context, connection.firstPath, connection.secondPath);
+  const prepared = prepareExistingWeldPair(context, connection.firstPath, connection.secondPath);
   if (!prepared.ok) return editFailure(prepared.reason);
   const pair = prepared.pair;
   const firstOwner = findComponent(document, pair.first.motionOwnerId);
@@ -262,7 +374,11 @@ function occurrenceWeldEditScene(context: JointOccurrenceCommandContext, request
         || options.parts[1] !== pair.second.motionOwnerId || options.segment >= beads.length
         || segmentIndices.has(options.segment)) return editFailure('weld-association-damaged');
     segmentIndices.add(options.segment);
-    stagedBeads.push({ ...bead, source: createFilletWeldSource(legs.legOnSecond, legs.legOnFirst,
+    const solved = context.view.resolved.placements.get(bead.id);
+    if (solved === undefined || ![...solved.position, ...solved.rotation].every(Number.isFinite)) return editFailure('weld-association-damaged');
+    const placement = storedWeldPose(solved);
+    if (!validPlacement(placement)) return editFailure('weld-association-damaged');
+    stagedBeads.push({ ...bead, placement, source: createFilletWeldSource(legs.legOnSecond, legs.legOnFirst,
       { ...options, parts: [pair.first.occurrenceKey, pair.second.occurrenceKey] }) });
   }
   const scene: AssemblyDocument = { ...pair.geometryDocument, components: [
@@ -271,12 +387,70 @@ function occurrenceWeldEditScene(context: JointOccurrenceCommandContext, request
   return { ok: true as const, pair, scene, connection, connectionIndex: index, beads };
 }
 
-/** Edit legs, intervals and material on the same saved pair of occurrences. */
+function savedStraightBodyWeld(document: AssemblyDocument, weldId: string) {
+  const beads = weldSegmentsOf(document).get(weldId);
+  if (beads === undefined) return null;
+  const ids = new Set(beads.map(bead => bead.id));
+  const matches = (document.jointOccurrenceConnections ?? []).filter(connection =>
+    connection.bodyWeld !== undefined && connection.componentIds.some(id => ids.has(id)));
+  const connection = matches[0];
+  if (connection === undefined) return null;
+  const weld = connection.bodyWeld;
+  const valid = matches.length === 1 && weld?.shape === 'straight' && connection.firstPath.length === 1
+    && sameWeldOccurrence(connection.firstPath, connection.secondPath) && connection.componentIds.length === ids.size
+    && connection.componentIds.every(id => ids.has(id));
+  if (!valid || weld === undefined) return { connection, picks: null };
+  const path = connection.firstPath;
+  return { connection, picks: { first: { path, ref: weld.firstFace }, edge: { path, ref: weld.edge },
+    second: { path, ref: weld.secondFace } } };
+}
+
+type OccurrenceWeldEditRequest = Omit<FilletWeldEditRequest, 'selection'> & { readonly occurrenceSelection?: OccurrenceWeldPicks };
+
+function bodyEditPicks(saved: OccurrenceWeldPicks | null, selected: OccurrenceWeldPicks | undefined) {
+  if (saved === null || selected === undefined) return saved;
+  if (!sameWeldOccurrence(selected.first.path, saved.first.path) || !sameWeldOccurrence(selected.edge.path, saved.edge.path)
+    || !sameWeldOccurrence(selected.second.path, saved.second.path)
+    || selected.first.ref.bodyFeatureId !== saved.first.ref.bodyFeatureId
+    || selected.edge.ref.bodyFeatureId !== saved.first.ref.bodyFeatureId
+    || selected.second.ref.bodyFeatureId !== saved.second.ref.bodyFeatureId) return null;
+  return selected;
+}
+
+function bindOccurrenceEditPicks(context: JointOccurrenceCommandContext,
+  scene: Extract<ReturnType<typeof occurrenceWeldEditScene>, { readonly ok: true }>, picks: OccurrenceWeldPicks) {
+  const { pair, connection } = scene;
+  if (!sameWeldOccurrence(picks.first.path, connection.firstPath) || !sameWeldOccurrence(picks.edge.path, connection.firstPath)
+    || !sameWeldOccurrence(picks.second.path, connection.secondPath)) return null;
+  return bindFilletWeldSelection(scene.scene, {
+    first: { componentId: pair.first.occurrenceKey, ref: picks.first.ref },
+    edge: { componentId: pair.first.occurrenceKey, ref: picks.edge.ref },
+    second: { componentId: pair.second.occurrenceKey, ref: picks.second.ref },
+  }, (component, ref) => {
+    const occurrence = occurrenceForGeometryComponent(pair, component);
+    return occurrence === null ? null : context.resolveWeldGeometry(occurrence, ref);
+  }, pair.revisions);
+}
+
+/** Edit parameters or explicitly reselect the three references on the same saved pair. */
 export function previewOccurrenceFilletWeldEdit(context: JointOccurrenceCommandContext,
-  request: FilletWeldEditRequest): OccurrenceWeldEditPreview {
+  request: OccurrenceWeldEditRequest): OccurrenceWeldEditPreview {
   const prepared = occurrenceWeldEditScene(context, request);
+  if ('body' in prepared) {
+    const { body } = prepared;
+    const picks = bodyEditPicks(body.picks, request.occurrenceSelection);
+    if (picks === null) return editFailure('weld-association-damaged');
+    const { preview } = planStraightBodyWeld(context, picks, request, body.connection, request.weldId,
+      request.occurrenceSelection !== undefined);
+    return preview.ok ? preview : editFailure('geometry-rejected', preview.rejections);
+  }
   if (!prepared.ok) return prepared;
-  const planned = planFilletWeldEdit(prepared.scene, request, prepared.pair.revisions, component => {
+  const selected = request.occurrenceSelection === undefined ? undefined : bindOccurrenceEditPicks(context, prepared, request.occurrenceSelection);
+  if (selected === null) return editFailure('weld-association-damaged');
+  if (selected?.ok === false) return editFailure('geometry-rejected', selected.rejections);
+  const values = selected === undefined ? request : { ...request,
+    selection: { first: selected.first, edge: selected.edge, second: selected.second } };
+  const planned = planFilletWeldEdit(prepared.scene, values, prepared.pair.revisions, component => {
     const occurrence = occurrenceForGeometryComponent(prepared.pair, component);
     return occurrence === null ? null : context.bodiesOf(occurrence);
   });
@@ -286,37 +460,26 @@ export function previewOccurrenceFilletWeldEdit(context: JointOccurrenceCommandC
 }
 
 export function commitOccurrenceFilletWeldEdit(context: JointOccurrenceCommandContext,
-  request: FilletWeldEditRequest,
+  request: OccurrenceWeldEditRequest,
   previewed: Extract<OccurrenceWeldEditPreview, { readonly ok: true }>): CommitOccurrenceWeldEditResult {
   const document = context.inputs.document;
   const current = previewOccurrenceFilletWeldEdit(context, request);
   if (!current.ok) return { ...current, document };
   if (!sameJointOccurrencePreview(current.stamp, previewed.stamp)) return { ...editFailure('preview-changed'), document };
   const prepared = occurrenceWeldEditScene(context, request);
+  if ('body' in prepared) {
+    const { body } = prepared;
+    const picks = bodyEditPicks(body.picks, request.occurrenceSelection);
+    if (picks === null) return { ...editFailure('weld-association-damaged'), document };
+    const result = commitStraightBodyWeld(context, picks, request, current, body.connection, request.occurrenceSelection !== undefined);
+    return result.ok ? result : { ...result, rejections: [] };
+  }
   if (!prepared.ok) return { ...prepared, document };
   // Keep the validated scene identities for apply's stale checks, but generate
   // durable source options using real root owners, never transient leaf IDs.
   const staged = applyFilletWeld(prepared.scene, { ...current.plan,
     firstComponentId: prepared.pair.first.motionOwnerId, secondComponentId: prepared.pair.second.motionOwnerId }, prepared.pair.revisions);
   if (!staged.ok) return { ...editFailure('geometry-rejected', staged.rejections), document };
-  // Allocate fresh real IDs while old beads still exist. Only then remove the
-  // old ownership group, so no old ID can alias its replacement in this commit.
-  const appended = appendJointOccurrenceComponents(context, prepared.pair, staged.document, staged.componentIds, 'weld');
-  if (!appended.ok) return { ...editFailure(appended.reason), document };
-  const replaced = removeFilletWeld(appended.document, prepared.connection.componentIds);
-  // Both owners and every bead were already in the same validated group. The
-  // append helper's group join needs no change to surviving original members.
-  // Only the solved owner placements the append wrote (W-05) are kept on them.
-  const originals = new Map(document.components.map(component => [component.id, component]));
-  const keep = (component: AssemblyComponent): AssemblyComponent => {
-    const original = originals.get(component.id);
-    if (original === undefined) return component;
-    const placement = prepared.pair.ownerPlacements.get(component.id);
-    return placement === undefined ? original : { ...original, placement };
-  };
-  return { ...appended, document: { ...replaced,
-    components: replaced.components.map(keep),
-    jointOccurrenceConnections: (document.jointOccurrenceConnections ?? []).map((connection, index) =>
-      index === prepared.connectionIndex ? appended.connection : connection),
-  } };
+  const replacement = replaceJointOccurrenceWeld(context, prepared.pair, staged.document, staged.componentIds, prepared.connectionIndex);
+  return replacement.ok ? replacement : { ...editFailure(replacement.reason), document };
 }

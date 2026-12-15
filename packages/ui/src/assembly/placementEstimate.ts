@@ -220,6 +220,12 @@ function booleanBox(plan: StepPlan<'boolean'>, boxes: StepBoxes): PartBox | null
 
 function stepBox(plan: SolidStepPlan, boxes: StepBoxes): PartBox | null {
   switch (plan.kind) {
+    case 'raisedExpandedMetal': {
+      const { longMm, shortMm, strandWidth, strandThickness, tiltDegrees } = plan.recipe;
+      const alpha = tiltDegrees * Math.PI / 180;
+      const halfDepth = strandWidth * Math.cos(alpha) + strandThickness / 2 * Math.sin(alpha);
+      return { min: [0, 0, -halfDepth], max: [longMm, shortMm, halfDepth] };
+    }
     case 'extrude':
       return extrudeBox(plan);
     case 'revolve':

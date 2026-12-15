@@ -10,12 +10,13 @@
  * 荷重・回転の性能・質量の参考値は扱わない。
  * 選ぶ画面の寸法の欄(P-03): 内径(ころの内接円の径 Fw)・外径・幅を範囲で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const NEEDLE_ROLLER_BEARING_EVIDENCE = {
-  title: '資料 K4-1 ソリッド形針状ころ軸受 内輪なしの寸法表(製造元の公開カタログ)',
+  title: CATALOG_EVIDENCE_TITLES.needleBearing,
   edition: null,
 
   locator: 'PDF 210〜213 頁(冊子 B418〜B425)ソリッド形針状ころ軸受 内輪なし メートル系列の表: 主要寸法 Fw・D・C・r(最小)',

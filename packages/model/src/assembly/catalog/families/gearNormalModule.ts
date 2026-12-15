@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import type { CatalogItemRow } from '../types.js';
 
 const STANDARD = { pressureAngle: 20, addendum: 1,
@@ -19,7 +20,7 @@ export const NORMAL_MODULE_ROWS: readonly CatalogItemRow[] = [
   standardLabel: 'JIS B 1701-1 / JIS B 1701-2',
   dims: { normalModule: module, addendum: module * BASIC_RACK.addendum, dedendum: module * BASIC_RACK.dedendum },
   verified: false, verification: 'unverified',
-  evidence: { title: 'JIS B 1701-1 / JIS B 1701-2', edition: '2012 / 2017', locator: 'B 1701-1 Fig. 1/Table 2; B 1701-2 Tables 1/2',
+  evidence: { title: CATALOG_EVIDENCE_TITLES.normalModuleGear, edition: '2012 / 2017', locator: 'B 1701-1 Fig. 1/Table 2; B 1701-2 Tables 1/2',
     reference: 'JIS B 1701-2:2017' },
   note: module === 6.5 ? '標準値の注により、できるだけ避けるモジュール。' : 'モジュールと基準ラックはJISの値。歯数や歯幅は設計で指定。',
 }));

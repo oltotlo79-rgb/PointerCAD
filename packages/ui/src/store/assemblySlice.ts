@@ -24,6 +24,8 @@ import type { StateCreator } from 'zustand';
 import type { AssemblyPresentationPose } from '../assembly/animation.js';
 import type { PlacementPreviewGeometry } from '../assembly/placementPreviewGeometry.js';
 import type { WorkerPoseDraft } from '../assembly/workerPoseActions.js';
+import type { WeldMeshGuide } from '../assembly/weldMeshReplacement.js';
+import type { WeldConstraintSuspensionChoice } from '@pointercad/model';
 import type { PlacementRotation } from '../assembly/placementRotation.js';
 import { createCircularWeldActions, type CircularWeldSlice } from './circularWeldActions.js';
 import { createFrameEdgePickActions, type FrameEdgePickSlice } from './frameEdgePickActions.js';
@@ -207,6 +209,8 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   /** サブアセンブリ配置・部品置換の非同期処理と、確認が必要な置換予告。 */
   readonly assemblyReplacementRunner: AssemblyReplacementRunner | null;
   readonly assemblyReplacementPreview: AssemblyReplacementPreview | null;
+  readonly assemblyWeldMeshGuide: WeldMeshGuide | null;
+  readonly assemblyWeldConstraintChoice: WeldConstraintSuspensionChoice | null;
   readonly assemblyReplacementBusy: boolean;
   readonly assemblyReplacementRequestId: string | null;
   readonly setAssemblyReplacementRunner: (runner: AssemblyReplacementRunner | null) => void;
@@ -309,7 +313,7 @@ export type AssemblyOwnedInitialState = Pick<AssemblySlice,
   | 'assemblyInterferenceResult' | 'assemblyInterferenceSelectedKey'
   | 'assemblyInterferenceProgress' | 'assemblyInterferenceRequestId' | 'assemblyGapRequestId'
   | 'isCheckingAssemblyInterference' | 'assemblyInterferenceError' | 'standardPartPickerOpen'
-  | 'assemblyReplacementPreview' | 'assemblyReplacementBusy' | 'assemblyReplacementRequestId'
+  | 'assemblyReplacementPreview' | 'assemblyReplacementBusy' | 'assemblyReplacementRequestId' | 'assemblyWeldMeshGuide' | 'assemblyWeldConstraintChoice'
   | 'assemblyBoltedJointDraft' | 'assemblyBoltedJointPreview' | 'assemblyNestedBoltDraft' | 'assemblyNestedBoltPreview'
   | 'assemblyBoltedJointRebuild'
   | 'assemblyFilletWeldDraft' | 'assemblyFilletWeldPreview'
@@ -446,6 +450,8 @@ export function createAssemblyInitialState(session?: PreparedDocumentSession): A
     assemblyExplodeError: null,
     standardPartPickerOpen: false,
     assemblyReplacementPreview: null,
+    assemblyWeldMeshGuide: null,
+    assemblyWeldConstraintChoice: null,
     assemblyReplacementBusy: false,
     assemblyReplacementRequestId: null,
     assemblyBoltedJointDraft: null,

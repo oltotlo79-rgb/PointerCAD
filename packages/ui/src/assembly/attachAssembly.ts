@@ -27,6 +27,7 @@ import type { AppearanceInput } from '../viewport/buildSolidGeometry.js';
 import type { AssemblyReplacementRunner } from './replaceCommands.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
 import { mateTargetMessage } from './mateTargetMessage.js';
+import { placementPreviewSettlementIsCurrent, settleIssuedPlacementPreviews } from './placementPreviewSettlement.js';
 
 /** Diagnostic metadata only: not native/GPU/high-water acceptance evidence. */
 export interface AssemblyGateEvent {
@@ -882,6 +883,16 @@ function importedPartAssets(attachments: EmbeddedPartAttachments | undefined) {
   return { importedShapes: attachments?.shapes, importedMeshes: attachments?.meshes };
 }
 
+async function prepareAssemblyPartSources(request: Request, { obsolete, refuse }: AssemblyRecomputeExecution) {
+  // A cancelled placement preview can still own the worker's reply reservation.
+  const retiredPreview = await settleIssuedPlacementPreviews();
+  if (obsolete(request)) return null;
+  if (!placementPreviewSettlementIsCurrent(retiredPreview)) {
+    refuse(request, 'placement-preview-return-refused', t('assembly.recomputeFailed'));
+  }
+  return collectLoadedAssemblyPartSources(request.document, request.library);
+}
+
 async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTimingDraft,
   execution: AssemblyRecomputeExecution): Promise<void> {
   const { bridge, constraints, lifetime, partCache, obsolete, gate, refuse } = execution;
@@ -908,10 +919,9 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
   }
   gate(request, 'initial');
   const releaseStartedAt = performance.now();
-  const { standardSources, references, catalogFailures } = await collectLoadedAssemblyPartSources(
-    request.document,
-    request.library,
-  );
+  const partSources = await prepareAssemblyPartSources(request, execution);
+  if (partSources === null) return;
+  const { standardSources, references, catalogFailures } = partSources;
   if (lifetime.documentId !== request.documentId) {
     // another document (a re-open of the same file included) recomputes every part, but a part ref it reuses
     // keeps its kernel display part until its own recompute replaces it, so unchanged shapes meet the kernel's

@@ -43,12 +43,23 @@ const PIN = [exact('diameter', 'nominalDiameter')];
 const HEIGHT = [range('height', 'height')];
 const GEAR = [exact('normalModule', 'gearNormalModule')];
 const RIVET = [exact('nominalDiameter', 'nominalDiameter'), range('headDiameter', 'headDiameter')];
+const STEEL_FLAT = [range('width', 'width'), range('thickness', 'thickness')];
+const STEEL_SECTION = [range('width', 'width'), range('height', 'height')];
+const STEEL_TUBE = [...STEEL_SECTION, range('wallThickness', 'wallThickness')];
 
-/** 宣言を持つ族の全部(族の id ごと)。機械要素 47・配管 9・アルミフレームの付属 2 の 58 族。 */
+/** 宣言を持つ族の全部(族の id ごと)。機械要素 60・配管 9・アルミフレームの付属 2 の 71 族と X-14 の鋼材 12 族。 */
 const EXPECTED = {
   // k4a・k4b(camFollower.ts・wrappedBush.ts・parallelPin.ts・hexNutExtended.ts)。
   'cam-follower-stud-metric': [range('outsideDiameter', 'outerDiameter'), exact('studDiameter', 'nominalDiameter'),
     range('ringWidth', 'width'), range('overallLength', 'length'), exact('threadPitch', 'pitch')],
+  'sintered-bush-straight-metric': [range('innerDiameter', 'innerDiameter'), range('outerDiameter', 'outerDiameter'), range('length', 'length')],
+  'linear-bush-closed-metric': [range('innerDiameter', 'innerDiameter'), range('outerDiameter', 'outerDiameter'), range('length', 'length')],
+  'cylindrical-thrust-roller-bearing-envelope': [range('boreDiameter', 'innerDiameter'), range('outsideDiameter', 'outerDiameter'), range('height', 'height')],
+  'woodruff-key-round-bottom': [range('width', 'width'), range('diameter', 'diameter'), range('height', 'height')],
+  'woodruff-key-flat-bottom': [range('width', 'width'), range('diameter', 'diameter'), range('height', 'height')],
+  'headless-taper-key': [range('width', 'width'), range('height', 'height')],
+  'self-aligning-ball-bearing-tapered-1-12': BEARING,
+  'self-aligning-roller-bearing-tapered-1-12': BEARING,
   'wrapped-bush': [range('innerDiameter', 'innerDiameter'), range('outerDiameter', 'outerDiameter'), range('length', 'length')],
   'parallel-pin': PIN,
   'hex-nut-style1-extended': NUT,
@@ -57,6 +68,9 @@ const EXPECTED = {
   // k5 の軸受(rollerFollower.ts・angularContactBallBearing.ts・thrustBallBearing.ts・cylindricalRollerBearing.ts・needleRollerBearing.ts)。
   'roller-follower-yoke-metric': [range('boreDiameter', 'innerDiameter'), range('outsideDiameter', 'outerDiameter'),
     range('innerRingWidth', 'width')],
+  'self-aligning-ball-bearing-cylindrical': BEARING,
+  'self-aligning-roller-bearing-cylindrical': BEARING,
+  'thin-open-deep-groove-bearing': BEARING,
   'angular-contact-ball-bearing': BEARING,
   'thrust-ball-bearing-flat-seat': [range('boreDiameter', 'innerDiameter'), range('outsideDiameter', 'outerDiameter'), range('height', 'height')],
   'cylindrical-roller-bearing-nu': BEARING,
@@ -84,6 +98,7 @@ const EXPECTED = {
   'taper-pin': PIN,
   'split-pin': [range('diameter', 'straightDiameter')],
   'flange-nut': NUT,
+  'square-nut-jis-b1163': [exact('nominalDiameter', 'nominalDiameter'), exact('acrossFlats', 'acrossFlats'), range('height', 'height')],
   'set-screw-cup-point': SCREW,
   'set-screw-flat-point': SCREW,
   'set-screw-dog-point': SCREW,
@@ -104,6 +119,10 @@ const EXPECTED = {
   'spur-gear-jis-normal': GEAR,
   'helical-gear-jis-normal': GEAR,
   'rack-gear-jis-normal': GEAR,
+  'v-pulley-jis-b1854-rim': [range('faceWidth', 'faceWidth')],
+  'disc-spring-catalog': [range('innerDiameter', 'innerDiameter'), range('outerDiameter', 'outerDiameter'),
+    range('thickness', 'thickness'), range('freeHeight', 'springFreeHeight'),
+    range('effectiveHeight', 'springEffectiveHeight')],
   'timing-pulley-jis-h': [exact('pitch', 'pitch'), range('outsideDiameter', 'outerDiameter')],
   'cold-countersunk-rivet-90': RIVET,
   'cold-countersunk-rivet-75': RIVET,
@@ -117,13 +136,62 @@ const EXPECTED = {
   'pipe-fitting-bushing': [range('boreDiameter', 'innerDiameter'), exact('acrossFlats', 'acrossFlats'), range('overallLength', 'length')],
   'pipe-flange-5k': FLANGE,
   'pipe-flange-10k': FLANGE,
+  // X-14: 板は公表されている定尺、棒・管・断面は連続する寸法で絞る。
+  'steel-rectangular-plate-stock': [exact('thickness', 'thickness'), exact('width', 'width'), exact('length', 'length')],
+  'steel-stock-round-bars': [range('diameter', 'diameter')],
+  'steel-stock-square-bars': [range('width', 'width')],
+  'steel-stock-flat-bars': STEEL_FLAT,
+  'steel-stock-rebars': [range('nominalDiameter', 'nominalDiameter')],
+  'steel-stock-rect-tubes': STEEL_TUBE,
+  'steel-stock-small-rect-tubes': STEEL_TUBE,
+  'steel-stock-round-tubes': [range('outsideDiameter', 'outerDiameter'), range('wallThickness', 'wallThickness')],
+  'steel-stock-column-backing-sets': [range('width', 'width')],
+  'steel-stock-expanded-sheets': [range('width', 'expandedFirstDimension'), range('length', 'expandedSecondDimension'),
+    range('thickness', 'thickness')],
+  'x14-rolled-sections': STEEL_SECTION,
+  'x14-light-sections': STEEL_SECTION,
 };
+
+const STEEL_DISTINCT_VALUES: Readonly<Partial<Record<string, Readonly<Record<string, number>>>>> = {
+  'steel-rectangular-plate-stock': { thickness: 24, width: 3, length: 4 },
+  'steel-stock-round-bars': { diameter: 40 },
+  'steel-stock-square-bars': { width: 17 },
+  'steel-stock-flat-bars': { width: 33, thickness: 13 },
+  'steel-stock-rebars': { nominalDiameter: 9 },
+  'steel-stock-rect-tubes': { width: 16, height: 25, wallThickness: 9 },
+  'steel-stock-small-rect-tubes': { width: 11, height: 10, wallThickness: 4 },
+  'steel-stock-round-tubes': { outsideDiameter: 18, wallThickness: 15 },
+  'steel-stock-column-backing-sets': { width: 3 },
+  'steel-stock-expanded-sheets': { width: 5, length: 5, thickness: 6 },
+  'x14-rolled-sections': { width: 27, height: 47 },
+  'x14-light-sections': { width: 11, height: 13 },
+};
+
+const STEEL_WITHOUT_FILTER = [
+  'steel-checker-plate-measured',
+  'steel-road-plate-measured',
+  'steel-stock-single-bevel-bars',
+  'x14-anti-slip-plates',
+  'x14-channel-designs',
+  'x14-deck-sections',
+  'x14-parallel-channel',
+  'x14-rail-50-measured',
+  'x14-rail-joints-measured',
+  'x14-rails',
+];
 
 describe('寸法の欄の宣言', () => {
   it('宣言を持つ族の全部が、要素に合った比べ方(続いて並ぶ寸法は範囲、段の値・表の値は一致)で欄を宣言している', () => {
     const declared = Object.fromEntries(declaredFamilies().map((family) => [family.id,
       (family.filterFields ?? []).map((field) => [field.key, field.kind, field.labelKey, field.unit])]));
     expect(declared).toEqual(EXPECTED);
+    const steelWithoutFilter = loadedFamilies().filter((family) => family.group === 'steel' && family.filterFields === undefined);
+    expect(steelWithoutFilter.map((family) => family.id).sort()).toEqual(STEEL_WITHOUT_FILTER);
+    const bevel = steelWithoutFilter.find((family) => family.id === 'steel-stock-single-bevel-bars');
+    expect(bevel?.rows.map((row) => row.materialLabel).sort()).toEqual(['SN490B', 'SS400']);
+    expect(bevel?.rows.map((row) => ({ width: row.dims.width, thickness: row.dims.thickness })))
+      .toEqual([{ width: 25, thickness: 9 }, { width: 25, thickness: 9 }]);
+    expect(bevel?.rows.map((row) => row.steelStock?.geometry)).toEqual(['measured', 'measured']);
   });
 
   it('宣言を持つ族は、鍵が重ならず、選ぶ画面に出す行が全部その鍵の有限の値を持ち、値が 2 つ以上に散る', () => {
@@ -134,6 +202,11 @@ describe('寸法の欄の宣言', () => {
       const keys = fields.map((field) => field.key);
       if (fields.length === 0 || new Set(keys).size !== keys.length) problems.push(`${family.id}: 欄が無いか鍵が重なる`);
       const listed = family.rows.filter((row) => row.listed !== false);
+      const expected = STEEL_DISTINCT_VALUES[family.id];
+      if (expected !== undefined) {
+        const counts = Object.fromEntries(keys.map((key) => [key, new Set(listed.map((row) => row.dims[key])).size]));
+        expect(counts, family.id).toEqual(expected);
+      }
       for (const field of fields) {
         if (!field.labelKey.startsWith('catalog.dimension.')) problems.push(`${family.id} ${field.key}: 名前の鍵 ${field.labelKey}`);
         const values = listed.map((row) => row.dims[field.key]);
@@ -155,11 +228,20 @@ describe('寸法の欄の宣言', () => {
     // 宣言しないのは、行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
     // 軸用カラー(shaftCollar.ts:24)・リニアシャフト(linearShaft.ts:26)・段付き軸(keywaySteppedShaft.ts:60)・
     // 寸法指定の歯車 3 族(involuteGear.ts の ROW)と、出す行が無い(listed: false)命令だけの歯付きベルト(driveFamilies.ts:166)・
-    // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)に、P-14 の寸法指定シャフトホルダーとボールねじを加えた 12 族。
-    expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(56);
+    // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)に、P-14 の寸法指定シャフトホルダーとボールねじを加えた 12 族と、寸法指定の Vリブドプーリー 1 族。
+    expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(70);
     const withoutFilters = families.filter((family) => family.filterFields === undefined);
-    expect(withoutFilters).toHaveLength(12);
-    for (const id of ['shaft-holder-specified', 'ball-screw-specified']) {
+    expect(withoutFilters.find((family) => family.id === 'retaining-groove-shaft')?.rows.map((row) => row.key))
+      .toEqual(['shaft-ring-groove-001']);
+    expect(withoutFilters).toHaveLength(19);
+    expect(withoutFilters.find((family) => family.id === 'roller-chain-sprocket-measured')?.rows.map((row) => row.key))
+      .toEqual(['specified-single-row']);
+    for (const id of ['fixed-flanged-coupling-measured', 'flexible-flanged-coupling-measured']) {
+      expect(withoutFilters.find((family) => family.id === id)?.rows.map((row) => row.key)).toEqual(['first', 'second']);
+    }
+    expect(withoutFilters.find((family) => family.id === 'v-ribbed-pulley-measured')?.rows.map((row) => row.key)).toEqual(['measured-rim']);
+    for (const id of ['shaft-holder-specified', 'ball-screw-specified',
+      'extension-coil-spring-measured-open', 'torsion-coil-spring-measured-arms']) {
       expect(withoutFilters.find((family) => family.id === id)?.rows.map((row) => row.key)).toEqual(['specified']);
     }
   });

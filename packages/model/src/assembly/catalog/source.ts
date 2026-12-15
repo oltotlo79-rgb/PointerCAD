@@ -14,9 +14,11 @@ import type { StandardPartSource } from '../resolveAssembly.js';
 import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from './registry.js';
 import { catalogItemRejectionOf, type CatalogItemRejection } from './rejection.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from './types.js';
+import { steelStockUse, type CatalogSteelStockUse } from './catalogSteelStockUse.js';
 
 const FAMILY_KEY = 'family';
 const ITEM_KEY = 'item';
+export const CATALOG_STRUCTURED_TEXT_LIMIT = 12_000;
 
 interface ResolvedCatalogItem {
   readonly family: CatalogFamily;
@@ -34,6 +36,7 @@ function rejected(...args: Parameters<typeof catalogItemRejectionOf>): CatalogIt
 
 function optionValueValid(spec: CatalogOptionSpec, value: string): boolean {
   if (spec.kind === 'choice') return (spec.choices ?? []).includes(value);
+  if (spec.kind === 'structuredText') return value.trim() !== '' && value.length <= CATALOG_STRUCTURED_TEXT_LIMIT;
   const result = evaluateExpression(value);
   if (!result.ok || !Number.isFinite(result.value.value)) return false;
   const number = result.value.value;
@@ -113,6 +116,14 @@ export function catalogItemRejection(source: StandardPartSource,
 export function catalogItemRow(source: StandardPartSource,
   registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): CatalogItemRow | null {
   return resolveCatalogItem(source, registry).item?.row ?? null;
+}
+
+/** Report the same row and resolved options that the catalog generator consumes. */
+export function catalogSteelStockUse(source: StandardPartSource,
+  registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): CatalogSteelStockUse | null {
+  if (source.catalog !== 'catalogItem') return null;
+  const { item } = resolveCatalogItem(source, registry);
+  return item === null ? null : steelStockUse(item.family, item.row, item.values);
 }
 
 /** 保存された族の部品を、族の表から普通の部品文書に組む。確かめに通らなければ null。 */

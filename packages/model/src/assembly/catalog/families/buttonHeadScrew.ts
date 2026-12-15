@@ -9,13 +9,14 @@
  * 形は六角穴付きボルトと同じ簡略形状(`profiles/screw.ts`。頭は外径 dk・高さ k の円柱で、丸みは入れない。六角穴は頭の上面から)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(六角穴付きボルトと同じ欄)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildSocketHeadScrewPart, socketHeadScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const BUTTON_HEAD_SCREW_EVIDENCE = {
-  title: '資料 K5-4 六角穴付きボタンボルトの規格の抜粋(JIS B 1174-2017)',
+  title: CATALOG_EVIDENCE_TITLES.buttonHeadScrew,
   edition: '2017',
 
   locator: 'PDF 20 頁(冊子 79 頁)規格寸法の表: d・P・b(参考)・dk(最大)・k(最大)・s(呼び)・t(最小)',

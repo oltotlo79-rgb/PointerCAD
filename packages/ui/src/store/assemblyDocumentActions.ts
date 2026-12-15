@@ -83,7 +83,7 @@ export function createAssemblyDocumentActions(
       assemblyMotionSourceDocument: null, assemblyPresentationPose: null, assemblyMotionJointValues: new Map(), assemblyMotionNotice: null,
       assemblyExplodeDraft: null, assemblyExplodeError: null,
       standardPartPickerOpen: false, frameEdgePick: null, assemblyFrameSlotDraft: null, assemblyFrameSlotPreview: null,
-      assemblyReplacementPreview: null, assemblyReplacementBusy: false, assemblyReplacementRequestId: null,
+      assemblyReplacementPreview: null, assemblyWeldMeshGuide: null, assemblyWeldConstraintChoice: null, assemblyReplacementBusy: false, assemblyReplacementRequestId: null,
       assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
       assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyChildWeldEdit: null,
       assemblyJointDrive: null,
@@ -153,7 +153,7 @@ export function createAssemblyDocumentActions(
           assemblyMotionSourceDocument: null, assemblyPresentationPose: null, assemblyMotionJointValues: new Map(), assemblyMotionNotice: null,
           assemblyExplodeDraft: null, assemblyExplodeError: null,
           standardPartPickerOpen: false, frameEdgePick: null, assemblyFrameSlotDraft: null, assemblyFrameSlotPreview: null,
-          assemblyReplacementPreview: null, assemblyReplacementBusy: false, assemblyReplacementRequestId: null,
+          assemblyReplacementPreview: null, assemblyWeldMeshGuide: null, assemblyWeldConstraintChoice: null, assemblyReplacementBusy: false, assemblyReplacementRequestId: null,
           assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
           assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyChildWeldEdit: null,
           assemblyJointDrive: null,
@@ -183,11 +183,11 @@ export function createAssemblyDocumentActions(
       if (stack !== null && stack.past.length > 0) applyHistory(undo(stack));
       else if (get().assemblyPlacement !== null || get().assemblyMateDraft !== null || get().assemblyDrag !== null
         || get().assemblyExplodeDraft !== null || get().standardPartPickerOpen
-        || get().assemblyReplacementPreview !== null || get().assemblyReplacementBusy
+        || get().assemblyWeldMeshGuide !== null || get().assemblyReplacementPreview !== null || get().assemblyReplacementBusy
         || get().assemblyBoltedJointDraft !== null || get().assemblyFilletWeldDraft !== null || get().assemblyCircularWeldDraft !== null) {
         set({ assemblyPlacement: null, workerPoseDraft: null, assemblyMateDraft: null, assemblyDrag: null, assemblyDragOverlay: null,
           assemblyDragNotice: null, assemblyExplodeDraft: null, assemblyExplodeError: null,
-          standardPartPickerOpen: false, assemblyReplacementPreview: null, assemblyReplacementBusy: false,
+          standardPartPickerOpen: false, assemblyReplacementPreview: null, assemblyWeldMeshGuide: null, assemblyWeldConstraintChoice: null, assemblyReplacementBusy: false,
           assemblyReplacementRequestId: null, assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
           assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyChildWeldEdit: null, ...endedDragDrives(get()) });
       }
@@ -202,11 +202,11 @@ export function createAssemblyDocumentActions(
       if (stack !== null && stack.future.length > 0) applyHistory(redo(stack));
       else if (get().assemblyPlacement !== null || get().assemblyMateDraft !== null || get().assemblyDrag !== null
         || get().assemblyExplodeDraft !== null || get().standardPartPickerOpen
-        || get().assemblyReplacementPreview !== null || get().assemblyReplacementBusy
+        || get().assemblyWeldMeshGuide !== null || get().assemblyReplacementPreview !== null || get().assemblyReplacementBusy
         || get().assemblyBoltedJointDraft !== null || get().assemblyFilletWeldDraft !== null || get().assemblyCircularWeldDraft !== null) {
         set({ assemblyPlacement: null, workerPoseDraft: null, assemblyMateDraft: null, assemblyDrag: null, assemblyDragOverlay: null,
           assemblyDragNotice: null, assemblyExplodeDraft: null, assemblyExplodeError: null,
-          standardPartPickerOpen: false, assemblyReplacementPreview: null, assemblyReplacementBusy: false,
+          standardPartPickerOpen: false, assemblyReplacementPreview: null, assemblyWeldMeshGuide: null, assemblyWeldConstraintChoice: null, assemblyReplacementBusy: false,
           assemblyReplacementRequestId: null, assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
           assemblyFilletWeldDraft: null, assemblyFilletWeldPreview: null, assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null, assemblyNestedWeldDraft: null, assemblyNestedWeldPreview: null, assemblyChildWeldEdit: null, ...endedDragDrives(get()) });
       }

@@ -27,6 +27,29 @@ import './viewCube.css';
 /** Canvas and compass fit inside the existing viewport overlay. */
 const CUBE_SIZE_PIXELS = 144;
 
+function controlPixelGrid(): number {
+  const ratio = globalThis.devicePixelRatio || 1;
+  let grid = 1;
+  // Common fractional densities (125%, 150%, 175%) share a grid with CSS.
+  while (grid < 8 && exceedsMagnitude(grid * ratio - Math.round(grid * ratio), 1e-6)) grid += 1;
+  return grid === 8 ? 1 : grid;
+}
+
+function fitCubeToPane(control: HTMLElement | null): boolean {
+  const pane = control?.parentElement;
+  if (control === null || pane == null || pane.clientWidth <= 0 || pane.clientHeight <= 0) return false;
+  const { right, top } = globalThis.getComputedStyle(control);
+  const grid = controlPixelGrid();
+  const width = pane.clientWidth - (Number.parseFloat(right) || 0);
+  const height = pane.clientHeight - (Number.parseFloat(top) || 0);
+  // Keep a narrowed canvas on both the CSS and physical-pixel grid.
+  const limit = Math.max(1, Math.floor((Math.min(width, height) - grid / 2) / grid) * grid);
+  const value = `${limit}px`;
+  if (control.style.getPropertyValue('--pcad-viewcube-pane-limit') === value) return false;
+  control.style.setProperty('--pcad-viewcube-pane-limit', value);
+  return true;
+}
+
 /** これ以上動いたらクリックではなくドラッグとみなす(画素)。 */
 const DRAG_THRESHOLD_PIXELS = 4;
 
@@ -272,11 +295,7 @@ export function ViewCube({ getOrbit, setOrbit, subscribeDraw }: ViewCubeProps): 
     const alignControl = (): void => {
       if (control === null) return;
       const bounds = control.getBoundingClientRect();
-      const ratio = globalThis.devicePixelRatio || 1;
-      let grid = 1;
-      // Common fractional densities (125%, 150%, 175%) share a grid with CSS.
-      while (grid < 8 && exceedsMagnitude(grid * ratio - Math.round(grid * ratio), 1e-6)) grid += 1;
-      if (grid === 8) grid = 1;
+      const grid = controlPixelGrid();
       const x = bounds.left - offsetX, y = bounds.top - offsetY;
       offsetX = Math.round(x / grid) * grid - x;
       offsetY = Math.round(y / grid) * grid - y;
@@ -289,12 +308,18 @@ export function ViewCube({ getOrbit, setOrbit, subscribeDraw }: ViewCubeProps): 
     let disposed = false;
     // 起動直後も 1 回読む(保存されていたテーマで始まるため)。ViewportCanvas.tsx と同じ理由。
     let themeDirty = true;
+    let boundsDirty = false;
 
     /** いまの視点とホバー状態で 1 回だけ描く。テーマが変わっていれば先に読み直す。 */
     const drawOnce = (): void => {
+      if (themeDirty || boundsDirty) {
+        boundsDirty = false;
+        const resized = fitCubeToPane(control);
+        alignControl();
+        if (resized) scene.resize(canvas.clientWidth);
+      }
       if (themeDirty) {
         themeDirty = false;
-        alignControl();
         scene.setThemeColors(readThemeColors(control ?? canvas));
       }
       scene.render(getOrbit(), appearance.highlighted, appearance.pressed);
@@ -347,6 +372,7 @@ export function ViewCube({ getOrbit, setOrbit, subscribeDraw }: ViewCubeProps): 
       if (next.displaySettings.theme !== previous.displaySettings.theme) {
         themeDirty = true;
       }
+      if (next.displaySettings.uiScale !== previous.displaySettings.uiScale) boundsDirty = true;
       // Home must win even if it is requested during a cube transition. A view command moves like a face click.
       const request = viewRequestTransition(next, previous, getOrbit);
       if (request === null) return;
@@ -362,6 +388,7 @@ export function ViewCube({ getOrbit, setOrbit, subscribeDraw }: ViewCubeProps): 
 
     // 大きさを変えると描画バッファが空になるので、合わせ直したその場で描く。
     const resize = (): void => {
+      fitCubeToPane(control);
       alignControl();
       scene.resize(canvas.clientWidth);
       drawOnce();

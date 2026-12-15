@@ -2,6 +2,8 @@
 
 /* Keep the existing canvas and pointer surface; the extra room fits the compass. */
 .pcad-viewcube-control {
+  --pcad-viewcube-size: min(calc(144px * var(--pcad-scale)), var(--pcad-viewcube-pane-limit, 100vmax));
+  --pcad-viewcube-home-unit: calc(var(--pcad-viewcube-size) / 144);
   --pcad-viewcube-face-top: #536178;
   --pcad-viewcube-face-front: #455269;
   --pcad-viewcube-face-right: #3b485e;
@@ -16,8 +18,8 @@
   position: absolute;
   top: var(--pcad-space-3);
   right: var(--pcad-space-3);
-  width: calc(144px * var(--pcad-scale));
-  height: calc(144px * var(--pcad-scale));
+  width: var(--pcad-viewcube-size);
+  height: var(--pcad-viewcube-size);
   box-sizing: border-box;
   border: 0;
   padding: 0;
@@ -83,8 +85,8 @@
 .pcad-viewcube.pcad-viewcube--detailed {
   position: static;
   display: block;
-  width: calc(144px * var(--pcad-scale));
-  height: calc(144px * var(--pcad-scale));
+  width: 100%;
+  height: 100%;
   border-radius: 18%;
   background: transparent;
   filter: none;
@@ -103,12 +105,12 @@
 
 .pcad-viewcube-home {
   position: absolute;
-  top: calc(16px * var(--pcad-scale));
-  left: calc(8px * var(--pcad-scale));
+  top: calc(var(--pcad-viewcube-home-unit) * 16);
+  left: calc(var(--pcad-viewcube-home-unit) * 8);
   display: grid;
   place-items: center;
-  width: calc(26px * var(--pcad-scale));
-  height: calc(26px * var(--pcad-scale));
+  width: calc(var(--pcad-viewcube-home-unit) * 26);
+  height: calc(var(--pcad-viewcube-home-unit) * 26);
   padding: 0;
   color: var(--pcad-text-muted);
   background: var(--pcad-surface);
@@ -125,8 +127,8 @@
 }
 
 .pcad-viewcube-home svg {
-  width: calc(16px * var(--pcad-scale));
-  height: calc(16px * var(--pcad-scale));
+  width: calc(var(--pcad-viewcube-home-unit) * 16);
+  height: calc(var(--pcad-viewcube-home-unit) * 16);
 }
 
 .pcad-viewcube-home:active {
@@ -135,6 +137,6 @@
 }
 
 .pcad-viewcube-home:focus-visible {
-  outline: 2px solid var(--pcad-accent);
-  outline-offset: 2px;
+  outline: min(2px, calc(var(--pcad-viewcube-home-unit) * 2)) solid var(--pcad-accent);
+  outline-offset: min(2px, calc(var(--pcad-viewcube-home-unit) * 2));
 }

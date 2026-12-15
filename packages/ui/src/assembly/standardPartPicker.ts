@@ -1,6 +1,6 @@
 import { evaluateExpression } from '@pointercad/expression';
 import {
-  LEGACY_DEEP_GROOVE_PICKER_ROWS, ALL_STEEL_PRODUCTS, createStandardPartSource, EQUAL_ANGLE_TABLE,
+  STANDARD_CATALOG_ID, LEGACY_DEEP_GROOVE_PICKER_ROWS, ALL_STEEL_PRODUCTS, createStandardPartSource, EQUAL_ANGLE_TABLE,
   type FastenerDimensionSeries, HEX_BOLT_TABLE, HEX_NUT_TABLE, H_BEAM_TABLE, CHANNEL_TABLE,
   PAN_HEAD_SCREW_TABLE, PLAIN_WASHER_TABLE, SOCKET_HEAD_CAP_SCREW_TABLE,
   SPRING_WASHER_TABLE, type StandardCatalogId, type StandardPartSource, type ThreadSeries,
@@ -12,13 +12,13 @@ import type { MessageKey } from '../i18n/t.js';
 
 /** 断面の種類の名前の鍵。選ぶ画面・切断の一覧の CSV・図面の表で同じ名前を出す。 */
 const STEEL_SHAPE_LABEL_KEYS: Readonly<Record<SteelSectionCatalog, MessageKey>> = {
-  flatBar: 'assembly.steel.flatBar', roundBar: 'assembly.steel.roundBar',
-  steelPipe: 'assembly.steel.steelPipe', equalAngle: 'assembly.steel.equalAngle',
-  channel: 'assembly.steel.channel', hBeam: 'assembly.steel.hBeam',
-  rectTube: 'assembly.steel.rectTube', unequalAngle: 'assembly.steel.unequalAngle', iBeam: 'assembly.steel.iBeam',
-  lightChannel: 'assembly.steel.lightChannel', lightZ: 'assembly.steel.lightZ', lightAngle: 'assembly.steel.lightAngle',
-  lipChannel: 'assembly.steel.lipChannel', lipZ: 'assembly.steel.lipZ', hatSection: 'assembly.steel.hatSection',
-  ctSection: 'assembly.steel.ctSection',
+  [STANDARD_CATALOG_ID.flatBar]: 'assembly.steel.flatBar', [STANDARD_CATALOG_ID.roundBar]: 'assembly.steel.roundBar',
+  [STANDARD_CATALOG_ID.steelPipe]: 'assembly.steel.steelPipe', [STANDARD_CATALOG_ID.equalAngle]: 'assembly.steel.equalAngle',
+  [STANDARD_CATALOG_ID.channel]: 'assembly.steel.channel', [STANDARD_CATALOG_ID.hBeam]: 'assembly.steel.hBeam',
+  [STANDARD_CATALOG_ID.rectTube]: 'assembly.steel.rectTube', [STANDARD_CATALOG_ID.unequalAngle]: 'assembly.steel.unequalAngle', [STANDARD_CATALOG_ID.iBeam]: 'assembly.steel.iBeam',
+  [STANDARD_CATALOG_ID.lightChannel]: 'assembly.steel.lightChannel', [STANDARD_CATALOG_ID.lightZ]: 'assembly.steel.lightZ', [STANDARD_CATALOG_ID.lightAngle]: 'assembly.steel.lightAngle',
+  [STANDARD_CATALOG_ID.lipChannel]: 'assembly.steel.lipChannel', [STANDARD_CATALOG_ID.lipZ]: 'assembly.steel.lipZ', [STANDARD_CATALOG_ID.hatSection]: 'assembly.steel.hatSection',
+  [STANDARD_CATALOG_ID.ctSection]: 'assembly.steel.ctSection',
 };
 /** 鋼管の名前は鋼種で違う（SGP は断面の鍵の名前「配管用炭素鋼鋼管（ガス管）」のまま）。 */
 const STEEL_PIPE_LABEL_KEYS: Readonly<Partial<Record<SteelMaterialGrade, MessageKey>>> = {
@@ -30,7 +30,7 @@ const STEEL_PIPE_LABEL_KEYS: Readonly<Partial<Record<SteelMaterialGrade, Message
  * SUS304TP は JIS G 3459 の配管用ステンレス鋼鋼管）ので、鋼種も渡す。
  */
 export function steelShapeLabelKey(catalog: SteelSectionCatalog, materialGrade?: SteelMaterialGrade): MessageKey {
-  const pipe = catalog === 'steelPipe' && materialGrade !== undefined ? STEEL_PIPE_LABEL_KEYS[materialGrade] : undefined;
+  const pipe = catalog === STANDARD_CATALOG_ID.steelPipe && materialGrade !== undefined ? STEEL_PIPE_LABEL_KEYS[materialGrade] : undefined;
   return pipe ?? STEEL_SHAPE_LABEL_KEYS[catalog];
 }
 
@@ -46,13 +46,13 @@ export const STEEL_CONDITION_LABELS = {
 } as const;
 
 export type StandardPartCategory =
-  | 'hexBolt'
-  | 'hexNut'
-  | 'plainWasher'
-  | 'springWasher'
-  | 'socketHeadCapScrew'
-  | 'panHeadScrew'
-  | 'deepGrooveBallBearing'
+  | typeof STANDARD_CATALOG_ID.hexBolt
+  | typeof STANDARD_CATALOG_ID.hexNut
+  | typeof STANDARD_CATALOG_ID.plainWasher
+  | typeof STANDARD_CATALOG_ID.springWasher
+  | typeof STANDARD_CATALOG_ID.socketHeadCapScrew
+  | typeof STANDARD_CATALOG_ID.panHeadScrew
+  | typeof STANDARD_CATALOG_ID.deepGrooveBallBearing
   | 'structuralSection';
 
 export interface StandardPartChoice {
@@ -112,20 +112,20 @@ export type StandardPartCommitResult =
   | { readonly ok: false; readonly reason: 'unknownChoice' | 'invalidLength' };
 
 export const STANDARD_PART_CATEGORIES: readonly StandardPartCategory[] = [
-  'hexBolt', 'hexNut', 'plainWasher', 'springWasher', 'socketHeadCapScrew',
-  'panHeadScrew', 'deepGrooveBallBearing', 'structuralSection',
+  STANDARD_CATALOG_ID.hexBolt, STANDARD_CATALOG_ID.hexNut, STANDARD_CATALOG_ID.plainWasher, STANDARD_CATALOG_ID.springWasher, STANDARD_CATALOG_ID.socketHeadCapScrew,
+  STANDARD_CATALOG_ID.panHeadScrew, STANDARD_CATALOG_ID.deepGrooveBallBearing, 'structuralSection',
 ];
 
 // The registered normal plain washer covers every row of the old picker.
-export const PICKER_STANDARD_PART_CATEGORIES = STANDARD_PART_CATEGORIES.filter((category) => category !== 'plainWasher');
+export const PICKER_STANDARD_PART_CATEGORIES = STANDARD_PART_CATEGORIES.filter((category) => category !== STANDARD_CATALOG_ID.plainWasher);
 
 export function standardPartUsesDimensionSeries(category: StandardPartCategory): boolean {
-  return category === 'hexBolt' || category === 'hexNut';
+  return category === STANDARD_CATALOG_ID.hexBolt || category === STANDARD_CATALOG_ID.hexNut;
 }
 
 export function standardPartUsesThreadSeries(category: StandardPartCategory): boolean {
-  return category === 'hexBolt' || category === 'hexNut' || category === 'socketHeadCapScrew'
-    || category === 'panHeadScrew';
+  return category === STANDARD_CATALOG_ID.hexBolt || category === STANDARD_CATALOG_ID.hexNut || category === STANDARD_CATALOG_ID.socketHeadCapScrew
+    || category === STANDARD_CATALOG_ID.panHeadScrew;
 }
 
 function choicesFromRows(
@@ -146,19 +146,19 @@ function choicesFromRows(
 }
 
 const CHOICES: Readonly<Record<StandardPartCategory, readonly StandardPartChoice[]>> = {
-  hexBolt: choicesFromRows('hexBolt', HEX_BOLT_TABLE, true),
-  hexNut: choicesFromRows('hexNut', HEX_NUT_TABLE, false),
-  plainWasher: choicesFromRows('plainWasher', PLAIN_WASHER_TABLE, false),
-  springWasher: choicesFromRows('springWasher', SPRING_WASHER_TABLE, false),
-  socketHeadCapScrew: choicesFromRows(
-    'socketHeadCapScrew', SOCKET_HEAD_CAP_SCREW_TABLE.filter((row) => row.available), true,
+  [STANDARD_CATALOG_ID.hexBolt]: choicesFromRows(STANDARD_CATALOG_ID.hexBolt, HEX_BOLT_TABLE, true),
+  [STANDARD_CATALOG_ID.hexNut]: choicesFromRows(STANDARD_CATALOG_ID.hexNut, HEX_NUT_TABLE, false),
+  [STANDARD_CATALOG_ID.plainWasher]: choicesFromRows(STANDARD_CATALOG_ID.plainWasher, PLAIN_WASHER_TABLE, false),
+  [STANDARD_CATALOG_ID.springWasher]: choicesFromRows(STANDARD_CATALOG_ID.springWasher, SPRING_WASHER_TABLE, false),
+  [STANDARD_CATALOG_ID.socketHeadCapScrew]: choicesFromRows(
+    STANDARD_CATALOG_ID.socketHeadCapScrew, SOCKET_HEAD_CAP_SCREW_TABLE.filter((row) => row.available), true,
   ),
-  panHeadScrew: choicesFromRows('panHeadScrew', PAN_HEAD_SCREW_TABLE, true),
-  deepGrooveBallBearing: choicesFromRows('deepGrooveBallBearing', LEGACY_DEEP_GROOVE_PICKER_ROWS, false),
+  [STANDARD_CATALOG_ID.panHeadScrew]: choicesFromRows(STANDARD_CATALOG_ID.panHeadScrew, PAN_HEAD_SCREW_TABLE, true),
+  [STANDARD_CATALOG_ID.deepGrooveBallBearing]: choicesFromRows(STANDARD_CATALOG_ID.deepGrooveBallBearing, LEGACY_DEEP_GROOVE_PICKER_ROWS, false),
   structuralSection: [
-    ...choicesFromRows('equalAngle', EQUAL_ANGLE_TABLE, true),
-    ...choicesFromRows('channel', CHANNEL_TABLE, true),
-    ...choicesFromRows('hBeam', H_BEAM_TABLE, true),
+    ...choicesFromRows(STANDARD_CATALOG_ID.equalAngle, EQUAL_ANGLE_TABLE, true),
+    ...choicesFromRows(STANDARD_CATALOG_ID.channel, CHANNEL_TABLE, true),
+    ...choicesFromRows(STANDARD_CATALOG_ID.hBeam, H_BEAM_TABLE, true),
   ],
 };
 
@@ -185,8 +185,8 @@ export interface SteelPartDimensionGroups {
 export function steelPartDimensionGroups(choices: readonly StandardPartChoice[]): SteelPartDimensionGroups | null {
   const first = choices[0]?.steelProduct;
   if (choices.length <= 100 || first === undefined
-    || (first.catalog !== 'flatBar' && first.catalog !== 'roundBar')) return null;
-  const dimension = first.catalog === 'flatBar' ? 'thickness' : 'diameter';
+    || (first.catalog !== STANDARD_CATALOG_ID.flatBar && first.catalog !== STANDARD_CATALOG_ID.roundBar)) return null;
+  const dimension = first.catalog === STANDARD_CATALOG_ID.flatBar ? 'thickness' : 'diameter';
   const grouped = new Map<number, StandardPartChoice[]>();
   for (const choice of choices) {
     const row = choice.steelProduct;
@@ -250,7 +250,7 @@ const defaultBoltChoices = CHOICES.hexBolt.filter(
 );
 
 export const DEFAULT_STANDARD_PART_PICKER: StandardPartPickerDefaults = {
-  category: 'hexBolt',
+  category: STANDARD_CATALOG_ID.hexBolt,
   choiceKey: defaultBoltChoices.find((choice) => choice.size === 'M8')?.key
     ?? defaultBoltChoices[0].key,
   lengthSource: '30',
@@ -299,34 +299,34 @@ function partName(choice: StandardPartChoice, length: string): string {
     return `${choice.steelProduct.materialGrade} ${choice.size} 長さ${length}`;
   }
   switch (choice.catalog) {
-    case 'hexBolt': return `\u516d\u89d2\u30dc\u30eb\u30c8 ${choice.size}\u00d7${length}`;
-    case 'hexNut': return `\u516d\u89d2\u30ca\u30c3\u30c8 ${choice.size}`;
-    case 'plainWasher': return `\u5e73\u5ea7\u91d1 ${choice.size}`;
-    case 'springWasher': return `\u3070\u306d\u5ea7\u91d1 ${choice.size}`;
-    case 'socketHeadCapScrew': return `\u516d\u89d2\u7a74\u4ed8\u304d\u30dc\u30eb\u30c8 ${choice.size}\u00d7${length}`;
-    case 'panHeadScrew': return `\u5341\u5b57\u7a74\u4ed8\u304d\u306a\u3079\u5c0f\u306d\u3058 ${choice.size}\u00d7${length}`;
-    case 'deepGrooveBallBearing': return `\u6df1\u6e9d\u7389\u8ef8\u53d7 ${choice.size}`;
+    case STANDARD_CATALOG_ID.hexBolt: return `\u516d\u89d2\u30dc\u30eb\u30c8 ${choice.size}\u00d7${length}`;
+    case STANDARD_CATALOG_ID.hexNut: return `\u516d\u89d2\u30ca\u30c3\u30c8 ${choice.size}`;
+    case STANDARD_CATALOG_ID.plainWasher: return `\u5e73\u5ea7\u91d1 ${choice.size}`;
+    case STANDARD_CATALOG_ID.springWasher: return `\u3070\u306d\u5ea7\u91d1 ${choice.size}`;
+    case STANDARD_CATALOG_ID.socketHeadCapScrew: return `\u516d\u89d2\u7a74\u4ed8\u304d\u30dc\u30eb\u30c8 ${choice.size}\u00d7${length}`;
+    case STANDARD_CATALOG_ID.panHeadScrew: return `\u5341\u5b57\u7a74\u4ed8\u304d\u306a\u3079\u5c0f\u306d\u3058 ${choice.size}\u00d7${length}`;
+    case STANDARD_CATALOG_ID.deepGrooveBallBearing: return `\u6df1\u6e9d\u7389\u8ef8\u53d7 ${choice.size}`;
     // 溶接のビード(filletWeld)はこの選択画面に出さない(溶接の操作だけが作る)。種類を網羅するために下の組に置く。
-    case 'equalAngle':
-    case 'channel':
-    case 'hBeam':
-    case 'flatBar':
-    case 'roundBar':
-    case 'steelPipe':
-    case 'rectTube':
-    case 'unequalAngle':
-    case 'iBeam':
-    case 'lightChannel':
-    case 'lightZ':
-    case 'lightAngle':
-    case 'lipChannel':
-    case 'lipZ':
-    case 'hatSection':
-    case 'ctSection':
-    case 'filletWeld':
+    case STANDARD_CATALOG_ID.equalAngle:
+    case STANDARD_CATALOG_ID.channel:
+    case STANDARD_CATALOG_ID.hBeam:
+    case STANDARD_CATALOG_ID.flatBar:
+    case STANDARD_CATALOG_ID.roundBar:
+    case STANDARD_CATALOG_ID.steelPipe:
+    case STANDARD_CATALOG_ID.rectTube:
+    case STANDARD_CATALOG_ID.unequalAngle:
+    case STANDARD_CATALOG_ID.iBeam:
+    case STANDARD_CATALOG_ID.lightChannel:
+    case STANDARD_CATALOG_ID.lightZ:
+    case STANDARD_CATALOG_ID.lightAngle:
+    case STANDARD_CATALOG_ID.lipChannel:
+    case STANDARD_CATALOG_ID.lipZ:
+    case STANDARD_CATALOG_ID.hatSection:
+    case STANDARD_CATALOG_ID.ctSection:
+    case STANDARD_CATALOG_ID.filletWeld:
       return `${choice.size} \u9577\u3055${length}`;
     // \u65cf\u306e\u90e8\u54c1(catalogItem)\u306f\u3053\u306e\u4e00\u89a7\u306e\u9078\u629e\u80a2\u304b\u3089\u4f5c\u3089\u306a\u3044(\u65cf\u306e\u9078\u3076\u753b\u9762\u304c\u65cf\u306e partName \u3067\u540d\u524d\u3092\u4ed8\u3051\u308b)\u3002\u7a2e\u985e\u3092\u7db2\u7f85\u3059\u308b\u305f\u3081\u306b\u7f6e\u304f\u3002
-    case 'catalogItem':
+    case STANDARD_CATALOG_ID.catalogItem:
       return choice.size;
   }
 }

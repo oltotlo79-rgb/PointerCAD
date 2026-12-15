@@ -290,6 +290,8 @@ export const DRIVE_RECORDS_SCHEMA = ASSEMBLY_ANGLE_RADIUS_SCHEMA + 1;
 /** 作業員を配置した組立だけが名乗る封筒の版。 */
 export const WORKER_POSES_SCHEMA = DRIVE_RECORDS_SCHEMA + 1;
 export const ASSEMBLY_FEATURE_SCHEMA = WORKER_POSES_SCHEMA + 1;
+/** 同じ配置内の異なる立体を溶接した組立専用の版。 */
+export const ASSEMBLY_BODY_WELD_SCHEMA = ASSEMBLY_FEATURE_SCHEMA + 1;
 
 export const ASSEMBLY_DIMENSION_KINDS = ['pointDistance', 'planeDistance', 'planeAngle', 'lineAngle', 'radius'] as const;
 type AssemblyDimensionKind = typeof ASSEMBLY_DIMENSION_KINDS[number];
@@ -524,10 +526,29 @@ export interface AssemblyDocument {
   readonly bom: BomSettings;
 }
 
+/** 同じ部品配置に属する、利用者が実際に選んだ面と辺。 */
+export interface OccurrenceBodyWeld {
+  readonly shape: 'straight' | 'circle';
+  readonly firstFace: SubShapeRef;
+  readonly edge: SubShapeRef;
+  readonly secondFace: SubShapeRef;
+}
+
+export function bodyWeldTargetsAreDistinct(weld: OccurrenceBodyWeld): boolean {
+  const { shape, firstFace, edge, secondFace } = weld;
+  const first = firstFace.bodyFeatureId, second = secondFace.bodyFeatureId;
+  if (first.length === 0 || second.length === 0 || first === second
+    || firstFace.fingerprint.kind !== 'face' || secondFace.fingerprint.kind !== 'face'
+    || edge.fingerprint.kind !== 'edge') return false;
+  return shape === 'straight' ? edge.fingerprint.curveKind === 'line' && edge.bodyFeatureId === first
+    : edge.fingerprint.curveKind === 'circle' && (edge.bodyFeatureId === first || edge.bodyFeatureId === second);
+}
+
 /** User-selected leaf occurrences and generated components owned by this document. */
 export interface JointOccurrenceConnection {
   readonly kind: 'bolt' | 'weld';
   readonly firstPath: readonly [string, ...string[]];
   readonly secondPath: readonly [string, ...string[]];
   readonly componentIds: readonly string[];
+  readonly bodyWeld?: OccurrenceBodyWeld;
 }

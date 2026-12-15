@@ -13,7 +13,7 @@ import {
 import { t, type MessageKey } from '../i18n/t.js';
 import {
   ALUMINUM_FRAME_PICKER_CATEGORY, catalogRowLabel, familyKindKey, familyMaterials, familyPickerCategory, isFamilyPickerCategory, listedRows,
-  MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, type FamilyPickerCategory,
+  MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, STEEL_STOCK_PICKER_CATEGORY, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
 import type { DimensionDraft } from './catalogRowFilter.js';
 import {
@@ -41,8 +41,13 @@ export const STANDARD_PART_CATEGORY_LABELS: Readonly<Record<StandardPartCategory
 export const FAMILY_PICKER_CATEGORY_LABELS: Readonly<Record<FamilyPickerCategory, MessageKey>> = {
   [PIPING_PICKER_CATEGORY]: 'catalog.piping.category', [ALUMINUM_FRAME_PICKER_CATEGORY]: 'catalog.frame.category',
   [MECHANICAL_PICKER_CATEGORY]: 'catalog.mechanical.category',
+  [STEEL_STOCK_PICKER_CATEGORY]: 'catalog.steel.category',
 };
-export const FAMILY_PICKER_CATEGORIES: readonly FamilyPickerCategory[] = Object.keys(FAMILY_PICKER_CATEGORY_LABELS).filter(isFamilyPickerCategory);
+/** The steel catalog belongs under steel shapes in the gallery. Its field and search use the same category as the tile. */
+export const FAMILY_PICKER_FIELD_CATEGORIES: readonly FamilyPickerCategory[] = Object.keys(FAMILY_PICKER_CATEGORY_LABELS)
+  .filter(isFamilyPickerCategory);
+export const FAMILY_PICKER_CATEGORIES: readonly FamilyPickerCategory[] = FAMILY_PICKER_FIELD_CATEGORIES
+  .filter(category => category !== STEEL_STOCK_PICKER_CATEGORY);
 
 const SERIES_LABELS: Readonly<Record<FastenerDimensionSeries, MessageKey>> = {
   annexJA: 'assembly.standardPart.dimensionSeries.annexJA', main: 'assembly.standardPart.dimensionSeries.main',
@@ -165,8 +170,12 @@ function familyEntries(registry: CatalogRegistry): PickerSearchEntry[] {
     const fields = family.filterFields;
     return listedRows(family).map((row) => {
       const material = withMaterial ? row.materialLabel ?? '' : '';
+      const stock = row.steelStock;
+      const stockDetails = stock === undefined ? [] : [
+        t(`catalog.steel.${stock.availability}`), t(`catalog.steel.${stock.geometry}`),
+      ];
       const found = entry(`${family.id}|${row.key}`, `${kind} ${catalogRowLabel(family, row, registry)}`,
-        [row.standardLabel, material].filter((part) => part !== '').join(' · '), row.size, [row.size, row.materialLabel ?? ''],
+        [row.standardLabel, material, ...stockDetails].filter((part) => part !== '').join(' · '), row.size, [row.size, row.materialLabel ?? ''],
         { kind: 'family', group, start: { familyId: family.id, material, itemKey: row.key, values: {} } });
       return fields === undefined ? found : { ...found, dimensions: { fields, values: row.dims } };
     });

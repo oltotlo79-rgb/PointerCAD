@@ -41,9 +41,10 @@ describe('published beam sections', () => {
       expect(status, row.key).toBe(record.status);
       if (section.ok) {
         expect(section).toEqual({ ok: true, areaMm2: record.areaMm2, ixCm4: record.ixCm4, iyCm4: record.iyCm4,
-          cx: 0, cy: 0, principalAngle: 0, reference: `${row.evidence.title} ${row.evidence.locator}` });
+          cx: 0, cy: 0, principalAngle: 0, reference: `${row.evidence.title} 資料 1 ${row.evidence.locator}`,
+          legacyReference: `資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物) ${row.evidence.locator}` });
         // Anonymous document title and figure/table locations only.
-        expect(row.evidence.title).toBe('資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)');
+        expect(row.evidence.title).toBe('アルミ構造材の寸法・断面性能表');
         expect(row.evidence.locator).toMatch(/^PDF \d+ 頁 断面の図\(外形・溝・穴・角の丸み\)／PDF \d+ 頁 断面性能の表\(断面積・Ix・Iy・Zx・Zy(?:・単位質量)?\)(?:／PDF \d+ 頁 図の箱\(単位質量\))?$/u);
       }
       return status;

@@ -10,7 +10,7 @@ import { readManualOrthogonalJoints } from './codecs/manualOrthogonalJoints.js';
 import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, serializeFrameJointRecords } from './codecs/frameJointRecords.js';
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
 import {
-  ASSEMBLY_FEATURE_SCHEMA, assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA,
+  ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_FEATURE_SCHEMA, assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA,
   fixedDatumJointFrames, WORKER_POSES_SCHEMA, type AssemblyJointDatum,
 } from '@pointercad/model';
 import { readWorkerPoses, writeWorkerPoses } from './codecs/workerPoses.js';
@@ -532,9 +532,11 @@ export function writeAssemblyDocument(
   const feature = document.jointDatums?.length || document.joints.some(({ fixedDatumId }) => fixedDatumId !== undefined);
   const extendedMechanism = document.mechanismCouplings?.some((entry) => entry.kind !== 'gear');
   const extendedMate = document.mates.some((mate) => mate.kind === 'perpendicular' || mate.kind === 'symmetric' || mate.kind === 'width' || mate.limits !== undefined);
-  const baseSchema = feature || extendedMate || extendedMechanism || records.length > 0 || document.schemaVersion === ASSEMBLY_FEATURE_SCHEMA
+  const bodyWeld = document.jointOccurrenceConnections?.some(connection => connection.bodyWeld !== undefined);
+  const baseSchema = feature || extendedMate || extendedMechanism || bodyWeld || records.length > 0
+    || document.schemaVersion === ASSEMBLY_FEATURE_SCHEMA || document.schemaVersion === ASSEMBLY_BODY_WELD_SCHEMA
     ? assemblySchemaWithoutWorkerPoses(document) : document.schemaVersion;
-  if (feature && (baseSchema !== ASSEMBLY_FEATURE_SCHEMA || invalidJointDatumReference(document) !== null)) {
+  if (feature && (baseSchema < ASSEMBLY_FEATURE_SCHEMA || invalidJointDatumReference(document) !== null)) {
     throw new Error('Invalid assembly joint datum');
   }
   const baseDocument = baseSchema === document.schemaVersion ? document : { ...document, schemaVersion: baseSchema };
@@ -1390,6 +1392,10 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
       joinPath(path, 'jointOccurrenceConnections'))
     : { ok: true, value: undefined };
   if (!occurrenceConnections.ok) return occurrenceConnections;
+  const bodyWeld = occurrenceConnections.value?.some(connection => connection.bodyWeld !== undefined) ?? false;
+  if (bodyWeld !== (schemaVersion.value === ASSEMBLY_BODY_WELD_SCHEMA)) {
+    return fieldProblem(joinPath(path, 'jointOccurrenceConnections'), 'type');
+  }
   const boltedJoints: Checked<readonly TypeBoltedJointRecord[] | undefined> =
     Object.hasOwn(record.value, 'boltedJoints')
       ? readBoltedJointRecords(record.value['boltedJoints'], components.value, joinPath(path, 'boltedJoints'))
@@ -1828,7 +1834,8 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
   }
   const body = raw['document'];
   if (schema.value === WORKER_POSES_SCHEMA) return decodeWorkerAssembly(raw, schema.value);
-  if (schema.value === ASSEMBLY_FEATURE_SCHEMA && Object.hasOwn(raw, 'workerBaseSchemaVersion')) {
+  if ((schema.value === ASSEMBLY_FEATURE_SCHEMA || schema.value === ASSEMBLY_BODY_WELD_SCHEMA)
+    && Object.hasOwn(raw, 'workerBaseSchemaVersion')) {
     return decodeWorkerAssembly(raw, schema.value);
   }
   if (Object.hasOwn(raw, 'workerBaseSchemaVersion') || (isRecord(body) && Object.hasOwn(body, 'workerPoses'))) {
@@ -1893,7 +1900,8 @@ function decodeWorkerAssembly(raw: Record<string, unknown>, schema: number): Rea
   if (mismatch !== null) return mismatch;
   const base = readNumber(raw, 'workerBaseSchemaVersion', '');
   if (!base.ok) return failField(base.problem);
-  if (!Number.isSafeInteger(base.value) || base.value < PCAD_SCHEMA_VERSION || !(schema === ASSEMBLY_FEATURE_SCHEMA ? base.value === schema : base.value < WORKER_POSES_SCHEMA)) {
+  const matchesEnvelope = schema > WORKER_POSES_SCHEMA ? base.value === schema : base.value < WORKER_POSES_SCHEMA;
+  if (!Number.isSafeInteger(base.value) || base.value < PCAD_SCHEMA_VERSION || !matchesEnvelope) {
     return failField({ reason: 'type', path: 'workerBaseSchemaVersion' });
   }
   const body = checkRecord(raw['document'], 'document');

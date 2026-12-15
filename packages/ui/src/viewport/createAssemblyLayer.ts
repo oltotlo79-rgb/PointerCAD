@@ -23,7 +23,7 @@
  */
 
 import {
-  composePlacement,
+  CATALOG_FAMILY_ID, STANDARD_CATALOG_ID, composePlacement,
   DEFAULT_APPEARANCE,
   relativePlacement,
   type AppearanceSpec,
@@ -305,11 +305,11 @@ export function flattenAssemblyGeometry(
   return { components, placements, partKeys, sourceDocument: document, occurrencePaths };
 }
 
-const CYLINDRICAL_DISPLAY_FAMILIES = new Set(['linear-shaft-specified',
-  'wrapped-bush', 'angular-contact-ball-bearing', 'cylindrical-roller-bearing-nu', 'shaft-collar-specified']);
+const CYLINDRICAL_DISPLAY_FAMILIES = new Set<string>([CATALOG_FAMILY_ID.linearShaftSpecified,
+  CATALOG_FAMILY_ID.wrappedBush, CATALOG_FAMILY_ID.angularContactBallBearing, CATALOG_FAMILY_ID.cylindricalRollerBearingNu, CATALOG_FAMILY_ID.shaftCollarSpecified]);
 
 function proxyForCatalog(catalog: string, family: string | undefined): AssemblyRenderPrimitive {
-  return catalog === 'deepGrooveBallBearing' || (family !== undefined && CYLINDRICAL_DISPLAY_FAMILIES.has(family))
+  return catalog === STANDARD_CATALOG_ID.deepGrooveBallBearing || (family !== undefined && CYLINDRICAL_DISPLAY_FAMILIES.has(family))
     ? 'cylinder' : 'box';
 }
 
@@ -589,6 +589,8 @@ export interface AssemblyLayer {
   pickComponent(raycaster: THREE.Raycaster): string | null;
   /** 面合致に使う、インスタンスと部品内の面。 */
   pickMateFace(raycaster: THREE.Raycaster, ignoredComponent?: string): AssemblyMateFaceHit | null;
+  /** 描画の最前面。メッシュでも面番号へ引き直す前に配置とボディを確定する。 */
+  pickWeldSurface(raycaster: THREE.Raycaster, camera: THREE.Camera): AssemblyWeldSurfaceHit | null;
   dispose(): void;
 }
 
@@ -609,6 +611,11 @@ export interface AssemblyMateFaceHit {
   readonly faceIndex: number;
   /** 当たった配置の根からの経路(描いた一式の配置が持つ時だけ)。表示の行 ID から作り直さない。 */
   readonly occurrencePath?: AssemblyOccurrencePath;
+}
+
+export interface AssemblyWeldSurfaceHit extends Omit<AssemblyMateFaceHit, 'faceIndex' | 'rayPoint' | 'mountDrop'> {
+  readonly bodyKind: SolidBody['bodyKind'];
+  readonly faceIndex: number | null;
 }
 
 /** 共有の形を 1 部品ぶん作る。**組み立ては立体と同じ純関数**(`buildSolidGeometry`)を通す。 */
@@ -1679,6 +1686,31 @@ class AssemblyLayerRenderSession {
       this.runCleanup(nextTransaction.retired, reservedCpuPeak, this.pendingGpuBytes);
     };
 
+  private pickWeldSurface(raycaster: THREE.Raycaster, camera: THREE.Camera): AssemblyWeldSurfaceHit | null {
+    if (!this.group.visible) return null;
+    const projected = new THREE.Vector3();
+    let nearest: AssemblyWeldSurfaceHit | null = null, distance = Infinity;
+    for (const hit of raycaster.intersectObjects(this.pickTargets, false)) {
+      if (hit.distance > distance) break;
+      // ワイヤーフレームは描画用の稜線に対応する面を従来から拾える。非表示の配置は候補に含まれない。
+      if ((!hit.object.visible && this.lastDisplayStyle !== 'wireframe') || hit.faceIndex == null
+        || this.sectionPlanes.some(plane => plane.distanceToPoint(hit.point) < 0)) continue;
+      projected.copy(hit.point).project(camera);
+      if (!(projected.z >= -1 && projected.z <= 1)) continue;
+      const componentId = this.idsByObject.get(hit.object)?.[hit.instanceId ?? 0];
+      if (componentId === undefined) continue;
+      const draw = this.instances.get(componentId)?.draw, shape = this.shapeByObject.get(hit.object);
+      if (draw?.visible !== true || shape === undefined || shape.partKey !== draw.partKey
+        || (nearest !== null && (this.pickOrder.get(componentId) ?? Infinity) >= (this.pickOrder.get(nearest.componentId) ?? Infinity))) continue;
+      const body = this.partShapes.get(draw.partKey)?.bodies.find(value => value.featureId === shape.bodyFeatureId);
+      nearest = { componentId, partKey: draw.partKey, bodyFeatureId: shape.bodyFeatureId,
+        bodyKind: body?.bodyKind, faceIndex: faceIndexOfTriangle(shape.faces, hit.faceIndex),
+        ...(draw.occurrencePath === undefined ? {} : { occurrencePath: draw.occurrencePath }) };
+      distance = hit.distance;
+    }
+    return nearest;
+  }
+
   buildControls(): AssemblyLayer {
     return {
       group: this.group,
@@ -1765,6 +1797,7 @@ class AssemblyLayerRenderSession {
         }
         return nearest;
       },
+      pickWeldSurface: (raycaster, camera) => this.pickWeldSurface(raycaster, camera),
       pickMateFace: (raycaster, ignoredComponent): AssemblyMateFaceHit | null => {
         let nearest: AssemblyMateFaceHit | null = null;
         let distance = Infinity;

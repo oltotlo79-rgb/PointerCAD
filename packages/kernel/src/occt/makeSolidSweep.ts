@@ -7,6 +7,7 @@ import type {
 } from 'opencascade.js/dist/opencascade.full.js';
 
 import type { ExtrudeStepSpec, RevolveStepSpec, TessellationOptions, Vec3Tuple } from '../types.js';
+import { MIN_SOLID_VOLUME_MM3 as MIN_SOLID_VOLUME } from '../math/solidVolume.js';
 // 確保したものをまとめて解放する入れ物は allocations.ts が正本。
 // 加工(穴・ねじ・面取り)も同じ入れ物を使うので、ここでは持たない。
 import type { Allocations } from './allocations.js';
@@ -43,13 +44,6 @@ const SWEEP_COPY = false;
  * 平面として持っておいたほうが後段のブーリアンや面の選択が素直に働くため。
  */
 const PRISM_CANONIZE = true;
-
-/**
- * 「厚みが出た」とみなす体積の下限(mm³)。
- * これを下回る形は、押し出しの向きが断面と同じ平面にある、
- * 回転軸が断面の平面に直交している、といった理由で潰れている。
- */
-const MIN_SOLID_VOLUME = 1e-9;
 
 /** 回転角の上限(ラジアン)。1 周を超える指定は受け取らない。丸めの揺れぶんだけ余裕を持たせる。 */
 const MAX_REVOLVE_ANGLE = 2 * Math.PI + 1e-9;

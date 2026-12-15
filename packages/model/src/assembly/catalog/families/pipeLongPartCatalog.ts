@@ -6,11 +6,12 @@
  * 形は資料 1 の長物と同じ、断面の外形を包む長方形を長さだけ押し出した形(`rectangleLongPartFamily`)。断面の形(輪・羽・溝・中空)は作らず、
  * 行の簡略の印に出す。断面の性質は持たない(梁の解析の部材にならない)。質量は資料の単位質量 × 長さ。既定の長さ 1000。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { rectangleLongPartFamily } from '../longPartFamily.js';
 import type { CatalogFamily } from '../types.js';
 import { PIPE_LONG_PART_RECORDS } from './pipeLongPartRows.js';
 
-const EVIDENCE_TITLE = '資料 2 パイプ形のフレームの総合カタログ(製造元の寸法に合わせた物)';
+const EVIDENCE_TITLE = CATALOG_EVIDENCE_TITLES.pipeFrame;
 
 /** パイプ形のフレームの系列の長物(断面の外形を包む長方形 × 長さ)。 */
 export const PIPE_LONG_PART_FAMILY: CatalogFamily = rectangleLongPartFamily({ id: 'pipe-long-part', kindKey: 'catalog.frame.kind.pipeLongPart',

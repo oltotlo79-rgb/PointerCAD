@@ -87,6 +87,7 @@
   "parameter.csv.mathId": "数学参照ID",
   "parameter.csv.mathChanged": "数学定義に変更あり",
   "parameter.csv.issueRow": "行",
+  "parameter.csv.readIssue": "{rowLabel} {row} {column}: {reason}",
   "parameter.csv.imported": "CSVの変更を適用しました。",
   "parameter.csv.exported": "CSVを書き出しました。",
   "parameter.csv.exportCancelled": "CSVの書き出しを取り消しました。",

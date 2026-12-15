@@ -1,4 +1,6 @@
 /// <reference lib="dom" />
+import { fileAction } from './boltedJointTestSupport.js';
+import { saveFlowFile } from './saveResponsivenessFlow.js';
 import { readFileSync } from 'node:fs';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect } from '@playwright/test';
@@ -53,6 +55,31 @@ export async function importCaptureFlow(page: Page, info: TestInfo): Promise<voi
     name: 'import-properties', dialog: rightPanel,
     fixture: { format: 'STL', triangles: 12 }, script: new URL(import.meta.url),
   });
+}
+
+/** Make a part that contains only imported triangles through the regular file UI. */
+export async function meshOnlyBoxPart(page: Page, info: TestInfo): Promise<Uint8Array> {
+  await waitForStartupHealth(page, info);
+  await placeBox(page);
+  const stlPath = info.outputPath('weld-mesh-box.stl');
+  await exportStl(page, stlPath);
+  await fileAction(page, '新規').click();
+  await expect(page.locator('.pcad-viewport__empty-state')).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await chooseFileMenu(page, '読み込む');
+  await page.getByRole('form', { name: '読み込み', exact: true })
+    .getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
+  await (await chooser).setFiles(stlPath);
+  const units = page.locator('.pcad-import-unit');
+  await expect(units).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
+  await units.getByRole('button', { name: 'ミリメートル', exact: true }).click();
+  await expect(units).toHaveCount(0);
+  await openSolidSection(page);
+  await expect(solidRows(page)).toHaveCount(1, { timeout: KERNEL_TIMEOUT_MS });
+  await waitForRecompute(page);
+  await solidRows(page).first().click();
+  await expect(sectionPropertyValue(page, '対象', '三角形の数')).toHaveText('12', { timeout: KERNEL_TIMEOUT_MS });
+  return new Uint8Array(await saveFlowFile(page, info.outputPath('weld-mesh-only.pcad')));
 }
 
 /* ========================================================================== *

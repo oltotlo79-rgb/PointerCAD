@@ -5,6 +5,7 @@
 import { planStockCutting, type SteelStockList } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
+import { catalogSteelOptionText } from './catalogSteelReportText.js';
 import type { StockCuttingSettings } from './stockCuttingSettings.js';
 
 /** 割り付けの元にする行(同じ group の行だけを同じ棒に詰める)。 */
@@ -47,8 +48,12 @@ export function catalogMiterNote(row: Pick<SteelStockList['catalogRows'][number]
 /** 族の切断の一覧の行(同じ族の同じ呼びを同じ組にする)。`kindLabel` は種類の名前。 */
 export function catalogStockCuttingRows(rows: SteelStockList['catalogRows'], kindLabel: (kindKey: string) => string):
 readonly StockCuttingRow[] {
-  return rows.map((row) => ({ group: `${row.familyId}:${row.size}`, label: `${kindLabel(row.kindKey)} ${row.size}`,
-    lengthMm: row.lengthMm, quantity: row.quantity }));
+  return rows.map((row) => {
+    const options = row.steelStock === undefined ? '' : catalogSteelOptionText(row.steelStock);
+    const name = `${kindLabel(row.kindKey)} ${row.size}`;
+    return { group: row.steelStock?.sectionKey ?? `${row.familyId}:${row.size}`, label: options ? `${name} / ${options}` : name,
+      lengthMm: row.lengthMm, quantity: row.quantity };
+  });
 }
 
 /** 行と設定から、組ごとの割り付けの文字を作る。定尺が無い時は noStock(「定尺を入れると出す」の案内を出す)。 */

@@ -1,5 +1,5 @@
 import { ParameterInputError, type FailureText } from '@pointercad/model';
-import { failureMessage } from '../i18n/failureMessage.js';
+import { failureMessage, messageText } from '../i18n/failureMessage.js';
 import type { ExportSaveStage } from '../file/fileGateway.js';
 import { t, type MessageKey } from '../i18n/t.js';
 
@@ -26,6 +26,14 @@ export function parameterCsvIssueMessage(issue: { readonly recordNumber: number;
   readonly reason: string; readonly text?: FailureText }): string {
   const reason = issue.text === undefined ? issue.reason : failureMessage(issue.text);
   return `${t('parameter.csv.issueRow')} ${String(issue.recordNumber)} ${issue.column}: ${reason}`;
+}
+
+/** Localize parser diagnostics without changing their public legacy fields. */
+export function parameterCsvReadIssueMessage(issue: Parameters<typeof parameterCsvIssueMessage>[0]): string {
+  const reason = issue.text === undefined ? issue.reason : failureMessage(issue.text);
+  return messageText({ key: 'parameter.csv.readIssue', parameters: {
+    rowLabel: t('parameter.csv.issueRow'), row: String(issue.recordNumber), column: issue.column, reason,
+  } });
 }
 
 /** Current browser and desktop gateways carry these localized refusals as legacy Error.message. */

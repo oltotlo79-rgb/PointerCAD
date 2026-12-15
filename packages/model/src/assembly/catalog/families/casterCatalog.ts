@@ -10,6 +10,7 @@
  * - 耐荷重などの資料の値は持たない。
  * - 選ぶ画面の寸法の欄(P-03): 全体の高さを範囲で絞る(呼びの「高さ N」と同じ値。検索の寸法の語「高さ 100」でも探せる)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { findMetricThread } from '../../../thread/metricThread.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildCasterPart, casterVolume, type CasterDimensions, type CasterMount } from '../profiles/casterShape.js';
@@ -53,7 +54,7 @@ const TWIN_NOTE = '車輪の幅とすき間: この寸法は 1 つの資料の�
   + '両輪の内側の面の間から、1 輪の幅 =(全体の幅 − 内側の間)÷ 2。1 輪の幅は外側の張り出しを含む。一覧の車輪の径がカタログの径と同じ型番だけ)。';
 
 const TITLES: Readonly<Record<1 | 2, string>> = {
-  1: '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', 2: '資料 2 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)',
+  1: CATALOG_EVIDENCE_TITLES.aluminumStructures, 2: CATALOG_EVIDENCE_TITLES.aluminumAccessories,
 };
 
 /** 取付けの種類の欄の数(板 1・ねじ 2・作らない 3)。 */

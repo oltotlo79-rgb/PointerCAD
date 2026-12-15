@@ -10,7 +10,8 @@ import { massFromVolume } from '../../measure/massProperties.js';
 import type { StandardPartSource } from '../resolveAssembly.js';
 import { lengthOf } from './lengthOption.js';
 import type { CatalogRegistry } from './registry.js';
-import { catalogItemNominalMass, catalogItemNominalVolume, catalogItemRow } from './source.js';
+import type { CatalogSteelStockUse } from './catalogSteelStockUse.js';
+import { catalogItemNominalMass, catalogItemNominalVolume, catalogItemRow, catalogSteelStockUse } from './source.js';
 import type { CatalogItemRow } from './types.js';
 
 /** 切断の一覧の 1 本(族の部品 1 つ)。 */
@@ -21,6 +22,7 @@ export interface CatalogStockItem {
   /** 種類の名前の i18n の鍵。 */
   readonly kindKey: string;
   readonly itemKey: string;
+  readonly steelStock?: CatalogSteelStockUse;
   /** 呼び(保存の size)。 */
   readonly size: string;
   /** 規格の欄(例 `JIS B 1354`。規格の行でない族は「寸法指定(規格の行ではない)」)。 */
@@ -59,6 +61,7 @@ export function catalogStockItem(source: StandardPartSource, registry: CatalogRe
   const row = family === undefined || family.stock !== 'linear' ? null : catalogItemRow(source, registry);
   const length = lengthOf(source.options);
   if (family === undefined || row === null || length === null || !(length.value > 0)) return null;
+  const steelStock = row.steelStock === undefined ? null : catalogSteelStockUse(source, registry);
   const volume = catalogItemNominalVolume(source.size, source.options, registry);
   // 密度の材質を持たない行は、密度を引かない(体積 × 密度で質量を作らない)。
   const density = row.densityMaterialId === undefined ? undefined : findDensityMaterial(row.densityMaterialId)?.density;
@@ -67,7 +70,8 @@ export function catalogStockItem(source: StandardPartSource, registry: CatalogRe
   // 留めの部材は、留めの向きごとに別の行に束ねる(留めの無い部材の鍵は前と同じ)。
   const miterKey = miterEnds === 0 ? '' : `:miter=${source.options.startMiter ?? 'none'}/${source.options.endMiter ?? 'none'}`;
   return {
-    key: `${familyId}@${family.catalogRevision}/${family.generatorRevision}:${row.key}:${length.value}${miterKey}`,
+    key: steelStock?.pieceKey ?? `${familyId}@${family.catalogRevision}/${family.generatorRevision}:${row.key}:${length.value}${miterKey}`,
+    ...(steelStock === null ? {} : { steelStock }),
     familyId, kindKey: family.kindKey, itemKey: row.key, size: row.size, standardLabel: row.standardLabel, evidence: row.evidence,
     materialLabel: row.materialLabel ?? null,
     densityMaterialId: row.densityMaterialId ?? null, catalogRevision: family.catalogRevision, generatorRevision: family.generatorRevision,

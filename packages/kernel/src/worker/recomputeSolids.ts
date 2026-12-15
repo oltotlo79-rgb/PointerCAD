@@ -13,6 +13,8 @@ import { rotateSolidFace } from '../occt/rotateSolidFace.js';
 import { pickSubShape, MISSING_SUB_SHAPE_MESSAGE } from '../occt/pickSubShape.js';
 import { editSolidFace } from '../occt/editSolidFace.js';
 import type { OcctShapeHandle } from '../occt/makeBox.js';
+import { expandedMetalBoundary, type RaisedExpandedMetalSpec } from '../occt/expandedMetalBoundary.js';
+import { makeExpandedMetalBoundary } from '../occt/makeExpandedMetalBoundary.js';
 import { makeChamfer } from '../occt/makeChamfer.js';
 import { makeCut } from '../occt/makeCut.js';
 import { makeSurfaceCut, SurfaceCutError } from '../occt/makeSurfaceCut.js';
@@ -30,6 +32,7 @@ import { makeSheetMetalBody } from '../occt/makeSheetMetalBody.js';
 import { joinSheetMetalShapes } from '../occt/sheetMetalJoin.js';
 import { makeExtrudeSolid, makeRevolveSolid } from '../occt/makeSolidSweep.js';
 import { makeSpring, springInputCode } from '../occt/makeSpring.js';
+import { makeMeasuredSpring, MeasuredSpringShapeError } from '../occt/makeMeasuredSpring.js';
 import type { SurfaceResult } from '../occt/makeSurface.js';
 import { makeBlendSurface } from '../occt/makeBlendSurface.js';
 import { BlendSurfaceError } from '../occt/blendBoundary.js';
@@ -191,6 +194,17 @@ function hasDeflection(options: TessellationOptions | undefined): options is Tes
     options !== undefined &&
     (options.linearDeflection !== undefined || options.angularDeflection !== undefined)
   );
+}
+
+async function createExpandedMetalStep(oc: OpenCascadeInstance, recipe: RaisedExpandedMetalSpec, shouldCancel?: SolidCancelToken) {
+  const checkpoint = async (): Promise<boolean> => {
+    if (shouldCancel === undefined) return false;
+    await yieldToMessages();
+    return shouldCancel();
+  };
+  const boundary = await expandedMetalBoundary(recipe, checkpoint);
+  const solid = boundary === null ? null : await makeExpandedMetalBoundary(oc, boundary, checkpoint);
+  return solid === null ? { status: 'cancelled' } as const : noMarks(solid, solid.volume);
 }
 
 /**
@@ -376,8 +390,13 @@ import { yieldToMessages } from './yieldToMessages.js';
 
 function createSpringSolid(oc: OpenCascadeInstance, spec: SpringStepSpec): OcctShapeHandle {
   try {
-    return makeSpring(oc, spec);
+    const ends = spec.catalogEnds;
+    return ends === undefined ? makeSpring(oc, spec) : makeMeasuredSpring(oc, spec, ends.first, ends.second);
   } catch (error) {
+    if (error instanceof MeasuredSpringShapeError) {
+      const code = error.issue === 'notSingleSolid' ? 'geometry-spring-not-solid' : 'geometry-spring-build';
+      throw new SolidGeometryFailure(code, toFailureMessage(error), { end: error.issue }, { cause: error });
+    }
     const code = error instanceof Error
       ? springInputCode(error) ?? (error.name === 'AbortError' ? 'geometry-spring-interrupted' : 'geometry-spring-internal')
       : 'geometry-spring-internal';
@@ -858,7 +877,7 @@ function createSewStep(
  */
 function createStepSolid(
   oc: OpenCascadeInstance,
-  spec: Exclude<SolidStepSpec, { kind: 'blend' }>,
+  spec: Exclude<SolidStepSpec, { kind: 'blend' | 'raisedExpandedMetal' }>,
   options: TessellationOptions,
   cache: ShapeCache<CachedSolid>,
   failedLabels: ReadonlyMap<string, string>,
@@ -1688,8 +1707,10 @@ export async function recomputeSolids(
       const sheetCopy = sheetBodies.copy(step.step);
       const primitiveCopy = sheetCopy === null ? primitives.copy(step.step, step.id) : null;
       const reused = sheetCopy ?? primitiveCopy;
-      const stepResult = step.step.kind === 'blend' ? await createBlendStep(oc, step.step, cache, failedLabels, shouldCancel)
-        : reused === null ? createStepSolid(oc, step.step, options, cache, failedLabels, step.id) : noMarks(reused, reused.volume);
+      const stepResult = step.step.kind === 'raisedExpandedMetal'
+        ? await createExpandedMetalStep(oc, step.step.recipe, shouldCancel)
+        : step.step.kind === 'blend' ? await createBlendStep(oc, step.step, cache, failedLabels, shouldCancel)
+          : reused === null ? createStepSolid(oc, step.step, options, cache, failedLabels, step.id) : noMarks(reused, reused.volume);
       if ('status' in stepResult) {
         if (stepResult.status === 'cancelled') {
           cancelled = true;

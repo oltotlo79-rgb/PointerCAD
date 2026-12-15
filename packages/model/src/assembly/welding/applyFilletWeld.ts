@@ -15,6 +15,7 @@ import { joinRigidGroup } from '../rigidGroups.js';
 import type { AssemblyDocument, Placement } from '../types.js';
 import { componentSourceKey, placementFingerprint } from '../fastening/frames.js';
 import { buildFilletWeldPart, createFilletWeldSource } from './filletWeldPart.js';
+import { removeWeldBeadsForReplacement } from './weldReplacementRemoval.js';
 import { type FilletWeldPlan, type FilletWeldRejection, WELD_DIRECTION_TOLERANCE, type WeldFrame } from './types.js';
 
 export type ApplyFilletWeldResult =
@@ -45,8 +46,11 @@ export function applyFilletWeld(
     }
   }
   if (stale.length > 0) return { ok: false, document, rejections: stale };
-  let next = document;
-  for (const componentId of plan.replacedComponentIds) next = removeComponent(next, componentId);
+  const edited = removeWeldBeadsForReplacement(document, plan.replacedComponentIds);
+  if (edited === null) {
+    return { ok: false, document, rejections: [{ code: 'weldDamaged', detail: { weldId: plan.weldId } }] };
+  }
+  let next = edited;
   const componentIds: string[] = [];
   for (const [index, segment] of plan.segments.entries()) {
     const source = createFilletWeldSource(plan.legOnSecond, plan.legOnFirst, {

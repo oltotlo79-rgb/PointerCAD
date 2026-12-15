@@ -1,4 +1,5 @@
 /** 資料2のアクセサリ。正面の外径・内径が揃う、端から端まで同じ丸い樹脂管。 */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildProfileSection } from '../../standard/profileExtrusion.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -14,7 +15,7 @@ const PIPES = [
 const rows: readonly CatalogItemRow[] = PIPES.map(({ key, size, materialLabel, outerDiameter, unitMassKgPerM }) => ({
   key, size, materialLabel, standardLabel: '製造元の寸法に合わせた物',
   dims: { outerDiameter, innerDiameter: 31, unitMassKgPerM },
-  evidence: { title: '資料 2 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)',
+  evidence: { title: CATALOG_EVIDENCE_TITLES.aluminumAccessories,
     edition: null, locator: 'PDF 246 頁 樹脂管の断面と単位質量', reference: '' },
   verification: 'manufacturer-catalog', verified: true, note: '質量は資料の単位質量と切断長さから求める',
 }));

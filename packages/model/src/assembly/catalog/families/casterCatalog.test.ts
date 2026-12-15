@@ -61,7 +61,7 @@ describe('キャスターの族の作り方(汎用の行)', () => {
       const row = FAMILY.rows[index];
       const single = record.singleSource !== undefined;
       expect([row?.densityMaterialId, row?.materialLabel, row?.simplified], record.key).toEqual([undefined, record.materialText, record.simplified]);
-      expect(row?.evidence.title, record.key).toBe(`資料 ${String(record.book)} アルミ構造材の総合カタログ(製造元の寸法に合わせた物)`);
+      expect(row?.evidence.title, record.key).toBe(record.book === 1 ? 'アルミ構造材の寸法・断面性能表' : 'アルミ構造材・部品の寸法表');
       expect(row?.evidence.reference, record.key).toBe('');
       expect(row?.evidence.locator, record.key).toBe(`PDF ${String(record.page)} 頁 キャスターの図(寸法)と質量の記入`
         + (single ? '／車輪の幅は製造元が公開している車輪の幅の一覧' : ''));

@@ -5,7 +5,7 @@ import { exceedsMagnitude, withinMagnitude } from '../../numericTolerance.js';
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
 import { findDensityMaterial } from '../../appearance/densityMaterials.js';
 import { resolveSubShapeReference } from '../../kernelBridge/referenceResolution.js';
-import { prepareJointOccurrencePair, type JointOccurrenceCommandContext, type JointOccurrenceCommandFailure, type JointOccurrencePair } from '../jointOccurrenceSelection.js';
+import { prepareExistingWeldPair, prepareWeldOccurrencePair, type JointOccurrenceCommandContext, type JointOccurrenceCommandFailure, type JointOccurrencePair } from '../jointOccurrenceSelection.js';
 import { canonicalTextOf } from '../partLibrary.js';
 import { jointOccurrencePath, resolveJointOccurrence, type JointOccurrenceInputs, type JointOccurrenceView } from '../jointOccurrence.js';
 import type { AssemblyComponent, JointOccurrenceConnection, Placement } from '../types.js';
@@ -17,6 +17,8 @@ import { buildCircularFilletWeldGeometry } from './circularFilletWeldGeometry.js
 import { createCircularFilletWeldSource, readCircularFilletWeldSource, type CircularWeldSavedParent } from './circularFilletWeldSource.js';
 import { resolveCircularWeldContact, type CircularWeldContactRequest } from './circularWeldContact.js';
 import { resolveCircularWeldSelection } from './circularWeldSelection.js';
+import { prepareOccurrenceBodyWeld, sameWeldOccurrence } from './occurrenceBodyWeld.js';
+import type { WeldConstraintSuspensionPlan } from './weldConstraintSuspension.js';
 import { createCircularWeldPath, readCircularWeldPathSnapshot, type CircularWeldPathEvidence } from './curvedWeldPath.js';
 
 export interface CircularFilletWeldRequest {
@@ -47,7 +49,7 @@ export interface CircularFilletWeldPlan {
   readonly resolved: JointOccurrenceView['resolved'];
 }
  type CircularFilletWeldPreview = { readonly ok: true; readonly plan: CircularFilletWeldPlan }
-  | { readonly ok: false; readonly reason: CircularFilletWeldFailure };
+  | { readonly ok: false; readonly reason: CircularFilletWeldFailure; readonly conflictPlan?: WeldConstraintSuspensionPlan };
 
 function owned<T>(value: T): T {
   if (typeof value === 'object' && value !== null) { Object.values(value).forEach(owned); Object.freeze(value); }
@@ -110,6 +112,11 @@ function association(context: JointOccurrenceCommandContext, pair: JointOccurren
     || connection.componentIds.length !== beads.length || new Set(connection.componentIds).size !== beads.length
     || !connection.componentIds.every(id => ids.has(id)) || canonicalTextOf(connection.firstPath) !== canonicalTextOf(pair.first.path)
     || canonicalTextOf(connection.secondPath) !== canonicalTextOf(pair.second.path)) return null;
+  const sameOccurrence = sameWeldOccurrence(pair.first.path, pair.second.path);
+  if (sameOccurrence !== (connection.bodyWeld?.shape === 'circle')) return null;
+  if (connection.bodyWeld !== undefined && (canonicalTextOf(connection.bodyWeld.firstFace) !== canonicalTextOf(request.plane.reference)
+    || canonicalTextOf(connection.bodyWeld.secondFace) !== canonicalTextOf(request.cylinder.reference)
+    || canonicalTextOf(connection.bodyWeld.edge) !== canonicalTextOf(request.edge.reference))) return null;
   if (connections.some(c => ids.has(c.firstPath[0]) || ids.has(c.secondPath[0]))
     || [...document.mates, ...document.joints].some(c => ids.has(c.a.componentId) || ids.has(c.b.componentId))) return null;
   const owners = [pair.first.motionOwnerId, pair.second.motionOwnerId].map(id => document.components.find(c => c.id === id));
@@ -187,6 +194,14 @@ function historicalBeadPose(saved: NonNullable<ReturnType<typeof readCircularFil
   return rotation === null ? null : { position: e.centerMm, rotation };
 }
 
+export function prepareCircularBodyWeld(context: JointOccurrenceCommandContext, request: CircularFilletWeldRequest) {
+  const path = jointOccurrencePath(request.plane.path);
+  if (path === null || path.length !== 1 || !sameWeldOccurrence(path, request.cylinder.path)
+    || !sameWeldOccurrence(path, request.edge.path)) return null;
+  return prepareOccurrenceBodyWeld(context, path, { shape: 'circle', firstFace: request.plane.reference,
+    edge: request.edge.reference, secondFace: request.cylinder.reference });
+}
+
 export function planCircularFilletWeld(context: JointOccurrenceCommandContext, request: CircularFilletWeldRequest): CircularFilletWeldPreview {
   const refuse = (reason: CircularFilletWeldFailure): CircularFilletWeldPreview => ({ ok: false, reason });
   const inputs = context.inputs, view = context.view, before = inputStamp(context), requestBefore = canonicalTextOf(request);
@@ -200,8 +215,13 @@ export function planCircularFilletWeld(context: JointOccurrenceCommandContext, r
   const captured = owned(structuredClone(request));
   const firstPath = jointOccurrencePath(captured.plane.path), secondPath = jointOccurrencePath(captured.cylinder.path);
   if (firstPath === null || secondPath === null) return refuse('invalid-request');
-  const prepared = prepareJointOccurrencePair(context, firstPath, secondPath);
-  if (!prepared.ok) return refuse(prepared.reason);
+  const sameOccurrence = sameWeldOccurrence(firstPath, secondPath);
+  const bodyWeld = sameOccurrence ? prepareCircularBodyWeld(context, captured) : null;
+  if (sameOccurrence && bodyWeld === null) return refuse('same-occurrence');
+  const prepared = bodyWeld === null
+    ? (captured.operation === 'replace' ? prepareExistingWeldPair : prepareWeldOccurrencePair)(context, firstPath, secondPath)
+    : { ok: true as const, pair: bodyWeld.pair };
+  if (!prepared.ok) return prepared;
   const pair = prepared.pair, old = association(context, pair, captured);
   if (old === null) return refuse(captured.operation === 'create' ? 'weld-exists' : 'association-damaged');
   const state = circularFilletWeldState(context, pair);
@@ -231,7 +251,7 @@ export function planCircularFilletWeld(context: JointOccurrenceCommandContext, r
   const path = createCircularWeldPath(definition, evidence, currentBeads);
   if (path === null) return refuse('invalid-request');
   const contact = resolveCircularWeldContact(context, { edge: captured.edge, plane: captured.plane, cylinder: captured.cylinder,
-    definition, currentBeads, section: captured.section });
+    definition, currentBeads, section: captured.section }, bodyWeld !== null);
   if (contact.reason !== null || contact.contacts.length !== currentBeads.length) return refuse('contact-rejected');
   const plane = parent(context, pair, captured.plane, 'plane'), cylinder = parent(context, pair, captured.cylinder, 'cylinder');
   if (plane === null || cylinder === null) return refuse('contact-rejected');
@@ -242,6 +262,7 @@ export function planCircularFilletWeld(context: JointOccurrenceCommandContext, r
     const source = createCircularFilletWeldSource(section.radialLegMm, section.normalLegMm, {
       weldId: captured.weldId, beadId: interval.beadId, path: path.definition, radialDirection: section.radialDirection,
       normalDirection: section.normalDirection, parents: [plane, cylinder],
+      ...(bodyWeld === null ? {} : { bodyWeld: true }),
     });
     if (geometry === null || source === null) return refuse('invalid-request');
     const p = geometry.placement;
@@ -255,7 +276,9 @@ export function planCircularFilletWeld(context: JointOccurrenceCommandContext, r
     || inputs.document !== source.document || inputs.library !== source.library || inputs.subAssemblies !== source.subAssemblies || view.resolved !== resolved
     || canonicalTextOf(request) !== requestBefore) return refuse('preview-changed');
   const replacedComponentIds = old.beads.map(c => c.id), connectionIndex = old.connectionIndex;
-  const identity = canonicalTextOf({ request: captured, beads, contacts: contact.contacts, replacedComponentIds, connectionIndex, state });
+  const identity = canonicalTextOf({ request: captured, beads, contacts: contact.contacts, replacedComponentIds, connectionIndex, state,
+    ...(bodyWeld === null ? {} : { bodyWeld: bodyWeld.stamp }),
+    ...(pair.weldSuspension === undefined ? {} : { suspended: pair.weldSuspension.suspended }) });
   return { ok: true, plan: Object.freeze({ request: captured, beads: owned(beads), replacedComponentIds: owned(replacedComponentIds),
     connectionIndex, contacts: contact.contacts, identity, state, inputs: source, view, resolved }) };
 }

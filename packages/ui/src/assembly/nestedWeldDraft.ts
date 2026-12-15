@@ -9,19 +9,22 @@
 import { evaluateExpression } from '@pointercad/expression';
 import {
   commitOccurrenceFilletWeld, commitOccurrenceFilletWeldEdit, faceResolverFromBodies, filletWeldSegmentOptions,
-  previewOccurrenceFilletWeld, previewOccurrenceFilletWeldEdit, resolveSubShapeReference, weldSegmentsOf,
+  previewOccurrenceFilletWeld, previewOccurrenceFilletWeldEdit, pruneContextPlaneLinks, resolveSubShapeReference,
+  syncAccessorySets, syncDrives, weldSegmentsOf,
   type AssemblyDocument, type CommitOccurrenceWeldEditResult, type FilletWeldEditRequest,
   type JointOccurrenceCommandContext, type OccurrenceWeldChoices, type OccurrenceWeldEditPreview,
   type OccurrenceWeldPick, type OccurrenceWeldPicks, type OccurrenceWeldPreview, type PartLibrary, type ResolvedJointOccurrence,
+  type WeldConstraintSuspensionChoice,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
+import type { AppState } from '../store/appState.js';
 import { filletWeldSegments, type AssemblyFilletWeldDraft, type FilletWeldDraftPreview } from './filletWeldDraft.js';
 import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 
 export interface NestedWeldDraft {
   readonly documentId: string;
-  /** 選んだもの。順に 1 つ目の面・その配置の辺・別の配置の面。 */
+  /** 最初の面・その配置の辺・相手の面。同じ配置なら相手は別の立体。 */
   readonly picks: readonly OccurrenceWeldPick[];
 }
 
@@ -39,14 +42,15 @@ export function nestedWeldPickKind(draft: NestedWeldDraft): 'face' | 'edge' {
 }
 
 /**
- * 選んだもの 1 つを足す。順(面・同じ配置の辺・別の配置の面)に合わないもの、4 つ目は足さない(`null`)。
+ * 選んだものを面、辺、相手の面の順に足す。同じ配置なら相手の面は別の立体で、辺は最初の立体に属する。
  * 配置は経路の全体で比べる(同じ子の組の2か所は、葉の id が同じでも別の配置)。
  */
 export function appendNestedWeldPick(draft: NestedWeldDraft, pick: OccurrenceWeldPick): NestedWeldDraft | null {
   if (draft.picks.length >= 3 || pick.ref.fingerprint.kind !== nestedWeldPickKind(draft)) return null;
   const first = draft.picks[0];
   if (draft.picks.length === 1 && (first === undefined || !samePath(first.path, pick.path))) return null;
-  if (draft.picks.length === 2 && (first === undefined || samePath(first.path, pick.path))) return null;
+  if (draft.picks.length === 2 && (first === undefined || samePath(first.path, pick.path)
+    && (first.ref.bodyFeatureId === pick.ref.bodyFeatureId || draft.picks[1]?.ref.bodyFeatureId !== first.ref.bodyFeatureId))) return null;
   return { ...draft, picks: [...draft.picks, { path: pick.path, ref: pick.ref }] };
 }
 
@@ -60,7 +64,7 @@ function weldPicksOf(draft: NestedWeldDraft): OccurrenceWeldPicks | null {
  * 入力が今の文書・一式と違う時は、命令の中の経路の解決が stale-view として断る)。
  */
 export function nestedJointCommandContext(
-  document: AssemblyDocument, library: PartLibrary, view: AssemblyView,
+  document: AssemblyDocument, library: PartLibrary, view: AssemblyView, choice?: WeldConstraintSuspensionChoice | null,
 ): JointOccurrenceCommandContext | null {
   if (view.source === undefined) return null;
   // 葉の部品の形は、表示が持つ部品の鍵ごとのボディ(同じ子の組の2か所は同じ形を共有し、配置は命令が経路から決める)。
@@ -68,6 +72,7 @@ export function nestedJointCommandContext(
   return {
     inputs: jointOccurrenceInputsOf(document, library),
     view: { source: view.source, resolved: view.resolved },
+    ...(choice == null ? {} : { weldConstraintChoice: choice }),
     bodiesOf,
     partDocument: (occurrence) => (occurrence.leafComponent.source.kind === 'part'
       ? library.parts.get(occurrence.leafComponent.source.partRef) ?? null : null),
@@ -77,6 +82,16 @@ export function nestedJointCommandContext(
       return found.status === 'matched' ? found.geometry : null;
     },
   };
+}
+
+/** Validate the existing commit's automatic reconciliation before a chosen pause can be stored. */
+export function weldCommitKeepsOtherConstraints(state: AppState, assembly: AssemblyDocument, library: PartLibrary): boolean {
+  if (!state.assemblyWeldConstraintChoice?.selected.length) return true;
+  const previous = state.assembly ?? undefined;
+  const accessories = syncAccessorySets(assembly, undefined, previous);
+  return (!accessories.ok || accessories.document === assembly) && syncDrives(assembly, undefined, previous) === assembly
+    && state.pruneAssemblyCrossLevelCouplings(assembly, library.assemblies ?? new Map()).document === assembly
+    && pruneContextPlaneLinks(assembly, library) === assembly;
 }
 
 export type NestedWeldPreview =
@@ -127,10 +142,11 @@ export function nestedWeldChoices(weld: AssemblyFilletWeldDraft, draft: NestedWe
 /** 溶接の打ちかけの欄と選んだ経路から、いまの表示で入れ子の予告を作る(欄が足りなければ `null`)。 */
 export function nestedWeldPreviewFor(
   document: AssemblyDocument, library: PartLibrary, view: AssemblyView, weld: AssemblyFilletWeldDraft, draft: NestedWeldDraft,
+  choice?: WeldConstraintSuspensionChoice | null,
 ): NestedWeldPreview | null {
   if (draft.picks.length < 3) return { kind: 'needPicks', count: draft.picks.length };
   const choices = nestedWeldChoices(weld, draft);
-  return choices === null ? null : previewNestedWeld(nestedJointCommandContext(document, library, view), draft, choices);
+  return choices === null ? null : previewNestedWeld(nestedJointCommandContext(document, library, view, choice), draft, choices);
 }
 
 /**
@@ -198,11 +214,23 @@ export function nestedWeldEditRequest(document: AssemblyDocument, weld: Assembly
   return 'kind' in segments ? null : { weldId: weld.weldId, legOnSecond, legOnFirst, segments, materialId: weld.materialId };
 }
 
+export function currentNestedEditRequest(document: AssemblyDocument, weld: AssemblyFilletWeldDraft, selected?: NestedWeldDraft) {
+  if (weld.reselectFrom === undefined) return nestedWeldEditRequest(document, weld);
+  if (weld.reselectFrom !== document || weld.weldId === null || selected === undefined) return null;
+  const picks = weldPicksOf(selected), choices = nestedWeldChoices(weld, selected);
+  return picks === null || choices === null ? null : { ...choices, weldId: weld.weldId, occurrenceSelection: picks };
+}
+
 /** 入れ子の溶接を直す予告(いまの表示が解いた時の入力で)。表示に入力が無ければ古い。欄が足りなければ `null`。 */
 export function nestedWeldEditPreviewFor(
-  document: AssemblyDocument, library: PartLibrary, view: AssemblyView, weld: AssemblyFilletWeldDraft,
+  document: AssemblyDocument, library: PartLibrary, view: AssemblyView, weld: AssemblyFilletWeldDraft, selected?: NestedWeldDraft,
 ): NestedWeldPreview | null {
-  const request = nestedWeldEditRequest(document, weld);
+  if (weld.reselectFrom !== undefined) {
+    if (weld.reselectFrom !== document) return { kind: 'stale' };
+    const count = selected?.picks.length ?? 0;
+    if (count < 3) return { kind: 'needPicks', count };
+  }
+  const request = currentNestedEditRequest(document, weld, selected);
   if (request === null) return null;
   const context = nestedJointCommandContext(document, library, view);
   return context === null ? { kind: 'stale' } : { kind: 'edit', result: previewOccurrenceFilletWeldEdit(context, request) };
@@ -211,9 +239,9 @@ export function nestedWeldEditPreviewFor(
 /** 直しの確定。予告と同じ時だけ新しい根の文書(命令が古い・変わったものを理由付きで断る)。 */
 export function commitNestedWeldEdit(
   document: AssemblyDocument, library: PartLibrary, view: AssemblyView, weld: AssemblyFilletWeldDraft,
-  previewed: Extract<OccurrenceWeldEditPreview, { readonly ok: true }>,
+  previewed: Extract<OccurrenceWeldEditPreview, { readonly ok: true }>, selected?: NestedWeldDraft,
 ): CommitOccurrenceWeldEditResult | null {
-  const request = nestedWeldEditRequest(document, weld);
+  const request = currentNestedEditRequest(document, weld, selected);
   const context = nestedJointCommandContext(document, library, view);
   return request === null || context === null ? null : commitOccurrenceFilletWeldEdit(context, request, previewed);
 }
@@ -222,6 +250,7 @@ export function commitNestedWeldEdit(
 export function nestedWeldEditDisplayPreview(
   preview: NestedWeldPreview | null, weld: AssemblyFilletWeldDraft, document: AssemblyDocument,
 ): FilletWeldDraftPreview | null {
+  if (preview?.kind === 'needPicks') return { kind: 'issue', issue: { kind: 'needPicks', count: preview.count } };
   const displayed = nestedWeldDisplayPreview(preview, createNestedWeldDraft(weld.documentId), weld);
   if (displayed !== null) return displayed;
   // 直す時は面・辺を選び直さない。欄の診断にも保存した当たりの長さを使う。

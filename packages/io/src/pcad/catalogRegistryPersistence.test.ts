@@ -6,7 +6,7 @@
  * 選ぶ窓に出さない行(listed: false)と、前の呼び(formerSizes)で保存した部品(前の版で保存したファイルの形)も、同じ書き手と読み手で開き直せる事を見る。
  */
 import {
-  addComponent, buildBom, buildStandardPartFromSource, catalogItemRejection, createAssemblyDocument, createComponentFor, createStandardPartSource,
+  addComponent, buildBom, buildStandardPartFromSource, CATALOG_FAMILY_ID, catalogItemRejection, createAssemblyDocument, createComponentFor, createStandardPartSource,
   joinRigidGroup, PRODUCT_CATALOG_REGISTRY, resolveAssembly, type AssemblyDocument, type StandardPartSource,
 } from '@pointercad/model';
 import { describe, expect, it } from 'vitest';
@@ -31,8 +31,41 @@ const P14_DIMENSIONS: Readonly<Partial<Record<string, Readonly<Record<string, st
     nutDiameter: '34', nutBore: '20.5', nutLength: '24', nutStart: '37',
   },
 };
+const PULLEY_DIMENSIONS: Readonly<Partial<Record<string, Readonly<Record<string, string>>>>> = {
+  [CATALOG_FAMILY_ID.classicalVPulley]: { datumDiameter: '200+60', boreDiameter: '20', mouthRadius: '0.3', grooveRootRadius: '1', edgeRadius: '2' },
+  [CATALOG_FAMILY_ID.measuredRibbedPulley]: { outsideDiameter: '80', boreDiameter: '20', grooveCount: '6', groovePitch: '4',
+  includedAngleDegrees: '42', crestRadius: '0.4', rootRadius: '0.55', endOffset: '3' },
+};
+
+const COUPLING_PATTERN = { circleDiameter: 72, count: 4, phaseDegrees: 15 };
+const COUPLING_HUB = { flangeDiameter: 104, flangeThickness: 8, hubDiameter: 44, overallLength: 24 };
+const COUPLING_BLANK = { kind: 'unmachined' };
+const COUPLING_BORE = { kind: 'finished', diameter: '10+10', lowerDeviation: -0.05, upperDeviation: 0.05,
+  keyway: { width: 4, depth: 2, phaseDegrees: 45 } };
+const COUPLING_FIXED = { pattern: COUPLING_PATTERN, first: { ...COUPLING_HUB, bore: COUPLING_BORE, throughHoleDiameter: 8 },
+  second: { ...COUPLING_HUB, bore: COUPLING_BLANK, throughHoleDiameter: 9 } };
+const COUPLING_FLEXIBLE = { pattern: COUPLING_PATTERN, bolt: COUPLING_FIXED.first,
+  bush: { ...COUPLING_HUB, bore: COUPLING_BLANK, insertHoleDiameter: 12, insertSeatDepth: 3 }, bushSeatEntry: 'outer' };
+const COUPLING_DIMENSIONS: Readonly<Partial<Record<string, Readonly<Record<string, string>>>>> = {
+  [CATALOG_FAMILY_ID.fixedFlangedCouplingMeasured]: { dimensions: JSON.stringify(COUPLING_FIXED) },
+  [CATALOG_FAMILY_ID.flexibleFlangedCouplingMeasured]: { dimensions: JSON.stringify(COUPLING_FLEXIBLE) },
+};
+
+const MEASURED_COIL = { wireDiameter: '1.5', meanDiameter: '8+8', pitch: '4', totalCoils: '4.25', handedness: 'right' };
+const MEASURED_SPRINGS: Readonly<Partial<Record<string, Readonly<Record<string, string>>>>> = {
+  [CATALOG_FAMILY_ID.openExtensionSpringMeasured]: { ...MEASURED_COIL,
+    firstBendRadius: '2.5', firstBendAngle: '140', firstBendDirection: '180',
+    secondBendRadius: '3', secondBendAngle: '130', secondBendDirection: '0' },
+  [CATALOG_FAMILY_ID.torsionSpringArmsMeasured]: { ...MEASURED_COIL, handedness: 'left', firstArmLength: '8', secondArmLength: '9' },
+};
+
 const EXPLICIT_VALUES: Readonly<Partial<Record<string, Readonly<Record<string, string>>>>> = {
   ...P14_DIMENSIONS,
+  ...PULLEY_DIMENSIONS,
+  ...COUPLING_DIMENSIONS,
+  ...MEASURED_SPRINGS,
+  [CATALOG_FAMILY_ID.measuredSprocket]: { teeth: '15', pitch: '6.35*2', tipDiameter: '66', rootDiameter: '50',
+  seatRadius: '4', seatAngle: '110', tipChord: '2', faceWidth: '8', boreDiameter: '16' },
   'parallel-pin': { length: '12*2' },
   'compression-spring': { wireDiameter: '1.6', meanDiameter: '12', freeLength: '40', totalCoils: '7.5' },
   't-slot-frame-series': { length: '750' },
@@ -47,11 +80,63 @@ const EXPLICIT_VALUES: Readonly<Partial<Record<string, Readonly<Record<string, s
   // 板の注文の寸法: 今までの k6 の板の検査が渡していた幅 100 × 高さ 50(どの行のサイズの上限にも収まる)。
   'panel-board-order': { width: '100', height: '50' },
 };
+const X14_MEASUREMENT_ROWS: Readonly<Partial<Record<string, number>>> = {
+  "steel-checker-plate-measured": 26,
+  "steel-road-plate-measured": 5,
+  "steel-stock-column-backing-sets": 10,
+  "steel-stock-expanded-sheets": 43,
+  "steel-stock-rebars": 15,
+  "steel-stock-single-bevel-bars": 2,
+  "steel-stock-small-rect-tubes": 28,
+  "x14-anti-slip-plates": 5,
+  "x14-parallel-channel": 1,
+  "x14-rail-50-measured": 1,
+  "x14-rail-joints-measured": 5,
+};
+type SpecimenOptions = Readonly<Record<string, string>>;
+// 入力経路の検査用の形。供給品の未公表寸法や製品既定値には使わない。
+const X14_SPECIMENS: Readonly<Partial<Record<string, Readonly<Record<string, SpecimenOptions>>>>> = {
+  "steel-checker-plate-measured": {"checker-plate-2.3-914-1829-uncoated":{"treads":"[12,8,6,2,300,600,0,0,300,45]"}},
+  "steel-road-plate-measured": {"road-plate-19-1524-3048":{"holes":"[[0,0,30]]"}},
+  "steel-stock-column-backing-sets": {"d-column-backing-6-200":{"profileSelection":"FB 6×25","opening":"160","contactRadius":"15","beadSide":"+X / −Y","beadReliefLength":"8","beadReliefDepth":"2","jointGap":"1"}},
+  "steel-stock-expanded-sheets": {"expanded-0c9ed2a2a654650f":{"longAxis":"表記の2番目の辺","phaseLong":"0","phaseShort":"0","bondLength":"4","tiltDegrees":"879/60"}},
+  "steel-stock-rebars": {"rebar-d10-SD295":{"length":"18","coreDiameter":"9","ribPitch":"6","ribRise":"0.6","ribWidth":"2","ribGap":"2","sideRibRise":"0.4"}},
+  "steel-stock-single-bevel-bars": {"kb6-SS400-9x25":{"length":"12*5","bevelRun":"4","bevelLand":"3"},"kb6-SN490B-9x25":{"length":"12*5","bevelRun":"4","bevelLand":"3"}},
+  "steel-stock-small-rect-tubes": {"d-d7abb67f97ea0273":{"length":"20+20","outsideRadius":"1"}},
+  "x14-anti-slip-plates": {"x14-e-7701ba385c5dd799":{"measurements":"{\"section\":[[3,1,4],[6,0,2]],\"centers\":[[20,20]]}"}},
+  "x14-parallel-channel": {"x14-parallel-channel-ss400-4.9x100x50":{"length":"100","rootRadius":"3","tipRadius":"1"}},
+  "x14-rail-50-measured": {"x14-rail-50kg-measured":{"length":"100","profileSelection":"実測した製品","measurements":"[[-20,0],[20,0],[20,4],[4,4],[4,24],[12,24],[12,30],[-12,30],[-12,24],[-4,24],[-4,4],[-20,4]]"}},
+  "x14-rail-joints-measured": {"x14-rail-joint-1":{"profileSelection":"実測した製品","measurements":"{\"length\":160,\"left\":[[-20,0],[-10,0],[-10,20],[-20,20]],\"right\":[[10,0],[20,0],[20,20],[10,20]],\"head\":\"round\",\"bolt\":[-20,20,4,50,10,3,8,4],\"holes\":[[20,10,6,8],[60,10,6,8],[100,10,6,8],[140,10,6,8]]}"}},
+};
+const X14_DECK_VARIANTS: Readonly<Partial<Record<string, string>>> = {"deck-KP-黒":"KP 650x25","deck-KP-カラー":"KP 650x25","deck-KP-メッキ":"KP 650x25","deck-VDP-カラー":"VDP 614x50","deck-VDP-メッキ":"VDP 614x50","deck-QLDP-カラー":"QLDP 600x50","deck-QLDP-メッキ":"QLDP 600x50"};
+
+const RETAINING_SHAFT_VALUES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'shaft-ring-groove-001': { shoulderDiameter: '25', seatLength: '20+10', shoulderLength: '25', endDistance: '3' },
+};
+
+function profileValues(id: string, key: string): SpecimenOptions {
+  if (id === CATALOG_FAMILY_ID.retainingGrooveShaft) {
+    const specimen = RETAINING_SHAFT_VALUES[key];
+    if (specimen === undefined) throw new Error(`Unknown retaining-groove row: ${key}`);
+    return specimen;
+  }
+  if (id === 'x14-channel-designs') return { profileSelection: "JIS G 3192 t₂=16.5 mm (r₁=18, r₂=9)" };
+  if (id === 'x14-deck-sections') {
+    const variant = X14_DECK_VARIANTS[key];
+    if (variant === undefined) throw new Error(`Unknown reference deck row: ${key}`);
+    return { profileSelection: variant };
+  }
+  return EXPLICIT_VALUES[id] ?? {};
+}
+
 const FAMILY_IDS = PRODUCT_CATALOG_REGISTRY.entries.map((entry) => entry.id);
 
-function assemblyOf(name: string, sources: readonly StandardPartSource[]): AssemblyDocument {
+function assemblyOf(name: string, sources: readonly StandardPartSource[], partNames: readonly string[] = []): AssemblyDocument {
   let document = createAssemblyDocument(name);
-  for (const source of sources) document = addComponent(document, createComponentFor(document, source));
+  for (const [index, source] of sources.entries()) {
+    const partName = partNames[index];
+    document = addComponent(document, createComponentFor(document, source, partName === undefined ? {} : { partName }));
+  }
   return document;
 }
 
@@ -99,6 +184,8 @@ describe('登録の表の全部の族の部品の保存と開き直し', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(Object.keys(EXPLICIT_VALUES).filter((id) => !ids.includes(id))).toEqual([]);
     expect(FAMILY_IDS.length).toBeGreaterThan(0);
+    expect(Object.keys(X14_MEASUREMENT_ROWS).filter((id) => !ids.includes(id))).toEqual([]);
+    expect(Object.keys(X14_SPECIMENS).sort()).toEqual(Object.keys(X14_MEASUREMENT_ROWS).sort());
   });
 
   it.each(FAMILY_IDS)('%s の全部の行を置いた文書は、JSON と ZIP で開き直しても同じで、書き直した文字とバイトが一致し、全部組める', async (id) => {
@@ -106,7 +193,7 @@ describe('登録の表の全部の族の部品の保存と開き直し', () => {
     const family = PRODUCT_CATALOG_REGISTRY.loaded(id);
     if (family === undefined) throw new Error(`family not loaded: ${id}`);
     expect(family.rows.length).toBeGreaterThan(0);
-    const dimensions = P14_DIMENSIONS[id];
+    const dimensions = P14_DIMENSIONS[id] ?? MEASURED_SPRINGS[id];
     if (dimensions !== undefined) {
       expect(family.rows.map((row) => row.key)).toEqual(['specified']);
       for (const row of family.rows) {
@@ -117,11 +204,37 @@ describe('登録の表の全部の族の部品の保存と開き直し', () => {
         expect(buildStandardPartFromSource(blank)).toBeNull();
       }
     }
-    const values = EXPLICIT_VALUES[id] ?? {};
-    const sources = family.rows.map((row) => createStandardPartSource('catalogItem', row.size, { family: id, item: row.key, ...values }));
+    const measuredCount = X14_MEASUREMENT_ROWS[id];
+    const specimens = X14_SPECIMENS[id];
+    if (measuredCount !== undefined) {
+      expect(family.rows).toHaveLength(measuredCount);
+      for (const row of family.rows) {
+        expect(row.steelStock?.geometry, row.key).toBe('measured');
+        const blank = createStandardPartSource('catalogItem', row.size, { family: id, item: row.key });
+        expect(catalogItemRejection(blank)?.code, row.key).toBe('invalid-option-value');
+        expect(buildStandardPartFromSource(blank), row.key).toBeNull();
+      }
+    }
+    const sources = family.rows.flatMap((row) => {
+      const values = specimens === undefined ? profileValues(id, row.key) : specimens[row.key];
+      if (values === undefined) return [];
+      const source = createStandardPartSource('catalogItem', row.size, { family: id, item: row.key, ...values });
+      for (const [key, value] of Object.entries(values)) expect(source.options[key], row.key + ':' + key).toBe(value);
+      return [source];
+    });
+    expect(sources).toHaveLength(specimens === undefined ? family.rows.length : Object.keys(specimens).length);
+    expect(sources.length).toBeGreaterThan(0);
     expect(sources.every((source) => source.catalogRevision !== '' && source.generatorRevision !== '')).toBe(true);
-    for (const [key, value] of Object.entries(values)) expect(sources.every((source) => source.options[key] === value), key).toBe(true);
-    const document = assemblyOf(`${id} の保存`, sources);
+    const pulley = PULLEY_DIMENSIONS[id];
+    const discSpring = id === CATALOG_FAMILY_ID.discSpring;
+    const retainingShaft = id === CATALOG_FAMILY_ID.retainingGrooveShaft;
+    const measuredCoupling = COUPLING_DIMENSIONS[id] !== undefined;
+    const sprocket = id === CATALOG_FAMILY_ID.measuredSprocket;
+    const measuredSpring = MEASURED_SPRINGS[id];
+    const names = pulley !== undefined || discSpring || retainingShaft || measuredCoupling || measuredSpring !== undefined || sprocket
+      ? family.rows.map((row) => family.partName(row, pulley ?? profileValues(id, row.key))) : [];
+    if (pulley !== undefined) expect(sources).toHaveLength(id === CATALOG_FAMILY_ID.classicalVPulley ? 13 : 1);
+    const document = assemblyOf(`${id} の保存`, sources, names);
     const text = writeAssemblyDocument(document, SAVE_OPTIONS);
     const bytes = await writePcadaFile(document, SAVE_OPTIONS);
     const json = readAssemblyDocument(text);
@@ -134,6 +247,52 @@ describe('登録の表の全部の族の部品の保存と開き直し', () => {
       const resolved = resolveAssembly(reopened, { standardPart: buildStandardPartFromSource });
       expect(resolved.errors).toEqual([]);
       expect(resolved.parts.size).toBe(sources.length);
+      if (measuredSpring !== undefined) {
+        const source = sources[0];
+        const part = source === undefined ? null : buildStandardPartFromSource(source);
+        expect(part?.solids[0]).toMatchObject({ kind: 'spring', handedness: measuredSpring.handedness,
+          catalogEnds: { first: { kind: measuredSpring.firstArmLength === undefined ? 'bend' : 'straight' },
+            second: { kind: measuredSpring.secondArmLength === undefined ? 'bend' : 'straight' } } });
+        expect(buildBom(reopened, { partKeys: new Map(), bodies: new Map() })).toMatchObject([
+          { name: names[0], quantity: 1, massEach: null },
+        ]);
+      }
+      if (pulley !== undefined) {
+        const bom = buildBom(reopened, { partKeys: new Map(), bodies: new Map() });
+        const expected = family.rows.map((row) => ({
+          name: id === CATALOG_FAMILY_ID.classicalVPulley ? `Vプーリー ${row.size} 呼び径260 穴径20`
+            : 'Vリブドプーリー 6溝 ピッチ4 外径80 穴径20',
+          quantity: 1, massEach: null,
+        }));
+        expect(bom.map(({ name, quantity, massEach }) => ({ name, quantity, massEach }))).toEqual(expected);
+      }
+      if (sprocket) {
+        expect(sources).toHaveLength(1);
+        expect(reopened.components[0]?.source).toMatchObject({ options: { pitch: '6.35*2', boreDiameter: '16' } });
+        const bom = buildBom(reopened, { partKeys: new Map(), bodies: new Map() });
+        expect(bom).toHaveLength(1);
+        expect(bom[0]).toMatchObject({ name: '単列スプロケット 15歯 ピッチ12.7 歯幅8 穴径16', quantity: 1, massEach: null });
+      }
+      if (measuredCoupling) {
+        expect(sources).toHaveLength(2);
+        const bom = buildBom(reopened, { partKeys: new Map(), bodies: new Map() });
+        expect(bom.map(({ name, quantity }) => ({ name, quantity }))).toEqual(names.map((name) => ({ name, quantity: 1 })));
+        for (const source of sources) expect(source.options.dimensions).toBe(COUPLING_DIMENSIONS[id]?.dimensions);
+        expect(names.some((name) => name.includes('軸穴未加工'))).toBe(true);
+        expect(names.some((name) => name.includes('完成軸穴 φ20'))).toBe(true);
+      }
+      if (retainingShaft) {
+        expect(sources).toHaveLength(1);
+        const bom = buildBom(reopened, { partKeys: new Map(), bodies: new Map() });
+        expect(bom.map(({ name, quantity }) => ({ name, quantity }))).toEqual(names.map((name) => ({ name, quantity: 1 })));
+      }
+      if (discSpring) {
+        expect(sources).toHaveLength(82);
+        const bom = buildBom(reopened, { partKeys: new Map(), bodies: new Map() });
+        expect(bom.map(({ name, quantity, massEach }) => ({ name, quantity, massEach }))).toEqual(family.rows.map((row) => ({
+          name: `皿ばね ${row.size}`, quantity: 1, massEach: null,
+        })));
+      }
       if (dimensions !== undefined) {
         const bom = buildBom(reopened, { partKeys: new Map(), bodies: new Map() });
         expect(bom).toHaveLength(1);

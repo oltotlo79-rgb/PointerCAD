@@ -50,6 +50,7 @@ import type {
   SubShapeQuery,
   Vec3Tuple,
 } from '../types.js';
+import { MIN_SOLID_VOLUME_MM3 } from '../math/solidVolume.js';
 import type { Allocations } from './allocations.js';
 import { createAllocations } from './allocations.js';
 import type { OcctShapeHandle } from './makeBox.js';
@@ -59,9 +60,6 @@ import { resolveVertexReference } from './matchSubShape.js';
 import { hasSolid, isValidShape, measureVolume } from './solidMesh.js';
 import { boundingDiagonal } from './subShapes.js';
 import { KernelStepError } from './kernelStepError.js';
-
-/** これ未満の体積(mm³)は「立体にならなかった」とみなす(他の make*.ts と同じ下限)。 */
-const MIN_SOLID_VOLUME_MM3 = 1e-9;
 
 const CONE_RADIUS_NEGATIVE_MESSAGE = '円錐の半径は 0 以上にしてください。';
 const CONE_RADIUS_BOTH_ZERO_MESSAGE = '円錐の半径は、どちらか一方を 0 より大きくしてください。';

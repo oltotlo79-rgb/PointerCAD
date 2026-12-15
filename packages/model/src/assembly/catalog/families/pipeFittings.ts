@@ -9,6 +9,7 @@
  * 可鍛鋳鉄の密度は密度の表に無いので、密度の材質を持たない(質量は出さない。統括の決定 2026-11-17 19:5x の (1) と同じ扱い)。
  * 選ぶ画面の寸法の欄(P-03): 内径(穴の径)・外径・長さを範囲で絞る(3 族とも同じ欄)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { findPipeThread } from '../../../thread/pipeThread.js';
 import { buildPipeFittingPart, pipeFittingVolume, type PipeFittingDimensions, type PipeFittingKind } from '../profiles/pipeFitting.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -25,7 +26,7 @@ const RECORDS: readonly FittingRecord[] = [
 
 /** 出どころの欄は JIS の番号だけを持つ(資料の番号・URL・発行元は製品に書かない)。表の版の年は資料に書いていないので持たない。 */
 const FITTING_EVIDENCE = {
-  title: 'ねじ込み式可鍛鋳鉄製管継手(JIS B 2301)の中心から端面までの距離・ソケットの長さと、継手の端部の寸法',
+  title: CATALOG_EVIDENCE_TITLES.threadedPipeFitting,
   edition: null,
   locator: 'JIS B 2301 の品の表: エルボ・チーズの中心から端面まで A、ソケットの長さ L、端部のめねじ側の外径 A1(参考)・めねじ部の長さ l′(参考)',
   reference: 'JIS B 2301',

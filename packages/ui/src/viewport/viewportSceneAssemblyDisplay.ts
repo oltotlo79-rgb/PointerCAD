@@ -49,7 +49,7 @@ function observeComponentOwnerVerdict(observation: AssemblyComponentPickObservat
 }
 
 type AssemblyDisplayMethods = Pick<ViewportScene, 'setAssembly' | 'assemblyDisplayInvalidated' | 'pickComponent'
-  | 'pickAssemblyFace'>;
+  | 'pickAssemblyFace' | 'pickAssemblyWeldSurface'>;
 
 /** 部品の表示が scene の他の持ち主から借りるもの。描画の状態と環境マップは呼ばれた時に読む。 */
 interface SceneAssemblyDisplayDependencies {
@@ -197,6 +197,12 @@ export function createSceneAssemblyDisplay(deps: SceneAssemblyDisplayDependencie
         if (observation !== undefined) observation.failed = true;
         throw error;
       }
+    },
+
+    pickAssemblyWeldSurface(screenX, screenY) {
+      if (!ensureCurrentAssemblyOwner()) return null;
+      const pointer = deps.pointer(), camera = pointer.camera();
+      return camera === null || !pointer.prepareCameraRay(screenX, screenY) ? null : layer().pickWeldSurface(pointer.raycaster, camera);
     },
 
     pickAssemblyFace(screenX, screenY, observation, ignoredComponent): AssemblyMateFaceHit | null {

@@ -1,3 +1,5 @@
+import type { SpringStepSpec } from '@pointercad/kernel';
+
 import type { FunctionSurfacePlan as TypeFunctionSurfacePlan } from '../functionGeometry/functionSurfaceFeature.js';
 import type { FaceOrigin, HoleCenterAnchor, HolePlacementRole } from '../geometry/subShapeOrigin.js';
 import type { SheetSolidPlan } from '../sheetMetal/resolveSheetGeometry.js';
@@ -195,7 +197,10 @@ export type SurfaceCutBladePlan =
  * kernelBridgeが詰め替える(NFR-MA-1。model は kernel の型を再輸出しない)。
  * 向き・反転・両側の平行移動はここまでで済ませてあり、kernel へは断面・向き・長さだけが渡る。
  */
+import type { RaisedExpandedMetalSpec } from '@pointercad/kernel';
+
 export type SolidStepPlan =
+  | { readonly kind: 'raisedExpandedMetal'; readonly recipe: RaisedExpandedMetalSpec }
   | ThickenPlan
   | BlendPlan
   | OffsetBodyPlan
@@ -365,6 +370,7 @@ export type SolidStepPlan =
       /** 巻数。derived を解決した後の値。0 より大きく MAX_SPRING_TURNS 以下。 */
       readonly turns: number;
       readonly handedness: 'right' | 'left';
+      readonly catalogEnds?: NonNullable<SpringStepSpec['catalogEnds']>;
     }
   | {
       readonly kind: 'fillet';

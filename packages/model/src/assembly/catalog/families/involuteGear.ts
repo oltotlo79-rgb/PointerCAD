@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
@@ -8,7 +9,7 @@ import { buildRoundedRack, roundedRack, roundedRackArea } from '../profiles/roun
 
 const ROW: CatalogItemRow = {
   key: 'specified', size: '寸法指定', standardLabel: '寸法指定', materialLabel: '鋼', densityMaterialId: 'steel',
-  dims: {}, evidence: { title: '利用者の設計寸法', edition: null, locator: '初期値は入力例', reference: '' },
+  dims: {}, evidence: { title: CATALOG_EVIDENCE_TITLES.userGearDimensions, edition: null, locator: '初期値は入力例', reference: '' },
   verified: false, verification: 'unverified', note: '',
   simplified: ['歯面のインボリュートと円周は点列近似。歯底の工具丸みと軸穴は省略。'],
 };

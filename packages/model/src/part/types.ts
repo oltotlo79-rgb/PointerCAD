@@ -30,7 +30,7 @@ import type { NamedView } from './namedViews.js';
 import type { ExpressionValue } from '@pointercad/expression';
 // 球へつなぐときの点の数(24 / 48 / 72)は kernel の `SphereSegmentCount` が正本。
 // 型だけの取り込みなので実行時の読み込みは起きない。
-import type { SphereSegmentCount } from '@pointercad/kernel';
+import type { RaisedExpandedMetalSpec, SphereSegmentCount, SpringStepSpec } from '@pointercad/kernel';
 
 import type { AppearanceTable } from '../appearance/types.js';
 import type { AxisSpec, PlaneSpec } from '../geometry/planeSpec.js';
@@ -659,6 +659,8 @@ export interface SpringFeature extends SolidFeatureBase {
   /** 線径(mm)。断面の円の直径。断面は円だけ。 */
   readonly wireDiameter: ExpressionValue;
   readonly handedness: SpringHandedness;
+  /** Generated from catalogItem options. The ordinary part codec cannot store these ends. */
+  readonly catalogEnds?: NonNullable<SpringStepSpec['catalogEnds']>;
 }
 
 /**
@@ -1596,6 +1598,8 @@ export interface SketchCanvas {
  * (FR-505、FR-801)。変更のたびに新しい配列を作る(不変)。
  */
 export interface PartDocument {
+  /** Standard catalog reconstruction only. Independent part files store native shapes through the normal import path. */
+  readonly expandedCatalogShape?: RaisedExpandedMetalSpec;
   /** Optional versioned user inputs; no solver results or derived CAD node positions. */
   readonly beamAnalysisInputs?: TypeBeamAnalysisInputs;
   /** Explicit purchased steel provenance; absent in legacy/non-steel documents. Never inferred from shape. */

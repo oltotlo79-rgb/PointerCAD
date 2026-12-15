@@ -3,6 +3,7 @@
 import {
   type Checked,
   checkRecord,
+  fieldProblem,
   joinPath,
   readExpression,
   readLiteral,
@@ -116,6 +117,7 @@ export function readSpringFeature(
   path: string,
   base: SolidFeatureBase,
 ): Checked<SolidFeature> {
+  if (Object.hasOwn(record, 'catalogEnds')) return fieldProblem(joinPath(path, 'catalogEnds'), 'type');
   const origin = readPointRefField(record, 'origin', path);
   if (!origin.ok) {
     return origin;
@@ -363,6 +365,9 @@ export function readPrimitiveFeature(
 
 /** spring の保存欄。解決値を足さず、元の式と参照を保持する。 */
 export function serializeSpringFeature(feature: Extract<SolidFeature, { readonly kind: 'spring' }>): SolidFeature {
+  if (feature.catalogEnds !== undefined) {
+    throw new Error('The part format cannot store measured spring ends. Save the catalog item in its assembly.');
+  }
   return {
     id: feature.id,
     kind: 'spring',

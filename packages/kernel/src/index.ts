@@ -1,4 +1,5 @@
 export type { BoxParameters, TessellationOptions } from './types.js';
+export { expandedMetalBondIsResolvable, expandedMetalBounds, expandedMetalOpeningSample, type ExpandedMetalOpeningSample, type RaisedExpandedMetalSpec } from './occt/expandedMetalBoundary.js';
 export type { SheetBaseStepSpec } from './types.js';
 export type { SheetMetalBaseInput } from './occt/makeSheetMetalBase.js';
 export type { SheetMetalBendFrame } from './occt/makeSheetMetalBend.js';

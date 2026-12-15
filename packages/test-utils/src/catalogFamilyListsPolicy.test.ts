@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import * as ts from 'typescript';
 
 /**
  * 規格部品の族の登録の表と、検査(単体・画面検査)が持つ族の一覧・並びを読み比べる。
@@ -18,35 +19,287 @@ import { describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const REGISTRY = 'packages/model/src/assembly/catalog/registry.ts';
-const ENTRY = /^\s*\{ id: '([^']+)', group: '([^']+)', kindKey: '([^']+)'/gmu;
-// 包みの一覧の名前は包みの番号(K-05 → K5、P-07 → P07)。頭の 1 字は群の字で、K に限らない。
-const IMPORT = /import \{ ([A-Z][0-9A-Z]+)_CATALOG_FAMILIES \} from '\.\/registry\/([a-z0-9]+)\.js';/gu;
-const SPREAD = /\.\.\.([A-Z][0-9A-Z]+)_CATALOG_FAMILIES/gu;
 const SLICE = /catalogFamilyEntries\('([A-Za-z]+)'\)\.slice\((-?\d+)(?:,\s*(-?\d+))?\)\.map\(\(entry\) => entry\.id\)\)\s*\.toEqual\(([^;]+?)\);/gsu;
 const NAMED = /^([A-Z][A-Z0-9_]*)\.map\(/u;
 const SHARE = 0.9;
 const MINIMUM = 5;
 const EXCLUDED = new Set(['node_modules', 'dist', 'test-results', 'playwright-report']);
 
-interface FamilyEntry { readonly id: string; readonly group: string; readonly kindKey: string; readonly pack: string }
+interface FamilyEntry {
+  readonly id: string;
+  readonly group: string;
+  readonly kindKey: string;
+  readonly pack: string;
+  readonly module: string;
+  readonly exportName: string;
+}
+
+interface ExpressionSource {
+  readonly path: string;
+  readonly expression: ts.Expression;
+}
+
+interface RegistryImport {
+  readonly path: string;
+  readonly name: string;
+}
+
+interface RegistryModule {
+  readonly declarations: ReadonlyMap<string, ts.Expression>;
+  readonly imports: ReadonlyMap<string, RegistryImport>;
+}
+
+const REGISTRY_DIRECTORY = posix.dirname(REGISTRY);
+
+function registryImportPath(owner: string, specifier: string): string {
+  const path = posix.join(posix.dirname(owner), specifier.replace(/\.js$/u, '.ts'));
+  if (!specifier.startsWith('.') || !specifier.endsWith('.js') || !path.startsWith(REGISTRY_DIRECTORY + '/')) {
+    throw new Error(`登録の表の参照先が不正: ${owner}: ${specifier}`);
+  }
+  return path;
+}
+
+function readRegistryModule(read: (path: string) => string, path: string): RegistryModule {
+  const source = ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true);
+  const declarations = new Map<string, ts.Expression>();
+  const imports = new Map<string, RegistryImport>();
+  for (const statement of source.statements) {
+    if (ts.isVariableStatement(statement) && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+      for (const item of statement.declarationList.declarations) {
+        if (!ts.isIdentifier(item.name) || item.initializer === undefined) continue;
+        if (declarations.has(item.name.text)) throw new Error(`登録の表の名前が重複: ${path}: ${item.name.text}`);
+        declarations.set(item.name.text, item.initializer);
+      }
+    } else if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings === undefined || !ts.isNamedImports(bindings) || statement.importClause?.isTypeOnly === true) continue;
+      for (const item of bindings.elements.filter(item => !item.isTypeOnly)) {
+        imports.set(item.name.text, {
+          path: statement.moduleSpecifier.text, name: (item.propertyName ?? item.name).text,
+        });
+      }
+    }
+  }
+  return { declarations, imports };
+}
+
+function catalogTestImports(file: string, text: string): ReadonlySet<string> {
+  const parsed = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  return new Set(parsed.statements.flatMap(statement => {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) return [];
+    const specifier = statement.moduleSpecifier.text;
+    return specifier.startsWith('./') ? [posix.join(posix.dirname(file), specifier.replace(/\.js$/u, '.ts'))] : [];
+  }));
+}
+
+function loadedFamily(node: ts.VariableDeclaration): ts.CallExpression | null {
+  if (!ts.isIdentifier(node.name) || node.initializer === undefined || (node.parent.flags & ts.NodeFlags.Const) === 0) return null;
+  const value = bareExpression(node.initializer);
+  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)
+      || value.expression.name.text !== 'loaded' || !ts.isIdentifier(value.expression.expression)
+      || value.expression.expression.text !== 'PRODUCT_CATALOG_REGISTRY' || value.arguments.length !== 1) return null;
+  return value;
+}
+
+function directBindings(block: ts.Block): ts.VariableDeclaration[] {
+  return block.statements.flatMap(statement => ts.isVariableStatement(statement)
+    ? [...statement.declarationList.declarations] : []);
+}
+
+function literalBefore(block: ts.Block, name: string, at: ts.Node): string | null {
+  const matches = directBindings(block).filter(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === name);
+  if (matches.length !== 1 || matches[0].pos >= at.pos || (matches[0].parent.flags & ts.NodeFlags.Const) === 0) return null;
+  const value = matches[0].initializer;
+  return value !== undefined && ts.isStringLiteral(value) ? value.text : null;
+}
+
+function hasDirectRows(block: ts.Block, symbol: string, at: ts.Node): boolean {
+  const references = (node: ts.Node): boolean => {
+    if (ts.isFunctionLike(node) || ts.isBlock(node)) return false;
+    return ts.isPropertyAccessExpression(node) && node.name.text === 'rows'
+      && ts.isIdentifier(node.expression) && node.expression.text === symbol || ts.forEachChild(node, references) === true;
+  };
+  return directBindings(block).filter(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === symbol).length === 1
+    && block.statements.some(statement => statement.pos > at.end && references(statement));
+}
+
+/** A registry-based Oracle must read rows from the very same local family binding. */
+function namedRegistryRowReads(test: { readonly name: string; readonly text: string }): ReadonlySet<string> {
+  const parsed = ts.createSourceFile(test.name, test.text, ts.ScriptTarget.Latest, true);
+  const identities = new Set<string>();
+  function visit(node: ts.Node): void {
+    if (ts.isBlock(node)) {
+      for (const declaration of directBindings(node)) {
+        const loader = loadedFamily(declaration);
+        if (loader === null) continue;
+        const argument = loader.arguments[0];
+        const identity = ts.isStringLiteral(argument) ? argument.text
+          : ts.isIdentifier(argument) ? literalBefore(node, argument.text, declaration) : null;
+        if (identity !== null && hasDirectRows(node, declaration.name.getText(parsed), declaration)) identities.add(identity);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(parsed);
+  return identities;
+}
+
+/** The existing disc-spring reader contains a separate independent axial/radial section assertion. */
+function readsDiscSpringSection(test: { readonly name: string; readonly text: string }, family: FamilyEntry): boolean {
+  if (test.name !== 'discSpringCatalog.test.ts' || family.id !== 'disc-spring-catalog') return false;
+  const parsed = ts.createSourceFile(test.name, test.text, ts.ScriptTarget.Latest, true);
+  const required = new Set([
+    'expect(Math.min(...radial)).toBe(innerDiameter)',
+    'expect(Math.max(...radial)).toBe(outerDiameter)',
+    'expect(Math.max(...axial)).toBe(freeHeight)',
+    'expect(Math.abs(run * axialWall - rise * radialWall) / Math.hypot(run, rise)).toBeCloseTo(thickness, 12)',
+  ]);
+  function visit(node: ts.Node): void {
+    if (ts.isCallExpression(node)) required.delete(node.getText(parsed));
+    ts.forEachChild(node, visit);
+  }
+  visit(parsed);
+  return required.size === 0;
+}
+
+function bareExpression(expression: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isSatisfiesExpression(expression)) {
+    expression = expression.expression;
+  }
+  return expression;
+}
+
+type RegistryResolver = (source: ExpressionSource, trail?: readonly string[]) => ExpressionSource;
+
+function makeRegistryResolver(read: (path: string) => string): RegistryResolver {
+  const cache = new Map<string, RegistryModule>();
+  const resolve: RegistryResolver = ({ path, expression }, trail = []) => {
+    const node = bareExpression(expression);
+    const identity = `${path}:${node.pos}:${node.end}`;
+    if (trail.includes(identity)) throw new Error(`登録の表の循環参照: ${path}: ${node.getText()}`);
+    if (ts.isPropertyAccessExpression(node)) {
+      const fields = registryProperties({ path, expression: node.expression }, resolve, [...trail, identity]);
+      const field = fields.get(node.name.text);
+      if (field === undefined) throw new Error(`登録の表の欄が無い: ${path}: ${node.getText()}`);
+      return resolve(field, [...trail, identity]);
+    }
+    if (!ts.isIdentifier(node)) return { path, expression: node };
+    const module = cache.get(path) ?? readRegistryModule(read, path);
+    cache.set(path, module);
+    const imported = module.imports.get(node.text);
+    const target = imported === undefined ? path : registryImportPath(path, imported.path);
+    const owner = cache.get(target) ?? readRegistryModule(read, target);
+    cache.set(target, owner);
+    const value = owner.declarations.get(imported?.name ?? node.text);
+    if (value === undefined) throw new Error(`登録の表の値が無い: ${target}: ${node.text}`);
+    return resolve({ path: target, expression: value }, [...trail, identity]);
+  };
+  return resolve;
+}
+
+function registryProperties(source: ExpressionSource, resolve: RegistryResolver, trail: readonly string[] = []) {
+  const { path, expression } = resolve(source, trail);
+  const identity = `${path}:${expression.pos}:${expression.end}`;
+  if (trail.includes(identity) || !ts.isObjectLiteralExpression(expression)) throw new Error(`登録の表の項目を読めない: ${path}`);
+  const fields = new Map<string, ExpressionSource>();
+  for (const item of expression.properties) {
+    const values = ts.isSpreadAssignment(item)
+      ? registryProperties({ path, expression: item.expression }, resolve, [...trail, identity])
+      : registryProperty(path, item);
+    for (const [name, value] of values) {
+      if (fields.has(name)) throw new Error(`登録の表の欄が重複: ${path}: ${name}`);
+      fields.set(name, value);
+    }
+  }
+  return fields;
+}
+
+function registryProperty(path: string, item: ts.ObjectLiteralElementLike): [string, ExpressionSource][] {
+  if (ts.isShorthandPropertyAssignment(item)) return [[item.name.text, { path, expression: item.name }]];
+  if (!ts.isPropertyAssignment(item) || (!ts.isIdentifier(item.name) && !ts.isStringLiteral(item.name))) {
+    throw new Error(`登録の表の欄を読めない: ${path}: ${item.getText()}`);
+  }
+  return [[item.name.text, { path, expression: item.initializer }]];
+}
+
+function registryRows(source: ExpressionSource, resolve: RegistryResolver, trail: readonly string[] = []): ExpressionSource[] {
+  const { path, expression } = resolve(source, trail);
+  const identity = `${path}:${expression.pos}:${expression.end}`;
+  if (trail.includes(identity) || !ts.isArrayLiteralExpression(expression) || expression.elements.length === 0) {
+    throw new Error(`登録の表の包みを読めない: ${path}`);
+  }
+  return expression.elements.flatMap(element => ts.isSpreadElement(element)
+    ? registryRows({ path, expression: element.expression }, resolve, [...trail, identity])
+    : [{ path, expression: element }]);
+}
+
+function registryValue(fields: ReadonlyMap<string, ExpressionSource>, owner: string, name: string): ExpressionSource {
+  const value = fields.get(name);
+  if (value === undefined) throw new Error(`登録の表に必須欄が無い: ${owner}: ${name}`);
+  return value;
+}
+
+function rootFamilyExport(expression: ts.Expression): ts.PropertyAccessExpression | null {
+  let leaf = bareExpression(expression);
+  if (ts.isCallExpression(leaf)) leaf = bareExpression(leaf.expression);
+  while (ts.isPropertyAccessExpression(leaf)
+      || (ts.isElementAccessExpression(leaf) && ts.isStringLiteral(leaf.argumentExpression))) {
+    const receiver = bareExpression(leaf.expression);
+    if (ts.isAwaitExpression(receiver)) return ts.isPropertyAccessExpression(leaf) ? leaf : null;
+    leaf = receiver;
+  }
+  return null;
+}
+
+function readRegistryEntry(row: ExpressionSource, pack: string, resolve: RegistryResolver): FamilyEntry {
+  const fields = registryProperties(row, resolve);
+  const label = (name: string): string => {
+    const value = resolve(registryValue(fields, row.path, name)).expression;
+    if (!ts.isStringLiteral(value) || value.text === '') throw new Error(`登録の表の値を読めない: ${row.path}: ${name}`);
+    return value.text;
+  };
+  const loader = resolve(registryValue(fields, row.path, 'load')).expression;
+  const leaf = ts.isArrowFunction(loader) && !ts.isBlock(loader.body) ? rootFamilyExport(loader.body) : null;
+  const waiting = leaf === null ? null : bareExpression(leaf.expression);
+  const imported = waiting !== null && ts.isAwaitExpression(waiting) ? bareExpression(waiting.expression) : null;
+  const specifier = imported !== null && ts.isCallExpression(imported) && imported.expression.kind === ts.SyntaxKind.ImportKeyword
+    && imported.arguments.length === 1 ? imported.arguments[0] : null;
+  if (leaf === null || specifier === null || !ts.isStringLiteral(specifier)) {
+    throw new Error(`登録の表の遅延読込を読めない: ${row.path}`);
+  }
+  const path = registryImportPath(row.path, specifier.text);
+  if (!path.startsWith(FAMILIES_DIR + '/')) throw new Error(`登録の表の族の実体が無い: ${path}`);
+  return { id: label('id'), group: label('group'), kindKey: label('kindKey'), pack,
+    module: posix.relative(FAMILIES_DIR, path).replace(/\.ts$/u, ''), exportName: leaf.name.text };
+}
+
+/** Follow the actual source declarations and local spreads without loading product modules. */
+function registryEntries(read: (path: string) => string): FamilyEntry[] {
+  const { declarations } = readRegistryModule(read, REGISTRY);
+  const resolve = makeRegistryResolver(read);
+  const registry = declarations.get('PRODUCT_CATALOG_REGISTRY');
+  if (registry === undefined || !ts.isCallExpression(registry) || !ts.isIdentifier(registry.expression)
+      || registry.expression.text !== 'createCatalogRegistry' || registry.arguments.length !== 1) {
+    throw new Error('登録口の並びを読めない');
+  }
+  const argument = bareExpression(registry.arguments[0]);
+  if (!ts.isArrayLiteralExpression(argument) || argument.elements.length === 0) throw new Error('登録口の包みを読めない');
+  const entries = argument.elements.flatMap(pack => {
+    if (!ts.isSpreadElement(pack)) throw new Error(`登録口の包みが不正: ${pack.getText()}`);
+    const source = resolve({ path: REGISTRY, expression: pack.expression });
+    return registryRows(source, resolve).map(row => readRegistryEntry(row, posix.basename(source.path, '.ts'), resolve));
+  });
+  const ids = new Set<string>();
+  for (const entry of entries) {
+    if (ids.has(entry.id)) throw new Error(`登録の表の族 ID が重複: ${entry.id}`);
+    ids.add(entry.id);
+  }
+  return entries;
+}
+
 interface ArraySpan { readonly start: number; readonly end: number; readonly literals: readonly string[] }
 interface Target { readonly name: string; readonly order: readonly string[] }
 interface Findings { readonly checked: string[]; readonly failures: string[] }
-
-/** 登録口の `...<包み>_CATALOG_FAMILIES` の順に、包みのファイルの項目を読む。 */
-function registryEntries(read: (path: string) => string): FamilyEntry[] {
-  const text = read(REGISTRY);
-  const modules = new Map([...text.matchAll(IMPORT)].map((match) => [match[1], match[2]] as const));
-  const order = [...text.slice(text.indexOf('PRODUCT_CATALOG_REGISTRY')).matchAll(SPREAD)].map((match) => match[1]);
-  if (order.length === 0) throw new Error('登録口の並びを読めない');
-  return order.flatMap((name) => {
-    const pack = modules.get(name);
-    if (pack === undefined) throw new Error(`登録口の ${name} の読み込みが無い`);
-    const found = [...read(`packages/model/src/assembly/catalog/registry/${pack}.ts`).matchAll(ENTRY)];
-    if (found.length === 0) throw new Error(`包み ${pack} の族を読めない`);
-    return found.map((match) => ({ id: match[1], group: match[2], kindKey: match[3], pack }));
-  });
-}
 
 /** `/` が正規表現の始まりに立つ所か(直前の空白でない文字が演算子・括弧の開き・区切り、または行の頭)。 */
 function regexAllowed(text: string, index: number): boolean {
@@ -214,9 +467,7 @@ function audit(read: (path: string) => string, paths: readonly string[]): Findin
 }
 
 const FAMILIES_DIR = 'packages/model/src/assembly/catalog/families';
-const LOAD = /^\s*\{ id: '([^']+)'[\s\S]*?import\('\.\.\/families\/([A-Za-z0-9]+)\.js'\)\)\.([A-Z][A-Z0-9_]*)/gmu;
 const EXPORTED_FAMILY = /^export const ([A-Z][A-Z0-9_]*_FAMIL(?:Y|IES))\b/gmu;
-const LOCAL_IMPORT = /from '\.\/([A-Za-z0-9]+)\.js'/gu;
 /**
  * 独立の読みの表(*Oracle*.test.ts が読む fixture)を持たない族と、その理由(P2)。読みの表を足した時は、ここから消す。
  * 登録の表に無い id を書くと落ちる(書き損じを残さない)。
@@ -236,14 +487,6 @@ const NO_READING_TABLE: ReadonlyMap<string, string> = new Map([
   ['rack-gear-specified', 'モジュール・歯数・圧力角・歯幅を入れる族'],
 ]);
 
-interface FamilySource { readonly id: string; readonly module: string; readonly exportName: string }
-
-/** 登録の表の包みのファイルの `load` から、族ごとの本体のファイルと書き出しの名前を読む。 */
-function familySources(read: (path: string) => string, packs: readonly string[]): FamilySource[] {
-  return packs.flatMap((pack) => [...read(`packages/model/src/assembly/catalog/registry/${pack}.ts`).matchAll(LOAD)]
-    .map((match) => ({ id: match[1], module: match[2], exportName: match[3] })));
-}
-
 function mentions(text: string, word: string): boolean {
   return new RegExp(`\\b${word}\\b`, 'u').test(text);
 }
@@ -257,37 +500,73 @@ function mentions(text: string, word: string): boolean {
 function coverage(read: (path: string) => string, list: (directory: string) => readonly string[],
   exempt: ReadonlyMap<string, string>): string[] {
   const entries = registryEntries(read);
-  const packs = [...new Set(entries.map((entry) => entry.pack))];
-  const sources = familySources(read, packs);
   const failures: string[] = [];
   const ids = new Set(entries.map((entry) => entry.id));
   for (const id of exempt.keys()) if (!ids.has(id)) failures.push(`読みの表の無い族の例外 ${id} が登録の表に無い`);
-  if (sources.map((source) => source.id).join(',') !== entries.map((entry) => entry.id).join(',')) {
-    failures.push(`登録の表の族 ${entries.length} のうち、本体の読み込みを読めた族 ${sources.length}`);
-  }
   const names = list(FAMILIES_DIR).filter((name) => name.endsWith('.ts'));
   const tests = names.filter((name) => name.endsWith('.test.ts')).map((name) => ({ name, text: read(`${FAMILIES_DIR}/${name}`) }));
   const oracles = tests.filter((test) => test.name.includes('Oracle'));
-  const registryText = packs.map((pack) => read(`packages/model/src/assembly/catalog/registry/${pack}.ts`)).join('\n');
+  const registered = new Set(entries.map(entry => `${entry.module}.ts:${entry.exportName}`));
+  const directRows = new Map(tests.map(test => [test.name, namedRegistryRowReads(test)]));
+  const oracleImports = new Map(oracles.map(test => [test.name, catalogTestImports(test.name, test.text)]));
   for (const name of names.filter((candidate) => !/\.(test|testSupport|fixture)\./u.test(candidate))) {
     for (const match of read(`${FAMILIES_DIR}/${name}`).matchAll(EXPORTED_FAMILY)) {
-      if (!mentions(registryText, match[1])) failures.push(`${FAMILIES_DIR}/${name} の ${match[1]} が登録の表に無い`);
+      if (!registered.has(`${name}:${match[1]}`)) failures.push(`${FAMILIES_DIR}/${name} の ${match[1]} が登録の表に無い`);
     }
   }
-  for (const source of sources) {
+  for (const source of entries) {
     if (exempt.has(source.id)) continue;
     const body = read(`${FAMILIES_DIR}/${source.module}.ts`);
     const factory = new RegExp(`^export const ${source.exportName}\\b[^=]*=\\s*([A-Za-z][A-Za-z0-9_]*)\\(`, 'mu').exec(body)?.[1];
     const words = factory === undefined ? [source.exportName] : [source.exportName, factory];
-    if (!tests.some((test) => test.text.includes('.rows') && words.some((word) => mentions(test.text, word)))) {
+    if (!tests.some(test => (test.text.includes('.rows') && words.some(word => mentions(test.text, word)))
+      || directRows.get(test.name)?.has(source.id))) {
       failures.push(`${source.id}: ${words.join(' か ')} の行を読む検査が無い`);
     }
-    const local = [source.module, ...[...body.matchAll(LOCAL_IMPORT)].map((match) => match[1])];
-    if (!oracles.some((test) => local.some((module) => test.text.includes(`from './${module}.js'`)))) {
+    const file = source.module + '.ts';
+    const local = new Set([file, ...catalogTestImports(file, body)]);
+    if (!oracles.some(test => directRows.get(test.name)?.has(source.id)
+        || [...local].some(module => oracleImports.get(test.name)?.has(module)))
+        && !tests.some(test => readsDiscSpringSection(test, source))) {
       failures.push(`${source.id}: ${source.module} かそれが読む行の表を読む独立の読みの検査が無い`);
     }
   }
   return failures;
+}
+
+interface FixtureFamily {
+  readonly id: string;
+  readonly module: string;
+  readonly exportName: string;
+}
+
+interface FixturePack {
+  readonly name: string;
+  readonly group: string;
+  readonly families: readonly FixtureFamily[];
+}
+
+/** Both fixtures use the same imported const arrays that the production reader requires. */
+function registryFixtureFiles(packs: readonly FixturePack[]): Readonly<Record<string, string>> {
+  const imports: string[] = [];
+  const spreads: string[] = [];
+  const files: Record<string, string> = {};
+  for (const { name, group, families } of packs) {
+    const symbol = name.toUpperCase() + '_CATALOG_FAMILIES';
+    imports.push("import { " + symbol + " } from './registry/" + name + ".js';");
+    spreads.push('...' + symbol);
+    files[REGISTRY_DIRECTORY + '/registry/' + name + '.ts'] = [
+      'export const ' + symbol + ' = [',
+      ...families.map(({ id, module, exportName }) =>
+        "{ id: '" + id + "', group: '" + group + "', kindKey: 'kind." + id
+        + "', load: async () => (await import('../families/" + module + ".js'))." + exportName + ' },'),
+      '];',
+    ].join('\n');
+  }
+  files[REGISTRY] = [
+    ...imports, 'export const PRODUCT_CATALOG_REGISTRY = createCatalogRegistry([' + spreads.join(', ') + ']);',
+  ].join('\n');
+  return files;
 }
 
 describe('規格部品の族の一覧と登録の表', () => {
@@ -302,21 +581,14 @@ describe('規格部品の族の一覧と登録の表', () => {
       .filter((path) => files.has(path))).toEqual([]);
   });
 
-  const registry = [
-    "import { KA_CATALOG_FAMILIES } from './registry/ka.js';",
-    "import { KB_CATALOG_FAMILIES } from './registry/kb.js';",
-    'export const PRODUCT_CATALOG_REGISTRY = createCatalogRegistry([...KA_CATALOG_FAMILIES, ...KB_CATALOG_FAMILIES]);',
-  ].join('\n');
-  const pack = (group: string, names: readonly string[]): string =>
-    names.map((name) => `  { id: '${name}', group: '${group}', kindKey: 'kind.${name}',`).join('\n');
-  // 仮の登録の表: 分類 frame の 10 族(包み ka)と分類 pipe の 1 族(包み kb)。9 割は 9 族。
+  // 分類 frame の 10 族(包み ka)と分類 pipe の 1 族(包み kb)。9 割は 9 族。
   const FRAME = ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9'];
-  const fixture = (test: string): ((path: string) => string) => (path) => {
-    if (path === REGISTRY) return registry;
-    if (path.endsWith('/ka.ts')) return pack('frame', FRAME);
-    if (path.endsWith('/kb.ts')) return pack('pipe', ['b1']);
-    return test;
-  };
+  const fixtureFamily = (id: string): FixtureFamily => ({ id, module: 'fixture', exportName: 'FIXTURE_FAMILY' });
+  const listFiles = registryFixtureFiles([
+    { name: 'ka', group: 'frame', families: FRAME.map(fixtureFamily) },
+    { name: 'kb', group: 'pipe', families: [fixtureFamily('b1')] },
+  ]);
+  const fixture = (test: string): ((path: string) => string) => path => listFiles[path] ?? test;
   // 入れ子の文字の型(テンプレートの中のテンプレート)を書かない(この検査が自分のファイルも読むので、読みを易しく保つ)。
   const list = (names: readonly string[]): string => '[' + names.map((name) => "'" + name + "'").join(', ') + ']';
   // 切り出しの呼び出しの文字は、つないで作る(この検査が自分のファイルの文字を本物の切り出しと読まないため)。
@@ -360,14 +632,10 @@ describe('規格部品の族の一覧と登録の表', () => {
 
   // 仮の本体のファイル: alpha は行の表 alphaRows を読み、beta は作る関数 createBeta で作る。
   const coverageFiles: Readonly<Record<string, string>> = {
-    [REGISTRY]: "import { KA_CATALOG_FAMILIES } from './registry/ka.js';\n"
-      + 'export const PRODUCT_CATALOG_REGISTRY = createCatalogRegistry([...KA_CATALOG_FAMILIES]);',
-    'packages/model/src/assembly/catalog/registry/ka.ts': [
-      "  { id: 'alpha', group: 'frame', kindKey: 'kind.alpha',",
-      "    load: async () => (await import('../families/alpha.js')).ALPHA_FAMILY },",
-      "  { id: 'beta', group: 'frame', kindKey: 'kind.beta',",
-      "    load: async () => (await import('../families/beta.js')).BETA_FAMILY },",
-    ].join('\n'),
+    ...registryFixtureFiles([{ name: 'ka', group: 'frame', families: [
+      { id: 'alpha', module: 'alpha', exportName: 'ALPHA_FAMILY' },
+      { id: 'beta', module: 'beta', exportName: 'BETA_FAMILY' },
+    ] }]),
     [`${FAMILIES_DIR}/alpha.ts`]: "import { ALPHA_RECORDS } from './alphaRows.js';\nexport const ALPHA_FAMILY = createAlpha(ALPHA_RECORDS);",
     [`${FAMILIES_DIR}/alphaOracle.test.ts`]: "import { ALPHA_RECORDS } from './alphaRows.js';",
     [`${FAMILIES_DIR}/alpha.test.ts`]: 'expect(ALPHA_FAMILY.rows).not.toEqual([]);',

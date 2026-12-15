@@ -12,6 +12,7 @@
  * 行の無い族は書かない・登録しない(配線の部品・系列をまたぐつなぎは、行が入った時に、この形で足して registry/k6.ts へ登録する)。
  * 資料に質量の無い部品は、密度を持たせず質量を出さない(資料 2 の部品と同じ。`boxFamily` の行の作り)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { rectangleLongPartFamily } from '../longPartFamily.js';
 import type { CatalogFamily } from '../types.js';
 import { boxFamily, type PanelPartRecord } from './panelPartCatalog.js';
@@ -20,7 +21,7 @@ import {
 } from './smallPartBoxRows.js';
 import { SLOT_LONG_PART_RECORDS } from './slotLongPartRows.js';
 
-const EVIDENCE_TITLE = '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)';
+const EVIDENCE_TITLE = CATALOG_EVIDENCE_TITLES.aluminumStructures;
 
 /** 溝を滑る部品(スライダ・溝のローラ)。 */
 export const SLIDER_BOX_FAMILY: CatalogFamily = boxFamily('slider-box', 'catalog.frame.kind.sliderBox', 'sliderBox', SLIDER_BOX_RECORDS,

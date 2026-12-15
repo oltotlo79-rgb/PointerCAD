@@ -10,12 +10,13 @@
  * 形は内径 d・外径 D・厚さ t の輪の簡略形状(`profiles/bush.ts` の管)。切れ目とねじれは入れない。
  * 選ぶ画面の寸法の欄(P-03): 内径・外径を範囲で絞る(呼び径は行の寸法に無いので欄にしない)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const SPRING_WASHER_EVIDENCE = {
-  title: '資料 K5-3 ばね座金の規格の抜粋(JIS B 1251-2018 2 号・3 号)',
+  title: CATALOG_EVIDENCE_TITLES.springWasher,
   edition: '2018',
 
   locator: 'PDF 1 頁(冊子 193 頁)の表: メートルねじ用の呼び・内径 d(基準寸法)・外径 D(最大)・幅 b × 厚さ t(最小)、表の注',

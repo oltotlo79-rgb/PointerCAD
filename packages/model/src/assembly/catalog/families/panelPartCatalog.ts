@@ -16,6 +16,7 @@
  * - 資料 1 の小さい部品(扉の部品・引出の部品・スライダ・配線の部品・キャップの付属・足回りの部品)も、同じ箱の族の作り `boxFamily` を
  *   資料 1 の名前で使う(族の定義は `smallPartBoxCatalog.ts`。統括の決定 2026-11-19 15:5x の 1)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import type { FrameSectionBounds } from '../../frame/frameMembers.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -78,14 +79,14 @@ export interface PanelCoverFrameRecord {
   readonly simplified: readonly string[];
 }
 
-const EVIDENCE_TITLE = '資料 2 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)';
+const EVIDENCE_TITLE = CATALOG_EVIDENCE_TITLES.aluminumAccessories;
 const MATERIAL_LABELS: Readonly<Record<Exclude<PartMaterial, 'mixed'>, string>> = { aluminum: 'アルミ', stainless: 'ステンレス', steel: '鋼' };
 
-function evidence(page: number, locator: string, title = EVIDENCE_TITLE): CatalogItemRow['evidence'] {
+function evidence(page: number, locator: string, title: CatalogItemRow['evidence']['title'] = EVIDENCE_TITLE): CatalogItemRow['evidence'] {
   return { title, edition: null, locator: `PDF ${page} 頁 ${locator}`, reference: '' };
 }
 
-function partRow(record: PanelPartRecord, title: string): CatalogItemRow {
+function partRow(record: PanelPartRecord, title: CatalogItemRow['evidence']['title']): CatalogItemRow {
   const { listed, listedAs, formerSizes, mountingThread } = record;
   // 資料の質量が無い行と部位ごとに材料の違う行は、密度を持たない(部品表は材質の文字だけで、箱の体積 × 密度の質量を出さない)。
   const density = record.material === 'mixed' || record.massG === null ? {} : { densityMaterialId: record.material };
@@ -125,7 +126,7 @@ function boxOf(row: CatalogItemRow): { readonly width: number; readonly height: 
  * (統括の決定 2026-11-19 15:5x の 1)は、出どころの資料の名前 `evidenceTitle` に資料 1 の名前を渡す(既定は資料 2)。
  */
 export function boxFamily(id: string, kindKey: string, diagram: CatalogFamily['diagram'], records: readonly PanelPartRecord[],
-  evidenceTitle = EVIDENCE_TITLE): CatalogFamily {
+  evidenceTitle: CatalogItemRow['evidence']['title'] = EVIDENCE_TITLE): CatalogFamily {
   return {
     id, group: 'aluminumFrame', kindKey, catalogRevision: `${id}-2026-11-r1`, generatorRevision: 'panel-part-1', options: [], stock: 'count', diagram,
     rows: records.map((record) => partRow(record, evidenceTitle)),

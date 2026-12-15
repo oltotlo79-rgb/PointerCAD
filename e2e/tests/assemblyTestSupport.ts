@@ -353,3 +353,27 @@ export function distinctFiftyPartAssemblyFile(): Promise<Uint8Array> {
     return document;
   });
 }
+
+/** Read the same saved archive used by the weld placement comparisons. */
+export async function readWeldPlacementAssembly(bytes: Uint8Array) {
+  const loaded = await readDocumentBundle(bytes, 'assembly');
+  if (!loaded.ok || loaded.bundle.kind !== 'assembly') throw new Error('Saved mesh replacement assembly did not decode');
+  return loaded.bundle.document;
+}
+
+export async function sameNamedWeldParts(meshFile: Uint8Array) {
+  const loaded = await readDocumentBundle(meshFile, 'part');
+  if (!loaded.ok || loaded.bundle.kind !== 'part') throw new Error('The captured weld mesh is not a part');
+  const document = { ...loaded.bundle.document, name: '箱' };
+  expect(document.solids).toHaveLength(1);
+  const exactBehind = createPrimitiveFeature(document, 'box', { kind: 'coordinate', value: {
+    mode: 'absolute', x: expressionValueFromNumber(-30), y: expressionValueFromNumber(30), z: expressionValueFromNumber(-30),
+  } });
+  const mixed = appendSolid(document, exactBehind);
+  expect(mixed.solids).toEqual([...document.solids, exactBehind]);
+  return {
+    mesh: await writeDocumentBundle({ ...loaded.bundle, document }),
+    mixed: await writeDocumentBundle({ ...loaded.bundle, document: mixed }),
+    exact: boxPartFile(),
+  };
+}

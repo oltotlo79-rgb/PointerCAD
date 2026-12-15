@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildJoinPlatePart, joinPlateVolume, type JoinPlateDimensions } from '../profiles/frameParts.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -20,7 +21,7 @@ function plateRow(plate: typeof PLATES[number], material: Material): CatalogItem
     standardLabel: '製造元の寸法に合わせた物',
     materialLabel,
     dims: { length, width: 20, thickness: 5, holeDiameter: 7, holeCount, holePitch, massG: plate.massG[material] },
-    evidence: { title: '製造元の寸法図と個別製品仕様', edition: null, locator: '外形・通し穴・材質・質量', reference: '' },
+    evidence: { title: CATALOG_EVIDENCE_TITLES.sheetFixingPlate, edition: null, locator: '外形・通し穴・材質・質量', reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,
     note: '長手方向の両端から最寄りの穴の中心まで 20 mm。質量は一枚の公称値。',

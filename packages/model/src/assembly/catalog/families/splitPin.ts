@@ -10,6 +10,7 @@
  * 形は `profiles/splitPin.ts` の簡略形状(頭は外径 c・長さ b の円柱、脚は径 d の円柱)。
  * 選ぶ画面の寸法の欄(P-03): 脚の径 d を「直径」の範囲で絞る(呼びは行の寸法に無いので欄にしない)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import type { ExpressionValue } from '@pointercad/expression';
 
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -18,7 +19,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const SPLIT_PIN_EVIDENCE = {
-  title: '資料 K5-7 割りピンの規格の抜粋(JIS B 1351-1987)',
+  title: CATALOG_EVIDENCE_TITLES.splitPin,
   edition: '1987',
 
   locator: 'PDF 4 頁(冊子 239 頁)割りピン規格表: 呼び径・d・c(基準寸法)・b(約)・a(最大)、表の注',

@@ -12,13 +12,14 @@
  * 決められないので作らない。外ねじは min(ℓ, b)。形は `profiles/screw.ts` の六角ボルトの簡略形状。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチ・二面幅を表の値で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildHexBoltPart, hexBoltVolume, type HexBoltDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const HEX_BOLT_MAIN_EVIDENCE = {
-  title: '資料 K5-5 六角ボルトの規格の抜粋(JIS B 1180-2014 本体規格 呼び径六角ボルト)',
+  title: CATALOG_EVIDENCE_TITLES.hexBolt,
   edition: '2014',
 
   locator: 'PDF 60 頁(冊子 57 頁)呼び径六角ボルト並目ねじの表: d・P・b(参考、3 欄)・k(基準寸法)・s(基準寸法＝最大)、表の注',

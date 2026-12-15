@@ -11,12 +11,13 @@
  * 接触角・面取り・保持器は形に入れない。荷重・回転の性能・質量の参考値は扱わない。
  * 選ぶ画面の寸法の欄(P-01): 内径・外径・幅をどれも範囲で絞る(主要寸法は細かく続いて並ぶので、値を選ぶより範囲で探す)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildRadialBearingPart, radialBearingVolume, type RadialBearingDimensions } from '../profiles/radialBearing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const ANGULAR_CONTACT_BALL_BEARING_EVIDENCE = {
-  title: '資料 K4-1 単列アンギュラ玉軸受の寸法表(製造元の公開カタログ)',
+  title: CATALOG_EVIDENCE_TITLES.angularContactBearing,
   edition: null,
 
   locator: 'PDF 29〜37 頁(冊子 B56〜B73)単列アンギュラ玉軸受の表: 主要寸法 d・D・B・r(最小)・r1(最小)、注 2)(接触角の記号と呼び接触角)',

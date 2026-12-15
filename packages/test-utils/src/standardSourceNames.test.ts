@@ -29,15 +29,19 @@ it('keeps material and dimensional reference publishers out of product sources a
     .filter(entry => entry.isDirectory()).map(entry => `${group}/${entry.name}/src`)
     .filter(dir => existsSync(join(root, dir))));
   dirs.push('packages/help-content/docs');
+  const evidenceTitles = 'packages/model/src/assembly/catalog/evidenceTitles.ts';
   const hits: string[] = [];
+  let readEvidenceTitles = false;
   for (const dir of dirs) {
     for (const path of productFiles(root, dir, textFile)) {
       if (path === auditInventory) continue;
+      if (path === evidenceTitles) readEvidenceTitles = true;
       const original = readFileSync(join(root, path), 'utf8').normalize('NFKC');
       const text = original.toLowerCase();
       if (names.some(word => text.includes(word)) || shortNames.some(word => original.includes(word.toUpperCase()))
         || shortPatterns.some(pattern => pattern.test(original))) hits.push(path);
     }
   }
+  expect(readEvidenceTitles).toBe(true);
   expect(hits).toEqual([]);
 });

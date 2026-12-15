@@ -7,6 +7,7 @@ import type {
 // 和・差・積の別 BooleanOperation は、依頼の型と同じ場所(types.ts)に置いてある。
 import type { BooleanHistory } from './ellipseBoolean.js';
 import type { BooleanOperation } from '../types.js';
+import { MIN_SOLID_VOLUME_MM3 } from '../math/solidVolume.js';
 import type { Allocations } from './allocations.js';
 import { buildBooleanShape } from './buildBooleanShape.js';
 import { createAllocations } from './allocations.js';
@@ -19,13 +20,6 @@ import { holeOperationOrigins, type NativeHoleToolFace } from './subShapeOrigins
 import { semanticOperationOrigins } from './semanticOperationOrigins.js';
 import { releaseGeometryOnError, SolidGeometryFailure, type SolidGeometryFailureCode } from './solidGeometryFailure.js';
 import { isNothingLeft, KernelStepError } from './kernelStepError.js';
-
-/**
- * これ未満の体積(mm³)は「何も残らなかった」とみなす。
- * 交わりが無いときの実測は厳密な 0 だが、接するだけの配置では丸めの残りかすが
- * 出ることがあるので、0 ではなく十分小さい値で切る。
- */
-const MIN_SOLID_VOLUME_MM3 = 1e-9;
 
 /** 演算そのものが成立しなかったとき(FR-504、NFR-RE-1)。 */
 const COMBINE_FAILED_MESSAGE = '2 つのソリッドを組み合わせられませんでした。位置や形を見直してください。';

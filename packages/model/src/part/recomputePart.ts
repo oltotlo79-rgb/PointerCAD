@@ -869,7 +869,7 @@ function kernelReselectedReferences(plan: SolidStepPlan): readonly SubShapeRef[]
     case 'sew':
     case 'extrude': case 'revolve': case 'boolean': case 'spring': case 'mirror': case 'transform': case 'scale':
     case 'thicken': case 'offsetBody':
-    case 'sweep': case 'rib': case 'cut': case 'surfaceCut': case 'importedSolid': case 'functionSurface':
+    case 'sweep': case 'rib': case 'cut': case 'surfaceCut': case 'importedSolid': case 'functionSurface': case 'raisedExpandedMetal':
     case 'sheetBase': case 'sheetFlange': case 'sheetJoin': case 'sheetBody':
       return [];
   }

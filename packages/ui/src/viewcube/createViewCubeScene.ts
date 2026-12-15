@@ -1,9 +1,9 @@
-import { magnitudeAtLeast } from '@pointercad/model';
 import * as THREE from 'three';
 
 import { cameraPosition, type OrbitState } from '../viewport/cameraMath.js';
 import { DEFAULT_THEME_COLORS, type ThemeColors } from '../viewport/themeColors.js';
 import { createAxisTexture, createCubeTexture } from './faceTexture.js';
+import { AXIS_LABEL_SCALE, AXIS_VERTICES, layoutViewCubeAxes, projectViewCubeAxis, VIEW_CUBE_AXIS_EXTENT } from './viewCubeAxisLayout.js';
 import { VIEW_CUBE_CAMERA_DISTANCE, VIEW_CUBE_FIELD_OF_VIEW } from './viewCubeCamera.js';
 import { createRegionGeometry, createViewCubeGeometry } from './viewCubeGeometry.js';
 import { regionFromLocalPoint, type ViewCubeRegion } from './viewCubeMath.js';
@@ -23,7 +23,11 @@ const GUIDE_HEIGHT = -1.24;
 const GUIDE_RADIUS = 1.5;
 const GUIDE_SEGMENTS = 48;
 const GUIDE_WIDTH = 0.035;
-const LABEL_RADIUS = 0.82;
+const AXIS_GUIDE_VERTICES = AXIS_VERTICES * 3;
+// Axis marks are outside the pick surface. Draw them in front of the ring
+// without changing their projected positions, using the same buffer and material.
+const AXIS_DRAW_DEPTH = VIEW_CUBE_CAMERA_DISTANCE / 2;
+const AXIS_DRAW_EXTENT = VIEW_CUBE_AXIS_EXTENT / 2;
 
 function regionKey(region: ViewCubeRegion | null): string {
   return region === null ? '' : [region.x, region.y, region.z].join(',');
@@ -50,8 +54,14 @@ function guideGeometry(colors: ThemeColors): THREE.BufferGeometry {
     line(onRing(angle, GUIDE_RADIUS), onRing((index + 1) * Math.PI * 2 / GUIDE_SEGMENTS, GUIDE_RADIUS), ringColor);
     if (index % 4 === 0) line(onRing(angle, GUIDE_RADIUS), onRing(angle, GUIDE_RADIUS - (index % 12 === 0 ? 0.14 : 0.07)), ringColor);
   }
-  // Last three ribbons are positioned in the camera plane when orientation changes.
-  for (const color of [colors.axisX, colors.axisY, colors.axisZ]) line([0, 0, 0], [0, 0, 0], new THREE.Color(color));
+  // The three arrows share the ring's draw call and have independent widths.
+  for (const color of [colors.axisX, colors.axisY, colors.axisZ]) {
+    const rgb = new THREE.Color(color).toArray();
+    for (let vertex = 0; vertex < AXIS_VERTICES; vertex += 1) {
+      positions.push(0, 0, 0);
+      vertexColors.push(...rgb);
+    }
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(vertexColors, 3));
@@ -84,7 +94,7 @@ export function createViewCubeScene(canvas: HTMLCanvasElement, sizePixels: numbe
   scene.add(guide);
   const axisLabels = (['X', 'Y', 'Z'] as const).map(label => {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
-    sprite.scale.setScalar(0.4);
+    sprite.scale.setScalar(AXIS_LABEL_SCALE);
     scene.add(sprite);
     return { label, sprite };
   });
@@ -118,44 +128,29 @@ export function createViewCubeScene(canvas: HTMLCanvasElement, sizePixels: numbe
   let lastSize = 0, lastPixelRatio = 0;
 
   function placeAxisLabels(): void {
-    const directions = axisLabels.map((_axis, index) => {
-      const direction = new THREE.Vector3().setComponent(index, 1).project(camera);
-      // An axis looking straight at the viewer has no projected direction.
-      return Math.hypot(direction.x, direction.y) < 1e-6 ? Math.PI / 2 + index * Math.PI * 2 / 3 : Math.atan2(direction.y, direction.x);
+    const direction = new THREE.Vector3();
+    const projections = axisLabels.map((_axis, index) => {
+      direction.set(0, 0, 0).setComponent(index, 1).transformDirection(camera.matrixWorldInverse);
+      return projectViewCubeAxis([direction.x, direction.y, direction.z], index, lastSize);
     });
-    const angles: number[] = [];
-    const signedAngle = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
-    const overlapsHome = (angle: number): boolean => signedAngle(angle) > 2.08 && signedAngle(angle) < 2.81;
-    // Reserve the upper-left home button and separate nearly parallel axes.
-    // Only the labels move aside; each stem still starts on its projected axis.
-    for (const direction of directions) {
-      const preferred = overlapsHome(direction) ? (direction < 2.445 ? 2.08 : 2.81) : direction;
-      const candidates = [preferred];
-      for (let step = 1; step <= 9; step += 1) candidates.push(preferred - step * 0.36, preferred + step * 0.36);
-      angles.push(candidates.find(angle => !overlapsHome(angle) && angles.every(other => magnitudeAtLeast(signedAngle(angle - other), 0.36 - 1e-6))) ?? preferred);
-    }
-    const extent = VIEW_CUBE_CAMERA_DISTANCE * Math.tan(VIEW_CUBE_FIELD_OF_VIEW * Math.PI / 360);
+    const placed = layoutViewCubeAxes(projections);
+    const extent = VIEW_CUBE_AXIS_EXTENT;
     const positions = guide.geometry.getAttribute('position');
+    const first = positions.count - AXIS_GUIDE_VERTICES;
+    const point = new THREE.Vector3();
     for (const [index, { sprite }] of axisLabels.entries()) {
-      const x = Math.cos(angles[index]), y = Math.sin(angles[index]);
-      sprite.position.set(x * LABEL_RADIUS * extent, y * LABEL_RADIUS * extent, -VIEW_CUBE_CAMERA_DISTANCE).applyMatrix4(camera.matrixWorld);
-      const from = new THREE.Vector2(Math.cos(directions[index]), Math.sin(directions[index])).multiplyScalar(0.69 * extent);
-      const to = new THREE.Vector2(x, y).multiplyScalar(0.76 * extent);
-      const width = new THREE.Vector2(-(to.y - from.y), to.x - from.x).normalize().multiplyScalar(GUIDE_WIDTH / 2);
-      const ends = [from, from, to, from, to, to];
-      const across = [1, -1, -1, 1, -1, 1];
-      for (let vertex = 0; vertex < 6; vertex += 1) {
-        const point = new THREE.Vector3(
-          ends[vertex].x + width.x * across[vertex],
-          ends[vertex].y + width.y * across[vertex],
-          -VIEW_CUBE_CAMERA_DISTANCE,
-        ).applyMatrix4(camera.matrixWorld);
-        positions.setXYZ(positions.count - 18 + index * 6 + vertex, point.x, point.y, point.z);
+      const { center, vertices } = placed[index];
+      sprite.position.set(center[0] * extent, center[1] * extent, -VIEW_CUBE_CAMERA_DISTANCE).applyMatrix4(camera.matrixWorld);
+      for (let vertex = 0; vertex < AXIS_VERTICES; vertex += 1) {
+        // Unused slots are degenerate triangles at the first mark vertex.
+        const [x, y] = vertices[vertex] ?? vertices[0];
+        point.set(x * AXIS_DRAW_EXTENT, y * AXIS_DRAW_EXTENT, -AXIS_DRAW_DEPTH).applyMatrix4(camera.matrixWorld);
+        positions.setXYZ(first + index * AXIS_VERTICES + vertex, point.x, point.y, point.z);
       }
     }
     if (positions instanceof THREE.BufferAttribute) {
       positions.clearUpdateRanges();
-      positions.addUpdateRange((positions.count - 18) * 3, 18 * 3);
+      positions.addUpdateRange(first * 3, AXIS_GUIDE_VERTICES * 3);
     }
     positions.needsUpdate = true;
     // The camera-facing stems move, so stale culling bounds must not discard them.

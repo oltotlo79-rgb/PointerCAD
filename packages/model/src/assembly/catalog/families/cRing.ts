@@ -8,6 +8,7 @@
  * 形は簡略形状: 偏心の輪・耳・穴・切口を入れず、幅 b の同心の輪を Z 軸の向きに厚さ t で作る(軸用は内径 d3・外径 d3 + 2b、穴用は外径 d3・内径 d3 − 2b)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径(適用する軸・穴の径)と d3(軸用は内径・穴用は外径)を範囲で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { createEmptyPartDocument } from '../../../part/createPartDocument.js';
 import type { PartDocument } from '../../../part/types.js';
 import { appendRing, withName } from '../../standard/partPrimitives.js';
@@ -17,7 +18,7 @@ type RingKind = 'shaft' | 'bore';
 
 /** 出どころの欄は JIS の番号と版の年だけを持つ(資料の番号・URL・発行元は製品に書かない。担当の資料の記録に置く。統括の決定 2026-11-19 15:1x)。 */
 const C_RING_EVIDENCE = {
-  title: 'C 形止め輪の規格の抜粋(JIS B 2804:2010)',
+  title: CATALOG_EVIDENCE_TITLES.cRing,
   edition: '2010',
   locator: 'JIS B 2804:2010 の C 形止め輪の軸用・穴用の表: 止め輪の d3・t・b(約)・a(約)、適用する軸(穴)の d5・d1・d2・m、呼びの 1 欄・2 欄',
   reference: 'JIS B 2804:2010',

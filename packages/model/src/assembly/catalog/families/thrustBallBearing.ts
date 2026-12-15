@@ -9,12 +9,13 @@
  * 荷重・回転の性能・質量の参考値は扱わない。
  * 選ぶ画面の寸法の欄(P-03): 内径・外径・高さを範囲で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildThrustBearingPart, thrustBearingVolume, type ThrustBearingDimensions } from '../profiles/thrustBearing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const THRUST_BALL_BEARING_EVIDENCE = {
-  title: '資料 K4-1 単式スラスト玉軸受の寸法表(製造元の公開カタログ)',
+  title: CATALOG_EVIDENCE_TITLES.thrustBearing,
   edition: null,
 
   locator: 'PDF 166〜168 頁(冊子 B330〜B335)単式スラスト玉軸受の表: 主要寸法 d・D・T・r(最小)、寸法 d1(最大)・D1(最小)',

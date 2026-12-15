@@ -1,4 +1,5 @@
 import { createCatalogItemSource, createStandardPartSource, partKeyOf, PRODUCT_CATALOG_REGISTRY, type StandardPartSource } from '@pointercad/model';
+import type { PropertySource } from '@pointercad/model/beam-analysis';
 import { Children, isValidElement, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { t } from '../i18n/t.js';
@@ -87,7 +88,7 @@ describe('catalog section in the beam member fields', () => {
     expect(before.confirmed).toBe(true);
     clickSection(source);
     const member = requireBeamSession().members[0];
-    const evidence = { kind: 'published', reference: `${row.evidence.title} ${row.evidence.locator}`, condition: '' };
+    const evidence: PropertySource = { kind: 'published', reference: `${row.evidence.title} 資料 1 ${row.evidence.locator}`, condition: '' };
     expect(member).toEqual({ ...before, confirmed: false, section: evidence, frame: evidence,
       values: { ...before.values, area: `${row.dims.areaMm2} mm²`, iy: `${row.dims.ixCm4} cm⁴`, iz: `${row.dims.iyCm4} cm⁴`,
         cx: '0', cy: '0', principalAngle: '0' } });
@@ -100,5 +101,13 @@ describe('catalog section in the beam member fields', () => {
     expect(requireBeamSession().members[0].values.iy).toBe('14 cm⁴');
     clickSection(source);
     expect(requireBeamSession().members[0].values.torsion).toBe('150 mm⁴');
+
+    const legacy = { ...evidence, reference: `資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物) ${row.evidence.locator}` };
+    for (const property of ['section', 'frame'] as const) edit({ kind: 'source', id, property, source: legacy });
+    expect(fields(source)).toContain(evidence.reference);
+    expect(requireBeamSession().members[0]).toMatchObject({ section: legacy, frame: legacy });
+    expect(fields(catalogItem('s6-25x25').source)).not.toContain(evidence.reference);
+    edit({ kind: 'source', id, property: 'frame', source: { ...legacy, condition: 'Manual note' } });
+    expect(fields(source)).not.toContain(evidence.reference);
   });
 });

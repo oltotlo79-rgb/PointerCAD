@@ -187,13 +187,17 @@ function coverage(body: SolidBody, face: SolidFaceEntry, project: (p: Vec3) => P
 }
 
 /** Current admission only; no result caching across owner/source/placement changes. */
-export function resolveCircularWeldContact(context: CircularWeldSelectionContext, request: CircularWeldContactRequest) {
+export function resolveCircularWeldContact(context: CircularWeldSelectionContext,
+  request: CircularWeldContactRequest, sameOccurrenceBodies = false) {
   const refuse = (reason: string) => Object.freeze({ reason, contacts: Object.freeze([]) });
   const e = resolveCircularWeldSelection(context, request.edge.path, request.edge.reference);
   const path = e === null ? null : createCircularWeldPath(request.definition, e, request.currentBeads);
   const plane = face(context, request.plane), cylinder = face(context, request.cylinder), s = request.section;
   if (e === null || path === null || plane === null || cylinder === null) return refuse('currentSelectionUnavailable');
-  if (JSON.stringify(plane.occurrence.path) === JSON.stringify(cylinder.occurrence.path)) return refuse('sameOccurrence');
+  if (JSON.stringify(plane.occurrence.path) === JSON.stringify(cylinder.occurrence.path)
+    && (!sameOccurrenceBodies || plane.body === cylinder.body || plane.body.featureId === cylinder.body.featureId)) {
+    return refuse('sameOccurrence');
+  }
   if (![s.radialLegMm, s.normalLegMm].every(v => Number.isFinite(v) && v > L) || ![1, -1].includes(s.radialDirection)
     || ![1, -1].includes(s.normalDirection) || e.radiusMm + s.radialDirection * s.radialLegMm <= L) return refuse('invalidSection');
   const sectionStamp = JSON.stringify(s);

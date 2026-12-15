@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression, expressionValueFromNumber } from '@pointercad/expression';
 
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../../../part/createPartDocument.js';
@@ -43,7 +44,7 @@ function meshRow(record: typeof RECORDS[number]): CatalogItemRow {
     standardLabel: '製造元の寸法に合わせた物',
     materialLabel: record.material,
     dims: { maxWidth, maxHeight, thickness: 2 * DIMENSIONS.wireDiameter, wireDiameter: DIMENSIONS.wireDiameter, wirePitch: record.pitch, massKgPerM2: record.massKgPerM2 },
-    evidence: { title: '製造元の寸法図と現行の訂正', edition: null, locator: '外形・線径・目の間隔・切断範囲・面積あたりの質量', reference: '' },
+    evidence: { title: CATALOG_EVIDENCE_TITLES.weldedMesh, edition: null, locator: '外形・線径・目の間隔・切断範囲・面積あたりの質量', reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,
     note: `切断公差は +0/−${DIMENSIONS.cutTolerance} mm。形は指定の寸法、質量は面積あたりの目安で計算。`,

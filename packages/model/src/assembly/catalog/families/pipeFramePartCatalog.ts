@@ -8,6 +8,7 @@
  * 質量は資料の 1 個の値(2 本が一致した物)。密度の表に無い材料(LDPE・導電 PP・PU・NBR・部位ごとに材料の違う物)の行は密度の材質を持たない。
  * 行の表 `pipeFramePartRows.ts` は担当の道具が生成し、検査が照らす側の読み(fixture)と 1 行ずつ照らす。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildStackedPart, stackedPartHeight, stackedPartVolume, type StackedPartDimensions, type StackSegment } from '../profiles/stackedPart.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -33,7 +34,7 @@ export interface PipeFramePartRecord {
 }
 
 const GENERATOR_REVISION = 'pipe-frame-part-1';
-const EVIDENCE_TITLE = '資料 2 パイプ形のフレームの総合カタログ(製造元の寸法に合わせた物)';
+const EVIDENCE_TITLE = CATALOG_EVIDENCE_TITLES.pipeFrame;
 
 function dimensionsOf(record: PipeFramePartRecord): StackedPartDimensions {
   return { segments: record.segments, thread: record.thread };

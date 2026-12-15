@@ -1,3 +1,4 @@
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 
 import { addSketch, appendSolid, createSketchFor, nextSolidId, nextSolidName } from '../../../part/createPartDocument.js';
@@ -5,14 +6,14 @@ import { appendBoolean, appendExtrude, withName } from '../../standard/partPrimi
 import { appendProfileLoop } from '../../standard/profileExtrusion.js';
 import type { SteelProfileSegment } from '../../standard/steelSectionProfiles.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
-import { buildSteppedShaftSection } from '../profiles/steppedShaft.js';
+import { buildSteppedShaftSection, increasingAxialEnd } from '../profiles/steppedShaft.js';
 
 const keyway = { width: 8, depth: 4, radiusMin: 0.16, radiusMax: 0.25, shaftMin: 22, shaftMax: 30 };
 
 const row: CatalogItemRow = {
   key: '8x7', size: '8x7', standardLabel: 'JIS B 1301:1996', materialLabel: '鋼', densityMaterialId: 'steel',
   dims: { width: keyway.width, depth: keyway.depth },
-  evidence: { title: 'JIS B 1301:1996', edition: '1996', locator: 'PDF 1: 8 x 7 / b1, t1, r',
+  evidence: { title: CATALOG_EVIDENCE_TITLES.keyway, edition: '1996', locator: 'PDF 1: 8 x 7 / b1, t1, r',
     reference: '' },
   verification: 'manufacturer-catalog', verified: true, note: '', simplified: ['軸方向の溶端は角形'],
 };
@@ -30,10 +31,11 @@ function geometry(options: Options) {
   const start = scalar(options, 'grooveStart'), length = scalar(options, 'grooveLength');
   const radius = scalar(options, 'grooveRadius');
   if (![seat, shoulder, seatLength, shoulderLength, start, length, radius].every(Number.isFinite)
-    || !Number.isFinite(seatLength + shoulderLength)
-    || seat < keyway.shaftMin || seat > keyway.shaftMax || shoulder <= seat || shoulderLength <= 0
-    || start <= 0 || length <= 0 || start + length >= seatLength || radius < keyway.radiusMin || radius > keyway.radiusMax) return null;
-  return { seat, shoulder, seatLength, shoulderLength, start, length, radius };
+    || seat < keyway.shaftMin || seat > keyway.shaftMax || shoulder <= seat || start <= 0
+    || radius < keyway.radiusMin || radius > keyway.radiusMax) return null;
+  const top = increasingAxialEnd(seatLength, shoulderLength), end = increasingAxialEnd(start, length);
+  if (top === null || end === null || end >= seatLength) return null;
+  return { seat, shoulder, seatLength, start, length, radius, top };
 }
 
 function cutter(seat: number, radius: number): readonly SteelProfileSegment[] {
@@ -52,7 +54,7 @@ function cutter(seat: number, radius: number): readonly SteelProfileSegment[] {
 
 function partName(_row: CatalogItemRow, options: Options): string {
   const found = geometry(options);
-  return found === null ? '8 x 7' : `段付き軸 8×7 キー溝 直径${found.seat}/${found.shoulder} ${found.seatLength + found.shoulderLength} mm`;
+  return found === null ? '8 x 7' : `段付き軸 8×7 キー溝 直径${found.seat}/${found.shoulder} ${found.top} mm`;
 }
 
 export const KEYWAY_STEPPED_SHAFT_FAMILY: CatalogFamily = {
@@ -71,13 +73,12 @@ export const KEYWAY_STEPPED_SHAFT_FAMILY: CatalogFamily = {
   dimensionsFor: (_row, options): Readonly<Record<string, number>> => {
     const found = geometry(options);
     return found === null ? {} : { outerDiameter: found.shoulder, appliedDiameter: found.seat,
-      length: found.seatLength + found.shoulderLength, grooveLength: found.length };
+      length: found.top, grooveLength: found.length };
   },
   build: (_row, options) => {
     const found = geometry(options);
     if (found === null) return null;
-    const { seat, shoulder, seatLength, shoulderLength, start, length, radius } = found;
-    const top = seatLength + shoulderLength;
+    const { seat, shoulder, seatLength, start, length, radius, top } = found;
     const blank = buildSteppedShaftSection([[0, 0], [seat / 2, 0], [seat / 2, seatLength],
       [shoulder / 2, seatLength], [shoulder / 2, top], [0, top]], partName(row, options));
     const blankFeature = blank.solids.at(-1);

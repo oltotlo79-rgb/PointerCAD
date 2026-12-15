@@ -152,7 +152,7 @@ describe('createAssemblyDocument', () => {
       sketches: true, solids: true,
       mathParameterSerial: 'optional', patternSlotHighWater: 'optional', unresolvedMathProblems: 'optional', mathGeometry: 'optional',
       steelStockSource: 'optional', featureNotes: 'optional', featureFolders: 'optional',
-      beamAnalysisInputs: 'optional',
+      beamAnalysisInputs: 'optional', expandedCatalogShape: 'optional',
     } satisfies Record<keyof PartDocument, true | 'optional'>;
     expect(Object.keys(createEmptyPartDocument()).sort()).toEqual(
       Object.entries(savedFields).filter(([, presence]) => presence === true).map(([field]) => field).sort(),

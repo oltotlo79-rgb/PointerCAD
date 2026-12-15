@@ -1,5 +1,5 @@
 import { evaluateExpression } from '@pointercad/expression';
-import { withinMagnitude } from '@pointercad/model';
+import { CATALOG_FAMILY_ID, withinMagnitude } from '@pointercad/model';
 import type { CatalogRegistry } from '@pointercad/model';
 
 import type { DimensionFocus, DimensionFigureAxis, DimensionFigurePart } from './dimensionTable.js';
@@ -16,44 +16,44 @@ const OUTLINE_COMPARISON_TOLERANCE = 1e-7;
 // Only generators whose first XY sketch creates these extents are listed. Catalog labels and equal
 // magnitudes (such as slot pitch and outside width) do not establish what a line measures.
 const ROW_AXES: ReadonlyMap<string, Axes> = new Map([
-  ['aluminum-channel', WIDTH_HEIGHT], ['aluminum-square-pipe', WIDTH_HEIGHT], ['aluminum-angle', WIDTH_HEIGHT],
-  ['aluminum-round-bar', { width: 'diameter' }], ['aluminum-flat-bar', { width: 'thickness', height: 'height' }],
-  ['t-slot-frame-series', WIDTH_HEIGHT], ['t-slot-frame-s6', WIDTH_HEIGHT], ['t-slot-frame-s8', WIDTH_HEIGHT],
-  ['t-slot-frame-s10', WIDTH_HEIGHT], ['t-slot-frame-small', WIDTH_HEIGHT], ['bracket-stock', WIDTH_HEIGHT],
-  ['pipe-frame', WIDTH_HEIGHT], ['pipe-frame-slotted', WIDTH_HEIGHT], ['pipe-frame-twin', WIDTH_HEIGHT],
-  ['pipe-long-part', WIDTH_HEIGHT], ['slot-long-part', WIDTH_HEIGHT], ['resin-pipe', { width: 'outerDiameter' }],
-  ['t-slot-frame-cap', WIDTH_HEIGHT], ['t-slot-frame-cap-small', WIDTH_HEIGHT],
-  ['t-slot-foot-base', WIDTH_DEPTH], ['t-slot-flat-plate', { width: 'length', height: 'width' }],
-  ['t-slot-nut-bar', { width: 'headWidth', height: 'totalHeight' }],
-  ['panel-board-fixed', WIDTH_HEIGHT], ['panel-cover-frame', WIDTH_HEIGHT],
-  ['panel-part-box', WIDTH_DEPTH], ['connector-box', WIDTH_DEPTH], ['cap-foot-box', WIDTH_DEPTH],
-  ['movable-part-box', WIDTH_DEPTH], ['accessory-box', WIDTH_DEPTH],
-  ['slider-box', WIDTH_DEPTH], ['cap-accessory-box', WIDTH_DEPTH], ['foot-part-box', WIDTH_DEPTH],
-  ['door-part-box', WIDTH_DEPTH], ['drawer-part-box', WIDTH_DEPTH], ['bracket-part-box', WIDTH_DEPTH],
-  ['hex-nut-style1-extended', FLATS], ['hex-nut-style2', FLATS], ['hex-nut-thin', FLATS],
-  ['flange-nut', FLATS], ['hex-bolt-main', FLATS],
-  ['t-slot-angle-bracket', { width: 'legA', height: 'legB' }],
-  ['t-slot-adjuster', { width: 'padWidth', height: 'padDepth' }],
-  ['sheet-fixing-plate', { width: 'length', height: 'width' }],
-  ['timing-pulley-trapezoidal', { width: 'outsideDiameter' }],
-  ['keyway-stepped-shaft', STEPPED_SHAFT],
-  ['cold-countersunk-rivet-90', { width: 'headDiameter' }],
-  ['cold-countersunk-rivet-75', { width: 'headDiameter' }],
+  [CATALOG_FAMILY_ID.aluminumChannel, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.aluminumSquarePipe, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.aluminumAngle, WIDTH_HEIGHT],
+  [CATALOG_FAMILY_ID.aluminumRoundBar, { width: 'diameter' }], [CATALOG_FAMILY_ID.aluminumFlatBar, { width: 'thickness', height: 'height' }],
+  [CATALOG_FAMILY_ID.tSlotFrameSeries, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.tSlotFrameS6, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.tSlotFrameS8, WIDTH_HEIGHT],
+  [CATALOG_FAMILY_ID.tSlotFrameS10, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.tSlotFrameSmall, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.bracketStock, WIDTH_HEIGHT],
+  [CATALOG_FAMILY_ID.pipeFrame, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.pipeFrameSlotted, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.pipeFrameTwin, WIDTH_HEIGHT],
+  [CATALOG_FAMILY_ID.pipeLongPart, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.slotLongPart, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.resinPipe, { width: 'outerDiameter' }],
+  [CATALOG_FAMILY_ID.tSlotFrameCap, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.tSlotFrameCapSmall, WIDTH_HEIGHT],
+  [CATALOG_FAMILY_ID.tSlotFootBase, WIDTH_DEPTH], [CATALOG_FAMILY_ID.tSlotFlatPlate, { width: 'length', height: 'width' }],
+  [CATALOG_FAMILY_ID.tSlotNutBar, { width: 'headWidth', height: 'totalHeight' }],
+  [CATALOG_FAMILY_ID.panelBoardFixed, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.panelCoverFrame, WIDTH_HEIGHT],
+  [CATALOG_FAMILY_ID.panelPartBox, WIDTH_DEPTH], [CATALOG_FAMILY_ID.connectorBox, WIDTH_DEPTH], [CATALOG_FAMILY_ID.capFootBox, WIDTH_DEPTH],
+  [CATALOG_FAMILY_ID.movablePartBox, WIDTH_DEPTH], [CATALOG_FAMILY_ID.accessoryBox, WIDTH_DEPTH],
+  [CATALOG_FAMILY_ID.sliderBox, WIDTH_DEPTH], [CATALOG_FAMILY_ID.capAccessoryBox, WIDTH_DEPTH], [CATALOG_FAMILY_ID.footPartBox, WIDTH_DEPTH],
+  [CATALOG_FAMILY_ID.doorPartBox, WIDTH_DEPTH], [CATALOG_FAMILY_ID.drawerPartBox, WIDTH_DEPTH], [CATALOG_FAMILY_ID.bracketPartBox, WIDTH_DEPTH],
+  [CATALOG_FAMILY_ID.hexNutStyle1Extended, FLATS], [CATALOG_FAMILY_ID.hexNutStyle2, FLATS], [CATALOG_FAMILY_ID.hexNutThin, FLATS],
+  [CATALOG_FAMILY_ID.flangeNut, FLATS], [CATALOG_FAMILY_ID.hexBoltMain, FLATS],
+  [CATALOG_FAMILY_ID.tSlotAngleBracket, { width: 'legA', height: 'legB' }],
+  [CATALOG_FAMILY_ID.tSlotAdjuster, { width: 'padWidth', height: 'padDepth' }],
+  [CATALOG_FAMILY_ID.sheetFixingPlate, { width: 'length', height: 'width' }],
+  [CATALOG_FAMILY_ID.timingPulleyTrapezoidal, { width: 'outsideDiameter' }],
+  [CATALOG_FAMILY_ID.keywaySteppedShaft, STEPPED_SHAFT],
+  [CATALOG_FAMILY_ID.coldCountersunkRivet90, { width: 'headDiameter' }],
+  [CATALOG_FAMILY_ID.coldCountersunkRivet75, { width: 'headDiameter' }],
 ]);
 
 const OPTION_AXES: ReadonlyMap<string, Axes> = new Map([
-  ['panel-board-order', WIDTH_HEIGHT], ['t-slot-frame-specified', { width: 'width' }],
-  ['join-plate-specified', { width: 'plateLength', height: 'plateWidth' }],
-  ['angle-bracket-specified', { width: 'legA', height: 'legB' }],
-  ['cold-countersunk-rivet-90', { height: 'length' }],
-  ['cold-countersunk-rivet-75', { height: 'length' }],
+  [CATALOG_FAMILY_ID.panelBoardOrder, WIDTH_HEIGHT], [CATALOG_FAMILY_ID.tSlotFrameSpecified, { width: 'width' }],
+  [CATALOG_FAMILY_ID.joinPlateSpecified, { width: 'plateLength', height: 'plateWidth' }],
+  [CATALOG_FAMILY_ID.angleBracketSpecified, { width: 'legA', height: 'legB' }],
+  [CATALOG_FAMILY_ID.coldCountersunkRivet90, { height: 'length' }],
+  [CATALOG_FAMILY_ID.coldCountersunkRivet75, { height: 'length' }],
 ]);
 
 export function familyOutlineDimensions(family: Family, row: Row, options: Readonly<Record<string, string>>):
   NonNullable<DimensionFigurePart['outlineDimensions']> {
   const links: NonNullable<DimensionFigurePart['outlineDimensions']>[number][] = [];
   // Only the 6-sided prism has these flats normal to Y. The 8-sided one has corner extrema on both axes.
-  const fittingFlats = (family.id === 'pipe-fitting-nipple' || family.id === 'pipe-fitting-bushing') && row.dims.sides === 6;
+  const fittingFlats = (family.id === CATALOG_FAMILY_ID.pipeFittingNipple || family.id === CATALOG_FAMILY_ID.pipeFittingBushing) && row.dims.sides === 6;
   const rowAxes = fittingFlats ? FLATS : ROW_AXES.get(family.id);
   const dims = rowAxes === STEPPED_SHAFT ? family.dimensionsFor?.(row, options) ?? {} : row.dims;
   for (const axis of ['width', 'height'] as const) {

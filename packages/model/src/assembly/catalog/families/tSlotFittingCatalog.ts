@@ -9,6 +9,7 @@
  * - ローレットナット: 段の高さの記入が無いので、太い段の径 × 全高の円柱で包み、通しのめねじ(谷の径)を抜く。
  * 質量は資料の 1 個の値(包む形 × 密度より軽い時だけの決まり。parts-columns.md §6-2)。行の表 `tSlotFittingRows.ts` は担当の道具が生成する。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildJointBarPart, jointBarVolume, type JointBarDimensions } from '../profiles/frameParts.js';
 import { buildStackedPart, stackedPartHeight, stackedPartVolume, type StackedPartDimensions } from '../profiles/stackedPart.js';
@@ -71,7 +72,7 @@ function rowOf(record: FittingBase, dims: Readonly<Record<string, number>>): Cat
     materialLabel: MATERIALS[record.material],
     densityMaterialId: record.material,
     dims: { slot: record.slot, massG: record.massG, ...dims },
-    evidence: { title: '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', edition: null,
+    evidence: { title: CATALOG_EVIDENCE_TITLES.aluminumStructures, edition: null,
       locator: `PDF ${record.page} 頁 部品の図(寸法)と質量の記入`, reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,

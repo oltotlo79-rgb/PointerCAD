@@ -8,12 +8,13 @@
  * 形は `profiles/flangeNut.ts` の簡略形状(六角柱＋フランジの円柱＋通しのねじ穴)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・二面幅は表の値で、高さ(m の最大)は範囲で絞る(六角ナットと同じ欄)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildFlangeNutPart, flangeNutVolume, type FlangeNutDimensions } from '../profiles/flangeNut.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const FLANGE_NUT_EVIDENCE = {
-  title: '資料 K5-8 フランジ付き六角ナットの規格の抜粋(JIS B 1190-2014)',
+  title: CATALOG_EVIDENCE_TITLES.flangeNut,
   edition: '2014',
 
   locator: 'PDF 1 頁(冊子 162 頁)JIS B 1190-2014 －抜粋－ の 1) 寸法表: D・P(並目)・c(最小)・dc(最大)・m(最大)・s(最大)',

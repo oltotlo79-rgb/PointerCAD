@@ -13,13 +13,14 @@
  * 形は `profiles/screw.ts` の簡略形状(十字穴・ねじ先・頭の丸みは入れない)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(3 族とも同じ欄。長さは指定の欄のまま)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildScrewPart, screwVolume, type ScrewDimensions, type ScrewHead } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const CROSS_RECESSED_SCREW_EVIDENCE = {
-  title: '資料 K5-1 十字穴付き小ねじの規格の抜粋(JIS B 1111-2017 本体)',
+  title: CATALOG_EVIDENCE_TITLES.crossRecessedScrew,
   edition: '2017',
 
   locator: 'PDF 12 頁(冊子 225 頁)なべ小ねじ・チーズ小ねじの表・PDF 13 頁(冊子 226 頁)皿小ねじの表: d・P・b(最小)・dk(最大)・k(最大)、表の注',

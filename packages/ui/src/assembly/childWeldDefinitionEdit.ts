@@ -1,8 +1,8 @@
 import {
   applyFilletWeld, filletWeldSegmentOptions, MAX_SUB_ASSEMBLY_DEPTH, planFilletWeldEdit,
-  type AssemblyDocument, type FilletWeldRejection, type PartLibrary, type WeldBodyLookup,
+  type AssemblyComponent, type AssemblyDocument, type FilletWeldRejection, type PartLibrary, type WeldBodyLookup,
 } from '@pointercad/model';
-import type { AssemblyFilletWeldDraft } from './filletWeldDraft.js';
+import { previewFilletWeldDraft, type AssemblyFilletWeldDraft, type FilletWeldDraftContext } from './filletWeldDraft.js';
 import { nestedWeldEditRequest } from './nestedWeldDraft.js';
 
 /**
@@ -18,6 +18,7 @@ export interface ChildWeldDefinitionTarget {
   readonly weldId: string;
   readonly occurrenceRoot?: AssemblyDocument;
   readonly occurrenceEndpoints?: readonly [readonly string[], readonly string[]];
+  readonly legacyEndpoints?: readonly [readonly string[], readonly string[]];
   readonly affectedPlacements: number;
 }
 
@@ -66,6 +67,17 @@ export function definitionPlacementCount(document: AssemblyDocument, library: Pa
   return walk(document, 0, []);
 }
 
+/** The legacy wire record already stores two direct leaf IDs and one shared rigid group. */
+function legacyEndpoints(document: AssemblyDocument, bead: AssemblyComponent, prefix: readonly string[], parts: readonly [string, string]):
+  ChildWeldDefinitionTarget['legacyEndpoints'] {
+  const group = bead.rigidGroupId;
+  if (group === undefined || group === '' || parts[0] === parts[1] || parts.includes(bead.id)) return undefined;
+  const found = parts.map(id => document.components.filter(component => component.id === id));
+  if (found.some(rows => rows.length !== 1 || rows[0].suppressed || rows[0].rigidGroupId !== group
+    || rows[0].source.kind === 'subAssembly')) return undefined;
+  return [[...prefix, parts[0]], [...prefix, parts[1]]];
+}
+
 /**
  * Resolve the exact path: every ancestor is a unique, unsuppressed subassembly occurrence with an embedded definition,
  * and the last id is an unsuppressed fillet weld bead of the innermost definition. Nothing is guessed or remapped.
@@ -105,7 +117,9 @@ export function childWeldDefinitionTarget(
   const record = records[0];
   if (records.length > 1) return { refusal: 'definitionTreeInvalid' };
   const prefix = path.slice(0, -1);
+  const legacy = record === undefined ? legacyEndpoints(current, bead, prefix, options.parts) : undefined;
   return { path: [...path], assemblyRef, child: current, weldId: options.weldId, affectedPlacements,
+    ...(legacy === undefined ? {} : { occurrenceRoot: document, legacyEndpoints: legacy }),
     ...(record === undefined ? {} : { occurrenceRoot: document, occurrenceEndpoints: [[...prefix, ...record.firstPath], [...prefix, ...record.secondPath]] }) };
 }
 
@@ -117,7 +131,7 @@ export function childWeldDefinitionTarget(
  */
 export function commitChildWeldDefinitionEdit(
   document: AssemblyDocument, library: PartLibrary, target: ChildWeldDefinitionTarget,
-  draft: AssemblyFilletWeldDraft, confirmed: ChildWeldDefinitionScope | null, bodiesOf: WeldBodyLookup,
+  draft: AssemblyFilletWeldDraft, confirmed: ChildWeldDefinitionScope | null, geometry: WeldBodyLookup | FilletWeldDraftContext,
   partRevisions: ReadonlyMap<string, string> = new Map(),
 ): ChildWeldDefinitionCommit {
   const current = childWeldDefinitionTarget(document, library, target.path);
@@ -125,13 +139,26 @@ export function commitChildWeldDefinitionEdit(
     || current.weldId !== target.weldId || draft.weldId !== target.weldId) return { ok: false, reason: 'stale' };
   if (confirmed === null || confirmed.scope !== 'definition' || confirmed.assemblyRef !== current.assemblyRef
     || confirmed.affectedPlacements !== current.affectedPlacements) return { ok: false, reason: 'confirmationRequired' };
-  const request = nestedWeldEditRequest(current.child, draft);
-  if (request === null) return { ok: false, reason: 'invalidDraft' };
-  const plan = planFilletWeldEdit(current.child, request, partRevisions, bodiesOf);
+  const plan = childDefinitionPlan(current.child, draft, geometry, partRevisions);
+  if (plan === null) return { ok: false, reason: 'invalidDraft' };
   if (!plan.ok) return { ok: false, reason: 'planRefused', rejections: plan.rejections };
   const applied = applyFilletWeld(current.child, plan.plan, partRevisions);
   if (!applied.ok) return { ok: false, reason: 'applyRefused', rejections: applied.rejections };
   const assemblies = new Map<string, AssemblyDocument>(library.assemblies ?? []);
   assemblies.set(current.assemblyRef, applied.document);
   return { ok: true, document, library: { ...library, assemblies }, componentIds: applied.componentIds };
+}
+
+function childDefinitionPlan(
+  child: AssemblyDocument, draft: AssemblyFilletWeldDraft, geometry: WeldBodyLookup | FilletWeldDraftContext,
+  partRevisions: ReadonlyMap<string, string>,
+) {
+  if (typeof geometry === 'function') {
+    if (draft.reselectFrom !== undefined) return null;
+    const request = nestedWeldEditRequest(child, draft);
+    return request === null ? null : planFilletWeldEdit(child, request, partRevisions, geometry);
+  }
+  if (geometry.document !== child || draft.reselectFrom !== child) return null;
+  const preview = previewFilletWeldDraft(geometry, draft);
+  return preview.kind === 'plan' ? preview.result : null;
 }

@@ -196,7 +196,7 @@ describe('資料 1 のフレームの部品の 9 族', () => {
       expect([row.standardLabel, row.materialLabel, row.densityMaterialId, row.verification, row.verified, row.simplified, row.note])
         .toEqual(['製造元の寸法に合わせた物', materialLabel, density, 'manufacturer-catalog', true, simplified, note]);
       expect([row.evidence.title, row.evidence.edition, row.evidence.reference]).toEqual([
-        '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', null, '']);
+        'アルミ構造材の寸法・断面性能表', null, '']);
       expect(row.evidence.locator).toMatch(/^PDF [0-9]+ 頁 部品の図\(寸法\)と質量の記入$/u);
     }
   });

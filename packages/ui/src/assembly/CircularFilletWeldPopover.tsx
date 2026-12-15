@@ -1,3 +1,4 @@
+import { WeldConstraintSelection } from './weldConstraintWorkflow.js';
 import { DENSITY_MATERIALS } from '@pointercad/model';
 import { useEffect, useRef, useState } from 'react';
 import { isCompositionKey } from '../commands/compositionKey.js';
@@ -10,10 +11,11 @@ import type { CircularDraftFields, CircularDraftPreview, CircularFilletWeldDraft
 interface CircularFilletWeldPopoverProps {
   readonly draft: CircularFilletWeldDraft | null;
   readonly preview: CircularDraftPreview | null;
-  readonly onChange: (patch: CircularDraftFields) => void;
+  readonly onChange: (draft: CircularFilletWeldDraft, patch: CircularDraftFields) => boolean;
   readonly onCommit: (draft: CircularFilletWeldDraft, preview: Extract<CircularDraftPreview, { readonly ok: true }>) => void;
-  readonly onCancel: () => void;
-  readonly onReselect: () => void;
+  readonly onCancel: (draft: CircularFilletWeldDraft) => boolean;
+  readonly onReselect: (draft: CircularFilletWeldDraft) => boolean;
+  readonly onUseSavedTargets?: (draft: CircularFilletWeldDraft) => boolean;
 }
 
 type SourceField = 'radialLeg' | 'normalLeg' | 'start' | 'lengths' | 'gaps';
@@ -33,6 +35,7 @@ function issueText(reason: string): string {
     case 'dimension': return t('assembly.circularFilletWeld.issue.dimension');
     case 'segments': return t('assembly.circularFilletWeld.issue.segments');
     case 'material': return t('assembly.circularFilletWeld.issue.material');
+    case 'saved-targets-unavailable': return t('assembly.circularFilletWeld.issue.savedTargets');
     default: return t('assembly.circularFilletWeld.issue.geometry');
   }
 }
@@ -57,16 +60,16 @@ function PlanSummary({ preview }: { readonly preview: Extract<CircularDraftPrevi
 }
 
 /** Props own the draft and preview. Only callbacks cross the document/history boundary. */
-export function CircularFilletWeldPopover({ draft, preview, onChange, onCommit, onCancel, onReselect }: CircularFilletWeldPopoverProps): React.JSX.Element | null {
+export function CircularFilletWeldPopover({ draft, preview, onChange, onCommit, onCancel, onReselect, onUseSavedTargets }: CircularFilletWeldPopoverProps): React.JSX.Element | null {
   const first = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLFormElement>(null);
   // 閉じた時に、開いた元へ焦点を戻す(C-03)。
   useDialogFocus(() => root.current, draft !== null, { initial: () => first.current });
-  const composing = useRef(false), compositionKey = useRef(false), pending = useRef(false), cancelled = useRef(false);
+  const composing = useRef(false), compositionKey = useRef(false), pending = useRef(false), cancelled = useRef<CircularFilletWeldDraft | null>(null);
   const invalidatedPreview = useRef<CircularDraftPreview | null>(null);
   const [editing, setEditing] = useState(false), [ime, setIme] = useState(false);
   useEffect(() => {
-    composing.current = false; compositionKey.current = false; cancelled.current = false;
+    composing.current = false; compositionKey.current = false; cancelled.current = null;
     pending.current = false; invalidatedPreview.current = null; setEditing(false); setIme(false);
     first.current?.focus();
   }, [draft?.documentId, draft?.weldId]);
@@ -87,11 +90,10 @@ export function CircularFilletWeldPopover({ draft, preview, onChange, onCommit, 
   };
   const change = (patch: CircularDraftFields): void => {
     if (Object.entries(patch).every(([key, value]) => Reflect.get(draft, key) === value)) return;
-    invalidate(); onChange(patch);
+    if (onChange(draft, patch)) invalidate();
   };
   const cancel = (): void => {
-    if (cancelled.current) return;
-    cancelled.current = true; onCancel();
+    if (cancelled.current !== draft && onCancel(draft)) cancelled.current = draft;
   };
   return <form ref={root} className="pcad-popover pcad-popover--fillet-weld pcad-popover--circular-weld" role="dialog" aria-label={title}
     onCompositionStart={() => { composing.current = true; compositionKey.current = true; setIme(true); }}
@@ -104,13 +106,20 @@ export function CircularFilletWeldPopover({ draft, preview, onChange, onCommit, 
     }}
     onSubmit={(event) => {
       event.preventDefault();
-      if (composing.current || compositionKey.current || pending.current || cancelled.current || !ready || !preview?.ok) return;
+      if (composing.current || compositionKey.current || pending.current || cancelled.current === draft || !ready || !preview?.ok) return;
       invalidate(); onCommit(draft, preview);
     }}>
     <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
     {/* 題の下から答えの枠の上までは中の枠。窓が区画より高い時はここだけが縮んで巻き取り、答えの枠と確定・取消は下に見えたまま残る(板金の窓と同じ形)。 */}
     <div className="pcad-popover__body">
-    {draft.operation === 'replace' && draft.picks.length === 0 ? <p role="status" data-testid="circular-weld-edit-guide">{t('assembly.circularFilletWeld.editGuide')}</p> : null}
+    {draft.operation === 'replace' && draft.picks.length === 0 ? <>
+      <p role="status" data-testid="circular-weld-edit-guide">{t(onUseSavedTargets === undefined
+        ? 'assembly.circularFilletWeld.editGuide' : 'assembly.circularFilletWeld.savedTargetsGuide')}</p>
+      {onUseSavedTargets === undefined ? null : <button type="button" className="pcad-button" disabled={ime} title={t('assembly.circularFilletWeld.useSavedTargets')}
+        onClick={() => { if (!composing.current && !compositionKey.current && onUseSavedTargets(draft)) first.current?.focus(); }}>
+        {t('assembly.circularFilletWeld.useSavedTargets')}
+      </button>}
+    </> : null}
     <p role="status" data-testid="circular-weld-prompt">{t(prompt)}</p>
     <div className="pcad-popover__fields">
       {([['radialLeg', 'assembly.circularFilletWeld.radialLeg'], ['normalLeg', 'assembly.circularFilletWeld.normalLeg']] as const).map(([field, label], index) =>
@@ -164,10 +173,11 @@ export function CircularFilletWeldPopover({ draft, preview, onChange, onCommit, 
       {bound && !editing ? <PlanSummary preview={preview} /> : preview?.ok === false ? <p role="status">{issueText(preview.reason)}</p>
         : <p role="status">{t('assembly.circularFilletWeld.issue.stale')}</p>}
     </div>
+    <WeldConstraintSelection mode="circle" />
     <div className="pcad-popover__actions">
       <button type="submit" className="pcad-button" data-testid="circular-weld-commit" disabled={!ready} title={t('assembly.filletWeld.commitTooltip')}>{t('assembly.filletWeld.commit')}</button>
       <button type="button" className="pcad-button" data-testid="circular-weld-reselect" title={t('assembly.circularFilletWeld.reselectHint')}
-        onClick={() => { invalidate(); onReselect(); }}>{t('assembly.circularFilletWeld.reselect')}</button>
+        onClick={() => { if (onReselect(draft)) invalidate(); }}>{t('assembly.circularFilletWeld.reselect')}</button>
       <button type="button" className="pcad-button" data-testid="circular-weld-cancel" title={t('assembly.filletWeld.cancelTooltip')} onClick={cancel}>{t('assembly.filletWeld.cancel')}</button>
     </div>
   </form>;

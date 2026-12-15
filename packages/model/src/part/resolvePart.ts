@@ -1805,6 +1805,7 @@ function planSpring(
       pitch: resolvedLength.pitch,
       turns: resolvedLength.turns,
       handedness: feature.handedness,
+      ...(feature.catalogEnds === undefined ? {} : { catalogEnds: feature.catalogEnds }),
     },
   };
 }
@@ -3834,6 +3835,13 @@ export function resolvePart(document: PartDocument, options: ResolvePartOptions 
   const consumed = new Set<string>();
   const surfaceCutGraph = document.solids.some(feature => feature.kind === 'surfaceCut')
     ? historyDependencies(document, { includeSelf: true }) : new Map<string, readonly string[]>();
+  const expandedId = document.expandedCatalogShape === undefined ? undefined : 'catalog-expanded-metal';
+  if (expandedId !== undefined && document.expandedCatalogShape !== undefined) {
+    const plan = { kind: 'raisedExpandedMetal', recipe: document.expandedCatalogShape } as const;
+    const key = cacheKeyFor(keyMaterialFor(plan));
+    drafts.push({ featureId: expandedId, name: document.name, key, plan });
+    bodyKeys.set(expandedId, key);
+  }
   const solidIds = new Set(document.solids.map(feature => feature.id));
   let patternGraph: ReadonlyMap<string, readonly string[]> | undefined;
 
@@ -3983,8 +3991,9 @@ export function resolvePart(document: PartDocument, options: ResolvePartOptions 
     meshBodies,
     projections,
     errors,
-    liveBodyIds: document.solids
-      .filter((feature) => liveIds.has(feature.id))
-      .map((feature) => feature.id),
+    liveBodyIds: [
+      ...(expandedId !== undefined && liveIds.has(expandedId) ? [expandedId] : []),
+      ...document.solids.filter((feature) => liveIds.has(feature.id)).map((feature) => feature.id),
+    ],
   };
 }

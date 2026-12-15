@@ -7,12 +7,13 @@
  * 許容差・溝の寸法・材料の区分は扱わない。形は内径 d1・太さ d2 のトーラス(`profiles/oRing.ts`)。質量はゴムの密度による概算。
  * 選ぶ画面の寸法の欄(P-01、P・G で同じ): 内径は細かく続いて並ぶので範囲で、太さ(線材の径)は決まった段の値なので表にある値から選んで絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildORingPart, oRingVolume, type ORingDimensions } from '../profiles/oRing.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const O_RING_EVIDENCE = {
-  title: '資料 K5-9 O リングの寸法表(JIS B 2401 の P 系列・G 系列、製造元の公開カタログ)',
+  title: CATALOG_EVIDENCE_TITLES.oRing,
   edition: null,
 
   locator: 'PDF 83〜87 頁(冊子 108〜117 頁)「O リングの寸法」の欄: 呼び番号・内径 d1・太さ d2(許容差・溝部の寸法は使わない)',

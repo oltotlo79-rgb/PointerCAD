@@ -10,13 +10,14 @@
  * 形は `profiles/screw.ts` の簡略形状(頭は理論寸法の円すい台で皿の角度は 90°、六角穴は頭の上面から)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(六角穴付きボルトと同じ欄)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildCountersunkSocketScrewPart, countersunkSocketScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const COUNTERSUNK_SOCKET_SCREW_EVIDENCE = {
-  title: '資料 K5-4 六角穴付き皿ボルトの規格の抜粋(JIS B 1194-2006)',
+  title: CATALOG_EVIDENCE_TITLES.countersunkSocketScrew,
   edition: '2006',
 
   locator: 'PDF 19 頁(冊子 78 頁)規格寸法の表: d・P・b(参考)・dk(理論寸法 最大)・k(最大)・s(呼び)・t(最小)',

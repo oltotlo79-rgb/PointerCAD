@@ -166,6 +166,7 @@ function sheetStepSpec(plan: Extract<SolidStepPlan, { kind: SheetStepKind }>): S
 
 function toSolidStepSpec(plan: SolidStepPlan): SolidStepSpec {
   switch (plan.kind) {
+    case 'raisedExpandedMetal': return plan;
     case 'sheetBody': case 'sheetJoin': case 'sheetBase': case 'sheetFlange': return sheetStepSpec(plan);
     case 'extrude':
       // 後から足した終端・傾き・薄板(FR-415・FR-401・FR-416)は**省略されたまま渡す**。
@@ -227,6 +228,7 @@ function toSolidStepSpec(plan: SolidStepPlan): SolidStepSpec {
         pitch: plan.pitch,
         turns: plan.turns,
         handedness: plan.handedness,
+        ...(plan.catalogEnds === undefined ? {} : { catalogEnds: plan.catalogEnds }),
       };
     case 'primitive':
       // 基本形状(FR-429)。中心・向き・寸法だけで決まる「作る」段だが、

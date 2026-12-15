@@ -7,7 +7,126 @@ import { functionPlotMessage } from './functionMessages.js';
 import { closeInputBindings, inputBindingsWindow, openInputBindings } from './inputBindingsWindowSupport.js';
 import { waitForMathEditorText } from './mathEditorReady.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
-import { uiMessage, uiMessagePattern } from './uiMessages.js';
+import { uiMessage as readUiMessage, uiMessagePattern as readUiMessagePattern } from './uiMessages.js';
+
+// Generated from the actual selector uses and product label owners.
+type FloatingCommandId =
+  | 'history.redo'
+  | 'history.undo'
+  | 'toolbar.drawing.export'
+  | 'toolbar.drawing.print'
+  | 'toolbar.fileMenu.compareDocuments'
+  | 'toolbar.fileMenu.exportShape'
+  | 'toolbar.fileMenu.importShape'
+  | 'toolbar.fileMenu.openExample'
+  | 'toolbar.fileMenu.savePoints'
+  | 'toolbar.view.section';
+
+type MessageCatalogs = {
+  assembly:
+    | 'assembly.boltedJoint.cancel'
+    | 'assembly.boltedJoint.title'
+    | 'assembly.boltedJoint.tool'
+    | 'assembly.circularFilletWeld.title'
+    | 'assembly.dimensionMove.cancel'
+    | 'assembly.dimensionMove.title'
+    | 'assembly.drive.cancel'
+    | 'assembly.drive.title'
+    | 'assembly.filletWeld.cancel'
+    | 'assembly.joint.title'
+    | 'assembly.mate.cancel'
+    | 'assembly.memberStretch.cancel'
+    | 'assembly.memberStretch.title'
+    | 'assembly.menu.build'
+    | 'assembly.menu.mate'
+    | 'assembly.motion.timeline'
+    | 'assembly.motion.title'
+    | 'assembly.place.cancel'
+    | 'assembly.tool.dimensionMove'
+    | 'assembly.tool.driveBelt'
+    | 'assembly.tool.jointBall'
+    | 'assembly.tool.memberStretch'
+    | 'assembly.worker.target'
+    | 'assembly.worker.title';
+  commands:
+    | 'guide.next'
+    | 'guide.point'
+    | 'guide.start'
+    | 'guide.toolbar'
+    | 'radial.title'
+    | 'tutorial.pause'
+    | 'tutorial.start'
+    | 'tutorial.title';
+  drawing:
+    | 'drawing.action.close'
+    | 'drawing.dimension.selectHint'
+    | 'drawing.export.title'
+    | 'drawing.note.text'
+    | 'drawing.note.title'
+    | 'drawing.print.title'
+    | 'drawing.tool.annotation'
+    | 'drawing.toolbar.annotations'
+    | 'text.input.text'
+    | 'text.tool';
+  file:
+    | 'cam.close'
+    | 'cam.title'
+    | 'examples.close'
+    | 'examples.title'
+    | 'exchange.cancel'
+    | 'exchange.chooseConvertedDxf'
+    | 'exchange.conversionRequired'
+    | 'exchange.export'
+    | 'exchange.exportTitle'
+    | 'savePoint.restore'
+    | 'savePoint.title';
+  help:
+    | 'help.close'
+    | 'help.open'
+    | 'help.title';
+  math:
+    | 'math.apply'
+    | 'math.cancel';
+  numericInput:
+    | 'numericInput.cancel'
+    | 'numericInput.field.boxSizeX'
+    | 'numericInput.title.box';
+  parameters:
+    | 'parameterPanel.addTooltip'
+    | 'parameterPanel.unitLabel';
+  propertyPanel:
+    | 'propertyPanel.appearancePreset'
+    | 'propertyPanel.tabParameters'
+    | 'propertyPanel.tabProperties';
+  toolbar:
+    | 'toolbar.create.groupLabel'
+    | 'toolbar.file.title'
+    | 'toolbar.plane.groupLabel'
+    | 'toolbar.settings.open'
+    | 'toolbar.shape.groupLabel'
+    | 'toolbar.snap.angleStepLabel'
+    | 'toolbar.snap.kindsLabel'
+    | 'toolbar.solid.box';
+  view:
+    | 'documentDiff.help'
+    | 'documentDiff.title'
+    | 'historyFolder.moveTitle'
+    | 'historyNote.cancel'
+    | 'historyNote.edit'
+    | 'historyNote.title'
+    | 'sectionView.close'
+    | 'settings.inputBindings.close'
+    | 'settings.scale.label';
+};
+
+type MessageKey<Catalog extends keyof MessageCatalogs> = MessageCatalogs[Catalog];
+type ReadMessage<Result> = <Catalog extends keyof MessageCatalogs>(
+  catalog: Catalog, key: MessageKey<NoInfer<Catalog>>,
+) => Result;
+
+// Keep the shared runtime loader, and bind each key to the file that owns it.
+const uiMessage: ReadMessage<string> = readUiMessage;
+const uiMessagePattern: ReadMessage<RegExp> = readUiMessagePattern;
 
 interface MeasuredBox {
   readonly left: number;
@@ -116,14 +235,17 @@ class FloatingSurfaces {
 }
 
 const toolbar = (page: Page) => page.locator('.pcad-toolbar');
+const settingsTrigger = (page: Page) => toolbar(page).getByRole('button', {
+  name: uiMessage('toolbar', 'toolbar.settings.open'), exact: true,
+});
 const fileTrigger = (page: Page) => toolbar(page).getByRole('button', { name: new RegExp(uiMessagePattern('toolbar', 'toolbar.file.title').source.slice(0, -1), 'u') }).first();
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const namedDialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
-const toolbarCommand = (page: Page, command: string) => toolbar(page).locator(`[data-command-id="${command}"]`);
+const toolbarCommand = (page: Page, command: FloatingCommandId) => toolbar(page).locator(`[data-command-id="${command}"]`);
 
 async function tutorial(page: Page, evidence: FloatingSurfaces): Promise<void> {
-  const message = (key: string) => uiMessage('tutorial', key);
-  await page.locator('.pcad-menu--settings button.pcad-menu__trigger').click();
+  const message = (key: MessageKey<'commands'>) => uiMessage('commands', key);
+  await settingsTrigger(page).click();
   const settings = page.locator('.pcad-menu__panel.pcad-settings');
   await settings.getByRole('button', { name: message('tutorial.start'), exact: true }).click();
   const panel = page.getByRole('region', { name: message('tutorial.title'), exact: true });
@@ -142,7 +264,7 @@ async function terminalButton(panel: Locator, target: Locator): Promise<Locator>
 }
 
 async function settingsAndHelp(page: Page, evidence: FloatingSurfaces): Promise<void> {
-  const settingsButton = page.locator('.pcad-menu--settings button.pcad-menu__trigger');
+  const settingsButton = settingsTrigger(page);
   await settingsButton.click();
   const settings = page.locator('.pcad-menu__panel.pcad-settings');
   await evidence.measure('view-menus', 'settings', 'open', settings);
@@ -404,7 +526,7 @@ async function inputSettings(page: Page, evidence: FloatingSurfaces): Promise<vo
 }
 
 async function screenTour(page: Page, evidence: FloatingSurfaces): Promise<void> {
-  const message = (key: string) => uiMessage('commands', key);
+  const message = (key: MessageKey<'commands'>) => uiMessage('commands', key);
   const open = button(page, message('guide.start'));
   await open.focus();
   await open.press('Enter');
@@ -435,7 +557,7 @@ async function sectionControls(page: Page, evidence: FloatingSurfaces): Promise<
 
 async function historyMenus(page: Page, evidence: FloatingSurfaces, row: Locator): Promise<void> {
   const menu = page.getByRole('menu');
-  const label = (key: string) => uiMessage('view', key);
+  const label = (key: MessageKey<'view'>) => uiMessage('view', key);
   for (const [kind, openKey, titleKey] of [
     ['history-note', 'historyNote.edit', 'historyNote.title'],
     ['history-folder', 'historyFolder.moveTitle', 'historyFolder.moveTitle'],
@@ -596,19 +718,19 @@ async function assembly(page: Page, evidence: FloatingSurfaces): Promise<void> {
   await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
   await activeToolMenus(page, evidence, 'assembly');
   await radial(page, evidence, 'assembly', page.locator('canvas.pcad-viewport__canvas'));
-  await assemblyRowMenus(page, evidence);
+  const plain = page.locator('.pcad-tree__row[data-name-search-key="component:component-2"]');
+  await assemblyRowMenus(page, evidence, plain);
   const motion = page.getByRole('group', { name: uiMessage('assembly', 'assembly.motion.title'), exact: true });
   const timeline = motion.getByRole('slider', { name: uiMessage('assembly', 'assembly.motion.timeline'), exact: true });
   await expect(timeline).toBeEnabled();
   await evidence.measure('analysis-and-notices', 'explode-progress', 'existing-presentation', motion, timeline);
   await workerPose(page, evidence);
-  await extraAssemblyPanels(page, evidence);
+  await extraAssemblyPanels(page, evidence, plain.locator('.pcad-tree__select'));
   await drivePanel(page, evidence);
 }
 
-async function assemblyRowMenus(page: Page, evidence: FloatingSurfaces): Promise<void> {
+async function assemblyRowMenus(page: Page, evidence: FloatingSurfaces, plain: Locator): Promise<void> {
   const menu = page.locator('.pcad-tree__menu[role="menu"]');
-  const plain = page.locator('.pcad-tree__row[data-name-search-key="component:component-2"]');
   const mate = page.locator('.pcad-tree__row[data-name-search-key="mate:mate-1"]');
   await plain.locator('.pcad-tree__more').click();
   await evidence.measure('assembly-tree-menu', 'plain-tree-more', 'open-to-end', menu, menu.getByRole('menuitem').last());
@@ -625,19 +747,29 @@ async function assemblyRowMenus(page: Page, evidence: FloatingSurfaces): Promise
   await plain.locator('.pcad-tree__select').click();
 }
 
-async function extraAssemblyPanels(page: Page, evidence: FloatingSurfaces): Promise<void> {
-  const message = (key: string) => uiMessage('assembly', key);
+async function openAssemblyPanel(page: Page, menu: string, action: string, component: Locator | null): Promise<void> {
+  if (component !== null) {
+    // Opening another assembly tool can clear an earlier tree selection.
+    await component.click();
+    await expect(component).toHaveAttribute('aria-pressed', 'true');
+  }
+  await chooseToolMenuItem(page, menu, action);
+}
+
+async function extraAssemblyPanels(page: Page, evidence: FloatingSurfaces, component: Locator): Promise<void> {
+  const message = (key: MessageKey<'assembly'>) => uiMessage('assembly', key);
   const additions = [
-    ['joint-ball', 'assembly.menu.mate', 'assembly.tool.jointBall', 'assembly.joint.title', 'assembly.mate.cancel'],
-    ['bolted-joint', 'assembly.menu.build', 'assembly.boltedJoint.tool', 'assembly.boltedJoint.title', 'assembly.boltedJoint.cancel'],
+    ['joint-ball', 'assembly.menu.mate', 'assembly.tool.jointBall', 'assembly.joint.title', 'assembly.mate.cancel', null],
+    ['bolted-joint', 'assembly.menu.build', 'assembly.boltedJoint.tool', 'assembly.boltedJoint.title', 'assembly.boltedJoint.cancel', null],
     ['circular-fillet-weld', 'assembly.menu.build', 'assembly.circularFilletWeld.title', 'assembly.circularFilletWeld.title',
-      'assembly.filletWeld.cancel'],
+      'assembly.filletWeld.cancel', null],
     ['dimension-move', 'assembly.menu.build', 'assembly.tool.dimensionMove', 'assembly.dimensionMove.title',
-      'assembly.dimensionMove.cancel'],
-    ['stretch', 'assembly.menu.build', 'assembly.tool.memberStretch', 'assembly.memberStretch.title', 'assembly.memberStretch.cancel'],
+      'assembly.dimensionMove.cancel', component],
+    ['stretch', 'assembly.menu.build', 'assembly.tool.memberStretch', 'assembly.memberStretch.title',
+      'assembly.memberStretch.cancel', null],
   ] as const;
-  for (const [key, group, action, title, close] of additions) {
-    await chooseToolMenuItem(page, message(group), message(action));
+  for (const [key, group, action, title, close, selection] of additions) {
+    await openAssemblyPanel(page, message(group), message(action), selection);
     const panel = namedDialog(page, message(title));
     const cancel = panel.getByRole('button', { name: message(close), exact: true });
     await evidence.measure('assembly-floating-panels', key, 'open-to-end', panel, cancel);
@@ -730,7 +862,7 @@ export async function measureExistingFloatingControl(info: TestInfo, category: s
 }
 
 async function historyState(page: Page, kind: 'drawing' | 'assembly') {
-  const actions = await Promise.all(['history.undo', 'history.redo'].map(command =>
+  const actions = await Promise.all((['history.undo', 'history.redo'] as const).map(command =>
     toolbarCommand(page, command).getAttribute('aria-disabled')));
   if (kind === 'drawing') return { actions };
   const { components, mateIds, jointIds, stepIds, jointValues } = await readAssemblyStats(page);

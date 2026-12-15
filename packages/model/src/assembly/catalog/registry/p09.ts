@@ -1,4 +1,6 @@
 import { ALL_DEEP_GROOVE_BALL_BEARINGS } from '../../standard/bearings.js';
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
+import { CATALOG_FAMILY_ID } from '../familyIds.js';
 import type { CatalogFamilyEntry } from '../types.js';
 
 export const LEGACY_DEEP_GROOVE_PICKER_ROWS = ALL_DEEP_GROOVE_BALL_BEARINGS;
@@ -10,4 +12,54 @@ export const LEGACY_DEEP_GROOVE_ENTRY =
     load: async () => (await import('../families/legacyDeepGrooveBearing.js')).LEGACY_DEEP_GROOVE_FAMILY } satisfies CatalogFamilyEntry;
 
 /** 登録口が並べる P-09 の包み(包みの一覧の名前は包みの番号)。 */
-export const P09_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [LEGACY_DEEP_GROOVE_ENTRY];
+export const THIN_OPEN_DEEP_GROOVE_ENTRY =
+  { id: CATALOG_FAMILY_ID.thinOpenDeepGrooveBearing, group: 'mechanical', kindKey: 'catalog.mechanical.kind.thinOpenDeepGrooveBearing',
+    load: async () => (await import('../families/thinOpenDeepGrooveBearing.js')).THIN_OPEN_DEEP_GROOVE_FAMILY } satisfies CatalogFamilyEntry;
+
+const SELF_ALIGNING_BALL_CYLINDRICAL_ENTRY =
+  { id: CATALOG_FAMILY_ID.selfAligningBallCylindrical, group: 'mechanical', kindKey: 'catalog.mechanical.kind.selfAligningBallCylindrical',
+    load: async () => (await import('../families/cylindricalSelfAligningBearings.js')).SELF_ALIGNING_BALL_CYLINDRICAL } satisfies CatalogFamilyEntry;
+
+const SELF_ALIGNING_ROLLER_CYLINDRICAL_ENTRY =
+  { id: CATALOG_FAMILY_ID.selfAligningRollerCylindrical, group: 'mechanical', kindKey: 'catalog.mechanical.kind.selfAligningRollerCylindrical',
+    load: async () => (await import('../families/cylindricalSelfAligningBearings.js')).SELF_ALIGNING_ROLLER_CYLINDRICAL } satisfies CatalogFamilyEntry;
+
+const STRAIGHT_SINTERED_BUSH_ENTRY =
+  { id: CATALOG_FAMILY_ID.sinteredBushStraight, group: 'mechanical', kindKey: 'catalog.mechanical.kind.sinteredBushStraight',
+    load: async () => (await import('../families/metricBushingEnvelopes.js')).STRAIGHT_SINTERED_BUSH } satisfies CatalogFamilyEntry;
+
+const CLOSED_METRIC_LINEAR_BUSH_ENTRY =
+  { id: CATALOG_FAMILY_ID.linearBushClosedMetric, group: 'mechanical', kindKey: 'catalog.mechanical.kind.linearBushClosedMetric',
+    load: async () => (await import('../families/metricBushingEnvelopes.js')).CLOSED_METRIC_LINEAR_BUSH } satisfies CatalogFamilyEntry;
+
+const CYLINDRICAL_THRUST_ROLLER_BEARING_ENTRY =
+  { id: CATALOG_FAMILY_ID.cylindricalThrustRollerBearing, group: 'mechanical', kindKey: 'catalog.mechanical.kind.cylindricalThrustRollerBearing',
+    load: async () => (await import('../families/cylindricalThrustRollerBearing.js')).CYLINDRICAL_THRUST_ROLLER_BEARING } satisfies CatalogFamilyEntry;
+
+const SELF_ALIGNING_BALL_TAPERED_BORE_ENTRY =
+  { id: CATALOG_FAMILY_ID.selfAligningBallTaperedBore, group: 'mechanical', kindKey: 'catalog.mechanical.kind.selfAligningBallTaperedBore',
+    load: async () => (await import('../families/taperedSelfAligningBallBearing.js')).SELF_ALIGNING_BALL_TAPERED_BORE } satisfies CatalogFamilyEntry;
+
+const SELF_ALIGNING_ROLLER_TAPERED_BORE_IDENTITY = {
+  id: CATALOG_FAMILY_ID.selfAligningRollerTaperedBore,
+  kindKey: 'catalog.mechanical.kind.selfAligningRollerTaperedBore',
+  title: CATALOG_EVIDENCE_TITLES.selfAligningRollerTaperedBore,
+};
+
+const SELF_ALIGNING_ROLLER_TAPERED_BORE_ENTRY = {
+  id: SELF_ALIGNING_ROLLER_TAPERED_BORE_IDENTITY.id,
+  group: 'mechanical',
+  kindKey: SELF_ALIGNING_ROLLER_TAPERED_BORE_IDENTITY.kindKey,
+  load: async () => (await import('../families/taperedSelfAligningRollerBearing.js'))
+    .createTaperedSelfAligningRollerBearing(SELF_ALIGNING_ROLLER_TAPERED_BORE_IDENTITY),
+} satisfies CatalogFamilyEntry;
+
+export const P09_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [
+  SELF_ALIGNING_ROLLER_TAPERED_BORE_ENTRY,
+  SELF_ALIGNING_BALL_TAPERED_BORE_ENTRY,
+  STRAIGHT_SINTERED_BUSH_ENTRY,
+  CLOSED_METRIC_LINEAR_BUSH_ENTRY,
+  CYLINDRICAL_THRUST_ROLLER_BEARING_ENTRY,
+  LEGACY_DEEP_GROOVE_ENTRY, THIN_OPEN_DEEP_GROOVE_ENTRY,
+  SELF_ALIGNING_BALL_CYLINDRICAL_ENTRY, SELF_ALIGNING_ROLLER_CYLINDRICAL_ENTRY,
+];

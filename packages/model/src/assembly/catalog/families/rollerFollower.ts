@@ -10,12 +10,13 @@
  * (内輪の外径は資料に無いので、推測の寸法で段を作らない)。荷重・質量・回転の性能は扱わない。
  * 選ぶ画面の寸法の欄(P-03): 内径・外径・幅(内輪の全幅 B。行の表示の幅と同じ)を範囲で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const ROLLER_FOLLOWER_EVIDENCE = {
-  title: '資料 K4-2 ローラフォロアの寸法表(製造元の公開カタログ、2006 年版)',
+  title: CATALOG_EVIDENCE_TITLES.rollerFollower,
   edition: '2006',
 
   locator: 'PDF 9 頁(冊子 15〜16 頁)ローラフォロア(メートル系)の表: 主要寸法 d・D・C・B・r(最小)',

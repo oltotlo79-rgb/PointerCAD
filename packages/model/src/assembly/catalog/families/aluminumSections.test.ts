@@ -94,7 +94,7 @@ describe('資料 1 の共通フレームの 5 族', () => {
     const row = FAMILIES.flatBar.rows.find((candidate) => candidate.key === 'fb-20x5');
     expect([row?.standardLabel, row?.materialLabel, row?.densityMaterialId, row?.verification, row?.verified, row?.note,
       row?.evidence.title, row?.evidence.locator, row?.evidence.reference]).toEqual(['製造元の寸法に合わせた物', 'アルミ',
-      'aluminum', 'manufacturer-catalog', true, '質量は単位質量の値', '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)',
+      'aluminum', 'manufacturer-catalog', true, '質量は単位質量の値', 'アルミ構造材の寸法・断面性能表',
       'PDF 334 頁 共通フレームの表(寸法・単位質量・Ix・Iy・Zx・Zy)', '']);
     expect(row?.dims).toEqual({ height: 20, thickness: 5, unitMassKgPerM: 0.27, ixCm4: 0.3333, iyCm4: 0.0208, zxCm3: 0.333, zyCm3: 0.083 });
   });

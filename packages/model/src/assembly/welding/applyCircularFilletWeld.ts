@@ -1,12 +1,14 @@
 /** Root occurrence commit only. Consumer: future UI and these two pure tests.
  * No child definition mutation and no public/Worker/save variant is added.
  */
-import { addComponent, createComponentFor, removeComponent } from '../assemblyEdit.js';
+import { addComponent, createComponentFor } from '../assemblyEdit.js';
 import { jointOccurrencePath } from '../jointOccurrence.js';
-import { appendJointOccurrenceComponents, prepareJointOccurrencePair, type JointOccurrenceCommandContext } from '../jointOccurrenceSelection.js';
+import { appendJointOccurrenceComponents, prepareExistingWeldPair, prepareWeldOccurrencePair, replaceJointOccurrenceWeld,
+  type JointOccurrenceCommandContext } from '../jointOccurrenceSelection.js';
 import { canonicalTextOf } from '../partLibrary.js';
+import { installOccurrenceBodyWeld, sameWeldOccurrence } from './occurrenceBodyWeld.js';
 import type { AssemblyDocument, JointOccurrenceConnection } from '../types.js';
-import { circularFilletWeldState, planCircularFilletWeld, type CircularFilletWeldFailure,
+import { circularFilletWeldState, planCircularFilletWeld, prepareCircularBodyWeld, type CircularFilletWeldFailure,
   type CircularFilletWeldPlan, type CircularFilletWeldRequest } from './planCircularFilletWeld.js';
 
 export type ApplyCircularFilletWeldResult = { readonly ok: true; readonly document: AssemblyDocument;
@@ -25,7 +27,16 @@ export function applyCircularFilletWeld(context: JointOccurrenceCommandContext, 
   if (current.plan.identity !== preview.identity) return refuse('preview-changed');
   const firstPath = jointOccurrencePath(request.plane.path), secondPath = jointOccurrencePath(request.cylinder.path);
   if (firstPath === null || secondPath === null) return refuse('invalid-request');
-  const prepared = prepareJointOccurrencePair(context, firstPath, secondPath);
+  const connectionIndex = current.plan.connectionIndex;
+  if (sameWeldOccurrence(firstPath, secondPath)) {
+    const bodyWeld = prepareCircularBodyWeld(context, request);
+    const previous = connectionIndex === null ? null : document.jointOccurrenceConnections?.[connectionIndex];
+    if (bodyWeld === null || previous === undefined || circularFilletWeldState(context, bodyWeld.pair) !== current.plan.state) {
+      return refuse('preview-changed');
+    }
+    return installOccurrenceBodyWeld(context, bodyWeld, current.plan.beads, previous);
+  }
+  const prepared = (connectionIndex === null ? prepareWeldOccurrencePair : prepareExistingWeldPair)(context, firstPath, secondPath);
   if (!prepared.ok) return refuse(prepared.reason);
   const pair = prepared.pair;
   let staged = pair.geometryDocument;
@@ -34,25 +45,13 @@ export function applyCircularFilletWeld(context: JointOccurrenceCommandContext, 
     const component = { ...createComponentFor(staged, bead.source, { partName: request.weldId, placement: bead.placement }), materialId: bead.materialId };
     staged = addComponent(staged, component); generatedIds.push(component.id);
   }
-  // Existing root append allocates while every old bead still exists, then joins
-  // the real motion owners and all existing rigid-group members without moving them.
-  const appended = appendJointOccurrenceComponents(context, pair, staged, generatedIds, 'weld');
+  const appended = connectionIndex === null ? appendJointOccurrenceComponents(context, pair, staged, generatedIds, 'weld')
+    : replaceJointOccurrenceWeld(context, pair, staged, generatedIds, connectionIndex);
   if (!appended.ok) return refuse(appended.reason);
   const finalState = circularFilletWeldState(context, pair);
   if (context.inputs.document !== document || context.inputs.library !== preview.inputs.library
     || context.inputs.subAssemblies !== preview.inputs.subAssemblies || context.view !== preview.view || context.view.resolved !== preview.resolved
     || canonicalTextOf(request) !== canonicalTextOf(preview.request)
     || finalState !== current.plan.state) return refuse('preview-changed');
-  let next = appended.document;
-  for (const id of current.plan.replacedComponentIds) next = removeComponent(next, id);
-  if (current.plan.connectionIndex !== null) {
-    const originals = new Map(document.components.map(component => [component.id, component]));
-    // Association validation already forbids every old-bead mate/joint target.
-    // Preserve the original constraints, including their immutable identities.
-    next = { ...next, mates: document.mates, joints: document.joints,
-      components: next.components.map(c => originals.get(c.id) ?? c),
-      jointOccurrenceConnections: (document.jointOccurrenceConnections ?? []).map((connection, index) =>
-        index === current.plan.connectionIndex ? appended.connection : connection) };
-  }
-  return { ok: true, document: next, componentIds: appended.componentIds, connection: appended.connection };
+  return appended;
 }

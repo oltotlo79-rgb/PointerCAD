@@ -5,7 +5,7 @@ import type {
   BeamModalSettings, BeamNodalLoad, BeamSection, PropertySource, Vector3,
 } from './analysisModel.js';
 import {
-  checkBeamTopology, fields, InputIssue, list, number, propertySource,
+  beamSectionPropertySource, checkBeamTopology, fields, InputIssue, list, number,
   readAnalysisSource, readBeamAnalysis, readBeamClamps, readBeamLoads, readBeamMaterials,
   readBeamModalSettings, readBeamSections, revision, text, unique, vector,
 } from './analysisValidation.js';
@@ -209,7 +209,7 @@ function readSectionFrame(value: unknown, path: string): BeamSectionFrameInput {
   }
   return {
     centroidMm, principalY, confirmed: true, shearCenterModel: row.shearCenterModel,
-    source: propertySource(row.source, `${path}.source`),
+    source: beamSectionPropertySource(row.source, `${path}.source`),
   };
 }
 

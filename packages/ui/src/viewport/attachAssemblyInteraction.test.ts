@@ -1,4 +1,4 @@
-import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createStandardPartSource, embedPart, EMPTY_PART_LIBRARY,
+import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, CATALOG_FAMILY_ID, addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, createStandardPartSource, embedPart, EMPTY_PART_LIBRARY,
   emptyEmbeddedPartAttachments, PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, steelProductOptions, steelProducts, type PartBox, type PartDocument, type SolidBody, type SolidEdgeEntry } from '@pointercad/model';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openWorkerPose } from '../assembly/workerPoseActions.js';
@@ -15,6 +15,8 @@ import { commitMateDraft, editAssemblyMate, mateKindReadiness, startMate } from 
 import { parseAssemblyTargetId } from '../assembly/mateCommands.js';
 import { frameEdgeChoices } from '../assembly/frameEdgeChoices.js';
 import { planeBody } from '../assembly/filletWeldBodies.testSupport.js';
+import { createFilletWeldDraft } from '../assembly/filletWeldDraft.js';
+import { createNestedWeldDraft } from '../assembly/nestedWeldDraft.js';
 import { standardPlacedTarget } from '../assembly/catalogSearch.js';
 import { estimatedPartBox } from '../assembly/placementEstimate.js';
 import { commitStandardPartChoice, DEFAULT_STANDARD_PART_PICKER } from '../assembly/standardPartPicker.js';
@@ -288,6 +290,8 @@ describe('assemblyの実listener', () => {
   });
   it.each([
     ['wrapped-bush', 'd15-L8', false, [0, 0, 0, 1], 0],
+    [CATALOG_FAMILY_ID.sinteredBushStraight, 'd5-D8-L4', false, [0, 0, 0, 1], 0],
+    [CATALOG_FAMILY_ID.sinteredBushStraight, 'd5-D8-L4', true, [1, 0, 0, 0], 4],
     ['angular-contact-ball-bearing', '7205B', true, [1, 0, 0, 0], 0],
     ['cylindrical-roller-bearing-nu', 'NU1005', false, [0, 0, 0, 1], 0],
     ['cylindrical-roller-bearing-nj', 'NJ207', true, [1, 0, 0, 0], 0],
@@ -300,16 +304,28 @@ describe('assemblyの実listener', () => {
     await PRODUCT_CATALOG_REGISTRY.ensure([familyId]);
     const f = interactionFixture();
     const invalid = -1, axis = 0, seat = 30, remote = 60, other = 90;
+    const wrongDiameter = 15, shortShaft = 16, reversedShoulder = 17;
     try {
-      const plane = { ...body().faces[0], boundaryEdgeIndices: [8] };
-      const host: SolidBody = { ...body(), faces: [plane, { ...plane, index: 4, surfaceKind: 'cylinder',
-        radius: 6.5, axis: [0, 0, 1], axisOrigin: [4, 5, 0] },
-      { ...plane, index: 5, centroid: [20, 20, 25], boundaryEdgeIndices: [] }],
-      edges: [{ index: 8, curveKind: 'circle', radius: 6.5, axis: [0, 0, 1], axisOrigin: [4, 5, 3],
-        length: 13 * Math.PI, start: [10.5, 5, 3], end: [10.5, 5, 3], midpoint: [-2.5, 5, 3], segmentOffset: 0, segmentCount: 0 }] };
+      const sintered = familyId === CATALOG_FAMILY_ID.sinteredBushStraight;
+      const radius = sintered ? 2.5 : 6.5;
+      const plane = { ...body().faces[0], boundaryEdgeIndices: sintered ? [8, 9] : [8] };
+      const shaft = { ...plane, index: 4, surfaceKind: 'cylinder' as const, radius, axis: [0, 0, 1] as const,
+        axisOrigin: [4, 5, 0] as const, cylinderExterior: true, cylinderSpan: [3, 20] as const, boundaryEdgeIndices: [8] };
+      const circle = (index: number, r: number): SolidBody['edges'][number] => ({
+        index, curveKind: 'circle', radius: r, axis: [0, 0, 1], axisOrigin: [4, 5, 3],
+        length: 2 * r * Math.PI, start: [4 + r, 5, 3], end: [4 + r, 5, 3], midpoint: [4 - r, 5, 3],
+        segmentOffset: 0, segmentCount: 0,
+      });
+      const host: SolidBody = { ...body(), ...(sintered ? { bodyKind: 'solid' as const } : {}), faces: [plane, shaft,
+        { ...plane, index: 5, centroid: [20, 20, 25], boundaryEdgeIndices: [] },
+        ...(sintered ? [{ ...shaft, index: 6, radius: 3 },
+          { ...shaft, index: 7, centroid: [15, 20, 4], cylinderSpan: [3, 6] as const },
+          { ...plane, index: 8, axis: [0, 0, -1] as const }] satisfies SolidBody['faces'] : [])],
+        edges: sintered ? [circle(8, radius), circle(9, 5)] : [circle(8, radius)] };
       f.scene.pickAssemblyFace.mockImplementation(x => ({ componentId: x === invalid ? 'missing'
         : x === other ? 'component-2' : 'component-1', partKey: 'part', bodyFeatureId: 'box',
-      faceIndex: x === axis ? 4 : x === remote ? 5 : 3 }));
+        faceIndex: x === axis ? 4 : x === remote ? 5 : x === wrongDiameter ? 6
+          : x === shortShaft ? 7 : x === reversedShoulder ? 8 : 3 }));
       useAppStore.setState({ assemblyView: { ...f.view, bodies: new Map([['part', [host]]]) }, selectionKind: 'body' });
       const state = useAppStore.getState();
       expect(state.openStandardPartPicker()).toBe(true);
@@ -319,6 +335,13 @@ describe('assemblyの実listener', () => {
       });
       arm();
       f.send('pointerdown', { clientX: invalid });
+      if (sintered) {
+        for (const rejected of [wrongDiameter, shortShaft]) {
+          f.send('pointerdown', { clientX: rejected });
+          expect(useAppStore.getState().assemblyComponentPick?.mountAxis).toBeUndefined();
+          expect(useAppStore.getState().assembly).toBe(f.document);
+        }
+      }
       f.send('pointerdown', { clientX: axis });
       expect(useAppStore.getState().assemblyComponentPick?.mountAxis?.componentId).toBe('component-1');
       f.send('pointerdown', { clientX: other });
@@ -327,10 +350,12 @@ describe('assemblyの実listener', () => {
       expect(useAppStore.getState().assemblyComponentPick).toBeNull();
       arm();
       f.send('pointerdown', { clientX: axis });
-      if (familyId === 't-slot-adjuster') {
-        f.send('pointerdown', { clientX: remote });
-        expect(useAppStore.getState().assembly).toBe(f.document);
-        expect(useAppStore.getState().assemblyComponentPick?.notice).toBe('notPlaced');
+      if (familyId === 't-slot-adjuster' || sintered) {
+        for (const rejected of sintered ? [remote, reversedShoulder] : [remote]) {
+          f.send('pointerdown', { clientX: rejected });
+          expect(useAppStore.getState().assembly).toBe(f.document);
+          expect(useAppStore.getState().assemblyComponentPick?.notice).toBe('notPlaced');
+        }
       }
       f.send('pointerdown', { clientX: seat });
       const mounted = useAppStore.getState().assembly;
@@ -702,6 +727,26 @@ describe('assemblyの実listener', () => {
         : condition === 'suppressed' ? { ...component, suppressed: true } : component) };
       const view = condition === 'missingPart' ? { ...f.view, bodies: new Map() } : f.view;
       expect(pickAssemblyMateTarget(document, view, f.scene, [0, 0], 'face')).toBeNull();
+    } finally { f.interaction.detach(); }
+  });
+});
+
+describe('straight fillet weld keys at the real viewport listener', () => {
+  it('routes canvas Enter for a saved nested weld through the shared commit', () => {
+    const f = interactionFixture();
+    try {
+      useAppStore.setState({
+        assemblyFilletWeldDraft: { ...createFilletWeldDraft(f.document.id), weldId: 'weld-1', reselectFrom: f.document },
+        assemblyNestedWeldDraft: createNestedWeldDraft(f.document.id),
+      });
+      const state = useAppStore.getState();
+      const commit = vi.spyOn(state, 'commitFilletWeld').mockReturnValue(false);
+      const createNested = vi.spyOn(state, 'commitNestedFilletWeld').mockReturnValue(false);
+      try {
+        expect(f.send('keydown', { key: 'Enter', keyCode: 13 }).defaultPrevented).toBe(true);
+        expect(commit).toHaveBeenCalledOnce();
+        expect(createNested).not.toHaveBeenCalled();
+      } finally { commit.mockRestore(); createNested.mockRestore(); }
     } finally { f.interaction.detach(); }
   });
 });

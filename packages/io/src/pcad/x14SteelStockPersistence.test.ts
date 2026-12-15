@@ -1,0 +1,165 @@
+import { expressionValueFromNumber as expression } from '@pointercad/expression';
+import { createKernelApi } from '@pointercad/kernel';
+import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
+import {
+  addComponent, buildBom, buildStandardPartFromSource, buildSteelStockList, catalogItemRejection, createAssemblyDocument,
+  createCatalogItemSource, createComponentFor, createDirectKernelBridge, PRODUCT_CATALOG_REGISTRY, recomputePart, resolveAssembly,
+  type AssemblyDocument, type SolidBody,
+} from '@pointercad/model';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+
+import { readPcadaFile, writePcadaFile } from './pcadFile.js';
+
+interface Specimen {
+  readonly family: string;
+  readonly item: string;
+  readonly input: Readonly<Record<string, string>>;
+}
+
+type Family = NonNullable<ReturnType<typeof PRODUCT_CATALOG_REGISTRY.loaded>>;
+
+const round: Specimen = { family: 'steel-stock-round-bars', item: 'round-SS400-28', input: { length: '250+50' } };
+const road: Specimen = { family: 'steel-road-plate-measured', item: 'road-plate-19-1524-3048', input: { holes: '[[0,0,30]]' } };
+const checker: Specimen = { family: 'steel-checker-plate-measured', item: 'checker-plate-2.3-914-1829-uncoated',
+  input: { treads: '[12,8,6,2,300,600,0,0,300,45]' } };
+const expanded: Specimen = { family: 'steel-stock-expanded-sheets', item: 'expanded-0c9ed2a2a654650f',
+  input: { longAxis: '表記の2番目の辺', phaseLong: '0', phaseShort: '0', bondLength: '4', tiltDegrees: '879/60' } };
+const options = { savedAt: '2026-12-14T00:00:00.000Z' };
+const bridge = createDirectKernelBridge(createKernelApi(loadOcctForNode));
+beforeAll(async () => { await loadOcctForNode(); }, 180_000);
+afterAll(() => { bridge.dispose(); });
+
+function specimenRow(specimen: Specimen): { family: Family; row: Family['rows'][number] } {
+  const family = PRODUCT_CATALOG_REGISTRY.loaded(specimen.family);
+  const row = family?.rows.find(({ key }) => key === specimen.item);
+  if (family === undefined || row === undefined) throw new Error(`Missing X-14 acceptance source: ${specimen.item}`);
+  return { family, row };
+}
+
+function placeSpecimen(assembly: AssemblyDocument, specimen: Specimen, index: number): AssemblyDocument {
+  const { family, row } = specimenRow(specimen);
+  const source = createCatalogItemSource(family, row, specimen.input);
+  expect(catalogItemRejection(source, PRODUCT_CATALOG_REGISTRY)).toBeNull();
+  const component = createComponentFor(assembly, source, { partName: family.partName(row, specimen.input),
+    placement: { position: [expression(index * 4000), expression(35), expression(5)],
+      rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] } });
+  return addComponent(assembly, { ...component, ...(row.densityMaterialId === undefined ? {} : { materialId: row.densityMaterialId }) });
+}
+
+function extent(body: SolidBody, axis: 0 | 1 | 2): number {
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  const positions = body.mesh.positions;
+  for (let n = axis; n < positions.length; n += 3) {
+    low = Math.min(low, positions[n]);
+    high = Math.max(high, positions[n]);
+  }
+  return high - low;
+}
+
+function topProjectionContains(body: SolidBody, x: number, y: number): boolean {
+  const origin = body.coordinateFrame?.origin ?? [0, 0, 0];
+  const px = x - origin[0];
+  const py = y - origin[1];
+  const { indices, positions } = body.mesh;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = 3 * indices[i], b = 3 * indices[i + 1], c = 3 * indices[i + 2];
+    const abX = positions[b] - positions[a], abY = positions[b + 1] - positions[a + 1];
+    const acX = positions[c] - positions[a], acY = positions[c + 1] - positions[a + 1];
+    const determinant = abX * acY - abY * acX;
+    if (Math.abs(determinant) < 1e-8) continue;
+    const ax = px - positions[a], ay = py - positions[a + 1];
+    const u = (ax * acY - ay * acX) / determinant;
+    const v = (abX * ay - abY * ax) / determinant;
+    if (u >= -1e-8 && v >= -1e-8 && u + v <= 1 + 1e-8) return true;
+  }
+  return false;
+}
+
+function raisedCheckerCorner(body: SolidBody): boolean {
+  const origin = body.coordinateFrame?.origin ?? [0, 0, 0];
+  const positions = body.mesh.positions;
+  for (let n = 0; n < positions.length; n += 3) {
+    const x = positions[n] + origin[0];
+    const y = positions[n + 1] + origin[1];
+    const z = positions[n + 2] + origin[2];
+    if (x >= -457.01 && x < -447 && y >= -914.51 && y < -904.5 && z > 3.3) return true;
+  }
+  return false;
+}
+
+function expectPhysicalStock(bodies: readonly SolidBody[]): void {
+  const [bar, plate, tread, mesh] = bodies;
+  expect(extent(bar, 0)).toBeCloseTo(28, 3);
+  expect(extent(bar, 2)).toBeCloseTo(300, 3);
+  expect(bar.volume).toBeCloseTo(Math.PI * 14 ** 2 * 300, 3);
+  expect(plate.volume).toBeCloseTo(19 * (1524 * 3048 - Math.PI * 15 ** 2), 2);
+  expect(topProjectionContains(plate, 0, 0)).toBe(false);
+  expect(topProjectionContains(plate, 16, 0)).toBe(true);
+  expect(extent(tread, 0)).toBeCloseTo(914, 3);
+  expect(extent(tread, 1)).toBeCloseTo(1829, 3);
+  expect(extent(tread, 2)).toBeCloseTo(4.3, 3);
+  expect(tread.volume).toBeGreaterThan(914 * 1829 * 2.3);
+  expect(raisedCheckerCorner(tread)).toBe(true);
+  expect(extent(mesh, 0)).toBeCloseTo(1829, 2);
+  expect(extent(mesh, 1)).toBeCloseTo(914, 2);
+  expect(extent(mesh, 2)).toBeGreaterThan(1.2);
+  expect(topProjectionContains(mesh, 30.5, 12)).toBe(true);
+  expect(topProjectionContains(mesh, 45.75, 12)).toBe(false);
+}
+
+it('実測鋼材を実形へ復元し、丸鋼だけを切断に、全品を部品表に保持する（X-14）', async () => {
+  const samples = [round, road, checker, expanded];
+  await PRODUCT_CATALOG_REGISTRY.ensure(samples.map(({ family }) => family));
+  const document = samples.reduce(placeSpecimen, createAssemblyDocument('鋼材の寸法と保存'));
+  const bytes = await writePcadaFile(document, options);
+  const opened = await readPcadaFile(bytes);
+  if (!opened.ok) throw new Error(opened.error.code);
+  expect(opened.document).toEqual(document);
+  expect(await writePcadaFile(opened.document, options)).toEqual(bytes);
+  const assembly = resolveAssembly(opened.document, { standardPart: buildStandardPartFromSource });
+  expect(assembly.errors).toEqual([]);
+  const measured = new Map<string, readonly SolidBody[]>();
+  const physical: SolidBody[] = [];
+  for (const [index, component] of opened.document.components.entries()) {
+    const key = assembly.partKeys.get(component.id);
+    const part = component.source.kind === 'standardPart' ? buildStandardPartFromSource(component.source) : null;
+    if (key === undefined || !assembly.parts.has(key) || part === null) throw new Error(`Could not resolve ${component.id}`);
+    expect(assembly.placements.get(component.id)?.position).toEqual([index * 4000, 35, 5]);
+    try {
+      const result = await recomputePart(part, bridge, { partId: key });
+      expect(result.errors).toEqual([]);
+      expect(result.cancelled).toBe(false);
+      expect(result.bodies).toHaveLength(1);
+      const body = result.bodies[0];
+      expect(body?.isValid).toBe(true);
+      expect(body?.bodyKind).toBe('solid');
+      measured.set(key, result.bodies);
+      physical.push(body);
+    } finally {
+      await bridge.releasePart(key);
+    }
+  }
+  expectPhysicalStock(physical);
+  const bom = buildBom(opened.document, { partKeys: assembly.partKeys, bodies: measured });
+  expect(bom).toHaveLength(4);
+  expect(bom.find(row => row.name.includes('丸鋼'))).toMatchObject({ quantity: 1, materialLabel: 'SS400' });
+  expect(bom.find(row => row.name.includes('敷板'))).toMatchObject({ quantity: 1, materialLabel: '鋼種未公表', massEach: null });
+  expect(bom.find(row => row.name.includes('縞板'))?.massEach).toBeGreaterThan(0);
+  const cutting = buildSteelStockList(opened.document);
+  expect(cutting.rows).toEqual([]);
+  expect(cutting.catalogRows).toHaveLength(1);
+  expect(cutting.catalogRows[0]).toMatchObject({ itemKey: round.item, materialLabel: 'SS400', lengthMm: 300,
+    quantity: 1, totalLengthMm: 300 });
+}, 180_000);
+
+it('板端が公差内の縞と、位相が欠けた金網を確定前に拒否する（X-14）', async () => {
+  await PRODUCT_CATALOG_REGISTRY.ensure([checker.family, expanded.family]);
+  const almostTangent = [10, 6, 6, 2, 300, 600, 300, -3.937822673508929, 100, 30];
+  const checkerItem = specimenRow(checker);
+  const meshItem = specimenRow(expanded);
+  expect(catalogItemRejection(createCatalogItemSource(checkerItem.family, checkerItem.row, { treads: JSON.stringify(almostTangent) })))
+    .toMatchObject({ code: 'invalid-option-value', fields: ['treads'] });
+  expect(catalogItemRejection(createCatalogItemSource(meshItem.family, meshItem.row, { ...expanded.input, phaseShort: '' })))
+    .toMatchObject({ code: 'invalid-option-value', fields: ['phaseShort'] });
+});

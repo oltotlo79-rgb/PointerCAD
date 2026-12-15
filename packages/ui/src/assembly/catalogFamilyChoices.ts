@@ -18,11 +18,14 @@ type FamilyRow = LoadedFamily['rows'][number];
 export const MECHANICAL_PICKER_CATEGORY = 'mechanical';
 export const ALUMINUM_FRAME_PICKER_CATEGORY = 'aluminumFrame';
 export const PIPING_PICKER_CATEGORY = 'piping';
-export type FamilyPickerCategory = typeof MECHANICAL_PICKER_CATEGORY | typeof ALUMINUM_FRAME_PICKER_CATEGORY | typeof PIPING_PICKER_CATEGORY;
+export const STEEL_STOCK_PICKER_CATEGORY = 'steel';
+export type FamilyPickerCategory = typeof MECHANICAL_PICKER_CATEGORY | typeof ALUMINUM_FRAME_PICKER_CATEGORY
+  | typeof PIPING_PICKER_CATEGORY | typeof STEEL_STOCK_PICKER_CATEGORY;
 
 /** 分類の欄の値が族の分類(機械要素・アルミフレーム・配管)か。 */
 export function isFamilyPickerCategory(value: string): value is FamilyPickerCategory {
-  return value === MECHANICAL_PICKER_CATEGORY || value === ALUMINUM_FRAME_PICKER_CATEGORY || value === PIPING_PICKER_CATEGORY;
+  return value === MECHANICAL_PICKER_CATEGORY || value === ALUMINUM_FRAME_PICKER_CATEGORY || value === PIPING_PICKER_CATEGORY
+    || value === STEEL_STOCK_PICKER_CATEGORY;
 }
 
 /** 分類の欄の値が族の分類なら、その値。今の 8 分類なら null。 */
@@ -35,6 +38,7 @@ export const FAMILY_KIND_FIELD_KEYS: Readonly<Record<FamilyPickerCategory, { rea
   [MECHANICAL_PICKER_CATEGORY]: { label: 'catalog.mechanical.kind', guide: 'catalog.mechanical.kindGuide' },
   [ALUMINUM_FRAME_PICKER_CATEGORY]: { label: 'catalog.frame.kind', guide: 'catalog.frame.kindGuide' },
   [PIPING_PICKER_CATEGORY]: { label: 'catalog.piping.kind', guide: 'catalog.piping.kindGuide' },
+  [STEEL_STOCK_PICKER_CATEGORY]: { label: 'catalog.steel.kind', guide: 'catalog.steel.kindGuide' },
 };
 
 /** 族の分類の族の入口(登録の順)。 */
@@ -238,7 +242,7 @@ export function catalogRowLabel(family: LoadedFamily, row: FamilyRow,
       thickness: dims.thickness });
   }
   if (family.diagram === 'nut') {
-    return fill(t('catalog.mechanical.row.nut'), { size: row.size, height: dims.heightMax, across: dims.acrossFlats });
+    return fill(t('catalog.mechanical.row.nut'), { size: row.size, height: dims.heightMax ?? dims.height, across: dims.acrossFlats });
   }
   return labelWithVariant(row.size, pipeHolderTypeLabel(family.id, row.key));
 }

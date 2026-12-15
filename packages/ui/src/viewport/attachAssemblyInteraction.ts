@@ -24,6 +24,7 @@ import { pickSolidSubShape } from '../solid/pickSubShape.js';
 import { subShapeElementId, subShapeRefOf, type SelectionKind } from '../solid/subShapeSelection.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { showWeldMeshGuide, weldSurfaceSelectionActive } from '../assembly/weldMeshReplacement.js';
 import { cancelWorkerPoseOnCanvasKey } from '../assembly/workerPoseActions.js';
 import { flattenAssemblyGeometry } from './createAssemblyLayer.js';
 import type { AssemblyComponentPickObservation, AssemblyFacePickObservation, ViewportScene } from './createViewportScene.js';
@@ -57,7 +58,7 @@ function assignedSelectionKind(event: KeyboardEvent, state: AppState, assignment
 
 export interface AssemblyInteraction { readonly detach: () => void; readonly cancelDrag: () => void; }
 type AssemblyPickScene = Pick<ViewportScene, 'pickAssemblyFace' | 'pickComponent' | 'worldToScreen'>
-  & Partial<Pick<ViewportScene, 'screenToPlanePoint' | 'assemblyDisplayInvalidated' | 'setPlacementGhost'>>;
+  & Partial<Pick<ViewportScene, 'screenToPlanePoint' | 'assemblyDisplayInvalidated' | 'setPlacementGhost' | 'pickAssemblyWeldSurface'>>;
 type PreviewKeyTarget = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 type AssemblyInputCanvas = Pick<HTMLCanvasElement, 'addEventListener' | 'removeEventListener' | 'focus'>
   & Partial<Pick<HTMLCanvasElement, 'setPointerCapture' | 'releasePointerCapture'>>
@@ -512,8 +513,11 @@ function takePartContextPick(kind: NonNullable<NonNullable<AppState['partEdit']>
 type AssemblyPointerPosition = (event: PointerEvent) => readonly [number, number];
 
 /** Resolve one input against the displayed assembly, including nested occurrence hits. */
+type WeldFace = ReturnType<ViewportScene['pickAssemblyFace']>;
+
 function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointerPosition, dragInput?: AssemblyDragInput) {
-  const pick = (event: PointerEvent, observation?: AssemblyMateInputObservation): BoltedJointPickTarget | NestedBoltedJointPick | string | null => {
+  const pick = (event: PointerEvent, observation?: AssemblyMateInputObservation,
+    weldFace?: WeldFace): BoltedJointPickTarget | NestedBoltedJointPick | string | null => {
     const state = useAppStore.getState();
     if (observation !== undefined) {
       observation.selectionKind = state.selectionKind;
@@ -523,12 +527,13 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
     if (state.assembly === null || state.assemblyView === null || state.assemblyPlacement !== null || state.isComputing) return null;
     const at = pointer(event);
     if (observation !== undefined) observation.canvasPoint = at;
+    const pickScene = weldFace === undefined ? scene : { ...scene, pickAssemblyFace: () => weldFace };
     if (state.assemblyCircularWeldDraft !== null) {
       const targetKind = circularFilletWeldPickKind(state.assemblyCircularWeldDraft);
       if (targetKind === null) return null;
       const kind = targetKind === 'edge' ? 'edge' : 'face';
       return state.displaySettings.selectionFilter[kind]
-        ? pickJointOccurrenceTarget(state.assembly, state.assemblyView, scene, at, kind) : null;
+        ? pickJointOccurrenceTarget(state.assembly, state.assemblyView, pickScene, at, kind) : null;
     }
     // 合致・ボルト締結・溶接の打ちかけでは、部品ではなく面(溶接は面と辺)を選ぶ。フレームの辺を選ぶ途中は辺を選ぶ。
     // 部品を押して欄へ入れる頼みの間は、選ぶ種類によらず部品を選ぶ。
@@ -555,7 +560,7 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
       : state.assemblyBoltedJointDraft !== null && boltedJointHoleSlotActive(state.assemblyBoltedJointDraft);
     // 入れ子の締結の打ちかけの間は、根の葉も根からの経路で選び、同じ入れ子の下書きへ渡す(平らな下書きへ混ぜない)。
     const nestedBolt = state.assemblyNestedBoltDraft !== null && state.assemblyFilletWeldDraft === null && state.assemblyCircularWeldDraft === null;
-    const flat = nestedBolt ? null : pickAssemblyMateTarget(state.assembly, state.assemblyView, scene, at, kind, observation, holeSlot);
+    const flat = nestedBolt ? null : pickAssemblyMateTarget(state.assembly, state.assemblyView, pickScene, at, kind, observation, holeSlot);
     if (flat !== null || kind === 'vertex' || (state.assemblyBoltedJointDraft === null && state.assemblyFilletWeldDraft === null && state.assemblyCircularWeldDraft === null)) return flat;
     // 入れ子の葉の部品は、締結・溶接の打ちかけの間だけ根からの経路で選ぶ(普通の合致・ドラッグの平らな対象へは流さない)。
     // Split modeled walls cannot first become a unique face reference. Validate
@@ -581,13 +586,13 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
         }
       }
     }
-    const nested = pickJointOccurrenceTarget(state.assembly, state.assemblyView, scene, at, kind);
+    const nested = pickJointOccurrenceTarget(state.assembly, state.assemblyView, pickScene, at, kind);
     if (nested === null || (nested.path.length <= 1 && !nestedBolt)) return null;
     return nested;
   };
   // W1: 溶接の道具を開いて何も選んでいない時だけ、子の定義が持つビードの面の当たりを、その正確な経路で返す。
   // 経路が表示の配置と一意に一致し、見えていて、子の定義のビードと確かめられた時だけ。それ以外は今の経路のまま。
-  const idleWeldChildBeadPath = (event: PointerEvent): readonly string[] | null => {
+  const idleWeldChildBeadPath = (event: PointerEvent, weldFace?: WeldFace): readonly string[] | null => {
     const state = useAppStore.getState();
     const draft = state.assemblyFilletWeldDraft;
     const circular = state.assemblyCircularWeldDraft;
@@ -600,7 +605,7 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
       || state.assemblyChildWeldEdit !== null || state.assemblyMateDraft !== null
       || !state.displaySettings.selectionFilter.face) return null;
     const at = pointer(event);
-    const hit = scene.pickAssemblyFace(at[0], at[1]);
+    const hit = weldFace === undefined ? scene.pickAssemblyFace(at[0], at[1]) : weldFace;
     if (hit === null || hit.occurrencePath === undefined || hit.occurrencePath.length < 2) return null;
     const geometry = flattenAssemblyGeometry(state.assembly, state.assemblyView.resolved);
     const path = geometry.occurrencePaths?.get(hit.componentId);
@@ -690,12 +695,43 @@ function pickPartContextFace(canvas: AssemblyInputCanvas, scene: AssemblyPickSce
   awaitMateRefresh(waiting, new WeakRef(input));
 }
 
+interface WeldSurfacePress {
+  readonly consumed: boolean;
+  readonly face?: WeldFace;
+}
+
+function weldSurfaceAt(state: AppState, scene: AssemblyPickScene, point: () => readonly [number, number],
+  allowGuide: boolean): WeldSurfacePress {
+  if (state.assemblyWeldMeshGuide !== null) return { consumed: true };
+  const kind = subShapePickKind(state);
+  if (!weldSurfaceSelectionActive(state) || !state.displaySettings.selectionFilter[kind]
+    || scene.pickAssemblyWeldSurface === undefined) return { consumed: false };
+  const hit = scene.pickAssemblyWeldSurface(...point());
+  if (hit?.bodyKind === 'mesh') {
+    // Unresolved mesh ownership can refuse the guide, but the surface still blocks the covered face.
+    if (allowGuide) showWeldMeshGuide(state, hit);
+    return { consumed: true };
+  }
+  if (kind !== 'face') return { consumed: false };
+  if (hit == null || hit.faceIndex === null) return { consumed: false, face: null };
+  const { bodyFeatureId, componentId, partKey, occurrencePath, faceIndex } = hit;
+  const face: NonNullable<WeldFace> = { bodyFeatureId, componentId, partKey, faceIndex,
+    ...(occurrencePath === undefined ? {} : { occurrencePath }) };
+  return { consumed: false, face };
+}
+
 /** Route a press and hold it until the current mesh owner confirms the deferred pick. */
 function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyPickScene, dragInput: AssemblyDragInput | undefined,
   gesture: AssemblyPointerState, controls: AssemblyPointerDownControls): (event: PointerEvent) => void {
   const { pick, idleWeldChildBeadPath, pointer, releaseInput, cancelMate, queueDragMove, cancelHover } = controls;
   const applyPointerDown = (event: PointerEvent, additive: boolean, observation?: AssemblyMateInputObservation, allowDrag = true, adopted?: PendingMateInput): void => {
-    const childBead = idleWeldChildBeadPath(event);
+    const weld = weldSurfaceAt(useAppStore.getState(), scene, () => pointer(event), true);
+    if (weld.consumed) {
+      if (observation !== undefined) observation.addAccepted = false;
+      reportMateInput(observation, dragInput);
+      return;
+    }
+    const childBead = idleWeldChildBeadPath(event, weld.face);
     if (childBead !== null) {
       // 確定はしない。定義の範囲と影響する配置の数を窓で確かめてから commitChildFilletWeldEdit が確定する。
       const state = useAppStore.getState();
@@ -705,7 +741,7 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
       reportMateInput(observation, dragInput);
       return;
     }
-    const target = pick(event, observation);
+    const target = pick(event, observation, weld.face);
     const state = useAppStore.getState();
     if (typeof target === 'string') {
       reportMateInput(observation, dragInput);
@@ -914,6 +950,17 @@ function releaseDragAt(scene: AssemblyPickScene, at: readonly [number, number], 
   }
 }
 
+function readAssemblyDragPoint(scene: AssemblyPickScene, pointer: () => readonly [number, number]): Vec3 | null {
+  const drag = useAppStore.getState().assemblyDrag;
+  if (drag === null || scene.screenToPlanePoint === undefined) return null;
+  const [x, y] = pointer();
+  try {
+    return snappedDragPoint(drag, scene.screenToPlanePoint(x, y, drag.plane));
+  } catch {
+    return null;
+  }
+}
+
 export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: AssemblyPickScene, dragInput?: AssemblyDragInput): AssemblyInteraction {
   const gesture: AssemblyPointerState = { detached: false, pendingMate: null, captured: null, dragStart: null };
   // 点を選んで置く間の吸着の印と置く途中の仮の姿(R-01)。片付けは両方を消す。画面を出た・ホイールでは印だけを消す(R-02)。
@@ -940,12 +987,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     const rect = canvas.getBoundingClientRect();
     return [event.clientX - rect.left, event.clientY - rect.top];
   };
-  const dragPoint = (event: PointerEvent): Vec3 | null => {
-    const drag = useAppStore.getState().assemblyDrag;
-    if (drag === null || scene.screenToPlanePoint === undefined) return null;
-    const at = pointer(event);
-    try { return snappedDragPoint(drag, scene.screenToPlanePoint(at[0], at[1], drag.plane)); } catch { return null; }
-  };
+  const dragPoint = (event: PointerEvent): Vec3 | null => readAssemblyDragPoint(scene, () => pointer(event));
   // 押したままの移動を次の描画の1回にまとめる(保留から採用したドラッグの最初の移動も同じ道を通る)。
   const queueDragMove = (event: PointerEvent): void => {
     if (event.altKey || (event.buttons & 1) === 0) { cancelDrag(); return; }
@@ -963,6 +1005,10 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     }
   };
   const { pick, idleWeldChildBeadPath } = createAssemblyPicking(scene, pointer, dragInput);
+  const pickForHover = (state: AppState, event: PointerEvent): AssemblyPickResult => {
+    const weld = weldSurfaceAt(state, scene, () => pointer(event), false);
+    return weld.consumed ? null : pick(event, undefined, weld.face);
+  };
   const onPointerDown = createAssemblyPointerDown(canvas, scene, dragInput, gesture, {
     pick, idleWeldChildBeadPath, pointer, releaseInput, cancelMate, queueDragMove,
     // 右・中ボタンの押下(右クリックの輪・視点の操作)では仮の姿を最後の点に残す(輪から回すと、その点のまま向きが直る。R-03)。
@@ -970,7 +1016,9 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
   });
   // 失効で片付けた表示の hover は、取り直しの後に同じ点で 1 回だけ拾い直す(拾い直しは頼み直さない)。
   const hoverRepick = createHoverRepick(canvas, dragInput?.prepareHoverInput, (event) => {
-    if (!gesture.detached && gesture.captured === null) decideHover(useAppStore.getState(), event, pick(event), false, null);
+    if (gesture.detached || gesture.captured !== null) return;
+    const state = useAppStore.getState();
+    decideHover(state, event, pickForHover(state, event), false, null);
   });
   const onPointerMove = (event: PointerEvent): void => {
     hoverRepick.cancel();
@@ -1000,7 +1048,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
       placementPreview.show(state, placementPreviewAt(state, scene, pointer(event), event));
       return;
     }
-    const target = pick(event);
+    const target = pickForHover(state, event);
     decideHover(state, event, target, scene.assemblyDisplayInvalidated?.() === true, hoverRepick);
   };
   const onPointerLeave = (event: PointerEvent): void => {
@@ -1071,7 +1119,7 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     }
     if (state.assemblyCircularWeldDraft !== null && (event.key === 'Escape' || event.key === 'Enter')) {
       event.preventDefault(); event.stopImmediatePropagation();
-      if (event.key === 'Escape') state.cancelCircularWeld();
+      if (event.key === 'Escape') state.cancelCircularWeld(state.assemblyCircularWeldDraft);
       else if (state.assemblyCircularWeldPreview?.ok) state.commitCircularWeld(state.assemblyCircularWeldDraft, state.assemblyCircularWeldPreview);
       return;
     }
@@ -1079,7 +1127,6 @@ export function attachAssemblyInteraction(canvas: AssemblyInputCanvas, scene: As
     if (state.assemblyFilletWeldDraft !== null && (event.key === 'Escape' || event.key === 'Enter')) {
       event.preventDefault(); event.stopImmediatePropagation();
       if (event.key === 'Escape') state.cancelFilletWeld();
-      else if (state.assemblyNestedWeldDraft !== null) state.commitNestedFilletWeld();
       else state.commitFilletWeld();
       return;
     }

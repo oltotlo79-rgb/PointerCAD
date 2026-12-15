@@ -7,6 +7,7 @@
  * 形は止めねじの穴・割り・面取りを入れない輪の簡略形状(`profiles/bush.ts` と同じ作り。オイルシールの族と同じ形の台本)。
  * 範囲は形が成り立つ条件だけ(どれも正、内径 < 外径。根拠の無い上限は置かない)。質量は全体を鋼とした概算。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
@@ -14,7 +15,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 資料の値を使わない族の出どころの欄(題に、規格の行ではない事を書く。資料の番号・SHA・頁は無い)。 */
 const SHAFT_COLLAR_EVIDENCE = {
-  title: '寸法は利用者の指定(資料・規格の値を使わない汎用の形)',
+  title: CATALOG_EVIDENCE_TITLES.userComponentDimensions,
   edition: null,
 
   locator: '初めの値は丸めた例(どの製造元の値でもない)',

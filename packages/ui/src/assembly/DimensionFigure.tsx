@@ -3,7 +3,8 @@
  * 資料の図は使わない)と寸法の表を出す。開いた・閉じたはアプリを閉じるまで覚える(設定にも文書にも持たない。K-07b の D1 と同じ)。
  * 欄・釦は足さない(見出しの summary は Tab で止まり、Enter・Space で開閉する)。図は role=img と幅・高さの入った名前を持ち、中の線と数は読み上げない。
  */
-import { useState } from 'react';
+import { expandedMetalOpeningSample, type RaisedExpandedMetalSpec } from '@pointercad/model';
+import { useId, useState } from 'react';
 import { type MessageKey, t } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { focusedDimensionAxis } from './catalogDimensionFocus.js';
@@ -36,6 +37,31 @@ function outlineSvg(outline: Outline, highlighted?: DimensionFigureAxis): React.
         {`${displayNumber(heightLine.valueMm).text} mm`}</text>
     </g>
   </svg>;
+}
+
+function ExpandedOpeningFigure({ recipe, longSide }: {
+  readonly recipe: RaisedExpandedMetalSpec;
+  readonly longSide: string;
+}): React.JSX.Element | null {
+  const clipId = useId();
+  const sample = expandedMetalOpeningSample(recipe);
+  if (sample === null) return null;
+  const label = t('catalog.steelStock.expandedOpeningFigure')
+    .replace('{longSide}', longSide)
+    .replace('{longPitch}', displayNumber(recipe.longPitch).text).replace('{shortPitch}', displayNumber(recipe.shortPitch).text)
+    .replace('{phaseLong}', displayNumber(recipe.phaseLongMm).text).replace('{phaseShort}', displayNumber(recipe.phaseShortMm).text);
+  return <>
+    <svg className="pcad-dimension-figure__svg" role="img" width={220} height={220 * sample.shortMm / sample.longMm}
+      viewBox={`0 0 ${sample.longMm} ${sample.shortMm}`} aria-label={label}>
+      <defs><clipPath id={clipId}><rect width={sample.longMm} height={sample.shortMm} /></clipPath></defs>
+      <g aria-hidden="true" clipPath={`url(#${clipId})`} fill="currentColor">
+        {sample.polygons.map((polygon, index) => <polygon key={index} points={polygon.map(([x, y]) => `${x},${y}`).join(' ')} />)}
+      </g>
+      <rect aria-hidden="true" className="pcad-dimension-figure__outline" vectorEffect="non-scaling-stroke"
+        width={sample.longMm} height={sample.shortMm} />
+    </svg>
+    <p aria-hidden="true">{label}</p>
+  </>;
 }
 
 function dimensionTable(rows: DimensionFigurePart['rows'], lineFor: (focus: DimensionFocus) => DimensionFigureAxis | undefined,
@@ -77,7 +103,9 @@ export function DimensionFigure({ part, focus = null }: {
 }): React.JSX.Element | null {
   const [localFocus, setLocalFocus] = useState<{ readonly partKey: string; readonly dimension: DimensionFocus } | null>(null);
   if (part === null) return null;
-  const outline = cachedPartOutline(part.key, part.build);
+  const longSide = part.expandedMetalLongSide;
+  const recipe = longSide === undefined ? undefined : part.build()?.expandedCatalogShape;
+  const outline = longSide === undefined ? cachedPartOutline(part.key, part.build) : null;
   if (outline === null && part.rows.length === 0 && part.marks.length === 0) return null;
   const lineFor = (dimension: DimensionFocus | null): DimensionFigureAxis | undefined => outline === null ? undefined
     : focusedDimensionAxis(part, dimension, { width: outline.widthLine.valueMm, height: outline.heightLine.valueMm });
@@ -85,7 +113,8 @@ export function DimensionFigure({ part, focus = null }: {
   return <details className="pcad-popover__hint pcad-dimension-figure" open={highlighted !== undefined || figureOpen}
     onToggle={(event) => { if (highlighted === undefined) figureOpen = event.currentTarget.open; }}>
     <summary title={t('catalog.dimensionFigure.guide')}>{t('catalog.dimensionFigure.title')}</summary>
-    {outline === null ? <p>{t('catalog.dimensionFigure.noFigure')}</p> : <>
+    {recipe !== undefined && longSide !== undefined ? <ExpandedOpeningFigure recipe={recipe} longSide={longSide} /> : null}
+    {recipe !== undefined ? null : outline === null ? <p>{t('catalog.dimensionFigure.noFigure')}</p> : <>
       {outlineSvg(outline, highlighted)}
       <p>{t('catalog.dimensionFigure.scale')}</p>
     </>}

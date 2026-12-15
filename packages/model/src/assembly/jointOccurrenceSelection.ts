@@ -11,8 +11,12 @@ import { FASTENING_LENGTH_TOLERANCE_MM } from './fastening/types.js';
 import { resolveJointOccurrence, type JointOccurrenceInputs, type JointOccurrencePath,
   type JointOccurrenceView, type ResolvedJointOccurrence } from './jointOccurrence.js';
 import { canonicalTextOf } from './partLibrary.js';
-import { normalizeQuaternion, type RigidPlacement } from './placementMath.js';
-import { joinRigidGroup, rigidGroupMemberIds } from './rigidGroups.js';
+import { removeWeldBeadsForReplacement } from './welding/weldReplacementRemoval.js';
+import { applyWeldConstraintSuspension, planWeldConstraintSuspension, preservesWeldConstraints,
+  type WeldConstraintSuspensionChoice, type WeldConstraintSuspensionPlan, type WeldConstraintRef,
+} from './welding/weldConstraintSuspension.js';
+import { composePlacement, normalizeQuaternion, type RigidPlacement } from './placementMath.js';
+import { joinRigidGroup, relativePlacement, rigidGroupAnchor, rigidGroupMemberIds, rigidGroupsOf } from './rigidGroups.js';
 import type { AssemblyComponent, AssemblyDocument, JointOccurrenceConnection, Placement } from './types.js';
 
 /** All geometry callbacks use the actual leaf, never the transient planner ID. */
@@ -24,6 +28,7 @@ export interface JointOccurrenceCommandContext {
   readonly resolveWeldGeometry: (occurrence: ResolvedJointOccurrence, ref: SubShapeRef) => MateSubShapeGeometry | null;
   readonly bodiesOf: (occurrence: ResolvedJointOccurrence) => readonly SolidBody[] | null;
   readonly resolveModeledThread?: (occurrence: ResolvedJointOccurrence, group: ModeledThreadGroupPick) => ModeledThreadResolution;
+  readonly weldConstraintChoice?: WeldConstraintSuspensionChoice;
 }
 
 export interface JointOccurrencePair {
@@ -38,6 +43,7 @@ export interface JointOccurrencePair {
    * solved pose on the next solve and one undo removes both. Empty when every saved placement already matches.
    */
   readonly ownerPlacements: ReadonlyMap<string, Placement>;
+  readonly weldSuspension?: { readonly document: AssemblyDocument; readonly suspended: readonly WeldConstraintRef[] };
 }
 
 export type JointOccurrenceCommandFailure =
@@ -46,7 +52,7 @@ export type JointOccurrenceCommandFailure =
   | 'preview-changed' | 'invalid-generated-components';
 
 export type JointOccurrencePairResult = { readonly ok: true; readonly pair: JointOccurrencePair }
-  | { readonly ok: false; readonly reason: JointOccurrenceCommandFailure };
+  | { readonly ok: false; readonly reason: JointOccurrenceCommandFailure; readonly conflictPlan?: WeldConstraintSuspensionPlan };
 
 export interface JointOccurrencePreviewStamp {
   readonly source: JointOccurrenceInputs;
@@ -85,6 +91,23 @@ function geometryComponent(occurrence: ResolvedJointOccurrence): AssemblyCompone
 /** Zero-motion insertion only. Existing flat commands retain their alignment route. */
 export function prepareJointOccurrencePair(context: JointOccurrenceCommandContext,
   firstPath: JointOccurrencePath, secondPath: JointOccurrencePath): JointOccurrencePairResult {
+  return prepareOccurrencePair(context, firstPath, secondPath, 'insert');
+}
+
+/** Creation of a weld may use an explicitly selected set of current constraint rows. */
+export function prepareWeldOccurrencePair(context: JointOccurrenceCommandContext,
+  firstPath: JointOccurrencePath, secondPath: JointOccurrencePath): JointOccurrencePairResult {
+  return prepareOccurrencePair(context, firstPath, secondPath, 'weld');
+}
+
+/** Geometry for an existing weld. Its validated group is reused, so this cannot join separate owners. */
+export function prepareExistingWeldPair(context: JointOccurrenceCommandContext,
+  firstPath: JointOccurrencePath, secondPath: JointOccurrencePath): JointOccurrencePairResult {
+  return prepareOccurrencePair(context, firstPath, secondPath, 'replace');
+}
+
+function prepareOccurrencePair(context: JointOccurrenceCommandContext, firstPath: JointOccurrencePath,
+  secondPath: JointOccurrencePath, operation: 'insert' | 'replace' | 'weld'): JointOccurrencePairResult {
   const first = resolveJointOccurrence(context.inputs, firstPath, context.view);
   const second = resolveJointOccurrence(context.inputs, secondPath, context.view);
   if (!first.ok || !second.ok) return { ok: false, reason: 'occurrence-unavailable' };
@@ -104,20 +127,32 @@ export function prepareJointOccurrencePair(context: JointOccurrenceCommandContex
     }
     // Rigid-group offsets are derived from saved root placements. Inserting at a different solved root pose would jump
     // on the next solve, so the commit writes the solved pose into the saved placement first (W-05. It was refused).
-    const written = solvedPlacementToStore(component.placement, solved);
+    const written = operation === 'replace' ? null : solvedPlacementToStore(component.placement, solved);
     if (written !== null) ownerPlacements.set(id, written);
   }
   // A new rigid union can remove a mechanism degree of freedom even without movement.
   // This bounded route refuses affected constraints instead of dropping them.
-  if ([...document.mates, ...document.joints].some(entry => !entry.suppressed
+  if (operation === 'insert' && [...document.mates, ...document.joints].some(entry => !entry.suppressed
       && (owners.has(entry.a.componentId) || owners.has(entry.b.componentId)))) {
     return { ok: false, reason: 'owner-constrained' };
   }
+  const weld = operation === 'weld' ? checkedWeldSuspension(context, [a.motionOwnerId, b.motionOwnerId]) : null;
+  if (weld !== null && !weld.ok) return weld;
   const revisions = new Map(context.inputs.library.partFiles.map(file => [file.ref,
     `${file.contentHash}:${file.attachmentsDigest}`]));
   const geometryDocument = { ...createAssemblyDocument('joint geometry evaluation'),
     components: [geometryComponent(a), geometryComponent(b)] };
-  return { ok: true, pair: { first: a, second: b, geometryDocument, revisions, ownerPlacements } };
+  return { ok: true, pair: { first: a, second: b, geometryDocument, revisions, ownerPlacements,
+    ...(weld === null || weld.suspended.length === 0 ? {} : { weldSuspension: weld }) } };
+}
+
+function checkedWeldSuspension(context: JointOccurrenceCommandContext, owners: readonly [string, string]) {
+  const document = context.inputs.document;
+  const conflictPlan = planWeldConstraintSuspension(document, owners);
+  const approved = applyWeldConstraintSuspension(document, owners, context.weldConstraintChoice);
+  if (approved.ok) return approved;
+  if (conflictPlan === null) return { ok: false as const, reason: 'owner-unavailable' as const };
+  return { ok: false as const, reason: 'owner-constrained' as const, conflictPlan };
 }
 
 /** The document with the pair's owners at their solved placements (W-05). The same document when none differ. */
@@ -138,7 +173,8 @@ export function jointOccurrenceStamp(context: JointOccurrenceCommandContext,
   pair: JointOccurrencePair, plan: unknown): JointOccurrencePreviewStamp {
   return { source: context.inputs, identity: canonicalTextOf({ paths: [pair.first.path, pair.second.path],
     sources: [pair.first.sourceKey, pair.second.sourceKey],
-    placements: [pair.first.worldPlacement, pair.second.worldPlacement], plan }) };
+    placements: [pair.first.worldPlacement, pair.second.worldPlacement], plan,
+    ...(pair.weldSuspension === undefined ? {} : { suspended: pair.weldSuspension.suspended }) }) };
 }
 
 export function sameJointOccurrencePreview(a: JointOccurrencePreviewStamp, b: JointOccurrencePreviewStamp): boolean {
@@ -157,7 +193,7 @@ export type CommitJointOccurrenceResult =
 export function appendJointOccurrenceComponents(context: JointOccurrenceCommandContext, pair: JointOccurrencePair,
   staged: AssemblyDocument, generatedIds: readonly string[], kind: 'bolt' | 'weld'): CommitJointOccurrenceResult {
   const document = context.inputs.document;
-  const checked = prepareJointOccurrencePair(context, pair.first.path, pair.second.path);
+  const checked = (kind === 'weld' ? prepareWeldOccurrencePair : prepareJointOccurrencePair)(context, pair.first.path, pair.second.path);
   if (!checked.ok) return { ok: false, document, reason: checked.reason };
   if (!sameJointOccurrencePreview(jointOccurrenceStamp(context, pair, null),
     jointOccurrenceStamp(context, checked.pair, null))) return { ok: false, document, reason: 'preview-changed' };
@@ -165,7 +201,8 @@ export function appendJointOccurrenceComponents(context: JointOccurrenceCommandC
     return { ok: false, document, reason: 'invalid-generated-components' };
   }
   // The checked pair's solved owner placements go into the same document (W-05), before the generated parts join them.
-  let next = withOwnerPlacements(document, checked.pair);
+  const afterSuspension = checked.pair.weldSuspension?.document ?? document;
+  let next = withOwnerPlacements(afterSuspension, checked.pair);
   const componentIds: string[] = [];
   for (const id of generatedIds) {
     const matches = staged.components.filter(component => component.id === id);
@@ -183,7 +220,79 @@ export function appendJointOccurrenceComponents(context: JointOccurrenceCommandC
   const connection: JointOccurrenceConnection = { kind, firstPath: [...pair.first.path],
     secondPath: [...pair.second.path], componentIds };
   next = joinRigidGroup(next, [pair.first.motionOwnerId, pair.second.motionOwnerId, ...componentIds]);
+  if (kind === 'weld' && !preservesWeldConstraints(afterSuspension, next)) {
+    return { ok: false, document, reason: 'invalid-generated-components' };
+  }
   return { ok: true, document: { ...next,
     schemaVersion: Math.max(document.schemaVersion, ASSEMBLY_SCHEMA_VERSION),
     jointOccurrenceConnections: [...(document.jointOccurrenceConnections ?? []), connection] }, componentIds, connection };
+}
+
+/** The exact numeric pose of a computed bead or rigid-group basis, with no change to other objects. */
+export function storedWeldPose({ position, rotation }: RigidPlacement): Placement {
+  return { position: [exactExpressionValueFromNumber(position[0]), exactExpressionValueFromNumber(position[1]),
+    exactExpressionValueFromNumber(position[2])], rotation };
+}
+
+function replacementWeldBasis(context: JointOccurrenceCommandContext, pair: JointOccurrencePair, previous: JointOccurrenceConnection) {
+  const document = context.inputs.document;
+  const old = new Set(previous.componentIds);
+  const first = document.components.find(component => component.id === pair.first.motionOwnerId);
+  const second = document.components.find(component => component.id === pair.second.motionOwnerId);
+  const group = first?.rigidGroupId;
+  if (group === undefined || group === '' || second?.rigidGroupId !== group || old.size === 0 || old.size !== previous.componentIds.length) return null;
+  const members = rigidGroupsOf(document).get(group);
+  if (members === undefined || [...old].some(id => !members.some(member => member.id === id && !member.fixed))) return null;
+  const anchor = rigidGroupAnchor(members);
+  const current = anchor === undefined ? undefined : context.view.resolved.placements.get(anchor.id);
+  if (anchor === undefined || current === undefined || old.has(anchor.id) || !validPlacement(anchor.placement)
+    || ![...current.position, ...current.rotation].every(Number.isFinite)
+    || !validPlacement(storedWeldPose(current))) return null;
+  const stored = rigidPlacementOf(anchor.placement);
+  const unchanged = stored.position.every((value, axis) => value === current.position[axis])
+    && [1, -1].some(sign => stored.rotation.every((value, axis) => value === sign * current.rotation[axis]));
+  const fromSolved = (placement: Placement): Placement => unchanged ? placement
+    : storedWeldPose(composePlacement(stored, relativePlacement(current, rigidPlacementOf(placement))));
+  return { group, old, fromSolved, previous };
+}
+
+function installReplacementBeads(document: AssemblyDocument, basis: NonNullable<ReturnType<typeof replacementWeldBasis>>,
+  staged: AssemblyDocument, generatedIds: readonly string[]) {
+  if (generatedIds.length === 0 || new Set(generatedIds).size !== generatedIds.length) return null;
+  let next = document;
+  const componentIds: string[] = [];
+  for (const id of generatedIds) {
+    const matches = staged.components.filter(component => component.id === id);
+    const candidate = matches[0];
+    if (matches.length !== 1 || candidate.source.kind !== 'standardPart' || !validPlacement(candidate.placement)) return null;
+    const placement = basis.fromSolved(candidate.placement);
+    if (!validPlacement(placement)) return null;
+    const created = createComponentFor(next, candidate.source, { partName: candidate.name, placement });
+    next = addComponent(next, { ...created, rigidGroupId: basis.group,
+      ...(candidate.materialId === undefined ? {} : { materialId: candidate.materialId }) });
+    componentIds.push(created.id);
+  }
+  const edited = removeWeldBeadsForReplacement(next, [...basis.old], basis.previous);
+  return edited === null ? null : { next: edited, componentIds };
+}
+
+/** Replace only the generated pieces of an already proved weld. The owner and its constraints stay untouched. */
+export function replaceJointOccurrenceWeld(context: JointOccurrenceCommandContext, pair: JointOccurrencePair,
+  staged: AssemblyDocument, generatedIds: readonly string[], connectionIndex: number): CommitJointOccurrenceResult {
+  const document = context.inputs.document;
+  const previous = document.jointOccurrenceConnections?.[connectionIndex];
+  const checked = prepareExistingWeldPair(context, pair.first.path, pair.second.path);
+  if (!checked.ok) return { ok: false, document, reason: checked.reason };
+  if (previous?.kind !== 'weld' || canonicalTextOf([previous.firstPath, previous.secondPath]) !== canonicalTextOf([pair.first.path, pair.second.path])
+    || !sameJointOccurrencePreview(jointOccurrenceStamp(context, pair, null), jointOccurrenceStamp(context, checked.pair, null))) {
+    return { ok: false, document, reason: 'preview-changed' };
+  }
+  const basis = replacementWeldBasis(context, pair, previous);
+  const result = basis === null ? null : installReplacementBeads(document, basis, staged, generatedIds);
+  if (result === null) return { ok: false, document, reason: 'owner-unavailable' };
+  const { next, componentIds } = result;
+  const connection = { ...previous, componentIds };
+  return { ok: true, connection, componentIds, document: { ...next,
+    mates: document.mates, joints: document.joints, schemaVersion: Math.max(document.schemaVersion, ASSEMBLY_SCHEMA_VERSION),
+    jointOccurrenceConnections: (document.jointOccurrenceConnections ?? []).map((row, index) => index === connectionIndex ? connection : row) } };
 }

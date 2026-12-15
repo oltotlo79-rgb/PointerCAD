@@ -99,8 +99,16 @@ describe('FilletWeldPopover real React form handlers (node, synthetic events)', 
   });
 
   it('normal Escape cancels only the draft and leaves document/Undo unchanged', () => {
-    const form = formHandlers(), before = useAppStore.getState();
-    const event = key(form, 'Escape', 27);
+    const previous = formHandlers(), before = useAppStore.getState();
+    if (before.assemblyFilletWeldDraft === null) throw new Error('Fixture draft missing');
+    const current = { ...before.assemblyFilletWeldDraft };
+    useAppStore.setState({ assemblyFilletWeldDraft: current });
+    const commit = vi.spyOn(useAppStore.getState(), 'commitFilletWeld').mockReturnValue(true);
+    previous.onSubmit({ preventDefault: vi.fn() });
+    key(previous, 'Escape', 27);
+    expect(commit).not.toHaveBeenCalled();
+    expect(useAppStore.getState().assemblyFilletWeldDraft).toBe(current);
+    const event = key(formHandlers(), 'Escape', 27);
     expect(useAppStore.getState().assemblyFilletWeldDraft).toBeNull();
     expect(useAppStore.getState().assembly).toBe(before.assembly);
     expect(useAppStore.getState().assemblyUndoStack).toBe(before.assemblyUndoStack);

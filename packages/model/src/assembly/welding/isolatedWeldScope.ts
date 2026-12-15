@@ -19,11 +19,20 @@ function localView(resolved: ResolvedAssembly, origin: RigidPlacement): Resolved
 export function occurrenceEditScope(
   context: JointOccurrenceCommandContext, first: readonly string[], second: readonly string[],
 ) {
+  if (first[0] !== second[0] || JSON.stringify(first) === JSON.stringify(second)) return null;
+  return weldScope(context, first, second);
+}
+
+/** 同じ葉を含む最も近い組だけを、選んだ配置のために編集する。 */
+export function bodyWeldOccurrenceScope(context: JointOccurrenceCommandContext, leaf: readonly string[]) {
+  return weldScope(context, leaf, leaf);
+}
+
+function weldScope(context: JointOccurrenceCommandContext, first: readonly string[], second: readonly string[]) {
   const { inputs, view } = context;
   if (inputs.document !== view.source.document || inputs.library !== view.source.library
     || inputs.subAssemblies !== view.source.subAssemblies) return null;
-  if (first[0] !== second[0] || JSON.stringify(first) === JSON.stringify(second)
-    || !resolveJointOccurrence(inputs, first, view).ok || !resolveJointOccurrence(inputs, second, view).ok) return null;
+  if (!resolveJointOccurrence(inputs, first, view).ok || !resolveJointOccurrence(inputs, second, view).ok) return null;
   let resolved = view.resolved;
   let document = inputs.document;
   let origin: RigidPlacement | undefined;

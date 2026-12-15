@@ -43,6 +43,21 @@ function surfaceKeyMaterial(plan: Extract<SolidStepPlan, { kind: 'surface' | 'bl
   return { kind: 'surface', shape: toKeySurfaceShape(plan.shape), targetKey: plan.targetKey };
 }
 
+function springKeyMaterial(plan: Extract<SolidStepPlan, { readonly kind: 'spring' }>): SolidStepKeyMaterial {
+  // 全長(length)と derived は混ぜない(cacheKey.ts の SpringKeyMaterial の注釈)。
+  return {
+    kind: 'spring',
+    origin: toKeyVec3(plan.origin),
+    direction: toKeyVec3(plan.direction),
+    coilDiameter: plan.coilDiameter,
+    wireDiameter: plan.wireDiameter,
+    pitch: plan.pitch,
+    turns: plan.turns,
+    handedness: plan.handedness,
+    ...(plan.catalogEnds === undefined ? {} : { catalogEnds: plan.catalogEnds }),
+  };
+}
+
 /** 1段ぶんの鍵の材料。名前・抑制・色は混ぜない(形が変わらないため)。 */
 export function keyMaterialFor(plan: Exclude<SolidStepPlan, SheetSolidPlan>): SolidStepKeyMaterial {
   switch (plan.kind) {
@@ -100,17 +115,7 @@ export function keyMaterialFor(plan: Exclude<SolidStepPlan, SheetSolidPlan>): So
     case 'thread':
       return threadKeyMaterial(plan);
     case 'spring':
-      // 全長(length)と derived は混ぜない(cacheKey.ts の SpringKeyMaterial の注釈)。
-      return {
-        kind: 'spring',
-        origin: toKeyVec3(plan.origin),
-        direction: toKeyVec3(plan.direction),
-        coilDiameter: plan.coilDiameter,
-        wireDiameter: plan.wireDiameter,
-        pitch: plan.pitch,
-        turns: plan.turns,
-        handedness: plan.handedness,
-      };
+      return springKeyMaterial(plan);
     case 'fillet':
       return filletKeyMaterial(plan);
     case 'chamfer':
@@ -206,6 +211,12 @@ export function keyMaterialFor(plan: Exclude<SolidStepPlan, SheetSolidPlan>): So
       };
     case 'threadShaft':
       return threadShaftKeyMaterial(plan);
+    case 'raisedExpandedMetal': {
+      const r = plan.recipe;
+      const inputSignature = JSON.stringify([r.revision, r.longMm, r.shortMm, r.longPitch, r.shortPitch, r.bondLength,
+        r.strandWidth, r.strandThickness, r.tiltDegrees, r.phaseLongMm, r.phaseShortMm]);
+      return { kind: 'raisedExpandedMetal', inputSignature };
+    }
     case 'functionSurface':
       return { kind: 'functionSurface', inputSignature: plan.inputSignature };
     case 'holeTranslate': case 'faceRotate':

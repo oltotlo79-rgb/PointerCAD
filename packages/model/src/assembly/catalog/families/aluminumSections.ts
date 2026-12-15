@@ -6,6 +6,7 @@
  * 形は表の寸法で作る実物どおりの断面(角の丸みは表に記入が無く、表の値も角の丸み無しの形と合う。`profiles/aluminumSection.ts`)。
  * 質量は行の単位質量 × 長さ(`nominalMassG`。表の値)。Ix・Iy・Zx・Zy は表の値を持つ(表示と記録用)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildMiteredSection, MITER_OPTION_SPECS, miteredMassLength, miteredSectionVolume } from '../miterOption.js';
@@ -59,7 +60,7 @@ function rowOf(record: AluminumSectionRecord): CatalogItemRow {
     materialLabel: 'アルミ',
     densityMaterialId: 'aluminum',
     dims,
-    evidence: { title: '資料 1 アルミ構造材の総合カタログ(製造元の寸法に合わせた物)', edition: null,
+    evidence: { title: CATALOG_EVIDENCE_TITLES.aluminumStructures, edition: null,
       locator: `PDF ${record.page} 頁 共通フレームの表(寸法・単位質量・Ix・Iy・Zx・Zy)`, reference: '' },
     verification: 'manufacturer-catalog',
     verified: true,

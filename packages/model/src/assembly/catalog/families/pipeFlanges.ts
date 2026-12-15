@@ -12,6 +12,7 @@
  * 材料の種類(SS400 など)は資料の表に無いので、密度の材質を持たない(質量は出さない)。
  * 選ぶ画面の寸法の欄(P-03): 内径(合う管の外径)・外径を範囲で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { ALL_STEEL_PRODUCTS } from '../../standard/steelCatalog.js';
 import { buildPipeFlangePart, pipeFlangeVolume, type PipeFlangeDimensions } from '../profiles/pipeFlange.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -37,7 +38,7 @@ const RECORDS: Readonly<Record<FlangeGrade, readonly FlangeRecord[]>> = {
 };
 
 const EVIDENCE = {
-  title: '鋼製管フランジ(JIS B 2220)の呼び圧力 5K・10K の接合の寸法',
+  title: CATALOG_EVIDENCE_TITLES.steelPipeFlange,
   edition: null,
   locator: 'JIS B 2220 の表: 外径 D・厚さ t・座の径 g と高さ f・ボルト穴の中心円の径 C・穴の数と径 h・ボルトのねじの呼び。中心の穴は JIS G 3452 の管の外径',
   reference: 'JIS B 2220',

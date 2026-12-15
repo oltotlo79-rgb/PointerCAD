@@ -12,6 +12,7 @@
  * 可鍛鋳鉄の密度は密度の表に無いので、密度の材質を持たない(質量は出さない。束 1 と同じ扱い)。
  * 選ぶ画面の寸法の欄(P-03): 種類ごとに行の表示に出す寸法(下の FILTER_FIELDS)。二面幅は表の値で、ほかは範囲で絞る。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { findPipeThread } from '../../../thread/pipeThread.js';
 import { buildPipeFittingPartBody, pipeFittingPartVolume, type PipeFittingPartDimensions } from '../profiles/pipeFittingParts.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -58,7 +59,7 @@ const BUSHINGS: readonly (readonly [HexBody, readonly string[]])[] = [
 ];
 
 const EVIDENCE = {
-  title: 'ねじ込み式可鍛鋳鉄製管継手(JIS B 2301)のキャップ・プラグ・六角ニップル・ブッシングの寸法と、継手の端部の寸法',
+  title: CATALOG_EVIDENCE_TITLES.threadedPipeEndFitting,
   edition: null,
   locator: 'JIS B 2301 の品の表: キャップの高さ H、プラグの頭の二面幅 B・高さ b、ニップル・ブッシングの二面幅 B・長さ L・おねじの長さ E(参考)、'
     + '端部のめねじ側の外径 A1・めねじ部の長さ l′・おねじ部の長さ l(参考)',

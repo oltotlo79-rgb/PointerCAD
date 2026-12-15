@@ -9,6 +9,7 @@
  * 形が成り立つ条件だけで決める。線径・平均径・自由長は正、総巻数は 1 以上(1 巻き未満はコイルにならない)、
  * 加えて 線径 < 平均径(内径が正)、ピッチ > 線径(隣の巻きが重ならない)。成り立たない組は組まない(置く前に断る)。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import {
@@ -18,7 +19,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 /** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const COMPRESSION_SPRING_EVIDENCE = {
-  title: '資料 K4-6 コイルばねの仕様の表し方(JIS B 2704-2:2018 のプレビュー。入力の項目の名前の根拠だけ)',
+  title: CATALOG_EVIDENCE_TITLES.compressionSpring,
   edition: '2018',
 
   locator: '目次 5 圧縮コイルばね(本文の表と値は使わない)',

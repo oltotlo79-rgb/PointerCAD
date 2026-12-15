@@ -45,11 +45,15 @@ export interface CatalogOptionSpec {
   /** 例 `length`。 */
   readonly key: string;
   /** `lengthExpression` は正の長さの式、`numberExpression` は数の式、`choice` は `choices` のどれか。 */
-  readonly kind: 'lengthExpression' | 'choice' | 'numberExpression';
+  readonly kind: 'lengthExpression' | 'choice' | 'numberExpression' | 'structuredText';
   /** 画面の欄の名前の i18n の鍵。 */
   readonly labelKey: string;
+  /** Optional localized reading guidance for a measured input. */
+  readonly guideKey?: string;
   /** `choice` の選択肢(出どころのある物だけ)。 */
   readonly choices?: readonly string[];
+  readonly choiceLabelKeys?: Readonly<Record<string, string>>;
+  readonly choicePlaceholderKey?: string;
   /** 式の値の下限・上限(両端を含む。アプリの範囲で、規格や供給の約束ではない)。 */
   readonly min?: number;
   readonly max?: number;
@@ -86,6 +90,15 @@ interface CatalogFilterField {
  */
 export type CatalogSimplifiedKind = 'slotPositionSymmetric';
 
+/** Published stock and geometry information for the steel catalog group. */
+export interface CatalogSteelStock {
+  readonly section: string;
+  readonly finish?: string;
+  readonly availability: 'marked' | 'unconfirmed' | 'specialOrder';
+  readonly geometry: 'publishedNominal' | 'referenceDesign' | 'measured';
+  readonly stockLengthsMm?: readonly number[];
+}
+
 /** 族の 1 行。保存されるのは `key` と `size` だけで、ほかは導出と表示に使う(`size` は今の呼びか `formerSizes` のどれかで読む)。 */
 export interface CatalogItemRow {
   /** 版の中で凍結する行の鍵(保存される)。 */
@@ -106,6 +119,7 @@ export interface CatalogItemRow {
   readonly densityMaterialId?: string;
   /** 材質の指定が無い場合に既定の鋼の密度を使わない。 */
   readonly omitDefaultDensity?: true;
+  readonly steelStock?: CatalogSteelStock;
   readonly dims: Readonly<Record<string, number>>;
   /** 寸法の出どころ。形は鋼材と同じ(題名・版・URL・頁・SHA-256・取得日)。 */
   readonly evidence: SteelEvidence;
@@ -229,6 +243,8 @@ export interface CatalogFamilyEntry {
    * (簡略の印を持つ行は、呼びに印を添える)。族を足す時は、この行だけを書けばよい(ui に族ごとの表を持たない)。
    */
   readonly hint?: { readonly key: string; readonly rowLabel: 'specified' | 'simplified' | 'default' };
+  /** A new placement needs a current native proof for exactly these catalog inputs. */
+  readonly requiresSolidPlacement?: true;
   /** Created by assembly commands and resolved by saved ID. */
   readonly commandOnly?: true;
   readonly load: () => Promise<CatalogFamily>;

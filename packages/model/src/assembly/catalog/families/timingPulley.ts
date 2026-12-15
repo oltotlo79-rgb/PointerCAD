@@ -15,6 +15,7 @@
  * - 材質は規格に無いので付けない(質量は出さない)。
  * 部品の座標・輪の約束は `timingPulleyWheel.ts`。
  */
+import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
 import { buildTimingPulleyPart, timingPulleyVolume, type TimingPulleyDimensions } from '../profiles/timingPulley.js';
@@ -23,7 +24,7 @@ import { TIMING_PULLEY_FAMILY_ID, TIMING_PULLEY_FIRST_TEETH, timingPulleyToothCo
 
 /** 出どころの欄は規格の番号と表の番号だけを持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
 const TIMING_PULLEY_EVIDENCE = {
-  title: '歯付きプーリー 台形歯形の溝・プーリーの径・面の幅・フランジ(ISO 5294:1989。国の規格 IS 11507:2009 として採った版)とピッチ(ISO 5296:2012)',
+  title: CATALOG_EVIDENCE_TITLES.timingPulley,
   edition: null,
   locator: 'ISO 5294 表 2(直線の溝)・表 4(面の幅)・表 5(プーリーの径)・表 7(フランジ)、ISO 5296 表 1(ピッチ)',
   reference: 'ISO 5294:1989・ISO 5296:2012',

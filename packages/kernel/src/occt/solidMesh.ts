@@ -149,15 +149,16 @@ export function buildSolidBodyMesh(
   measureAreas = true,
   knownVolume?: number,
   knownArea?: number,
-  preparedSurface?: SurfaceMesh,
+  preparedSurface?: SurfaceMesh | ((frame: MeshCoordinateFrame | undefined) => SurfaceMesh),
   frame?: MeshCoordinateFrame,
 ): SolidBodyMesh {
-  // SurfaceMesh has no frame certificate. Reusing a prepared world (or differently
-  // translated) surface for a local edge array would corrupt the display silently.
-  if (frame !== undefined && preparedSurface !== undefined) {
+  // An already built surface has no frame certificate. Only a builder called with
+  // this exact frame can supply a prepared surface for the corresponding local edges.
+  if (frame !== undefined && preparedSurface !== undefined && typeof preparedSurface !== 'function') {
     throw new RangeError('A prepared surface cannot prove the requested mesh frame');
   }
-  const surface = preparedSurface ?? tessellate(oc, shape, options, undefined, frame);
+  const surface = typeof preparedSurface === 'function'
+    ? preparedSurface(frame) : preparedSurface ?? tessellate(oc, shape, options, undefined, frame);
   const edges = extractEdges(oc, shape, options, frame, options.jsAdmission?.admitEdges);
   const subShapes = collectSubShapes(oc, shape, surface.faceRanges, edges.edgeRanges,
     undefined, options.jsAdmission?.admitSubShapes);

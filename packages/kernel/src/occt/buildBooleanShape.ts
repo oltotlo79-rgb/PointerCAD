@@ -59,7 +59,11 @@ export function buildBooleanShape(
     maker.SetTools(toolsList);
     // Build より前に立て、許容値や pcurve の更新をキャッシュの入力へ書き戻させない。
     maker.SetNonDestructive(true);
-    if (useOrientedBounds) maker.SetUseOBB(true);
+    if (useOrientedBounds) {
+      maker.SetUseOBB(true);
+      // Keep the same Boolean and its result checks; the focused grooving path has no history consumer.
+      if (onBuilt === undefined && conditioning === null) maker.SetToFillHistory(false);
+    }
     maker.Build(range);
   } catch (error) {
     releaseGeometryOnError(inputs.release, error);

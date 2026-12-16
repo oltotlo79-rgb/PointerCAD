@@ -287,11 +287,18 @@ export const ASSEMBLY_ANGLE_RADIUS_SCHEMA = ASSEMBLY_DIMENSIONS_SCHEMA + 1;
  * 同じ値を使う(利用者の回答「使ったファイルだけ、この版で 1 つの新しい版にまとめる」)。
  */
 export const DRIVE_RECORDS_SCHEMA = ASSEMBLY_ANGLE_RADIUS_SCHEMA + 1;
+/** Assembly features with their own version above the shared readable range. */
+export const ASSEMBLY_EXTENSION_SCHEMAS = Object.freeze({
+  workerPoses: 31,
+  extendedFeatures: 32,
+  bodyWeld: 33,
+});
+
 /** 作業員を配置した組立だけが名乗る封筒の版。 */
-export const WORKER_POSES_SCHEMA = DRIVE_RECORDS_SCHEMA + 1;
-export const ASSEMBLY_FEATURE_SCHEMA = WORKER_POSES_SCHEMA + 1;
+export const WORKER_POSES_SCHEMA: number = ASSEMBLY_EXTENSION_SCHEMAS.workerPoses;
+export const ASSEMBLY_FEATURE_SCHEMA: number = ASSEMBLY_EXTENSION_SCHEMAS.extendedFeatures;
 /** 同じ配置内の異なる立体を溶接した組立専用の版。 */
-export const ASSEMBLY_BODY_WELD_SCHEMA = ASSEMBLY_FEATURE_SCHEMA + 1;
+export const ASSEMBLY_BODY_WELD_SCHEMA: number = ASSEMBLY_EXTENSION_SCHEMAS.bodyWeld;
 
 export const ASSEMBLY_DIMENSION_KINDS = ['pointDistance', 'planeDistance', 'planeAngle', 'lineAngle', 'radius'] as const;
 type AssemblyDimensionKind = typeof ASSEMBLY_DIMENSION_KINDS[number];

@@ -58,7 +58,12 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
   const { scene } = deps;
   const pendingAssemblyRefresh = new WeakMap<AssemblyMeshOwnership, Promise<boolean>>();
   type InterferenceEpoch = ReturnType<typeof useAppStore.getState>['assemblyInterferenceInFlightRequests'];
-  const attemptedAssemblyRefresh = new WeakMap<AssemblyMeshOwnership, InterferenceEpoch>();
+  // An owner-only refresh keeps the published bodies but changes the owner object.
+  const attemptedAssemblyRefresh = new WeakMap<AssemblyMeshOwnership['bodies'], {
+    readonly generation: number;
+    readonly document: AssemblyMeshOwnership['document'];
+    readonly interference: InterferenceEpoch;
+  }>();
   // 拾いの null の理由の観測: 最後に表示の準備を断った理由と、最後の所有の取り直しの結果(名前だけ)。
   let assemblyReadyRefusal: string | null = null;
   let assemblyRefreshOutcome: string | null = null;
@@ -96,11 +101,14 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
       if (owner.backingInspection.status !== 'known') return refuseReady('backing-unknown');
       if (owner.refreshOwnership === undefined) return refuseReady('no-refresh');
       if (pendingAssemblyRefresh.has(owner)) return refuseReady('refresh-pending');
-      if (attemptedAssemblyRefresh.get(owner) === interference) return refuseReady('refresh-spent');
-    } catch { attemptedAssemblyRefresh.set(owner, interference); return refuseReady('threw'); }
+      const attempted = attemptedAssemblyRefresh.get(owner.bodies);
+      if (attempted?.interference === interference && attempted.document === owner.document
+        && attempted.generation === owner.generation) return refuseReady('refresh-spent');
+    } catch { attemptedAssemblyRefresh.set(owner.bodies, { generation: owner.generation, document: owner.document, interference }); return refuseReady('threw'); }
     const refresh = owner.refreshOwnership;
     if (refresh === undefined) return refuseReady('no-refresh');
-    attemptedAssemblyRefresh.set(owner, interference);
+    const attempt = { generation: owner.generation, document: owner.document, interference };
+    attemptedAssemblyRefresh.set(owner.bodies, attempt);
     const cell: { outcome: string | null } = { outcome: null };
     const settleRefresh = (outcome: string): void => { assemblyRefreshOutcome = outcome; cell.outcome = outcome; };
     const pending = Promise.resolve().then(() => {
@@ -130,6 +138,7 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
       }
       scene.setAssembly(freshBundle);
       deps.requestDraw();
+      if (attemptedAssemblyRefresh.get(owner.bodies) === attempt) attemptedAssemblyRefresh.delete(owner.bodies);
       settleRefresh('applied');
       return true;
     }).catch(() => { settleRefresh('threw'); return false; })

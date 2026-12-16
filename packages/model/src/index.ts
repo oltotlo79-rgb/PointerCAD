@@ -1120,7 +1120,7 @@ export type {
 export { MECHANISM_COUPLING_KINDS, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from './assembly/types.js';
 /** 3D の寸法記入(N-30)の保存の形と、記入を使った組立の文書が名乗る版。 */
 export type { AssemblyDimension, AssemblyJointDatum } from './assembly/types.js';
-export { ASSEMBLY_FEATURE_SCHEMA, ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, WORKER_POSES_SCHEMA } from './assembly/types.js';
+export { ASSEMBLY_EXTENSION_SCHEMAS, ASSEMBLY_FEATURE_SCHEMA, ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSION_KINDS, ASSEMBLY_DIMENSIONS_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, WORKER_POSES_SCHEMA } from './assembly/types.js';
 export * from './assembly/joints/mechanismCoupling.js';
 export { planSupportedSpurGearMesh, type SpurGearMeshIssue } from './assembly/joints/supportedSpurGearMesh.js';
 export * from './assembly/joints/camFollower.js';

@@ -5,18 +5,32 @@ import { measureExistingFloatingDocument } from './floatingViewportFlow.js';
 import { drawingFromBox, waitForDrawingReady } from './drawingManufacturingFixture.js';
 import { drawingMessage as m } from './drawingMessages.js';
 
-async function viewCenter(page: Page, id: string): Promise<{ x: number; y: number }> {
-  const view = page.locator('.pcad-drawing-svg').locator(`[data-owner-id="${id}"]`).first();
-  await expect(view).toBeVisible();
-  return view.evaluate(element => {
-    const box = element.getBoundingClientRect();
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+// Each projected outline may consist of horizontal or vertical paths. Measure the
+// whole visible outline of each view in the same rendered frame.
+async function viewSides(page: Page): Promise<readonly [boolean, boolean] | null> {
+  const outlines = page.locator('.pcad-drawing-svg [data-view-id][data-layer-id="layer-1"] > path');
+  return outlines.evaluateAll(paths => {
+    const views = new Map<string, { left: number; right: number; top: number; bottom: number }>();
+    for (const path of paths) {
+      if (!(path instanceof SVGPathElement) || path.getClientRects().length === 0 || path.getTotalLength() <= 0) continue;
+      const id = path.parentElement?.getAttribute('data-view-id');
+      const style = getComputedStyle(path);
+      if (!id || style.display === 'none' || style.visibility !== 'visible' || style.stroke === 'none'
+        || !(Number.parseFloat(style.strokeWidth) > 0 && Number(style.strokeOpacity) > 0)) continue;
+      const { left, right, top, bottom } = path.getBoundingClientRect();
+      if (![left, right, top, bottom].every(Number.isFinite) || (left === right && top === bottom)) continue;
+      const prior = views.get(id);
+      views.set(id, prior === undefined ? { left, right, top, bottom } : {
+        left: Math.min(prior.left, left), right: Math.max(prior.right, right),
+        top: Math.min(prior.top, top), bottom: Math.max(prior.bottom, bottom),
+      });
+    }
+    const front = views.get('view-1'), top = views.get('view-2'), right = views.get('view-3');
+    if (front === undefined || top === undefined || right === undefined) return null;
+    const aboveOrBelow = top.top + top.bottom - front.top - front.bottom;
+    const leftOrRight = right.left + right.right - front.left - front.right;
+    return aboveOrBelow === 0 || leftOrRight === 0 ? null : [aboveOrBelow > 0, leftOrRight < 0] as const;
   });
-}
-
-async function viewSides(page: Page): Promise<readonly [boolean, boolean]> {
-  const [front, top, right] = await Promise.all(['view-1', 'view-2', 'view-3'].map(id => viewCenter(page, id)));
-  return [top.y > front.y, right.x < front.x];
 }
 
 async function readProjectionSymbol(symbol: Locator) {

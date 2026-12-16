@@ -23,7 +23,7 @@ import { makeEmboss } from '../occt/makeEmboss.js';
 import { makeFillet } from '../occt/makeFillet.js';
 import { EdgeDistanceHoleError, makeHole, resolveHoleFrame } from '../occt/makeHole.js';
 import { makePrimitive, resolvePrimitiveOrigin } from '../occt/makePrimitive.js';
-import { createMeshCoordinateFrame } from '../occt/meshCoordinateFrame.js';
+import { createMeshCoordinateFrame, type MeshCoordinateFrame } from '../occt/meshCoordinateFrame.js';
 import { makeRib } from '../occt/makeRib.js';
 import { makeShell } from '../occt/makeShell.js';
 import { makeSheetMetalBase } from '../occt/makeSheetMetalBase.js';
@@ -52,7 +52,7 @@ import { sewSolid, sewSolidFaces, SewFacesError } from '../occt/sewSolid.js';
 import { mirrorShape, scaleShape, transformShape } from '../occt/transformShape.js';
 import { rebindTransformedOrigins } from '../occt/subShapeOrigins.js';
 import { buildSolidBodyMesh, measureArea, type SolidMeshJsAdmission } from '../occt/solidMesh.js';
-import { tessellate, type TessellationAdmission } from '../occt/tessellate.js';
+import { tessellate, type SurfaceMesh, type TessellationAdmission } from '../occt/tessellate.js';
 import { rememberTriangulation, type KnownTriangulation } from '../occt/triangulationReuse.js';
 import { boundingDiagonal, faceAt } from '../occt/subShapes.js';
 import type {
@@ -261,7 +261,10 @@ function withMeasuredArea(
  * delete() は形と、形を作るために確保した領域(maker 等)の両方を手放す
  * (makeBox.ts の OcctShapeHandle と同じ約束)。
  */
+type PrepareExactSurface = (admission?: TessellationAdmission, frame?: MeshCoordinateFrame) => SurfaceMesh | undefined;
+
 export interface CachedSolid {
+  readonly prepareSurface?: PrepareExactSurface;
   /** このキャッシュ項目の delete まで借りられるリブの追加材料。 */
   readonly ribTool?: TopoDS_Shape;
   readonly surfaceGeometry?: FunctionSurfaceInput;
@@ -785,7 +788,8 @@ function createImportedSolid(
  * 1 段ぶんの作り手の結果。ねじ穴(FR-406)だけが画面へ返すねじの印を持つので、
  * それ以外の段は空配列で揃える(createStepSolid が返す形を 1 つに揃えるための入れ物)。
  */
-type StepShapeHandle = OcctShapeHandle & { readonly ribTool?: TopoDS_Shape };
+type StepShapeHandle = OcctShapeHandle & { readonly ribTool?: TopoDS_Shape;
+  readonly prepareSurface?: PrepareExactSurface };
 
 interface StepSolidResult {
   readonly handle: StepShapeHandle;
@@ -1168,10 +1172,10 @@ function buildCachedSolid(
       remainingJsBytes: memoryBudget.maximumLiveMeshBytes - baseBytes,
       checkDeadline: (): void => {},
     };
-    const surface = tessellate(oc, handle.shape,
+    const prepared = handle.prepareSurface?.(admission);
+    const surface = prepared ?? tessellate(oc, handle.shape,
       admission === undefined ? options : { ...options, admission }, copiedTriangulation);
-    const surfaceBytes = checkedLocalBytes(surface.positions.byteLength, surface.normals.byteLength,
-      surface.indices.byteLength, surface.faceRanges.length * 64);
+    const surfaceBytes = checkedLocalBytes(surfaceBackingBytes(surface), surface.faceRanges.length * 64);
     let edgeSegments = 0;
     let edgeCount = 0;
     const reserveWorld = (entries: number): void => {
@@ -1210,6 +1214,7 @@ function buildCachedSolid(
       shape: handle.shape,
       ribTool: handle.ribTool,
       mesh: meshWithOrigins,
+      ...(prepared === undefined ? {} : { prepareSurface: handle.prepareSurface }),
       triangulation: rememberTriangulation(surface, options),
       tessellation: Object.freeze({ ...options }),
       delete(): void {
@@ -1238,9 +1243,23 @@ function localMeshBudget(request: SolidRecomputeRequest): NonNullable<SolidRecom
   return budget;
 }
 
+function localBackingBytes(buffers: readonly ArrayBufferLike[]): number {
+  try {
+    return meshBackingBytes(buffers);
+  } catch (error) {
+    if (meshBackingFailureReason(error) === 'overflow') {
+      throw new LocalMeshAccountingOverflow(LOCAL_MESH_BUDGET_MESSAGE, { cause: error });
+    }
+    throw new RangeError(LOCAL_MESH_BUDGET_MESSAGE, { cause: error });
+  }
+}
+
+function surfaceBackingBytes(mesh: Pick<SurfaceMesh, 'positions' | 'normals' | 'indices'>): number {
+  return localBackingBytes([mesh.positions.buffer, mesh.normals.buffer, mesh.indices.buffer]);
+}
+
 function meshArrayBytes(mesh: SolidBodyMesh): number {
-  return mesh.positions.byteLength + mesh.normals.byteLength + mesh.indices.byteLength
-    + mesh.edgePositions.byteLength;
+  return localBackingBytes(solidMeshBuffers(mesh));
 }
 
 function checkedLocalBytes(...parts: readonly number[]): number {
@@ -1343,8 +1362,7 @@ function localReplyReservation(mesh: SolidBodyMesh): { readonly retained: number
   const retained = checkedLocalBytes(arrays, arrays, metadata);
   const transient = checkedLocalBytes(mesh.edgePositions.byteLength * 4,
     mesh.positions.byteLength * 2, metadata);
-  const surfaceAdmission = checkedLocalBytes(mesh.positions.byteLength, mesh.normals.byteLength,
-    mesh.indices.byteLength, mesh.faceCount * 64);
+  const surfaceAdmission = checkedLocalBytes(surfaceBackingBytes(mesh), mesh.faceCount * 64);
   return { retained, transient, surfaceAdmission };
 }
 
@@ -1352,7 +1370,7 @@ function localReplyFromWorld(
   oc: OpenCascadeInstance,
   measureLiveBytes: () => number,
   world: SolidBodyMesh,
-  shape: TopoDS_Shape,
+  cached: Pick<CachedSolid, 'shape' | 'prepareSurface'>,
   id: string,
   options: TessellationOptions,
   budget: NonNullable<SolidRecomputeRequest['localMesh']>,
@@ -1369,6 +1387,7 @@ function localReplyFromWorld(
   if (requestedBytes > budget.maximumLiveMeshBytes) {
     throw new RangeError(LOCAL_MESH_BUDGET_MESSAGE);
   }
+  const { shape, prepareSurface } = cached;
   const box = boundingBoxOf(oc, shape);
   try {
     const range = boundingBoxRange(box.box);
@@ -1377,12 +1396,16 @@ function localReplyFromWorld(
     const maximumSegments = world.edgePositions.length / 6;
     const maximumEntries = checkedLocalBytes(world.faces.length, world.edges.length,
       world.vertices.length);
+    const admission = { remainingTriangles: world.triangleCount, remainingJsBytes: reservation.surfaceAdmission,
+      checkDeadline: (): void => {} };
+    const prepared = prepareSurface === undefined ? undefined : (exactFrame: MeshCoordinateFrame | undefined) => {
+      if (exactFrame === undefined) throw new RangeError('The cached exact surface needs a local frame');
+      const local = prepareSurface(admission, exactFrame);
+      if (local === undefined) throw new RangeError('The cached exact surface needs the same native frame');
+      return local;
+    };
     const local = buildSolidBodyMesh(oc, id, shape, {
-      ...options, admission: {
-        remainingTriangles: world.triangleCount,
-        remainingJsBytes: reservation.surfaceAdmission,
-        checkDeadline: (): void => {},
-      },
+      ...options, admission,
       jsAdmission: {
         admitEdges: (segments, edges): void => {
           if (segments > maximumSegments || edges > world.edgeCount) {
@@ -1393,10 +1416,10 @@ function localReplyFromWorld(
           if (entries > maximumEntries) throw new RangeError(LOCAL_MESH_BUDGET_MESSAGE);
         },
       },
-    }, world.threadMarks, world.area !== undefined, world.volume, world.area, undefined, frame);
+    }, world.threadMarks, world.area !== undefined, world.volume, world.area, prepared, frame);
     if (meshArrayBytes(local) !== meshArrayBytes(world)
-      || local.positions.length !== world.positions.length
-      || local.edgePositions.length !== world.edgePositions.length) {
+      || local.positions.length !== world.positions.length || local.normals.length !== world.normals.length
+      || local.indices.length !== world.indices.length || local.edgePositions.length !== world.edgePositions.length) {
       throw new RangeError('Local and cached meshes do not have the same native topology');
     }
     if (local.coordinateFrame === undefined) throw new RangeError('Local mesh frame is missing');
@@ -1421,7 +1444,7 @@ export function localCachedReferenceMesh(
     throw new RangeError('Local mesh requires finite positive display and memory budgets');
   }
   return localReplyFromWorld(oc, () => measuredLiveBytes(cache, retained, cached.mesh),
-    cached.mesh, cached.shape, id, cached.tessellation ?? {}, budget,
+    cached.mesh, cached, id, cached.tessellation ?? {}, budget,
     retainedReplies.reduce((bytes, mesh) => checkedLocalBytes(bytes, localReplyReservation(mesh).retained), 0),
     (bytes): void => { if (bytes > budget.maximumLiveMeshBytes) throw new RangeError(LOCAL_MESH_BUDGET_MESSAGE); }).mesh;
 }
@@ -1706,7 +1729,7 @@ export async function recomputeSolids(
           const world = withMeasuredArea(oc, cached.mesh, cached.shape, measureAreas);
           if (localBudget === undefined) bodies.push({ ...world, id: step.id });
           else {
-            const local = localReplyFromWorld(oc, () => liveBytes(world), world, cached.shape, step.id,
+            const local = localReplyFromWorld(oc, () => liveBytes(world), world, cached, step.id,
               resolveTessellationOptions(options, step), localBudget, retainedReplyBytes, reservePeak);
             retainedReplyBytes = checkedLocalBytes(retainedReplyBytes, local.retainedBytes);
             bodies.push(local.mesh);
@@ -1767,7 +1790,7 @@ export async function recomputeSolids(
         try {
           // The new world body is not cached yet; union its own buffers with the live set.
           local = localReplyFromWorld(oc, () => liveBytes(undefined, entry.mesh), entry.mesh,
-            entry.shape, step.id, meshOptions, localBudget, retainedReplyBytes, reservePeak);
+            entry, step.id, meshOptions, localBudget, retainedReplyBytes, reservePeak);
         } catch (error) {
           entry.delete();
           throw error;
@@ -1812,7 +1835,7 @@ export async function recomputeSolids(
       const world = withMeasuredArea(oc, cached.mesh, cached.shape, measureAreas);
       if (localBudget === undefined) bodies.push({ ...world, id: source.id });
       else {
-        const local = localReplyFromWorld(oc, () => liveBytes(world), world, cached.shape, source.id,
+        const local = localReplyFromWorld(oc, () => liveBytes(world), world, cached, source.id,
           resolveTessellationOptions(options, source), localBudget, retainedReplyBytes, reservePeak);
         retainedReplyBytes = checkedLocalBytes(retainedReplyBytes, local.retainedBytes);
         bodies.push(local.mesh);

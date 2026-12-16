@@ -95,6 +95,8 @@ type MessageCatalogs = {
     | 'numericInput.title.box';
   parameters:
     | 'parameterPanel.addTooltip'
+    | 'parameterPanel.nameLabel'
+    | 'parameterPanel.sourceLabel'
     | 'parameterPanel.unitLabel';
   propertyPanel:
     | 'propertyPanel.appearancePreset'
@@ -455,13 +457,13 @@ async function viewMenus(page: Page, evidence: FloatingSurfaces): Promise<void> 
   await expect(names).toHaveCount(0);
 }
 
-async function drawingRadialCorners(work: Locator, viewport: MeasuredBox) {
-  return await work.evaluate((surface, view) => {
-    const drawingViewport = surface.closest('.pcad-drawing-viewport');
-    if (drawingViewport === null) throw new Error('The drawing viewport is missing');
-    const clip = drawingViewport.getBoundingClientRect(), svg = surface.getBoundingClientRect();
-    const left = Math.max(clip.left, svg.left, view.left), top = Math.max(clip.top, svg.top, view.top);
-    const right = Math.min(clip.right, svg.right, view.right), bottom = Math.min(clip.bottom, svg.bottom, view.bottom);
+async function reachableRadialCorners(work: Locator, viewport: MeasuredBox, kind: string) {
+  return await work.evaluate((surface, { view, drawing }) => {
+    const bounds = surface.getBoundingClientRect();
+    const clip = drawing ? surface.closest('.pcad-drawing-viewport')?.getBoundingClientRect() : bounds;
+    if (clip === undefined) throw new Error('The drawing viewport is missing');
+    const left = Math.max(clip.left, bounds.left, view.left), top = Math.max(clip.top, bounds.top, view.top);
+    const right = Math.min(clip.right, bounds.right, view.right), bottom = Math.min(clip.bottom, bounds.bottom, view.bottom);
     const inset = 6;
     const maxX = (right - left) / 4, maxY = (bottom - top) / 4;
     const directions = [['top-left', 1, 1], ['top-right', -1, 1], ['bottom-left', 1, -1], ['bottom-right', -1, -1]] as const;
@@ -474,30 +476,25 @@ async function drawingRadialCorners(work: Locator, viewport: MeasuredBox) {
           const distance = dx * dx + dy * dy;
           if (distance >= closestDistance) continue;
           const x = xEdge + sx * dx, y = yEdge + sy * dy;
-          // A clipped or covered coordinate cannot bubble to the SVG menu listener.
+          // The right click must reach the surface that owns the radial menu.
           if (!surface.contains(document.elementFromPoint(x, y))) continue;
           closest = [name, x, y];
           closestDistance = distance;
         }
       }
-      if (closest === undefined) throw new Error('A corner of the drawing surface is not reachable: ' + name);
+      if (closest === undefined) throw new Error('A corner of the radial menu surface is not reachable: ' + name);
       return closest;
     });
-  }, viewport);
+  }, { view: viewport, drawing: kind === 'drawing' });
 }
 
 async function radial(page: Page, evidence: FloatingSurfaces, kind: string, work: Locator): Promise<void> {
   await expect(work).toBeVisible();
-  const { box, viewport } = await readGeometry(work);
-  const left = Math.max(box.left, viewport.left) + 6, right = Math.min(box.right, viewport.right) - 6;
-  const top = Math.max(box.top, viewport.top) + 6, bottom = Math.min(box.bottom, viewport.bottom) - 6;
-  expect(right).toBeGreaterThan(left);
-  expect(bottom).toBeGreaterThan(top);
+  // The product declines right clicks while an actual modal is still open.
+  await expect(page.locator('dialog[open], [aria-modal="true"]')).toHaveCount(0);
+  const { viewport } = await readGeometry(work);
   const menu = page.getByRole('menu', { name: uiMessage('commands', 'radial.title'), exact: true });
-  const corners = kind === 'drawing' ? await drawingRadialCorners(work, viewport) : [
-    ['top-left', left, top], ['top-right', right, top],
-    ['bottom-left', left, bottom], ['bottom-right', right, bottom],
-  ] as const;
+  const corners = await reachableRadialCorners(work, viewport, kind);
   for (const [name, x, y] of corners) {
     await page.mouse.click(x, y, { button: 'right' });
     await expect(menu.getByRole('menuitem')).toHaveCount(8);
@@ -634,14 +631,23 @@ async function addExpressionParameters(page: Page): Promise<void> {
   for (const [index, name, number] of [[0, 'arm', '7'], [1, 'a', '3']] as const) {
     await properties.getByRole('button', { name: uiMessage('parameters', 'parameterPanel.addTooltip'), exact: true }).click();
     const row = properties.locator('.pcad-parameter').nth(index);
-    const key = row.locator('.pcad-field').nth(0).locator('input');
-    const value = row.locator('.pcad-field').nth(1).locator('input');
+    const nameLabel = uiMessage('parameters', 'parameterPanel.nameLabel');
+    const key = row.locator('.pcad-field').filter({ has: page.getByText(nameLabel, { exact: true }) }).getByRole('textbox');
     await key.fill(name);
     await key.press('Enter');
+    await expect(key).toHaveAccessibleName(`${nameLabel} ${name}`);
+
+    const valueName = `${uiMessage('parameters', 'parameterPanel.sourceLabel')} ${name}`;
+    const valueInput = page.getByRole('textbox', { name: valueName, exact: true });
+    const valueField = row.locator('.pcad-field').filter({ has: valueInput });
+    const value = valueField.getByRole('textbox', { name: valueName, exact: true });
     await value.fill(number);
     await value.press('Enter');
-    await row.getByRole('group', { name: uiMessage('parameters', 'parameterPanel.unitLabel'), exact: true }).getByRole('button', { name: 'mm', exact: true }).click();
-    await expect(row.locator('.pcad-field__message').last()).toContainText(`= ${number}`);
+    const unit = row.getByRole('group', { name: uiMessage('parameters', 'parameterPanel.unitLabel'), exact: true })
+      .getByRole('button', { name: 'mm', exact: true });
+    await unit.click();
+    await expect(unit).toHaveAttribute('aria-pressed', 'true');
+    await expect(valueField.locator('.pcad-field__message')).toContainText(`= ${number}`);
   }
   await page.getByRole('tab', { name: uiMessage('propertyPanel', 'propertyPanel.tabProperties'), exact: true }).click();
 }
@@ -695,10 +701,33 @@ async function drawing(page: Page, evidence: FloatingSurfaces): Promise<void> {
   await toolbarCommand(page, 'toolbar.drawing.export').click();
   const exportForm = page.getByRole('form', { name: uiMessage('drawing', 'drawing.export.title'), exact: true });
   await closeDrawingFloating(evidence, 'export', exportForm);
-  await fileTrigger(page).click();
-  await toolbarCommand(page, 'toolbar.drawing.print').click();
-  const panel = namedDialog(page, uiMessage('drawing', 'drawing.print.title'));
-  await closeDrawingFloating(evidence, 'print', panel);
+  await measureDrawingPrintPanel(page, evidence);
+}
+
+async function measureDrawingPrintPanel(page: Page, evidence: FloatingSurfaces): Promise<void> {
+  await page.evaluate(() => {
+    const { pcadSetFileGateway, pcadResetFileGateway } = window;
+    if (pcadSetFileGateway === undefined || pcadResetFileGateway === undefined) {
+      throw new Error('The scoped print gateway is unavailable.');
+    }
+    // This fixture measures the actual app panel shown by the native print route.
+    pcadSetFileGateway({
+      openPcad: async () => null,
+      savePcad: async () => null,
+      hasSaveTarget: () => false,
+      print: async () => { throw new Error('The print panel must close without submitting.'); },
+    });
+  });
+  try {
+    await fileTrigger(page).click();
+    await toolbarCommand(page, 'toolbar.drawing.print').click();
+    const panel = namedDialog(page, uiMessage('drawing', 'drawing.print.title'));
+    await closeDrawingFloating(evidence, 'print', panel);
+  } finally {
+    if (!page.isClosed()) {
+      await page.evaluate(() => { window.pcadResetFileGateway?.(); });
+    }
+  }
 }
 
 async function closeDrawingFloating(evidence: FloatingSurfaces, surface: string, panel: Locator): Promise<void> {

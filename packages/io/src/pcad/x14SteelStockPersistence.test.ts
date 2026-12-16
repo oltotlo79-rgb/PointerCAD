@@ -132,6 +132,13 @@ it('実測鋼材を実形へ復元し、丸鋼だけを切断に、全品を部�
       expect(result.cancelled).toBe(false);
       expect(result.bodies).toHaveLength(1);
       const body = result.bodies[0];
+      if (body?.isValid !== true) {
+        const { family, item } = samples[index];
+        console.error('[X-14 stock body]', {
+          family, item, component: component.id, feature: body?.featureId, kind: body?.bodyKind,
+          triangles: body?.mesh.triangleCount, volume: String(body?.volume), faces: body?.faces.length,
+        });
+      }
       expect(body?.isValid).toBe(true);
       expect(body?.bodyKind).toBe('solid');
       measured.set(key, result.bodies);

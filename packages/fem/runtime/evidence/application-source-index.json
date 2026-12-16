@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-16T05:07:49.340317+09:00",
+  "actualTime": "2026-12-16T09:08:51.113201+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -7738,13 +7738,13 @@
       "source": "packages/io/src/pcad/saveDocumentEncoding.ts"
     },
     "packages/io/src/pcad/schema.test.ts": {
-      "sha256": "ebc3d3696b219c434fe7ad5e85823c54ccf73e7f071da6f30fc0a86eb36e695a",
-      "bytes": 1350,
+      "sha256": "78bb0a8d69cb6e53d3f890f1a3ac4a1cd55acda13b36afb25206ea90c65514a1",
+      "bytes": 4415,
       "source": "packages/io/src/pcad/schema.test.ts"
     },
     "packages/io/src/pcad/schema.ts": {
-      "sha256": "26705cb44e832e66fba402889a8bd210c7384c36b0b967247137b47d74aaebf8",
-      "bytes": 37176,
+      "sha256": "2a5dcdc8ab8d1358b6b962bfa1633fa30be90a8cf139f8b0decdfb346c529e4e",
+      "bytes": 37074,
       "source": "packages/io/src/pcad/schema.ts"
     },
     "packages/io/src/pcad/schemaVersion24.test.ts": {
@@ -7873,8 +7873,8 @@
       "source": "packages/io/src/pcad/unresolvedMathProblemsJson.test.ts"
     },
     "packages/io/src/pcad/workerPoses.test.ts": {
-      "sha256": "3ecb0dd6ece01d64d68c2bea858778383a7abb158533c519c631614ce2ac4201",
-      "bytes": 4718,
+      "sha256": "34f1d5c8fc1a75fdabaaa3bca92cb47a4156211980d48103c2a8d513a12f605d",
+      "bytes": 4549,
       "source": "packages/io/src/pcad/workerPoses.test.ts"
     },
     "packages/io/src/pcad/writeDiagnostic.ts": {
@@ -7883,8 +7883,8 @@
       "source": "packages/io/src/pcad/writeDiagnostic.ts"
     },
     "packages/io/src/pcad/x14SteelStockPersistence.test.ts": {
-      "sha256": "8f7f2374a44bbbcc3dd98342aba33b0919a7feb308eac37094ca26898dd7c209",
-      "bytes": 8829,
+      "sha256": "f20141e03c0b38e13c8bd9b9a4ff8882be7c8b7230c42bb995369d0862a2fd4a",
+      "bytes": 9180,
       "source": "packages/io/src/pcad/x14SteelStockPersistence.test.ts"
     },
     "packages/io/src/pcad/zip64Compatibility.test.ts": {
@@ -8258,8 +8258,8 @@
       "source": "packages/kernel/src/occt/brepBytes.ts"
     },
     "packages/kernel/src/occt/buildBooleanShape.ts": {
-      "sha256": "a71645e0aad51acb9483de706248024e65b2d5766da2f6ffe3b884c988745893",
-      "bytes": 3987,
+      "sha256": "0a99f335cc23c106f0db996a8080e15876674fd563096cc39f546c5218168d48",
+      "bytes": 4195,
       "source": "packages/kernel/src/occt/buildBooleanShape.ts"
     },
     "packages/kernel/src/occt/classifyFunctionSurface.test.ts": {
@@ -8743,8 +8743,8 @@
       "source": "packages/kernel/src/occt/makeEmboss.ts"
     },
     "packages/kernel/src/occt/makeExpandedMetalBoundary.ts": {
-      "sha256": "2ad7a2b09446d681460a86363f81cb2d251227543a593555d64d5d32f8c50221",
-      "bytes": 6285,
+      "sha256": "185f6e51bbc2076574382e9e2ba09a1d4bc3a792c01beb9de4af7f9e6c6dc0e9",
+      "bytes": 19596,
       "source": "packages/kernel/src/occt/makeExpandedMetalBoundary.ts"
     },
     "packages/kernel/src/occt/makeFillet.test.ts": {
@@ -9488,8 +9488,8 @@
       "source": "packages/kernel/src/occt/solidMesh.test.ts"
     },
     "packages/kernel/src/occt/solidMesh.ts": {
-      "sha256": "89de1a31e10a20936e046c336cbeaa3655f241e0293a904b165bf5aa2d3cb412",
-      "bytes": 10236,
+      "sha256": "5d0e0eec3643dc1b1fca51b5041aa5e2c244fe3cc24c42d4b8251760a96e4885",
+      "bytes": 10220,
       "source": "packages/kernel/src/occt/solidMesh.ts"
     },
     "packages/kernel/src/occt/solidOwnership.test.ts": {
@@ -10023,8 +10023,8 @@
       "source": "packages/kernel/src/worker/recomputeSolids.test.ts"
     },
     "packages/kernel/src/worker/recomputeSolids.ts": {
-      "sha256": "57761b6a7e2987d565fac30c1ee9e70e113b1918444a521ac575419ba5c371c9",
-      "bytes": 95694,
+      "sha256": "4ac2fffff62836d4b10f848f24c6897189c1cb57314636b5ce39cee87541e7a9",
+      "bytes": 97057,
       "source": "packages/kernel/src/worker/recomputeSolids.ts"
     },
     "packages/kernel/src/worker/runtimePhaseJournal.test.ts": {
@@ -10738,8 +10738,8 @@
       "source": "packages/model/src/assembly/catalog/catalogFilterFields.test.ts"
     },
     "packages/model/src/assembly/catalog/catalogItem.test.ts": {
-      "sha256": "f0b051001d8b9cccf1e19d1320e512b75070788d31a3ed8eb33777fe55ac7012",
-      "bytes": 15006,
+      "sha256": "d241c3dba3c050a3bffb794fc91fa6ec716eeed0cf7a17dcc67b7c511addb851",
+      "bytes": 14740,
       "source": "packages/model/src/assembly/catalog/catalogItem.test.ts"
     },
     "packages/model/src/assembly/catalog/catalogRowDefaults.test.ts": {
@@ -14158,8 +14158,8 @@
       "source": "packages/model/src/assembly/subAssembly.ts"
     },
     "packages/model/src/assembly/types.ts": {
-      "sha256": "3fd1f41e4bd0a6cbefb4be173ade7a65c8facbeb8c8bccca71cdd71ade95d518",
-      "bytes": 27854,
+      "sha256": "aa4c21105404fbf90531108a0b76aaa585ee161b10e9cca8f8ed0299a87f11c6",
+      "bytes": 28123,
       "source": "packages/model/src/assembly/types.ts"
     },
     "packages/model/src/assembly/welding/applyCircularFilletWeld.test.ts": {
@@ -15243,8 +15243,8 @@
       "source": "packages/model/src/history/undoStack.ts"
     },
     "packages/model/src/index.ts": {
-      "sha256": "23b2fbf60f0991fba42cb7c8fbb9a9bd5db08225a3cbda29fe01aacfea455dfc",
-      "bytes": 84383,
+      "sha256": "8afe907a96ed4e0014167a8c095287c98b6c325f3500ff85e44781f62bb04fd0",
+      "bytes": 84411,
       "source": "packages/model/src/index.ts"
     },
     "packages/model/src/kernelBridge.drawing.test.ts": {
@@ -27873,8 +27873,8 @@
       "source": "packages/ui/src/viewport/viewHistory.ts"
     },
     "packages/ui/src/viewport/viewportCanvasAssemblyInput.ts": {
-      "sha256": "65a6e363786dd181921d04db34ae6cafa8719c4ad893cdbceca078ec01cb5865",
-      "bytes": 12923,
+      "sha256": "720239bed4ee33ec3ed0da15478cc466d40253e1ffb0c1a046bb2944e425f428",
+      "bytes": 13568,
       "source": "packages/ui/src/viewport/viewportCanvasAssemblyInput.ts"
     },
     "packages/ui/src/viewport/viewportCanvasCapture.ts": {
@@ -28593,7 +28593,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "e9b23d2cf68ca62bf8993173020f7ba106e671c10f75254624f2316f32a65156",
+  "archiveSha256": "07c872bc3211db1a2be46dc08d2b62f7c78cc8ed6993835553fb4465e3c47f72",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -28603,7 +28603,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "6820f0d9151a9dc867ec7f40ae002b724bf1ff7f3683aad06e9779d0534f43f8",
+  "derivedFrom": "7806eb8276e2be842d2dedc1975d5af97cfabd10aa6f49fae49dc8b321f8e45a",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -28695,14 +28695,14 @@
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
       "gitHead": "2e62271d149c5a721b8f81d2cce1eeb7a7c9a8f9",
       "members": 5718,
-      "membersSha256": "8fcd510ff67dffb64ac1db181660b5e0afe4243218158d588ed2673966063dfa"
+      "membersSha256": "da7ceaf00f2f72b10096aca36ec0aef604bfbc223250f22744d07274e7cb6b87"
     },
     "delta": {
-      "updated": 531,
+      "updated": 533,
       "new": 203,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "0bfa12415fcca0e7a39daecc6bf5d16485ef14cb10b5346b1879e2a4498d59a6"
+    "deltaSha256": "e981a4c8731cfab11a37ecb80c5974d669b9d77bc8808ef4f848264bbca6bca8"
   }
 }

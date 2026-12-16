@@ -12,7 +12,7 @@ import {
   ASSEMBLY_DIMENSIONS_SCHEMA,
   DEFAULT_BOM_SETTINGS,
   DRIVE_RECORDS_SCHEMA,
-  ASSEMBLY_BODY_WELD_SCHEMA,
+  ASSEMBLY_EXTENSION_SCHEMAS,
   createDefaultNamedViews,
   createDefaultConfigurationsFromSources,
   type AssemblyDocument,
@@ -97,13 +97,15 @@ export const PCAD_SCHEMA_VERSION = 22;
  * 文書だけが名乗る。標準の保存版は 22 のまま。
  * 版 32 はこの上限の外で、種別ごとに意味が違う。部品は押し出しの範囲か T-01 の拘束 6 種を使った文書で、元の版を
  * priorExtrudeSchemaVersion に残す(codecs/extrudeSpanSchema.ts)。組立は直角・対称・幅の合致、合致の限度、関節の基準、
- * 歯車でない連動を使った文書(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION)。図面は第一角法・加工の注記・分解の段の図・足した寸法の
+ * 歯車でない連動を使った文書。図面は第一角法・加工の注記・分解の段の図・足した寸法の
  * 種類を使った文書で、元の版を priorDrawingSchemaVersion に残す(drawing の drawingFeatureSchema.ts)。
  */
 // Schema 27 preserves manual orthogonal joint records.
 export const PCAD_MAX_SCHEMA_VERSION = DRIVE_RECORDS_SCHEMA;
-/** 組立の読める上限(版 32)。作業員の記録(版 31)と、版 32 で足した合致・関節の基準・連動を持つ組立が名乗る。部品と図面の版 32 は別の意味(上の注)。 */
-export const PCAD_MAX_ASSEMBLY_SCHEMA_VERSION = ASSEMBLY_BODY_WELD_SCHEMA;
+/** The assembly reader includes the extensions declared by the assembly model. */
+export const PCAD_MAX_ASSEMBLY_SCHEMA_VERSION = Math.max(
+  PCAD_MAX_SCHEMA_VERSION, ...Object.values(ASSEMBLY_EXTENSION_SCHEMAS),
+);
 
 /** 封筒に書くアプリ名。他のアプリの JSON を取り違えて読まないための目印。 */
 export const PCAD_APP_NAME = 'PointerCAD';

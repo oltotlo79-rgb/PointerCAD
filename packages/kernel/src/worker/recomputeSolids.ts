@@ -1,4 +1,5 @@
 import type {
+  BRepBuilderAPI_Copy,
   OpenCascadeInstance,
   TopoDS_Shape,
   TopoDS_Wire,
@@ -6,6 +7,7 @@ import type {
 
 import { createAllocations } from '../occt/allocations.js';
 import { booleanOp, type BooleanResult } from '../occt/booleanOp.js';
+import { recordSweptCylinderPhase } from '../occt/buildBooleanShape.js';
 import { booleanPattern } from '../occt/booleanPattern.js';
 import { readBrepBytes } from '../occt/brepBytes.js';
 import { moveSolidHole } from '../occt/moveSolidHole.js';
@@ -1126,6 +1128,13 @@ function createStepSolid(
   }
 }
 
+interface SolidOriginAdmission {
+  readonly key: string;
+  readonly cache: OriginCacheBudget;
+  readonly cacheEmpty: boolean;
+  readonly isLive: (key: string) => boolean;
+}
+
 /**
  * 作った形に表示用データを添えて、キャッシュに預けられる形にする。
  * 三角形分割の途中で断られたときは、預ける前なので自分で形を手放す。
@@ -1148,10 +1157,10 @@ function buildCachedSolid(
   knownVolume?: number,
   knownArea?: number,
   copiedTriangulation?: KnownTriangulation,
-  originBudget?: { readonly key: string; readonly cache: OriginCacheBudget; readonly cacheEmpty: boolean;
-    readonly isLive: (key: string) => boolean },
+  originBudget?: SolidOriginAdmission,
   memoryBudget?: { readonly maximumLiveMeshBytes: number; readonly cacheBytes: number;
-    readonly retainedReplyBytes: number; readonly reservePeak: (bytes: number) => void },
+    readonly retainedReplyBytes: number; readonly reservePeak: (bytes: number) => void;
+    readonly isolatedCut?: IsolatedCutTessellation | undefined },
 ): CachedSolid {
   try {
     const boundedOrigins = handle.origins === undefined ? undefined : withinBodyOriginBudget(handle.origins);
@@ -1173,8 +1182,10 @@ function buildCachedSolid(
       checkDeadline: (): void => {},
     };
     const prepared = handle.prepareSurface?.(admission);
-    const surface = prepared ?? tessellate(oc, handle.shape,
-      admission === undefined ? options : { ...options, admission }, copiedTriangulation);
+    const meshOptions = admission === undefined ? options : { ...options, admission };
+    const isolated = memoryBudget?.isolatedCut;
+    const surface = prepared ?? readIsolatedCutSurface(oc, isolated, meshOptions)
+      ?? tessellate(oc, handle.shape, meshOptions, copiedTriangulation);
     const surfaceBytes = checkedLocalBytes(surfaceBackingBytes(surface), surface.faceRanges.length * 64);
     let edgeSegments = 0;
     let edgeCount = 0;
@@ -1215,7 +1226,7 @@ function buildCachedSolid(
       ribTool: handle.ribTool,
       mesh: meshWithOrigins,
       ...(prepared === undefined ? {} : { prepareSurface: handle.prepareSurface }),
-      triangulation: rememberTriangulation(surface, options),
+      triangulation: isolated?.triangulation === undefined ? rememberTriangulation(surface, options) : undefined,
       tessellation: Object.freeze({ ...options }),
       delete(): void {
         handle.delete();
@@ -1223,6 +1234,68 @@ function buildCachedSolid(
     };
   } catch (error) {
     handle.delete();
+    throw error;
+  }
+}
+
+interface ColdStepDisplay {
+  readonly step: SolidStepRequest;
+  readonly result: StepSolidResult;
+  readonly meshOptions: TessellationOptions;
+  readonly copiedTriangulation: KnownTriangulation | undefined;
+  readonly isolateCut: boolean;
+  readonly measureAreas: boolean;
+  readonly originBudget: SolidOriginAdmission;
+}
+
+interface ColdStepDisplayBudget {
+  readonly local: NonNullable<SolidRecomputeRequest['localMesh']> | undefined;
+  readonly cacheBytes: number;
+  readonly retainedReplyBytes: number;
+  readonly reservePeak: (bytes: number) => void;
+  readonly liveBytes: (known?: SolidBodyMesh, uncached?: SolidBodyMesh) => number;
+}
+
+function buildColdStepDisplay(oc: OpenCascadeInstance,
+  { step, result, meshOptions, copiedTriangulation, isolateCut, measureAreas, originBudget }: ColdStepDisplay,
+  { local, cacheBytes, retainedReplyBytes, reservePeak, liveBytes }: ColdStepDisplayBudget,
+): { readonly entry: CachedSolid; readonly local: ReturnType<typeof localReplyFromWorld> | undefined } {
+  if (isolateCut) recordSweptCylinderPhase('world-display-start');
+  let isolated: IsolatedCutTessellation | undefined;
+  if (isolateCut && step.visible && local !== undefined) {
+    try {
+      isolated = isolateCutTessellation(oc, result.handle.shape);
+    } catch (error) {
+      releaseGeometryOnError(() => result.handle.delete(), error);
+    }
+  }
+  let entry: CachedSolid | undefined;
+  try {
+    try {
+      const meshStarted = performance.now();
+      entry = buildCachedSolid(oc, step.id, result.handle, meshOptions, result.threadMarks, measureAreas,
+        result.volume, result.area, copiedTriangulation, originBudget,
+        local === undefined ? undefined : { maximumLiveMeshBytes: local.maximumLiveMeshBytes,
+          cacheBytes, retainedReplyBytes, reservePeak, isolatedCut: isolated });
+      if (step.step.kind === 'functionSurface') console.debug('[pcad:function-phase]', JSON.stringify({ phase: 'display-mesh', elapsedMs: performance.now() - meshStarted }));
+      if (isolateCut) recordSweptCylinderPhase('world-display-return', isolated?.triangulation !== undefined);
+      if (!step.visible || local === undefined) return { entry, local: undefined };
+      // The new world body is not cached yet; union its own buffers with the live set.
+      const world = entry.mesh;
+      const meshSource = isolated?.triangulation === undefined ? entry : { ...entry, isolatedCut: isolated };
+      if (isolateCut) recordSweptCylinderPhase('local-display-start', isolated?.triangulation !== undefined);
+      const reply = localReplyFromWorld(oc, () => liveBytes(undefined, world), world, meshSource,
+        step.id, meshOptions, local, retainedReplyBytes, reservePeak);
+      if (isolateCut) recordSweptCylinderPhase('local-display-return', isolated?.triangulation !== undefined);
+      return { entry, local: reply };
+    } finally {
+      isolated?.delete();
+    }
+  } catch (error) {
+    if (entry !== undefined) {
+      const ownedEntry = entry;
+      releaseGeometryOnError(() => ownedEntry.delete(), error);
+    }
     throw error;
   }
 }
@@ -1348,6 +1421,63 @@ function measuredLiveBytes(
   return live.bytes;
 }
 
+interface IsolatedCutTessellation extends OcctShapeHandle {
+  triangulation?: KnownTriangulation;
+}
+
+/** Verify that the copy preserves every original number used by face ranges and selection. */
+function correspondingCutShapes(oc: OpenCascadeInstance, source: TopoDS_Shape,
+  { shape, copier }: { readonly shape: TopoDS_Shape; readonly copier: BRepBuilderAPI_Copy }): boolean {
+  const { keep, release } = createAllocations();
+  try {
+    const originals = keep(new oc.TopTools_IndexedMapOfShape_1());
+    const copies = keep(new oc.TopTools_IndexedMapOfShape_1());
+    oc.TopExp.MapShapes_2(source, originals, true, true);
+    oc.TopExp.MapShapes_2(shape, copies, true, true);
+    if (copies.Size() !== originals.Size()) return false;
+    for (let index = 1; index <= originals.Size(); index += 1) {
+      const original = keep(originals.FindKey(index));
+      const changed = keep(copier.Modified(original));
+      if (changed.Size() !== 1) return false;
+      const expected = keep(changed.First_1()), actual = keep(copies.FindKey(index));
+      if (expected.IsNull() || !expected.IsSame(actual) || actual.Orientation_1() !== original.Orientation_1()) return false;
+    }
+    return true;
+  } finally {
+    release();
+  }
+}
+
+function isolateCutTessellation(oc: OpenCascadeInstance, source: TopoDS_Shape): IsolatedCutTessellation | undefined {
+  const { keep, release } = createAllocations();
+  try {
+    const copier = keep(new oc.BRepBuilderAPI_Copy_2(source, false, false));
+    const shape = copier.IsDone() ? keep(copier.Shape()) : undefined;
+    if (shape !== undefined && !shape.IsNull() && !shape.IsSame(source)
+      && correspondingCutShapes(oc, source, { shape, copier })) {
+      return { shape, delete: release };
+    }
+    release();
+    return undefined;
+  } catch (error) {
+    releaseGeometryOnError(release, error);
+  }
+}
+
+function readIsolatedCutSurface(oc: OpenCascadeInstance, isolated: IsolatedCutTessellation | undefined,
+  options: TessellationOptions & { readonly admission?: TessellationAdmission }): SurfaceMesh | undefined {
+  if (isolated === undefined) return undefined;
+  const surface = tessellate(oc, isolated.shape, options);
+  const completed = rememberTriangulation(surface, options);
+  if (completed !== undefined && oc.BRepTools.Triangulation(isolated.shape, completed.linearDeflection, false)) {
+    isolated.triangulation = completed;
+    return surface;
+  }
+  // Fall back as one pair. Neither world nor local may use an unconfirmed isolated mesh.
+  isolated.delete();
+  return undefined;
+}
+
 /** A deliberately conservative JS reservation, not a claim about the whole WASM/GPU process. */
 function localReplyReservation(mesh: SolidBodyMesh): { readonly retained: number; readonly transient: number;
   readonly surfaceAdmission: number } {
@@ -1370,7 +1500,7 @@ function localReplyFromWorld(
   oc: OpenCascadeInstance,
   measureLiveBytes: () => number,
   world: SolidBodyMesh,
-  cached: Pick<CachedSolid, 'shape' | 'prepareSurface'>,
+  cached: Pick<CachedSolid, 'shape' | 'prepareSurface'> & { readonly isolatedCut?: IsolatedCutTessellation },
   id: string,
   options: TessellationOptions,
   budget: NonNullable<SolidRecomputeRequest['localMesh']>,
@@ -1398,9 +1528,12 @@ function localReplyFromWorld(
       world.vertices.length);
     const admission = { remainingTriangles: world.triangleCount, remainingJsBytes: reservation.surfaceAdmission,
       checkDeadline: (): void => {} };
-    const prepared = prepareSurface === undefined ? undefined : (exactFrame: MeshCoordinateFrame | undefined) => {
-      if (exactFrame === undefined) throw new RangeError('The cached exact surface needs a local frame');
-      const local = prepareSurface(admission, exactFrame);
+    const isolated = cached.isolatedCut;
+    const prepared = prepareSurface === undefined && isolated === undefined ? undefined : (exactFrame: MeshCoordinateFrame | undefined) => {
+      if (exactFrame === undefined) throw new RangeError('The prepared surface needs a local frame');
+      const local = isolated?.triangulation === undefined ? prepareSurface?.(admission, exactFrame)
+        : tessellate(oc, isolated.shape, { ...options, admission },
+          { shape: isolated.shape, triangulation: isolated.triangulation }, exactFrame);
       if (local === undefined) throw new RangeError('The cached exact surface needs the same native frame');
       return local;
     };
@@ -1753,11 +1886,13 @@ export async function recomputeSolids(
       const sheetCopy = sheetBodies.copy(step.step);
       const primitiveCopy = sheetCopy === null ? primitives.copy(step.step, step.id) : null;
       const reused = sheetCopy ?? primitiveCopy;
+      const useOrientedBounds = sweptCylinderSubtraction(step.step, stepsByKey);
+      if (useOrientedBounds) recordSweptCylinderPhase('cut-step-start');
       const stepResult = step.step.kind === 'raisedExpandedMetal'
         ? await createExpandedMetalStep(oc, step.step.recipe, shouldCancel)
         : step.step.kind === 'blend' ? await createBlendStep(oc, step.step, cache, failedLabels, shouldCancel)
           : reused === null ? createStepSolid(oc, step.step, options, cache, failedLabels,
-            { featureId: step.id, useOrientedBounds: sweptCylinderSubtraction(step.step, stepsByKey) }) : noMarks(reused, reused.volume);
+            { featureId: step.id, useOrientedBounds }) : noMarks(reused, reused.volume);
       if ('status' in stepResult) {
         if (stepResult.status === 'cancelled') {
           cancelled = true;
@@ -1767,35 +1902,13 @@ export async function recomputeSolids(
         failedLabels.set(step.key, step.label);
         continue;
       }
-      const meshOptions = resolveTessellationOptions(options, step);
-      const meshStarted = performance.now();
-      const entry = buildCachedSolid(
-        oc,
-        step.id,
-        stepResult.handle,
-        meshOptions,
-        stepResult.threadMarks,
-        measureAreas,
-        stepResult.volume,
-        stepResult.area,
-        primitiveCopy?.triangulation,
-        { key: step.key, cache: originCacheBudget, cacheEmpty: cache.size === 0,
-          isLive: (key) => cache.has(key) },
-        localBudget === undefined ? undefined : { maximumLiveMeshBytes: localBudget.maximumLiveMeshBytes,
-          cacheBytes, retainedReplyBytes, reservePeak },
-      );
-      if (step.step.kind === 'functionSurface') console.debug('[pcad:function-phase]', JSON.stringify({ phase: 'display-mesh', elapsedMs: performance.now() - meshStarted }));
-      let local: ReturnType<typeof localReplyFromWorld> | undefined;
-      if (step.visible && localBudget !== undefined) {
-        try {
-          // The new world body is not cached yet; union its own buffers with the live set.
-          local = localReplyFromWorld(oc, () => liveBytes(undefined, entry.mesh), entry.mesh,
-            entry, step.id, meshOptions, localBudget, retainedReplyBytes, reservePeak);
-        } catch (error) {
-          entry.delete();
-          throw error;
-        }
-      }
+      if (useOrientedBounds) recordSweptCylinderPhase('cut-shape-ready');
+      const { entry, local } = buildColdStepDisplay(oc, { step, result: stepResult,
+        meshOptions: resolveTessellationOptions(options, step), copiedTriangulation: primitiveCopy?.triangulation,
+        isolateCut: useOrientedBounds, measureAreas,
+        originBudget: { key: step.key, cache: originCacheBudget, cacheEmpty: cache.size === 0,
+          isLive: key => cache.has(key) },
+      }, { local: localBudget, cacheBytes, retainedReplyBytes, reservePeak, liveBytes });
       // set consumes ownership even if replacement disposal or trim throws.
       // The outer failure handler must not infer ownership from get()/has().
       cache.set(step.key, surfaceGeometry === undefined ? entry : { ...entry, surfaceGeometry });

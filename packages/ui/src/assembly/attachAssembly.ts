@@ -17,7 +17,8 @@ import type { AssemblyFaceProjection, AssemblySnapshot } from '../store/assembly
 import type { AppState } from '../store/appState.js';
 import { captureMeshBodyLayout, type RecomputeOutcome } from '../store/recomputeSlice.js';
 import { assemblyBackgroundLibrary, assemblyCalculation, assemblyCalculationPatch } from '../store/partEditActions.js';
-import { assemblyUiBackings, currentAssemblyMeshPublication, type AssemblyMeshOwnership, type AssemblySourceMeshOwner } from '../viewport/assemblyMeshAdmission.js';
+import { assemblyImportedBackingGeneration, assemblyUiBackings, currentAssemblyMeshPublication, liveAssemblyImportedBackings,
+  registerAssemblyImportedBackings, type AssemblyMeshOwnership, type AssemblySourceMeshOwner } from '../viewport/assemblyMeshAdmission.js';
 import { LOCAL_DISPLAY_MESH_BUDGET, type PartRecomputer } from '../store/attachKernel.js';
 import { activeDocument } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -396,11 +397,24 @@ type LedgerInspection = Awaited<ReturnType<NonNullable<AssemblyKernelBridge['ins
 // Its identity pins the interval during which both Worker observations were made.
 type AssemblyInterferenceEpoch = AppState['assemblyInterferenceInFlightRequests'];
 
+interface AssemblyBackingGeneration {
+  readonly ui: number;
+  readonly imported: number;
+}
+
+function assemblyBackingGeneration(): AssemblyBackingGeneration {
+  return { ui: assemblyUiBackings.epoch(), imported: assemblyImportedBackingGeneration() };
+}
+
+function assemblyBackingGenerationIsCurrent(generation: AssemblyBackingGeneration): boolean {
+  return assemblyUiBackings.epoch() === generation.ui && assemblyImportedBackingGeneration() === generation.imported;
+}
+
 interface AssemblyObservation {
   readonly receipt: LedgerReceipt | undefined;
   readonly inspection: LedgerInspection | undefined;
   readonly uiInputs: readonly ArrayBuffer[];
-  readonly uiGeneration: number;
+  readonly uiGeneration: AssemblyBackingGeneration;
   readonly interference: AssemblyInterferenceEpoch;
 }
 interface CurrentObservation extends AssemblyObservation {
@@ -425,7 +439,8 @@ function checkObservation(bridge: AssemblyKernelBridge, observation: AssemblyObs
   if (inspection === undefined) return stale('inspection-unavailable');
   if (inspection.status !== 'known') return stale('inspection-unknown');
   if (bridge.currentSourceMeshBackingInspection?.(inspection, receipt) !== true) return stale('inspection-stale', null);
-  if (assemblyUiBackings.epoch() !== uiGeneration) return stale('ui-epoch-changed', null);
+  if (assemblyImportedBackingGeneration() !== uiGeneration.imported) return stale('imported-backing-growth', null);
+  if (assemblyUiBackings.epoch() !== uiGeneration.ui) return stale('ui-epoch-changed', null);
   return { ...observation, status: 'current', receipt, inspection };
 }
 
@@ -440,7 +455,7 @@ function refuseStale(request: Request, stale: StaleObservation, gate: Observatio
 interface RestartAllowance { conflictRestarts: number; pendingWaits: number; records: number | null }
 /** Concurrent growth changes, and released-only claims without progress: they share the single conflict restart. */
 const GROWTH_CONFLICTS: ReadonlySet<string> = new Set(['host-epoch-changed', 'global-epoch-changed', 'receipt-stale',
-  'inspection-stale', 'host-backings-released']);
+  'inspection-stale', 'host-backings-released', 'imported-backing-growth']);
 /** Refusals whose cause the ledger can tell as released-only from the receipt's host generation. */
 const RELEASE_CLASSIFIED: ReadonlySet<string> = new Set(['host-epoch-changed', 'global-epoch-changed',
   'unissued-or-stale-receipt', 'receipt-stale', 'inspection-stale']);
@@ -453,7 +468,8 @@ const RELEASE_CLASSIFIED: ReadonlySet<string> = new Set(['host-epoch-changed', '
 function releasedRestart(bridge: AssemblyKernelBridge, key: string, since: number | null, uiInputs: readonly ArrayBuffer[],
   allowance: RestartAllowance): string | null {
   if (key === 'ui-epoch-changed') {
-    const observed = new Set<ArrayBufferLike>(uiInputs), live = assemblyUiBackings.buffers();
+    const observed = new Set<ArrayBufferLike>(uiInputs);
+    const live = [...new Set([...assemblyUiBackings.buffers(), ...liveAssemblyImportedBackings()])];
     return assemblyUiBackings.known() && live.length < uiInputs.length && live.every(buffer => observed.has(buffer))
       ? 'ui-backings-released' : null;
   }
@@ -490,6 +506,20 @@ async function restartObservation(bridge: AssemblyKernelBridge, request: Request
   return key;
 }
 
+/** Include the already-retained import buffers in the same membership proof as viewport copies. */
+function assemblyInspectionInputs(sources: ReadonlyMap<string, AssemblySourceMeshOwner>): ArrayBuffer[] | null {
+  assemblyUiBackings.retryRegistration();
+  const imported = new Set(liveAssemblyImportedBackings());
+  for (const source of sources.values()) {
+    if (source.result.mainMeshBacking?.buffers.some(buffer => !imported.has(buffer)) === true) return null;
+  }
+  const buffers = new Set([...assemblyUiBackings.buffers(), ...imported]);
+  if (!assemblyUiBackings.known()) return null;
+  const inputs = [...buffers];
+  if (!inputs.every((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer)) return null;
+  return inputs;
+}
+
 /**
  * Takes the initial ledger observation and checks it exactly as the publication does, taking it again from the start
  * whenever restartObservation classifies the refusal as transient. An inspection or freshness refusal that is not
@@ -507,13 +537,9 @@ async function captureInitialAssemblyObservation(
     if (obsolete(request)) return;
     if ([...sources.values()].some(source => !source.current())) refuse(request, 'source-owner-stale', t('assembly.recomputeFailed'));
     // Registration itself may change the host epoch: complete it before capture.
-    assemblyUiBackings.retryRegistration();
-    const uiBuffers = assemblyUiBackings.buffers();
-    if (!assemblyUiBackings.known() || uiBuffers.some(buffer => !(buffer instanceof ArrayBuffer))) {
-      refuse(request, 'ui-backing-refused', t('assembly.recomputeFailed'));
-    }
-    const uiInputs = uiBuffers.filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
-    const uiGeneration = assemblyUiBackings.epoch();
+    const uiInputs = assemblyInspectionInputs(sources);
+    if (uiInputs === null) return refuse(request, 'ui-backing-refused', t('assembly.recomputeFailed'));
+    const uiGeneration = assemblyBackingGeneration();
     gate(request, 'ui-backing-admitted', null, uiInputs.length);
     const interference = useAppStore.getState().assemblyInterferenceInFlightRequests;
     const receipt = await bridge.captureCurrentMeshLedger?.({
@@ -523,7 +549,8 @@ async function captureInitialAssemblyObservation(
     if (receipt?.status === 'unknown') gate(request, 'receipt-reason', receipt.reason);
     if (obsolete(request)) return;
     if ([...sources.values()].some(source => !source.current())) refuse(request, 'source-owner-stale', t('assembly.recomputeFailed'));
-    let observation: AssemblyObservation | null = null, stale: StaleObservation;
+    let stale: StaleObservation;
+    let lastObservation: AssemblyObservation | undefined;
     if (receipt?.status === 'unknown') {
       gate(request, 'receipt-unknown', receipt.reason);
       stale = { status: 'stale', stage: 'receipt-unknown', reason: receipt.reason, since: null };
@@ -533,19 +560,24 @@ async function captureInitialAssemblyObservation(
       if ([...sources.values()].some(source => !source.current())) refuse(request, 'source-owner-stale', t('assembly.recomputeFailed'));
       gate(request, 'inspection', inspection?.status ?? 'unavailable');
       if (inspection?.status === 'unknown') gate(request, 'inspection-reason', inspection.reason);
-      observation = { receipt, inspection, uiInputs, uiGeneration, interference };
+      const observation: AssemblyObservation = { receipt, inspection, uiInputs, uiGeneration, interference };
       const checked = checkObservation(bridge, observation);
       if (checked.status === 'current') return observation;
+      lastObservation = observation;
       stale = checked;
     }
     const restart = await restartObservation(bridge, request, stale, uiInputs, allowance, gates);
     if (restart === null) return;
     if (restart === false) {
-      if (observation === null) throw new AssemblyRecomputeRefusal('receipt-unknown', t('assembly.recomputeFailed'));
-      return observation;
+      if (lastObservation === undefined) throw new AssemblyRecomputeRefusal('receipt-unknown', t('assembly.recomputeFailed'));
+      return lastObservation;
     }
     gate(request, 'observation-restarted', restart, attempt + 1);
   }
+}
+
+function issuedAssemblyDisplayBodies(result: PartRecomputeResult): PartRecomputeResult['bodies'] {
+  return result.nativeDisplayBodies ?? result.bodies;
 }
 
 /** Scope for the cached part, its resolved display and its exact native return claim. */
@@ -598,8 +630,9 @@ function createAssemblyPartCache(bridge: AssemblyKernelBridge, recompute: PartRe
     } };
     const displayOptions = { ...options, localMesh: { ...LOCAL_DISPLAY_MESH_BUDGET } };
     const result = await (recompute === undefined ? recomputePart(document, actualBridge, displayOptions) : recompute(document, displayOptions));
+    registerAssemblyImportedBackings(result);
     owner.scope = result.referenceMeshScope;
-    captureReplyClaim(owner, result.bodies, result.cancelled);
+    captureReplyClaim(owner, issuedAssemblyDisplayBodies(result), result.cancelled);
     return result;
   }
 
@@ -758,7 +791,7 @@ function createAssemblyMeshPublication(publication: AssemblyMeshPublication) {
   const makeOwnership = (
     nextReceipt: KnownAssemblyMeshReceipt,
     nextInspection: KnownAssemblyBackingInspection,
-    inputs: readonly ArrayBuffer[], capturedGeneration: number, interference: AssemblyInterferenceEpoch,
+    inputs: readonly ArrayBuffer[], capturedGeneration: AssemblyBackingGeneration, interference: AssemblyInterferenceEpoch,
   ): AssemblyMeshOwnership => {
     const interferenceCurrent = (): boolean => interference.size === 0
       && useAppStore.getState().assemblyInterferenceInFlightRequests === interference;
@@ -768,9 +801,9 @@ function createAssemblyMeshPublication(publication: AssemblyMeshPublication) {
       documentVersion: request.version, generation: request.generation, cancelRequestCount: request.cancelBaseline,
       outcome: lastOutcome, timelineIndex: publishedCalculation.timelineIndex, bodies, sources, receipt: nextReceipt,
       backingInspection: nextInspection,
-      backingInspectionCurrent: () => interferenceCurrent()
+      backingInspectionCurrent: () => interferenceCurrent() && assemblyImportedBackingGeneration() === capturedGeneration.imported
         && bridge.currentSourceMeshBackingInspection?.(nextInspection, nextReceipt) === true,
-      uiSnapshot: Object.freeze({ epoch: capturedGeneration, buffers: Object.freeze(inputs.map(buffer =>
+      uiSnapshot: Object.freeze({ epoch: capturedGeneration.ui, buffers: Object.freeze(inputs.map(buffer =>
         Object.freeze({ buffer: new WeakRef(buffer), bytes: buffer.byteLength }))) }),
       receiptCurrent: () => interferenceCurrent() && bridge.currentMeshLedgerReceipt?.(nextReceipt) === true,
       publicationCurrent: () => {
@@ -801,13 +834,11 @@ function createAssemblyMeshPublication(publication: AssemblyMeshPublication) {
           });
           if (!current() || freshReceipt?.status !== 'known'
             || bridge.currentMeshLedgerReceipt?.(freshReceipt) !== true) return null;
-          assemblyUiBackings.retryRegistration();
-          const liveBuffers = assemblyUiBackings.buffers();
-          if (!assemblyUiBackings.known() || liveBuffers.some(buffer => !(buffer instanceof ArrayBuffer))) return null;
-          const freshInputs = liveBuffers.filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
-          const freshGeneration = assemblyUiBackings.epoch();
+          const freshInputs = assemblyInspectionInputs(sources);
+          if (freshInputs === null) return null;
+          const freshGeneration = assemblyBackingGeneration();
           const freshInspection = await bridge.inspectSourceMeshBackings?.(freshReceipt, freshInputs);
-          if (!current() || assemblyUiBackings.epoch() !== freshGeneration || freshInspection?.status !== 'known'
+          if (!current() || !assemblyBackingGenerationIsCurrent(freshGeneration) || freshInspection?.status !== 'known'
             || bridge.currentMeshLedgerReceipt?.(freshReceipt) !== true
             || bridge.currentSourceMeshBackingInspection?.(freshInspection, freshReceipt) !== true) return null;
           const fresh = makeOwnership(freshReceipt, freshInspection, freshInputs, freshGeneration, initialInterference);
@@ -1000,7 +1031,7 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
       if (resolved === undefined) throw new Error(t('assembly.recomputeFailed'));
       const sourceDocument = document;
       const sourceOwner: AssemblySourceMeshOwner = { document, attachments, result, bodies: result.bodies,
-        layouts: result.bodies.map(captureMeshBodyLayout), displayOwner: bridge.meshLedgerOwner?.(result.bodies) ?? null,
+        layouts: result.bodies.map(captureMeshBodyLayout), displayOwner: bridge.meshLedgerOwner?.(issuedAssemblyDisplayBodies(result)) ?? null,
         hiddenOwners: result.referenceMeshScope?.owners ?? [], current: () => {
           const state = useAppStore.getState();
           return !lifetime.detached && !resources.retired && cache.get(ref)?.result === result

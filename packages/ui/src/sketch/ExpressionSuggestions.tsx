@@ -20,7 +20,19 @@ interface SuggestionListProps {
 }
 
 /** Below the field when the whole list fits, else above; when neither fits, the roomier side scrolls. */
-function listPosition(input: HTMLInputElement, contentHeight: number): React.CSSProperties {
+interface ListPlacement {
+  readonly left: number;
+  readonly width: number;
+  readonly top: number;
+  readonly maxHeight: number;
+}
+
+function samePosition(before: ListPlacement, after: ListPlacement): boolean {
+  return before.left === after.left && before.top === after.top
+    && before.width === after.width && before.maxHeight === after.maxHeight;
+}
+
+function listPosition(input: HTMLInputElement, contentHeight: number): ListPlacement {
   const field = input.getBoundingClientRect();
   const { documentElement, defaultView } = input.ownerDocument;
   const viewport = defaultView === null ? { left: 0, top: 0, width: documentElement.clientWidth, height: documentElement.clientHeight }
@@ -46,23 +58,49 @@ function contentHeightOf(list: HTMLDivElement | null): number {
   return list === null ? LIST_MAX_HEIGHT : list.scrollHeight + list.offsetHeight - list.clientHeight;
 }
 
+function scrollSelectedOption(list: HTMLDivElement | null, selected: number): void {
+  const option = list?.children.item(selected);
+  if (list === null || option === null || option === undefined) return;
+  const { top, bottom } = option.getBoundingClientRect();
+  const start = list.getBoundingClientRect().top + list.clientTop;
+  const end = start + list.clientHeight;
+  if (top < start) list.scrollTop -= start - top;
+  else if (bottom > end) list.scrollTop += bottom - end;
+}
+
 export function ExpressionSuggestions({ input, id, label, candidates, selected, accept }: SuggestionListProps): React.JSX.Element {
   const [style, setStyle] = useState(() => listPosition(input, LIST_MAX_HEIGHT));
   const list = useRef<HTMLDivElement>(null);
+  const host = input.closest('dialog[open], [role="dialog"]') ?? input.closest('.pcad-shell') ?? input.ownerDocument.body;
   useLayoutEffect(() => {
-    const refresh = (): void => { setStyle(listPosition(input, contentHeightOf(list.current))); };
+    const popup = list.current;
+    if (popup === null) return;
+    // Keep the dialog ancestry without inheriting the translated dialog's fixed containing block or its overflow clip.
+    popup.showPopover();
+    return () => { if (popup.matches(':popover-open')) popup.hidePopover(); };
+  }, [host]);
+  useLayoutEffect(() => {
+    const field = input.closest('.pcad-field') ?? input;
+    const popup = list.current;
+    const refresh = (): void => {
+      const placement = listPosition(input, contentHeightOf(popup));
+      setStyle(current => samePosition(current, placement) ? current : placement);
+    };
     const view = input.ownerDocument.defaultView;
-    const observer = new ResizeObserver(refresh);
-    observer.observe(input);
+    const size = new ResizeObserver(refresh);
+    size.observe(input);
+    size.observe(field);
+    size.observe(host);
+    if (popup !== null) size.observe(popup);
+    const placement = new MutationObserver(refresh);
+    placement.observe(host, { attributes: true, attributeFilter: ['style', 'class'] });
     const stopWatching = view === null ? undefined : watchViewport(view, refresh);
     refresh();
-    return () => { observer.disconnect(); stopWatching?.(); };
-  }, [input, candidates.length]);
-  useLayoutEffect(() => {
-    list.current?.children.item(selected)?.scrollIntoView({ block: 'nearest' });
-  }, [selected]);
-  const host = input.closest('dialog[open], [role="dialog"]') ?? input.closest('.pcad-shell') ?? input.ownerDocument.body;
-  return createPortal(<div id={id} ref={list} role="listbox" aria-label={label} style={style} className="pcad-field__suggestions">
+    return () => { size.disconnect(); placement.disconnect(); stopWatching?.(); };
+  }, [input, host, candidates]);
+  useLayoutEffect(() => { scrollSelectedOption(list.current, selected); }, [selected, style, candidates]);
+  return createPortal(<div id={id} ref={list} popover="manual" role="listbox" aria-label={label}
+    style={style} className="pcad-field__suggestions">
     {candidates.map((candidate, index) => <div key={candidate.name} id={id + '-' + String(index)}
       role="option" aria-selected={selected === index} onMouseDown={event => event.preventDefault()}
       onClick={() => accept(index)}>{candidate.name}{candidate.detail === '' ? '' : ' · ' + candidate.detail}</div>)}

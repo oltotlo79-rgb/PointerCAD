@@ -30,6 +30,19 @@ function createBooleanMaker(
 
 type BooleanShapeObserver = (maker: BooleanHistory, shape: TopoDS_Shape) => void;
 
+type SweptCylinderPhase =
+  | 'cut-step-start' | 'cut-shape-ready'
+  | 'boolean-build-start' | 'boolean-build-return'
+  | 'shape-validation-start' | 'shape-validation-return'
+  | 'world-display-start' | 'world-display-return'
+  | 'local-display-start' | 'local-display-return';
+
+export function recordSweptCylinderPhase(phase: SweptCylinderPhase, sharesTriangulation?: boolean): void {
+  console.debug('[pcad:shaft-groove-phase]', JSON.stringify({
+    phase, timeOrigin: performance.timeOrigin, atMs: performance.now(), sharesTriangulation,
+  }));
+}
+
 interface BooleanShapeOptions {
   readonly onBuilt?: BooleanShapeObserver | undefined;
   readonly useOrientedBounds?: boolean;
@@ -64,7 +77,9 @@ export function buildBooleanShape(
       // Keep the same Boolean and its result checks; the focused grooving path has no history consumer.
       if (onBuilt === undefined && conditioning === null) maker.SetToFillHistory(false);
     }
+    if (useOrientedBounds) recordSweptCylinderPhase('boolean-build-start');
     maker.Build(range);
+    if (useOrientedBounds) recordSweptCylinderPhase('boolean-build-return');
   } catch (error) {
     releaseGeometryOnError(inputs.release, error);
   }

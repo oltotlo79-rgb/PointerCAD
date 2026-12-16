@@ -3379,6 +3379,9 @@ button.pcad-tree__row:focus-visible {
 }
 .pcad-field__suggestions {
   position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
   z-index: 10000;
   overflow: auto;
   box-sizing: border-box;

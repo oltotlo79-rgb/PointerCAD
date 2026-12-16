@@ -3,6 +3,7 @@ import { attachFloatingViewport } from './floatingViewportObservation.js';
 import { appearanceChoice } from './appearanceCaptureSupport.js';
 import { chooseToolMenuItem, readAssemblyStats } from './assemblyTestSupport.js';
 import { dragHeading } from './draggableInputWindowsFlow.js';
+import { expectDrawingStroke, waitForDrawingReady } from './drawingManufacturingFixture.js';
 import { functionPlotMessage } from './functionMessages.js';
 import { closeInputBindings, inputBindingsWindow, openInputBindings } from './inputBindingsWindowSupport.js';
 import { waitForMathEditorText } from './mathEditorReady.js';
@@ -667,6 +668,13 @@ async function boundExpression(page: Page, evidence: FloatingSurfaces, field: Lo
   await evidence.measure('expression-suggestions', kind, 'actual-portal-and-last-option', panel, option);
   const attachedToDialog = await panel.evaluate(popup => popup.closest('dialog[open], [role="dialog"]') !== null);
   expect(attachedToDialog).toBe(kind === 'floating-field');
+  const reachable = await option.evaluate(element => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const target = element.ownerDocument.elementFromPoint(left + width / 2, top + height / 2);
+    return element.closest(':popover-open') !== null && element.contains(target);
+  });
+  expect(reachable, '式の最後の候補へ画面から届く').toBe(true);
+  await expect(field).toBeFocused();
   await field.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(field).toBeFocused();
@@ -737,21 +745,56 @@ async function closeDrawingFloating(evidence: FloatingSurfaces, surface: string,
   await expect(panel).toHaveCount(0);
 }
 
+const drawingProjectionIds = ['view-1', 'view-2', 'view-3'] as const;
+
+function drawingProjectionStrokes(page: Page, id: typeof drawingProjectionIds[number]): Locator {
+  return page.locator(`.pcad-drawing-svg g[data-view-id="${id}"][data-owner-id="${id}"][data-layer-id="layer-1"] > path`);
+}
+
+function visibleDrawingStrokePoint(strokes: Locator): Promise<{ x: number; y: number } | null> {
+  return strokes.evaluateAll(paths => {
+    let fractional: { x: number; y: number } | null = null;
+    for (const path of paths) {
+      if (!(path instanceof SVGPathElement)) continue;
+      const style = getComputedStyle(path), length = path.getTotalLength(), matrix = path.getScreenCTM();
+      if (!Number.isFinite(length) || length <= 0 || matrix === null
+        || style.display === 'none' || style.visibility !== 'visible' || style.stroke === 'none'
+        || !(Number.parseFloat(style.strokeWidth) > 0 && Number(style.strokeOpacity) > 0 && Number(style.opacity) > 0)) continue;
+      const determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+      if (!Number.isFinite(determinant) || determinant === 0) continue;
+      for (const fraction of [0.5, 0.25, 0.75]) {
+        const point = path.getPointAtLength(length * fraction).matrixTransform(matrix);
+        if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+        const pixel = { x: Math.round(point.x), y: Math.round(point.y) };
+        if (document.elementFromPoint(pixel.x, pixel.y) === path) return pixel;
+        if (fractional === null && document.elementFromPoint(point.x, point.y) === path) fractional = { x: point.x, y: point.y };
+      }
+    }
+    return fractional;
+  });
+}
+
+async function drawingFrontProjectionPoint(page: Page): Promise<{ x: number; y: number }> {
+  await waitForDrawingReady(page);
+  for (const id of drawingProjectionIds) await expectDrawingStroke(drawingProjectionStrokes(page, id));
+  const front = drawingProjectionStrokes(page, 'view-1');
+  const hit: { point: { x: number; y: number } | null } = { point: null };
+  await expect.poll(async () => {
+    hit.point = await visibleDrawingStrokePoint(front);
+    return hit.point !== null;
+  }, { message: 'A visible front projection stroke must receive the pointer' }).toBe(true);
+  if (hit.point === null) throw new Error('No visible front projection stroke can receive the pointer.');
+  return hit.point;
+}
+
 async function drawingAnnotation(page: Page, evidence: FloatingSurfaces): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 720 });
-  const surfaces = page.locator('.pcad-drawing-svg [data-owner-id="view-1"]');
-  await expect(surfaces.first()).toBeVisible();
-  const center = await surfaces.evaluateAll(elements => {
-    const rectangles = elements.map(element => element.getBoundingClientRect());
-    return {
-      x: (Math.min(...rectangles.map(box => box.left)) + Math.max(...rectangles.map(box => box.right))) / 2,
-      y: (Math.min(...rectangles.map(box => box.top)) + Math.max(...rectangles.map(box => box.bottom))) / 2,
-    };
-  });
-  await page.mouse.click(center.x, center.y);
+  const point = await drawingFrontProjectionPoint(page);
+  await page.mouse.click(point.x, point.y);
   await chooseToolMenuItem(page, uiMessage('drawing', 'drawing.toolbar.annotations'), uiMessage('drawing', 'drawing.tool.annotation'));
   const form = page.getByRole('form', { name: uiMessage('drawing', 'drawing.tool.annotation'), exact: true });
   await expect(form).toBeVisible();
+  await expect(form).toHaveAttribute('data-drawing-annotation-view', 'view-1');
   await page.setViewportSize({ width: 1280, height: 420 });
   const notices = page.locator('.pcad-drawing-notices');
   const selected = notices.getByText(uiMessage('drawing', 'drawing.dimension.selectHint'), { exact: true });

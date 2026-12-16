@@ -452,7 +452,7 @@ export function tessellate(
   oc: OpenCascadeInstance,
   shape: TopoDS_Shape,
   options: TessellationOptions & { readonly admission?: TessellationAdmission } = {},
-  copiedTriangulation?: KnownTriangulation,
+  copiedTriangulation?: KnownTriangulation | { readonly shape: TopoDS_Shape; readonly triangulation: KnownTriangulation },
   frame?: MeshCoordinateFrame,
 ): SurfaceMesh {
   const linearDeflection = options.linearDeflection ?? DEFAULT_LINEAR_DEFLECTION;
@@ -484,17 +484,22 @@ export function tessellate(
     // Rebuild a bounded local reply at the requested settings on mesh-free topology,
     // rather than inherit those finer triangles or change the borrowed cache's mesh.
     // Geometry stays shared, as in exportMesh; the temporary topology is released below.
+    const isolated = copiedTriangulation !== undefined && 'shape' in copiedTriangulation ? copiedTriangulation : undefined;
+    const known = copiedTriangulation !== undefined && 'linearDeflection' in copiedTriangulation
+      ? copiedTriangulation : isolated?.triangulation;
+    const isolatedReady = isolated?.shape === shape && matchesTriangulation(known, linearDeflection, angularDeflection)
+      && oc.BRepTools.Triangulation(shape, linearDeflection, false);
     let meshingShape = shape;
-    if (frame !== undefined && admission !== undefined) {
+    if (!isolatedReady && frame !== undefined && admission !== undefined) {
       const copier = shared.keep(new oc.BRepBuilderAPI_Copy_2(shape, false, false));
       meshingShape = shared.keep(copier.Shape());
     }
     // 独立した幾何と三角形を平行移動複製した直後だけ、元の実完了状態を使う。
     // 長さ・角度の両条件が同じでも、実形状の分割が失われていれば通常分割へ戻す。
-    if (matchesTriangulation(copiedTriangulation, linearDeflection, angularDeflection)
-      && oc.BRepTools.Triangulation(meshingShape, linearDeflection, false)) {
-      mesherDone = copiedTriangulation.mesherDone;
-      mesherStatus = copiedTriangulation.mesherStatus;
+    if (matchesTriangulation(known, linearDeflection, angularDeflection)
+      && (isolatedReady || (isolated === undefined && oc.BRepTools.Triangulation(meshingShape, linearDeflection, false)))) {
+      mesherDone = known.mesherDone;
+      mesherStatus = known.mesherStatus;
     } else {
       admission?.checkDeadline();
       const mesher = shared.keep(

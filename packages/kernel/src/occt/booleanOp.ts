@@ -9,7 +9,7 @@ import type { BooleanHistory } from './ellipseBoolean.js';
 import type { BooleanOperation } from '../types.js';
 import { MIN_SOLID_VOLUME_MM3 } from '../math/solidVolume.js';
 import type { Allocations } from './allocations.js';
-import { buildBooleanShape } from './buildBooleanShape.js';
+import { buildBooleanShape, recordSweptCylinderPhase } from './buildBooleanShape.js';
 import { createAllocations } from './allocations.js';
 import type { OcctShapeHandle } from './makeBox.js';
 import { isValidShape, measureVolume } from './solidMesh.js';
@@ -212,6 +212,7 @@ function buildBooleanResult(
   // (体積 0、IsNull() は false)。空かどうかはここで別に確かめる。
   // ソリッドが 1 つも無ければ体積を測るまでもないので、順に見て早く抜ける
   // (測るのは 1 回だけで、その値は結果と一緒に返す。BooleanResult の注釈)。
+  if (useOrientedBounds) recordSweptCylinderPhase('shape-validation-start');
   if (!hasResultSolid(oc, shape)) {
     throw new KernelStepError('nothingLeft', NOTHING_LEFT_MESSAGE);
   }
@@ -226,6 +227,7 @@ function buildBooleanResult(
       { cause: { operation, phase: 'result-validation', valid: false, volume } });
   }
 
+  if (useOrientedBounds) recordSweptCylinderPhase('shape-validation-return');
   return { shape, volume, ...(origins === undefined ? {} : { origins }), delete: allocations.release };
 }
 

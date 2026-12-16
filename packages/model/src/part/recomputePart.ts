@@ -100,6 +100,8 @@ export interface PartSketchResult {
 }
 
 export interface PartRecomputeResult {
+  /** Issued Worker reply when visible imported triangles are appended on the main thread. */
+  readonly nativeDisplayBodies?: readonly SolidBody[];
   /** Actual main-realm backings, never attributed to the Worker. Includes source and owned copies. */
   readonly mainMeshBacking?: { readonly buffers: readonly ArrayBuffer[]; readonly retainedBackingBytes: number; readonly limitBytes: number };
   /** Actual current upstream bodies, separate from displayed final bodies and never saved. */
@@ -1355,6 +1357,7 @@ async function finishRecompute(
     ...(mathGeometry === undefined ? {} : { mathGeometry }),
     sketches,
     bodies,
+    ...(importedBodies.length === 0 ? {} : { nativeDisplayBodies: solid.outcome.bodies }),
     ...(capturedMeshes.backing.retainedBackingBytes === 0 ? {} : { mainMeshBacking: capturedMeshes.backing }),
     referenceBodies: build.referenceBodies.filter(body => body.isValid && !failedIdsOf(build).has(body.featureId)),
     ...(options.referenceMeshScope === undefined ? {} : { referenceMeshScope: options.referenceMeshScope }),

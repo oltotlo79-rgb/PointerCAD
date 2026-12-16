@@ -58,6 +58,9 @@ async function ghostOrigin(page: Page): Promise<unknown> {
 }
 
 test('寸法指定の軸保持具とボールねじは不正な寸法を示し、調整した配置・式を保存して戻せる(P-14b/c)', async ({ page }, info) => {
+  page.on('console', (message) => {
+    if (message.text().startsWith('[pcad:shaft-groove-phase]')) console.log(message.text());
+  });
   await startAssembly(page, undefined);
   await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.build'), uiMessage('assembly', 'assembly.tool.placeStandardPart'));
   const dialog = await showStandardPartFields(page);

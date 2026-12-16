@@ -4,6 +4,7 @@ import { activePartDocument } from '../store/documentKind.js';
 import { captureMeshBodyLayout, currentStagedSolid, finalMeshAccountingFits, isStagedSolidOwnershipCurrent,
   type MeshBodyLayout, type MeshJsAccountingState, type StagedSolidState } from '../store/recomputeSlice.js';
 import { displayedSheetBodies } from '../sheetMetal/sheetCreationActions.js';
+import { mainDisplayMeshBackings } from './mainMeshBackings.js';
 
 export type SolidMeshAdmissionState = AppState;
 /** `stagedSolid` is the admitted staged preview (null for the committed display). */
@@ -188,25 +189,9 @@ export function displayCopyBaseline(accounting: MeshJsAccountingState):
   const final = accounting.receipt.final;
   if (reading.status !== 'known' || !finalMeshAccountingFits(final, reading.limitBytes)) return null;
   const main = accounting.mainMeshBacking;
-  let mainBytes = 0;
-  if (main !== undefined) {
-    const seen = new Set<ArrayBuffer>();
-    for (const buffer of main.buffers) {
-      if (!(buffer instanceof ArrayBuffer) || seen.has(buffer)
-        || ('resizable' in buffer && buffer.resizable === true)) return null;
-      seen.add(buffer); mainBytes += buffer.byteLength;
-    }
-    if (!byteCount(mainBytes) || mainBytes !== main.retainedBackingBytes
-      || !byteCount(main.limitBytes) || main.limitBytes > 512 * 1024 * 1024
-      || reading.limitBytes + mainBytes !== main.limitBytes) return null;
-    // Each imported display allocation must be among the separately accounted main backings.
-    for (const body of accounting.bodies) {
-      if (body.bodyKind !== 'mesh') continue;
-      for (const array of [body.mesh.positions, body.mesh.normals, body.mesh.indices, body.mesh.edgePositions]) {
-        if (array.byteLength !== 0 && (!(array.buffer instanceof ArrayBuffer) || !seen.has(array.buffer))) return null;
-      }
-    }
-  } else if (accounting.bodies.some(body => body.bodyKind === 'mesh')) return null;
+  if (mainDisplayMeshBackings(accounting.bodies, main) === null) return null;
+  const mainBytes = main?.retainedBackingBytes ?? 0;
+  if (main !== undefined && reading.limitBytes + mainBytes !== main.limitBytes) return null;
   const limitBytes = main?.limitBytes ?? reading.limitBytes;
   const baselineBytes = final.retainedBackingBytes + final.replyCloneReservedBytes + mainBytes;
   return !byteCount(baselineBytes) || baselineBytes > limitBytes ? null : { limitBytes, baselineBytes };

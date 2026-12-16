@@ -4,6 +4,7 @@ import type { AppState } from '../store/appState.js';
 import { assemblyBackgroundLibrary, assemblyCalculation } from '../store/partEditActions.js';
 import type { AssemblyGeometryBundle } from './createAssemblyLayer.js';
 import type { MeshBodyLayout } from '../store/recomputeSlice.js';
+import { mainDisplayMeshBackings } from './mainMeshBackings.js';
 
 type LedgerOwner = NonNullable<ReturnType<NonNullable<AssemblyKernelBridge['meshLedgerOwner']>>>;
 type LedgerReceipt = Awaited<ReturnType<NonNullable<AssemblyKernelBridge['captureCurrentMeshLedger']>>>;
@@ -87,10 +88,20 @@ function issuedOwnersOf(owners: readonly LedgerOwner[]): ReadonlyMap<string, rea
   return byDispatch;
 }
 
+function nativeAndImportedBodiesMatch(source: AssemblySourceMeshOwner): boolean {
+  const native = source.result.nativeDisplayBodies;
+  if (native === undefined) return !source.bodies.some(body => body.bodyKind === 'mesh');
+  return source.result.mainMeshBacking !== undefined && native.length < source.bodies.length
+    && source.bodies.every((body, index) => index < native.length
+      ? body === native[index] && body.bodyKind !== 'mesh' : body.bodyKind === 'mesh');
+}
+
 function sourceCurrent(source: AssemblySourceMeshOwner, receipt: LedgerReceipt): boolean {
-  if (!source.current() || !layoutsCurrent(source) || source.result.cancelled || source.result.errors.length > 0) return false;
+  if (!source.current() || !layoutsCurrent(source) || !nativeAndImportedBodiesMatch(source)
+    || source.result.cancelled || source.result.errors.length > 0) return false;
   const display = source.displayOwner;
-  if (source.bodies.length > 0 && (display === null || display.kind !== 'display'
+  const native = source.result.nativeDisplayBodies ?? source.bodies;
+  if ((native.length > 0 || source.result.mainMeshBacking !== undefined) && (display === null || display.kind !== 'display'
     || display.generation !== source.result.generation)) return false;
   const required = display === null ? source.hiddenOwners : [display, ...source.hiddenOwners];
   if (receipt.status !== 'known' || required.some(owner => !(issuedOwnersOf(receipt.owners).get(owner.dispatchId) ?? []).some(issued =>
@@ -98,7 +109,7 @@ function sourceCurrent(source: AssemblySourceMeshOwner, receipt: LedgerReceipt):
     && issued.generation === owner.generation && issued.kind === owner.kind
     && issued.steps.length === owner.steps.length && issued.steps.every((step, index) =>
       step.id === owner.steps[index]?.id && step.key === owner.steps[index]?.key)))) return false;
-  if (!source.bodies.some(body => body.coordinateFrame !== undefined)) return true;
+  if (source.result.mainMeshBacking === undefined && !native.some(body => body.coordinateFrame !== undefined)) return true;
   const accounting = source.result.meshJsAccounting;
   if (accounting === undefined || accounting.reading.status !== 'known'
     || accounting.documentId !== source.document.id || accounting.partId !== display?.partId
@@ -106,7 +117,7 @@ function sourceCurrent(source: AssemblySourceMeshOwner, receipt: LedgerReceipt):
   const reading = accounting.reading;
   // The original frame is checked against its original issued source receipt.
   // The fresh global limit can be smaller; allocation admission uses that fresh limit below.
-  return source.bodies.every(body => {
+  return native.every(body => {
     const frame = body.coordinateFrame;
     return frame !== undefined && frame.space === 'local' && frame.origin.length === 3
       && frame.origin.every(Number.isFinite) && Number.isFinite(frame.maximumFloat32ErrorMm)
@@ -134,31 +145,60 @@ export function currentAssemblyMeshPublication(owner: AssemblyMeshOwnership, sta
   return true;
 }
 
-export function currentAssemblyMeshAdmission(admission: AssemblyMeshAdmission, state: AppState): boolean {
+function currentImportedSourceBackings(source: AssemblySourceMeshOwner,
+  main: NonNullable<PartRecomputeResult['mainMeshBacking']>): ReadonlySet<ArrayBuffer> | null {
+  const reading = source.result.meshJsAccounting?.reading;
+  const importBudget = main.limitBytes - main.retainedBackingBytes;
+  // The bridge may reserve less than the native capacity requested by the model.
+  if (reading?.status !== 'known' || !Number.isSafeInteger(reading.limitBytes)
+    || reading.limitBytes <= 0 || reading.limitBytes > importBudget) return null;
+  const imported = source.result.nativeDisplayBodies === undefined ? []
+    : source.bodies.slice(source.result.nativeDisplayBodies.length);
+  if (!imported.every(body => {
+    const frame = body.coordinateFrame;
+    return frame?.space === 'local' && frame.origin.length === 3 && frame.origin.every(value => value === 0)
+      && Number.isFinite(frame.maximumFloat32ErrorMm) && frame.maximumFloat32ErrorMm > 0
+      && frame.maximumLiveMeshBytes === importBudget;
+  })) return null;
+  return mainDisplayMeshBackings(source.bodies, main);
+}
+
+function checkedAssemblyBackingBudget(admission: AssemblyMeshAdmission, state: AppState): AssemblyBackingBudget | null {
   const owner = admission.ownership, receipt = owner.receipt;
   if (!currentAssemblyMeshPublication(owner, state)
     || admission.bundle.sourceDocument !== owner.document || admission.bundle.sourceBodies !== owner.bodies
     || !owner.receiptCurrent() || receipt.status !== 'known'
-    || owner.backingInspection.status !== 'known' || !owner.backingInspectionCurrent()) return false;
+    || owner.backingInspection.status !== 'known' || !owner.backingInspectionCurrent()) return null;
   if (!Number.isSafeInteger(receipt.limitBytes) || receipt.limitBytes <= 0 || receipt.limitBytes > 512 * 1024 * 1024
     || !count(receipt.admittedBoundBytes) || receipt.admittedBoundBytes > receipt.limitBytes
     || !count(receipt.workerRetainedBackingBytes) || !count(receipt.hostRetainedBackingBytes)
     || !count(receipt.pendingCloneReservedBytes)
     || receipt.admittedBoundBytes !== receipt.workerRetainedBackingBytes + receipt.hostRetainedBackingBytes + receipt.pendingCloneReservedBytes
-    || receipt.coverage !== 'registered-solid-mesh-backings-only') return false;
+    || receipt.coverage !== 'registered-solid-mesh-backings-only') return null;
+  const mainBackings = new Set<ArrayBuffer>();
   // Nonvisible Parts still own global retained resources and exact current source documents.
   for (const [key, source] of owner.sources) {
-    if (owner.bodies.get(key) !== source.bodies || !sourceCurrent(source, receipt)) return false;
+    if (owner.bodies.get(key) !== source.bodies || !sourceCurrent(source, receipt)) return null;
+    const main = source.result.mainMeshBacking;
+    if (main === undefined) continue;
+    const buffers = currentImportedSourceBackings(source, main);
+    if (buffers === null) return null;
+    for (const buffer of buffers) mainBackings.add(buffer);
   }
-  for (const key of owner.bodies.keys()) if (!owner.sources.has(key)) return false;
+  for (const key of owner.bodies.keys()) if (!owner.sources.has(key)) return null;
   // A mate failure does not invalidate successful source Parts; publicationCurrent binds the actual outcome.
-  return admission.bundle.parts.every(part => {
+  if (!admission.bundle.parts.every(part => {
     const canonicalPart = part.sourcePartKey ?? part.partKey;
     if (part.sourcePartKey !== undefined && (part.proxy === undefined || part.partKey !== `display-${part.proxy}:${canonicalPart}`)) return false;
     const source = owner.sources.get(canonicalPart);
     return source !== undefined && owner.bodies.get(canonicalPart) === part.bodies
       && source.bodies === part.bodies && sourceCurrent(source, receipt);
-  });
+  })) return null;
+  return assemblySourceBackingBudget(owner, mainBackings);
+}
+
+export function currentAssemblyMeshAdmission(admission: AssemblyMeshAdmission, state: AppState): boolean {
+  return checkedAssemblyBackingBudget(admission, state) !== null;
 }
 
 export function captureAssemblyMeshAdmission(bundle: AssemblyGeometryBundle, state: AppState): AssemblyMeshAdmission | null {
@@ -168,34 +208,61 @@ export function captureAssemblyMeshAdmission(bundle: AssemblyGeometryBundle, sta
   return currentAssemblyMeshAdmission(admission, state) ? admission : null;
 }
 
-/** Reads bound and real limit from the same issued fresh receipt; UI copies are added by their owner. */
-export function assemblyMeshBudget(admission: AssemblyMeshAdmission, state: AppState):
-  { readonly limitBytes: number; readonly baselineBytes: number; readonly sourceUiBackings: ReadonlySet<ArrayBufferLike> } | null {
-  assemblyUiBackings.retryRegistration();
-  if (!assemblyUiBackings.known()) return null;
-  if (!currentAssemblyMeshAdmission(admission, state) || admission.ownership.receipt.status !== 'known') return null;
-  const owner = admission.ownership, receipt = owner.receipt;
-  if (receipt.status !== 'known' || owner.backingInspection.status !== 'known') return null;
-  const knownInputs = new Set<ArrayBufferLike>();
-  for (const item of owner.uiSnapshot.buffers) {
-    const buffer = item.buffer.deref();
-    if (buffer !== undefined) {
-      if (buffer.byteLength !== item.bytes) return null;
-      knownInputs.add(buffer);
-    }
-  }
-  // An older uninspected backing is unknown. New constructor-returned buffers are
-  // disjoint from the unchanged Source snapshot; managed Source reentry invalidates its receipt.
-  if (assemblyUiBackings.buffers().some(buffer => !knownInputs.has(buffer)
-    && !assemblyUiBackings.allocatedAfter(buffer, owner.uiSnapshot.epoch))) return null;
-  const sourceUiBackings = new Set<ArrayBufferLike>();
-  for (const reference of owner.backingInspection.sameSourceBackings) {
-    const buffer = reference.deref(); if (buffer !== undefined) sourceUiBackings.add(buffer);
-  }
-  return { limitBytes: receipt.limitBytes, baselineBytes: receipt.admittedBoundBytes, sourceUiBackings };
+interface AssemblyBackingBudget {
+  readonly limitBytes: number;
+  readonly baselineBytes: number;
+  readonly sourceUiBackings: ReadonlySet<ArrayBufferLike>;
 }
 
-/** UI-created backings only. Worker/source arrays are borrowed and must never be registered here.
+function assemblySourceBackingBudget(owner: AssemblyMeshOwnership, mainBackings: ReadonlySet<ArrayBuffer>): AssemblyBackingBudget | null {
+  const { receipt, backingInspection, uiSnapshot } = owner;
+  if (receipt?.status !== 'known' || backingInspection?.status !== 'known') return null;
+  const sourceUiBackings = new Set<ArrayBufferLike>();
+  for (const reference of backingInspection.sameSourceBackings) {
+    const buffer = reference.deref();
+    if (buffer !== undefined) sourceUiBackings.add(buffer);
+  }
+  const liveImports = new Set(liveAssemblyImportedBackings());
+  if ([...mainBackings].some(buffer => !liveImports.has(buffer))) return null;
+  if (liveImports.size === 0) return { limitBytes: receipt.limitBytes, baselineBytes: receipt.admittedBoundBytes, sourceUiBackings };
+  const inspected = currentAssemblyInspectionInputs(uiSnapshot);
+  if (inspected === null) return null;
+  let baselineBytes = receipt.admittedBoundBytes;
+  for (const buffer of liveImports) {
+    if (!inspected.has(buffer)) return null;
+    if (!sourceUiBackings.has(buffer)) baselineBytes += buffer.byteLength;
+    sourceUiBackings.add(buffer);
+  }
+  return count(baselineBytes) && baselineBytes <= receipt.limitBytes
+    ? { limitBytes: receipt.limitBytes, baselineBytes, sourceUiBackings } : null;
+}
+
+function currentAssemblyInspectionInputs(snapshot: AssemblyMeshOwnership['uiSnapshot']): ReadonlySet<ArrayBufferLike> | null {
+  const inputs = new Set<ArrayBufferLike>();
+  for (const entry of snapshot.buffers) {
+    const buffer = entry.buffer.deref();
+    if (buffer === undefined) continue;
+    if (buffer.byteLength !== entry.bytes) return null;
+    inputs.add(buffer);
+  }
+  return inputs;
+}
+
+/** Read the current combined bound before allocating display copies. */
+export function assemblyMeshBudget(admission: AssemblyMeshAdmission, state: AppState): AssemblyBackingBudget | null {
+  assemblyUiBackings.retryRegistration();
+  if (!assemblyUiBackings.known()) return null;
+  const budget = checkedAssemblyBackingBudget(admission, state);
+  if (budget === null) return null;
+  const snapshot = admission.ownership.uiSnapshot;
+  const knownInputs = currentAssemblyInspectionInputs(snapshot);
+  if (knownInputs === null) return null;
+  // Older uninspected backing remains unknown; newly allocated display copies are disjoint.
+  return assemblyUiBackings.buffers().some(buffer => !knownInputs.has(buffer)
+    && !assemblyUiBackings.allocatedAfter(buffer, snapshot.epoch)) ? null : budget;
+}
+
+/** A realm ledger for one class of main-thread backing. Each instance keeps its own membership.
  * Retirement releases an owner's reservation, not another borrower's live JS backing.
  * Weak liveness is a registered-backing bound, not a native/GPU/whole-process reading. */
 export class AssemblyUiBackingLedger {
@@ -273,5 +340,26 @@ export class AssemblyUiBackingLedger {
   }
 }
 
-/** Every Scene and Assembly layer uses this identity union; test fixtures use separate real instances. */
+/** Every Scene and Assembly layer uses this union for its own allocated copies. */
 export const assemblyUiBackings = new AssemblyUiBackingLedger();
+
+// Track imported source buffers separately from Worker replies and newly allocated viewport copies.
+const assemblyImportedBackings = new AssemblyUiBackingLedger();
+let assemblyImportGrowth = 0;
+
+export function registerAssemblyImportedBackings(result: PartRecomputeResult): void {
+  const main = result.mainMeshBacking;
+  if (main === undefined) return;
+  const previous = assemblyImportedBackings.epoch();
+  assemblyImportedBackings.adopt(main.buffers);
+  if (assemblyImportedBackings.epoch() !== previous) assemblyImportGrowth = assemblyImportedBackings.epoch();
+}
+
+export function assemblyImportedBackingGeneration(): number {
+  return assemblyImportGrowth;
+}
+
+/** Retired buffers stay in the bound while a view or attachment still holds them. */
+export function liveAssemblyImportedBackings(): readonly ArrayBufferLike[] {
+  return assemblyImportedBackings.buffers().filter(buffer => buffer.byteLength > 0);
+}

@@ -4,7 +4,7 @@ import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
 import {
   addComponent, buildBom, buildStandardPartFromSource, buildSteelStockList, catalogItemRejection, createAssemblyDocument,
   createCatalogItemSource, createComponentFor, createDirectKernelBridge, PRODUCT_CATALOG_REGISTRY, recomputePart, resolveAssembly,
-  type AssemblyDocument, type SolidBody,
+  type AssemblyDocument, type BomRow, type SolidBody, type SteelStockList,
 } from '@pointercad/model';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
@@ -150,14 +150,20 @@ it('実測鋼材を実形へ復元し、丸鋼だけを切断に、全品を部�
   expectPhysicalStock(physical);
   const bom = buildBom(opened.document, { partKeys: assembly.partKeys, bodies: measured });
   expect(bom).toHaveLength(4);
-  expect(bom.find(row => row.name.includes('丸鋼'))).toMatchObject({ quantity: 1, materialLabel: 'SS400' });
-  expect(bom.find(row => row.name.includes('敷板'))).toMatchObject({ quantity: 1, materialLabel: '鋼種未公表', massEach: null });
+  expect(bom.find(row => row.name.includes('丸鋼'))).toMatchObject({
+    quantity: 1, catalogMaterialLabel: 'SS400',
+  } satisfies Required<Pick<BomRow, 'quantity' | 'catalogMaterialLabel'>>);
+  expect(bom.find(row => row.name.includes('敷板'))).toMatchObject({
+    quantity: 1, catalogMaterialLabel: '鋼種未公表', massEach: null,
+  } satisfies Required<Pick<BomRow, 'quantity' | 'catalogMaterialLabel' | 'massEach'>>);
   expect(bom.find(row => row.name.includes('縞板'))?.massEach).toBeGreaterThan(0);
   const cutting = buildSteelStockList(opened.document);
   expect(cutting.rows).toEqual([]);
   expect(cutting.catalogRows).toHaveLength(1);
-  expect(cutting.catalogRows[0]).toMatchObject({ itemKey: round.item, materialLabel: 'SS400', lengthMm: 300,
-    quantity: 1, totalLengthMm: 300 });
+  expect(cutting.catalogRows[0]).toMatchObject({
+    itemKey: round.item, materialLabel: 'SS400', lengthMm: 300, quantity: 1, totalLengthMm: 300,
+  } satisfies Pick<SteelStockList['catalogRows'][number],
+    'itemKey' | 'materialLabel' | 'lengthMm' | 'quantity' | 'totalLengthMm'>);
 }, 180_000);
 
 it('板端が公差内の縞と、位相が欠けた金網を確定前に拒否する（X-14）', async () => {

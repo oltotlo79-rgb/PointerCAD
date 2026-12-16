@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-16T13:55:20.156109+09:00",
+  "actualTime": "2026-12-16T17:33:13.333510+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -7883,8 +7883,8 @@
       "source": "packages/io/src/pcad/writeDiagnostic.ts"
     },
     "packages/io/src/pcad/x14SteelStockPersistence.test.ts": {
-      "sha256": "d18759c080f41ad0110f104e5f3cb74bc9cd905d795f6abcb15960401c16b3ee",
-      "bytes": 9529,
+      "sha256": "b7e4203823590af2b0a36144245f420b24a6126200c40854e149dbc8f3b94993",
+      "bytes": 9903,
       "source": "packages/io/src/pcad/x14SteelStockPersistence.test.ts"
     },
     "packages/io/src/pcad/zip64Compatibility.test.ts": {
@@ -8428,8 +8428,8 @@
       "source": "packages/kernel/src/occt/exchangeShared.ts"
     },
     "packages/kernel/src/occt/expandedMetalBoundary.ts": {
-      "sha256": "714530cc533bffdc808c5508fe8cdeb15ae09652903658026f0df03973924077",
-      "bytes": 15431,
+      "sha256": "2dbcf50c47c6bd4875ebf419385649c53a6774e6d778dcd92a8090ca3425bb5b",
+      "bytes": 16072,
       "source": "packages/kernel/src/occt/expandedMetalBoundary.ts"
     },
     "packages/kernel/src/occt/exportMesh.test.ts": {
@@ -8743,8 +8743,8 @@
       "source": "packages/kernel/src/occt/makeEmboss.ts"
     },
     "packages/kernel/src/occt/makeExpandedMetalBoundary.ts": {
-      "sha256": "185f6e51bbc2076574382e9e2ba09a1d4bc3a792c01beb9de4af7f9e6c6dc0e9",
-      "bytes": 19596,
+      "sha256": "874069e4618898a4be9848a7e12b2c510642041f986479175b4380531530d3e2",
+      "bytes": 25833,
       "source": "packages/kernel/src/occt/makeExpandedMetalBoundary.ts"
     },
     "packages/kernel/src/occt/makeFillet.test.ts": {
@@ -9008,8 +9008,8 @@
       "source": "packages/kernel/src/occt/makeSpring.test.ts"
     },
     "packages/kernel/src/occt/makeSpring.ts": {
-      "sha256": "88fc408e030257cf398af868ffd901bfbfa669ab963628ee3046ed192258eeb4",
-      "bytes": 11131,
+      "sha256": "9256652f7ec5666b9d6c27ca3482e3741c0087d5dc93582239ca865cd3d464e2",
+      "bytes": 11626,
       "source": "packages/kernel/src/occt/makeSpring.ts"
     },
     "packages/kernel/src/occt/makeSurface.test.ts": {
@@ -10023,8 +10023,8 @@
       "source": "packages/kernel/src/worker/recomputeSolids.test.ts"
     },
     "packages/kernel/src/worker/recomputeSolids.ts": {
-      "sha256": "72e5c72273e19a384dc67a66455fcac0283dee967b23166fa4034064a185eaff",
-      "bytes": 102688,
+      "sha256": "79e832e986bb6c115e0592ade054e15401eade49ecba8f3aa1de0e3e401a7952",
+      "bytes": 104795,
       "source": "packages/kernel/src/worker/recomputeSolids.ts"
     },
     "packages/kernel/src/worker/runtimePhaseJournal.test.ts": {
@@ -28598,7 +28598,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "89b87232f736136fe7a0d541935210f5124b11b02bb4aa01ce2994e1f1095800",
+  "archiveSha256": "ed630fa953cc63caeb6d24028731be4f639d191e2b717cd1b9f25106a84c3ccb",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -28608,7 +28608,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "08a072a5a1691f0868ea86d5ebe22030a2318f916606a4e40a7584124fbc5aac",
+  "derivedFrom": "8fa5b7384baef4fa5aad5f932cbe0fc4b054f5b107b5ca63e54b7cd677bdcb0b",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -28700,7 +28700,7 @@
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
       "gitHead": "2e62271d149c5a721b8f81d2cce1eeb7a7c9a8f9",
       "members": 5719,
-      "membersSha256": "f5cf849c8a901221758b445f1d334f9e34df38e87197be35bf0c524e211c0cf1"
+      "membersSha256": "da4851ab8c6ac1dcb45edec654bd2e51b942eada201bbd893c878bb32d1f08c3"
     },
     "delta": {
       "updated": 535,

@@ -393,7 +393,7 @@ function failureCode(error: unknown, stepId: string, step?: SolidStepSpec): Pick
  */
 import { yieldToMessages } from './yieldToMessages.js';
 
-function createSpringSolid(oc: OpenCascadeInstance, spec: SpringStepSpec): OcctShapeHandle {
+function createSpringSolid(oc: OpenCascadeInstance, spec: SpringStepSpec): OcctShapeHandle & { readonly volume?: number } {
   try {
     const ends = spec.catalogEnds;
     return ends === undefined ? makeSpring(oc, spec) : makeMeasuredSpring(oc, spec, ends.first, ends.second);
@@ -499,9 +499,35 @@ function sweptCylinderSubtraction(spec: SolidStepSpec, steps: ReadonlyMap<string
     && sweep.origin[1] + tool.translation[1] === target.origin[1];
 }
 
+/** Only the real intermediate tools of a proven swept-cylinder cut can reuse their measured mass. */
+function sweptCylinderToolKeys(steps: ReadonlyMap<string, SolidStepSpec>): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const candidate of steps.values()) {
+    if (candidate.kind !== 'boolean' || !sweptCylinderSubtraction(candidate, steps)) continue;
+    const moved = steps.get(candidate.toolKey);
+    if (moved?.kind !== 'transform' || moved.translation[0] !== 0 || moved.translation[1] !== 0
+      || !Number.isFinite(moved.translation[2]) || moved.translation[2] <= 0) continue;
+    keys.add(candidate.toolKey);
+    keys.add(moved.targetKey);
+  }
+  return keys;
+}
+
+function inheritedSweptVolume(proofs: WeakMap<TopoDS_Shape, number> | undefined,
+  source: TopoDS_Shape, moved: OcctShapeHandle): number | undefined {
+  const volume = proofs?.get(source);
+  if (volume === undefined || !Number.isFinite(volume) || volume <= 0) return undefined;
+  try {
+    return !source.IsNull() && !moved.shape.IsNull() ? volume : undefined;
+  } catch (error) {
+    releaseGeometryOnError(() => moved.delete(), error);
+  }
+}
+
 interface SolidStepContext {
   readonly featureId: string | undefined;
   readonly useOrientedBounds: boolean;
+  readonly sweptToolVolumes: WeakMap<TopoDS_Shape, number> | undefined;
 }
 
 function createBooleanSolid(
@@ -968,8 +994,14 @@ function createStepSolid(
         featureId !== undefined && target.mesh.origins?.state === 'tracked'
           ? { featureId, origins: target.mesh.origins } : undefined));
     }
-    case 'spring':
-      return noMarks(createSpringSolid(oc, spec));
+    case 'spring': {
+      const handle = createSpringSolid(oc, spec);
+      const { volume } = handle;
+      const proofs = context.sweptToolVolumes;
+      if (proofs === undefined || volume === undefined || !Number.isFinite(volume) || volume <= 0) return noMarks(handle);
+      proofs.set(handle.shape, volume);
+      return noMarks(handle, volume);
+    }
     case 'primitive':
       // 基本形状(FR-429)。中心・向き・寸法だけで決まるが、基準点を立体の頂点に
       // したときだけ対象の形から頂点を引く(消費はしない)。
@@ -1043,8 +1075,11 @@ function createStepSolid(
       const moved = runGeometryProducer('transform', () => transformShape(oc, target.shape, spec, source?.state === 'tracked'
         ? (maker, output) => { rebound.origins = rebindTransformedOrigins(oc, source, target.shape, maker, output); }
         : undefined));
+      // This lookup uses the original handle consumed by the positive axial
+      // translation above. No value survives the request or enters the Boolean result.
+      const volume = inheritedSweptVolume(context.sweptToolVolumes, target.shape, moved);
       return noMarks(rebound.origins === undefined ? moved
-        : { shape: moved.shape, origins: rebound.origins, delete: () => moved.delete() });
+        : { shape: moved.shape, origins: rebound.origins, delete: () => moved.delete() }, volume);
     }
     case 'scale': {
       const target = findStepInput(cache, failedLabels, spec.targetKey);
@@ -1798,6 +1833,8 @@ export async function recomputeSolids(
   const primitives = createPrimitiveReuse(oc, cache);
   const total = request.steps.length;
   const stepsByKey = new Map(request.steps.map(step => [step.key, step.step]));
+  const sweptTools = sweptCylinderToolKeys(stepsByKey);
+  const sweptToolVolumes = sweptTools.size === 0 ? undefined : new WeakMap<TopoDS_Shape, number>();
   const bodies: SolidBodyMesh[] = [];
   const failures: SolidStepFailure[] = [];
   const attempted = new Set<string>();
@@ -1887,12 +1924,14 @@ export async function recomputeSolids(
       const primitiveCopy = sheetCopy === null ? primitives.copy(step.step, step.id) : null;
       const reused = sheetCopy ?? primitiveCopy;
       const useOrientedBounds = sweptCylinderSubtraction(step.step, stepsByKey);
+      const sameTool = sweptTools.has(step.key) && stepsByKey.get(step.key) === step.step;
       if (useOrientedBounds) recordSweptCylinderPhase('cut-step-start');
       const stepResult = step.step.kind === 'raisedExpandedMetal'
         ? await createExpandedMetalStep(oc, step.step.recipe, shouldCancel)
         : step.step.kind === 'blend' ? await createBlendStep(oc, step.step, cache, failedLabels, shouldCancel)
           : reused === null ? createStepSolid(oc, step.step, options, cache, failedLabels,
-            { featureId: step.id, useOrientedBounds }) : noMarks(reused, reused.volume);
+            { featureId: step.id, useOrientedBounds, sweptToolVolumes: sameTool ? sweptToolVolumes : undefined })
+            : noMarks(reused, reused.volume);
       if ('status' in stepResult) {
         if (stepResult.status === 'cancelled') {
           cancelled = true;

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { attachFloatingViewport } from './floatingViewportObservation.js';
 import { appearanceChoice } from './appearanceCaptureSupport.js';
@@ -424,11 +425,14 @@ async function camHandoff(page: Page, evidence: FloatingSurfaces): Promise<void>
   await evidence.measure('file-formats', 'exportShape', 'open-to-end', panel,
     panel.getByRole('button', { name: uiMessage('file', 'exchange.cancel'), exact: true }));
   await panel.getByRole('radio', { name: 'STEP', exact: true }).click();
+  expect(await page.evaluate(() => typeof Reflect.get(globalThis, 'showSaveFilePicker'))).toBe('undefined');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     panel.getByRole('button', { name: uiMessage('file', 'exchange.export'), exact: true }).click(),
   ]);
   expect(await download.failure()).toBeNull();
+  expect((await readFile(await download.path(), 'utf8')).startsWith('ISO-10303-21;')).toBe(true);
+  await expect(panel).toHaveCount(0);
   const handoff = namedDialog(page, uiMessage('file', 'cam.title'));
   await evidence.measure('analysis-and-notices', 'cam-handoff', 'exported-step', handoff, handoff.locator('p:visible').last());
   await handoff.getByRole('button', { name: uiMessage('file', 'cam.close'), exact: true }).click();
@@ -926,6 +930,10 @@ async function workerPose(page: Page, evidence: FloatingSurfaces): Promise<void>
 export async function floatingViewportFlow(page: Page, results: FloatingMeasurement[]): Promise<void> {
   const evidence = new FloatingSurfaces(results);
   await page.setViewportSize({ width: 1280, height: 720 });
+  // Exercise the same real browser download route as the dedicated CAM fixture.
+  await page.addInitScript(() => {
+    Object.defineProperty(globalThis, 'showSaveFilePicker', { configurable: true, value: undefined });
+  });
   await page.goto('/');
   const welcome = page.locator('.pcad-viewport__empty-state');
   await evidence.measure('analysis-and-notices', 'empty-state', 'initial-part', welcome, welcome.locator('.pcad-viewport__empty-text'));

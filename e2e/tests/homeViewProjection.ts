@@ -34,7 +34,7 @@ function crossPoints(a: WorldPoint, b: WorldPoint): WorldPoint {
 
 
 /** カメラの位置(`cameraPosition(HOME_ORBIT)`)。注視点は原点。 */
-const CAMERA_EYE: WorldPoint = [
+export const CAMERA_EYE: WorldPoint = [
   HOME_DISTANCE * Math.cos(HOME_ELEVATION) * Math.cos(HOME_AZIMUTH),
   HOME_DISTANCE * Math.cos(HOME_ELEVATION) * Math.sin(HOME_AZIMUTH),
   HOME_DISTANCE * Math.sin(HOME_ELEVATION),

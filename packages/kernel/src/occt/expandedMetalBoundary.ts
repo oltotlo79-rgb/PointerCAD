@@ -119,6 +119,19 @@ function prism(first: Section, last: Section): readonly Face[] {
   })];
 }
 
+function clippedCell(first: Section, last: Section, trim: readonly Bound[]): readonly Face[] {
+  const faces = prism(first, last);
+  const points = [...first, ...last];
+  const strictlyInside = trim.every(({ axis, limit, sign }) =>
+    points.every(point => sign * (point[axis] - limit) > EPS));
+  // Past the clipping margin, all four planes leave the points in the same
+  // order. Only distinct buckets can use that fact without the clip's Map.
+  if (strictlyInside && new Set(points.map(pointKey)).size === points.length) {
+    return faces.filter(face => Math.hypot(...areaVector(face)) > EPS * EPS);
+  }
+  return trim.reduce(clip, faces);
+}
+
 /** Check the material recipe and bound the external CAD topology before allocating it. */
 export function expandedMetalBounds(spec: RaisedExpandedMetalSpec) {
   const { longMm, shortMm, longPitch, shortPitch, bondLength, strandThickness, strandWidth, tiltDegrees,
@@ -302,7 +315,7 @@ export async function expandedMetalBoundary(spec: RaisedExpandedMetalSpec, isCan
   let cells = 0;
   function addCell(first: Section, last: Section): void {
     if (++cells > MAX_CELLS) throw badRecipe();
-    for (const polygon of trim.reduce(clip, prism(first, last))) {
+    for (const polygon of clippedCell(first, last, trim)) {
       const ids = polygon.map(vertex);
       const key = [...ids].sort((a, b) => a - b).join(',');
       const previous = faces.get(key);

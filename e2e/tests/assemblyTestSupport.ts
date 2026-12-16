@@ -9,6 +9,7 @@ import {
   createComponentFor,
   createEmptyPartDocument,
   createPrimitiveFeature,
+  DEFAULT_BOX_SIZE_MM,
   embedPart,
   EMPTY_PART_LIBRARY,
   joinRigidGroup,
@@ -361,13 +362,14 @@ export async function readWeldPlacementAssembly(bytes: Uint8Array) {
   return loaded.bundle.document;
 }
 
-export async function sameNamedWeldParts(meshFile: Uint8Array) {
+export async function sameNamedWeldParts(meshFile: Uint8Array, rearOffset: readonly [number, number, number]) {
   const loaded = await readDocumentBundle(meshFile, 'part');
   if (!loaded.ok || loaded.bundle.kind !== 'part') throw new Error('The captured weld mesh is not a part');
   const document = { ...loaded.bundle.document, name: '箱' };
   expect(document.solids).toHaveLength(1);
   const exactBehind = createPrimitiveFeature(document, 'box', { kind: 'coordinate', value: {
-    mode: 'absolute', x: expressionValueFromNumber(-30), y: expressionValueFromNumber(30), z: expressionValueFromNumber(-30),
+    mode: 'absolute', x: expressionValueFromNumber(rearOffset[0]),
+    y: expressionValueFromNumber(rearOffset[1]), z: expressionValueFromNumber(rearOffset[2]),
   } });
   const mixed = appendSolid(document, exactBehind);
   expect(mixed.solids).toEqual([...document.solids, exactBehind]);
@@ -375,5 +377,6 @@ export async function sameNamedWeldParts(meshFile: Uint8Array) {
     mesh: await writeDocumentBundle({ ...loaded.bundle, document }),
     mixed: await writeDocumentBundle({ ...loaded.bundle, document: mixed }),
     exact: boxPartFile(),
+    boxSizeMm: DEFAULT_BOX_SIZE_MM,
   };
 }

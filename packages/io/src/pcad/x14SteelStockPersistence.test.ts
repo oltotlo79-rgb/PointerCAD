@@ -126,6 +126,9 @@ it('実測鋼材を実形へ復元し、丸鋼だけを切断に、全品を部�
     const part = component.source.kind === 'standardPart' ? buildStandardPartFromSource(component.source) : null;
     if (key === undefined || !assembly.parts.has(key) || part === null) throw new Error(`Could not resolve ${component.id}`);
     expect(assembly.placements.get(component.id)?.position).toEqual([index * 4000, 35, 5]);
+    const { family, item } = samples[index];
+    console.info('[X-14 stock recompute]', { phase: 'start', family, item });
+    const startedAt = performance.now();
     try {
       const result = await recomputePart(part, bridge, { partId: key });
       expect(result.errors).toEqual([]);
@@ -133,7 +136,6 @@ it('実測鋼材を実形へ復元し、丸鋼だけを切断に、全品を部�
       expect(result.bodies).toHaveLength(1);
       const body = result.bodies[0];
       if (body?.isValid !== true) {
-        const { family, item } = samples[index];
         console.error('[X-14 stock body]', {
           family, item, component: component.id, feature: body?.featureId, kind: body?.bodyKind,
           triangles: body?.mesh.triangleCount, volume: String(body?.volume), faces: body?.faces.length,
@@ -144,7 +146,14 @@ it('実測鋼材を実形へ復元し、丸鋼だけを切断に、全品を部�
       measured.set(key, result.bodies);
       physical.push(body);
     } finally {
-      await bridge.releasePart(key);
+      const elapsedMs = performance.now() - startedAt;
+      try {
+        await bridge.releasePart(key);
+      } finally {
+        console.info('[X-14 stock recompute]', {
+          phase: 'end', family, item, elapsedMs, releaseMs: performance.now() - startedAt - elapsedMs,
+        });
+      }
     }
   }
   expectPhysicalStock(physical);

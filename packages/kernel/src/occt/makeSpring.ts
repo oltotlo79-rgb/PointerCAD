@@ -154,9 +154,14 @@ export function makeSpringProfile(
   return keep(wireMaker.Wire());
 }
 
-/** Apply the existing constant circular profile and native solid acceptance to the supplied spine. */
-export function sweepSpringWire(oc: OpenCascadeInstance, spine: TopoDS_Wire,
-  frame: ReturnType<typeof helixStartFrame>, wireDiameter: number, keep: Allocations['keep']): TopoDS_Shape {
+interface SpringSweepInput {
+  readonly frame: ReturnType<typeof helixStartFrame>;
+  readonly wireDiameter: number;
+  readonly keep: Allocations['keep'];
+}
+
+function validatedSpringSweep(oc: OpenCascadeInstance, spine: TopoDS_Wire,
+  { frame, wireDiameter, keep }: SpringSweepInput): { readonly shape: TopoDS_Shape; readonly volume: number } {
   const profile = makeSpringProfile(oc, frame.point, frame.tangent, wireDiameter, keep);
 
   const pipe = keep(new oc.BRepOffsetAPI_MakePipeShell(spine));
@@ -190,13 +195,20 @@ export function sweepSpringWire(oc: OpenCascadeInstance, spine: TopoDS_Wire,
     shape = keep(solidMaker.Shape());
   }
 
-  if (!hasSolid(oc, shape) || belowMagnitude(measureVolume(oc, shape), MIN_SOLID_VOLUME_MM3)) {
+  if (!hasSolid(oc, shape)) {
     throw springError('geometry-spring-not-solid', NOT_SOLID_MESSAGE);
   }
-  if (!isValidShape(oc, shape)) {
+  const volume = measureVolume(oc, shape);
+  if (belowMagnitude(volume, MIN_SOLID_VOLUME_MM3) || !isValidShape(oc, shape)) {
     throw springError('geometry-spring-not-solid', NOT_SOLID_MESSAGE);
   }
-  return shape;
+  return { shape, volume };
+}
+
+/** Apply the existing constant circular profile and native solid acceptance to the supplied spine. */
+export function sweepSpringWire(oc: OpenCascadeInstance, spine: TopoDS_Wire,
+  frame: ReturnType<typeof helixStartFrame>, wireDiameter: number, keep: Allocations['keep']): TopoDS_Shape {
+  return validatedSpringSweep(oc, spine, { frame, wireDiameter, keep }).shape;
 }
 
 /**
@@ -211,16 +223,16 @@ export function sweepSpringWire(oc: OpenCascadeInstance, spine: TopoDS_Wire,
  * テッセレーションの粗さを使わないので受け取らない(`makeHole.ts` が
  * `options` を未使用引数として外したのと同じ判断。)。
  */
-export function makeSpring(oc: OpenCascadeInstance, spec: SpringStepSpec): OcctShapeHandle {
+export function makeSpring(oc: OpenCascadeInstance, spec: SpringStepSpec): OcctShapeHandle & { readonly volume: number } {
   checkSpringSpec(spec);
 
   const { keep, release } = createAllocations();
   try {
     const helixSpec = toHelixSpec(spec);
     const spine = makeHelixWire(oc, helixSpec, keep);
-    const { point, tangent } = helixStartFrame(helixSpec);
-    const shape = sweepSpringWire(oc, spine, { point, tangent }, spec.wireDiameter, keep);
-    return { shape, delete: release };
+    const frame = helixStartFrame(helixSpec);
+    const result = validatedSpringSweep(oc, spine, { frame, wireDiameter: spec.wireDiameter, keep });
+    return { ...result, delete: release };
   } catch (error) {
     release();
     // OCCT の C++ 例外は数値で飛んでくる(makeFillet.ts / makeThread.ts と同じ)。

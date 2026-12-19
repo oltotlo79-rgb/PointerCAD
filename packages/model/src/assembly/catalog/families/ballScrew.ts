@@ -4,6 +4,7 @@ import { evaluateExpression, expressionValueFromNumber as mm } from '@pointercad
 import { appendSolid, createEmptyPartDocument, nextSolidId, nextSolidName } from '../../../part/createPartDocument.js';
 import type { PartDocument, SpringFeature } from '../../../part/types.js';
 import { appendBoolean, appendCylinder, centerPoint, withName } from '../../standard/partPrimitives.js';
+import { isSimplifiedRepresentation, representationOptionSpec } from '../lengthOption.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
 import { canBuildMechanicalVolume, hasMechanicalClearance } from './specifiedMechanicalGeometry.js';
 
@@ -14,10 +15,10 @@ const row: CatalogItemRow = {
   key: 'specified', size: '寸法指定', standardLabel: '寸法指定', omitDefaultDensity: true,
   dims: {}, evidence: { title: CATALOG_EVIDENCE_TITLES.userDimensions, edition: null, locator: '', reference: '' },
   verification: 'unverified', verified: false, note: '',
-  simplified: ['軸の単条らせん溝とすき間のある円筒ナットで表す。玉・循環路・軸端の加工は省略。'],
+  simplified: ['軸のらせん溝は、形の表し方が実際の形の時だけ単条で表す。ナットはすき間のある円筒で表す。玉・循環路・軸端の加工は省略。'],
 };
 
-const options = [
+const dimensionOptions = [
   { key: 'shaftDiameter', kind: 'lengthExpression', labelKey: 'catalog.mechanical.ballScrew.shaftDiameter', defaultValue: '' },
   { key: 'shaftLength', kind: 'lengthExpression', labelKey: 'catalog.mechanical.ballScrew.shaftLength', defaultValue: '' },
   { key: 'lead', kind: 'lengthExpression', labelKey: 'catalog.mechanical.ballScrew.lead', defaultValue: '' },
@@ -29,8 +30,13 @@ const options = [
   { key: 'nutStart', kind: 'lengthExpression', labelKey: 'catalog.mechanical.ballScrew.nutStart', defaultValue: '' },
 ] as const satisfies readonly CatalogOptionSpec[];
 
+// The groove representation is the last, optional field: missing in a save means the actual (cut) groove.
+const options: readonly CatalogOptionSpec[] = [
+  ...dimensionOptions, representationOptionSpec('catalog.mechanical.ballScrew.representationGuide'),
+];
+
 type Options = Readonly<Record<string, string>>;
-type Field = (typeof options)[number]['key'];
+type Field = (typeof dimensionOptions)[number]['key'];
 
 interface Dimensions {
   readonly shaftDiameter: number;
@@ -105,7 +111,7 @@ function invalidNut(dims: Dimensions): readonly Field[] {
 
 function design(values: Options): Result {
   const dims = dimensions(values);
-  const scalarFields = options.filter(({ key }) => !Number.isFinite(dims[key])).map(({ key }) => key);
+  const scalarFields = dimensionOptions.filter(({ key }) => !Number.isFinite(dims[key])).map(({ key }) => key);
   if (scalarFields.length > 0) return { geometry: null, fields: scalarFields };
   const fields = [...new Set([...invalidGroove(dims), ...invalidNut(dims)])];
   if (fields.length > 0) return { geometry: null, fields };
@@ -141,13 +147,18 @@ function addNut(document: PartDocument, geometry: Design): PartDocument {
   return appendBoolean(bore.document, 'subtract', outer.feature.id, bore.feature.id).document;
 }
 
+function cutGroove(document: PartDocument, shaftId: string, geometry: Design): PartDocument {
+  const cutter = addGrooveTool(document, geometry);
+  return appendBoolean(cutter.document, 'subtract', shaftId, cutter.toolId).document;
+}
+
 function build(item: CatalogItemRow, values: Options): PartDocument | null {
   const { geometry } = design(values);
   if (geometry === null) return null;
   // Place by the center of the first shaft end, with the axis along +Z.
   const blank = appendCylinder(createEmptyPartDocument(), geometry.shaftDiameter / 2, mm(geometry.shaftLength));
-  const cutter = addGrooveTool(blank.document, geometry);
-  const shaft = appendBoolean(cutter.document, 'subtract', blank.feature.id, cutter.toolId).document;
+  // The simplified representation keeps the ungrooved shaft. The dimensions are checked the same way for both.
+  const shaft = isSimplifiedRepresentation(values) ? blank.document : cutGroove(blank.document, blank.feature.id, geometry);
   return withName(addNut(shaft, geometry), name(item, values));
 }
 

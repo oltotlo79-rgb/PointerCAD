@@ -62,7 +62,7 @@ describe('M-08 ばね座金 資料の表との突合せ', () => {
     expect(FAMILIES.every((family) => family.rows.every((row) => row.evidence === SPRING_WASHER_EVIDENCE))).toBe(true);
     expect(SPRING_WASHER_EVIDENCE?.reference).toBe(SPRING_WASHER_ORACLE.reference);
     expect(SPRING_WASHER_EVIDENCE?.locator).toContain(`PDF ${SPRING_WASHER_ORACLE.page} 頁`);
-    expect(SPRING_WASHER_EVIDENCE?.title.startsWith('資料 K5-3 ')).toBe(true);
+    expect(SPRING_WASHER_EVIDENCE?.title).toBe('JIS B 1251 ばね座金');
     expect(SPRING_WASHER_EVIDENCE).not.toHaveProperty('url');
     expect(FAMILIES.map((family) => [family.id, family.kindKey, family.catalogRevision, family.generatorRevision])).toEqual([
       ['spring-washer-number2', 'catalog.mechanical.kind.springWasherNumber2', 'spring-washer-2026-11-r1', 'washer-1'],

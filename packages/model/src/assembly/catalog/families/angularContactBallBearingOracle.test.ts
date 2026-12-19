@@ -70,7 +70,7 @@ describe('M-23 単列アンギュラ玉軸受 資料の表との突合せ', () =
     expect(ANGULAR_CONTACT_BALL_BEARING_EVIDENCE.reference).toBe(ANGULAR_CONTACT_BALL_BEARING_ORACLE.reference);
     const [first, last] = ANGULAR_CONTACT_BALL_BEARING_ORACLE.pages;
     expect(ANGULAR_CONTACT_BALL_BEARING_EVIDENCE.locator).toContain(`PDF ${first}〜${last} 頁`);
-    expect(ANGULAR_CONTACT_BALL_BEARING_EVIDENCE.title.startsWith('資料 K4-1 ')).toBe(true);
+    expect(ANGULAR_CONTACT_BALL_BEARING_EVIDENCE.title).toBe('単列アンギュラ玉軸受の寸法表');
     expect(ANGULAR_CONTACT_BALL_BEARING_EVIDENCE).not.toHaveProperty('url');
     const order = ANGULAR_CONTACT_BALL_BEARING_ROWS.map((row) => [seriesOf(row.size), row.dims.boreDiameter, row.size] as const);
     expect(order).toEqual([...order].sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1] || a[2].localeCompare(b[2])));

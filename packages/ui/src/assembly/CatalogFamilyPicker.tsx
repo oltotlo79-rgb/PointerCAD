@@ -145,7 +145,7 @@ function currentFamilyName(group: FamilyPickerCategory, entry: { readonly kindKe
 
 /**
  * 族の長さなどの指定の欄(式の欄は入力、選択肢の欄は選ぶ欄)。入れていない欄は選んだ行の既定の値を出す。
- * 任意の欄(フレームの留め)は一括配置だけが書くので、ここには出さない。
+ * 任意の欄(フレームの留め)は一括配置だけが書くので、ここには出さない(`shownInPicker` の欄だけは選ぶ画面にも出す)。
  */
 type SteelStock = NonNullable<LoadedFamily['rows'][number]['steelStock']>;
 
@@ -172,7 +172,7 @@ function SteelStockDetails({ stock }: { readonly stock: SteelStock }): React.JSX
 
 export function catalogOptionFields(family: LoadedFamily, row: LoadedFamily['rows'][number] | undefined, values: Readonly<Record<string, string>>,
   invalidFields: readonly string[] | null, change: (key: string, value: string) => void, onDimensionFocus: (focus: DimensionFocus | null) => void): React.JSX.Element[] {
-  return family.options.filter((spec) => spec.optional !== true).map((spec) => {
+  return family.options.filter((spec) => spec.optional !== true || spec.shownInPicker === true).map((spec) => {
     const invalid = invalidFields === null || invalidFields.includes(spec.key);
     const guide = spec.guideKey === undefined ? null : t(messageKeyOr(spec.guideKey, 'catalog.mechanical.optionGuide'));
     return <label key={spec.key}

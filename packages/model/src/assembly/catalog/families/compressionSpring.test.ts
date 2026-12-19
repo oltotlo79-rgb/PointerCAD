@@ -38,7 +38,7 @@ describe('M-16 圧縮コイルばね', () => {
     expect(COMPRESSION_SPRING_FAMILY.options.map((spec) => [spec.key, spec.kind, spec.min, spec.max, spec.defaultValue])).toEqual([
       ['wireDiameter', 'lengthExpression', undefined, undefined, '2'], ['meanDiameter', 'lengthExpression', undefined, undefined, '16'],
       ['freeLength', 'lengthExpression', undefined, undefined, '50'], ['totalCoils', 'numberExpression', 1, undefined, '8']]);
-    expect(COMPRESSION_SPRING_EVIDENCE.title.startsWith('資料 K4-6 ')).toBe(true);
+    expect(COMPRESSION_SPRING_EVIDENCE.title).toBe('JIS B 2704-2 コイルばねの仕様');
     expect(COMPRESSION_SPRING_EVIDENCE).not.toHaveProperty('url');
   });
 

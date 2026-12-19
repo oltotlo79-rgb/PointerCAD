@@ -149,3 +149,77 @@ export function resolveJointOccurrence(
   }
   return failure('invalid-path', 0);
 }
+
+/** Resolve the path and its leaf part occurrence with the same identity checks as resolveJointOccurrence, without
+ * requiring analytic geometry: mesh-only and mixed leaves are returned as solved. The walk repeats
+ * resolveJointOccurrence without its final analytic-geometry check; keep the two walks in step.
+ */
+export function resolveJointOccurrenceLeaf(
+  inputs: JointOccurrenceInputs,
+  ids: readonly string[],
+  view: JointOccurrenceView,
+): JointOccurrenceResult {
+  const path = jointOccurrencePath(ids);
+  if (path === null) return failure('invalid-path', 0);
+  if (inputs.document !== view.source.document || inputs.library !== view.source.library
+      || inputs.subAssemblies !== view.source.subAssemblies) return failure('stale-view', 0);
+  if (path.length - 1 > MAX_SUB_ASSEMBLY_DEPTH) return failure('depth-exceeded', MAX_SUB_ASSEMBLY_DEPTH);
+  let document = inputs.document;
+  let resolved = view.resolved;
+  const ancestors = new Set<string>();
+  for (const [index, id] of path.entries()) {
+    const matches = document.components.filter(component => component.id === id);
+    const component = matches[0];
+    if (component === undefined) return failure('missing-component', index);
+    if (matches.length !== 1) return failure('ambiguous-component', index);
+    if (component.suppressed) return failure('suppressed-component', index);
+    if (!validPlacement(component.placement)) return failure('invalid-placement', index);
+    const placement = resolved.placements.get(id);
+    if (placement === undefined) return failure('inconsistent-tree', index);
+    if (!validWorldPlacement(placement)) return failure('invalid-placement', index);
+    if (index < path.length - 1) {
+      if (component.source.kind !== 'subAssembly') return failure('not-subassembly', index);
+      const ref = component.source.assemblyRef;
+      if (ancestors.has(ref)) return failure('cyclic-path', index);
+      const child = inputs.subAssemblies.get(ref);
+      if (child === undefined) return failure('missing-subassembly', index);
+      // Where the library also carries assemblies, conflicting documents are unsafe.
+      const libraryChild = inputs.library.assemblies?.get(ref);
+      if (libraryChild !== undefined && libraryChild !== child) return failure('inconsistent-tree', index);
+      const nested = resolved.subAssemblies?.get(id);
+      if (nested === undefined || nested.componentId !== id || nested.assemblyRef !== ref
+          || nested.assembly !== child || !samePlacement(nested.placement, placement)
+          || resolved.partKeys.get(id) !== partKeyOf(component.source)) {
+        return failure('inconsistent-tree', index);
+      }
+      if (resolved.errors.length > 0) return failure('unresolved-view', index);
+      ancestors.add(ref);
+      document = child;
+      resolved = nested.resolved;
+      continue;
+    }
+    if (component.source.kind === 'subAssembly') return failure('unsupported-leaf', index);
+    const source = component.source;
+    const revisions = new Map<string, string>();
+    if (source.kind === 'part') {
+      if (!inputs.library.parts.has(source.partRef)) return failure('missing-source', index);
+      const files = inputs.library.partFiles.filter(file => file.ref === source.partRef);
+      if (files.length > 1) return failure('ambiguous-source', index);
+      const file = files[0];
+      if (file === undefined || file.contentHash.trim() === '') return failure('missing-source', index);
+      revisions.set(source.partRef, `${file.contentHash}:${file.attachmentsDigest}`);
+    }
+    const sourceKey = componentSourceKey(component, revisions);
+    if (sourceKey === null) return failure('missing-source', index);
+    const partKey = partKeyOf(source);
+    const part = resolved.parts.get(partKey);
+    if (resolved.partKeys.get(id) !== partKey || part === undefined || resolved.subAssemblies?.has(id)) {
+      return failure('inconsistent-tree', index);
+    }
+    if (resolved.errors.length > 0 || part.errors.length > 0) return failure('unresolved-view', index);
+    return { ok: true, occurrence: { path, occurrenceKey: JSON.stringify(path), motionOwnerId: path[0],
+      leafDocument: document, leafComponent: component, partKey, sourceKey,
+      resolvedPart: part, worldPlacement: placement } };
+  }
+  return failure('invalid-path', 0);
+}

@@ -64,9 +64,14 @@ export interface CatalogOptionSpec {
   /**
    * 後から足した任意の欄(フレームの留め。J-01 包み 5)。保存に無ければ既定の値として読み、既定の値の時は書き出さないので、
    * 欄を使わない部品の保存の形は欄を足す前と同じ(前の版でも開ける)。欄を使った部品は前の版が「保存の欄が合わない」で断る。
-   * 選ぶ画面の欄には出さず、置く道(一括配置の留めの角)だけが書く。
+   * 選ぶ画面の欄には出さず、置く道(一括配置の留めの角)だけが書く(`shownInPicker` の欄だけは選ぶ画面にも出す)。
    */
   readonly optional?: boolean;
+  /**
+   * 任意の欄(`optional`)を、選ぶ画面の欄にも出す(形の表し方。`lengthOption.ts` の `representationOptionSpec`)。保存の読み書きは `optional` のまま
+   * (保存に無ければ既定の値、既定の値の時は書き出さない)。`optional` でない欄は、この印によらず選ぶ画面に出る。
+   */
+  readonly shownInPicker?: boolean;
 }
 
 /**

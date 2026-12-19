@@ -1,10 +1,10 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import { describe, expect, it } from 'vitest';
 import { appendSolid, createEmptyPartDocument } from '../part/createPartDocument.js';
-import type { PrimitiveFeature } from '../part/types.js';
+import type { ImportedMeshFeature, PrimitiveFeature } from '../part/types.js';
 import { absoluteCoordinate } from '../sketch/createSketchDocument.js';
 import { createAssemblyDocument, DEFAULT_COMPONENT_PLACEMENT } from './createAssemblyDocument.js';
-import { jointOccurrencePath, resolveJointOccurrence, type JointOccurrenceInputs,
+import { jointOccurrencePath, resolveJointOccurrence, resolveJointOccurrenceLeaf, type JointOccurrenceInputs,
   type JointOccurrenceView } from './jointOccurrence.js';
 import { embedPart, EMPTY_PART_LIBRARY } from './partLibrary.js';
 import { applyPlacementToDirection, applyPlacementToPoint, type Quaternion, type RigidPlacement } from './placementMath.js';
@@ -238,5 +238,62 @@ describe('exact nested joint occurrence resolution', () => {
     }
     expect(keys[0]).not.toBe(keys[1]);
     expect(f.inputs.library.partFiles[0]).toBe(file);
+  });
+});
+
+const MESH: ImportedMeshFeature = { id: 'mesh-1', name: 'scan', kind: 'importedMesh', meshRef: 'payload',
+  suppressed: false, triangleCount: 12, source: { format: 'stl', fileName: 'scan.stl', unit: 'mm', byteLength: 684 } };
+
+/** A mesh-only leaf and a leaf holding the exact box plus a mesh, placed flat and under one child assembly. */
+async function meshFixture() {
+  const f = await fixture();
+  const exact = f.inputs.library.parts.get(f.partRef);
+  if (exact === undefined) throw new Error('exact part missing');
+  const stamp = { importedAt: '2026-10-16T00:00:00.000Z' };
+  const scan = await embedPart(EMPTY_PART_LIBRARY, appendSolid(createEmptyPartDocument(), MESH), 'scan.pcad', 'scan.pcad', stamp);
+  const mixed = await embedPart(scan.library, appendSolid(exact, MESH), 'mixed.pcad', 'mixed.pcad', stamp);
+  const leaves = [component('scan', { kind: 'part', partRef: scan.partRef }),
+    component('mixed', { kind: 'part', partRef: mixed.partRef }, placement(30, 0, 0))];
+  const subAssemblies = new Map([['child', assembly(leaves)]]);
+  const library = { ...mixed.library, assemblies: subAssemblies };
+  const flat: JointOccurrenceInputs = { document: assembly(leaves), library, subAssemblies };
+  const nested: JointOccurrenceInputs = { document: assembly([
+    component('A', { kind: 'subAssembly', assemblyRef: 'child' }, placement(0, 0, 10))]), library, subAssemblies };
+  return { flat, nested, scanRef: scan.partRef, mixedRef: mixed.partRef };
+}
+
+describe('joint occurrence leaves holding triangle meshes', () => {
+  it('resolves mesh-only and mixed leaves by path while the analytic lookup still refuses mesh-only geometry', async () => {
+    const f = await meshFixture();
+    const cases: readonly (readonly [JointOccurrenceInputs, readonly string[]])[] = [[f.flat, []], [f.nested, ['A']]];
+    for (const [inputs, prefix] of cases) {
+      const solved = view(inputs);
+      const scanPath = [...prefix, 'scan'], mixedPath = [...prefix, 'mixed'];
+      const scan = resolveJointOccurrenceLeaf(inputs, scanPath, solved);
+      if (!scan.ok) throw new Error('mesh-only leaf must resolve by path');
+      expect(scan.occurrence.path).toEqual(scanPath);
+      expect(scan.occurrence.partKey).toBe(f.scanRef);
+      expect(scan.occurrence.resolvedPart.steps).toEqual([]);
+      expect(scan.occurrence.resolvedPart.meshBodies.map(body => [body.featureId, body.visible])).toEqual([['mesh-1', true]]);
+      expect(scan.occurrence.resolvedPart.liveBodyIds).toEqual(['mesh-1']);
+      expect(resolveJointOccurrence(inputs, scanPath, solved)).toEqual({ ok: false, code: 'unsupported-geometry', index: prefix.length });
+      const mixed = resolveJointOccurrenceLeaf(inputs, mixedPath, solved);
+      expect(resolveJointOccurrence(inputs, mixedPath, solved)).toEqual(mixed);
+      if (!mixed.ok) throw new Error('mixed leaf must resolve by path');
+      expect(mixed.occurrence.partKey).toBe(f.mixedRef);
+      expect(mixed.occurrence.resolvedPart.steps.map(step => step.featureId)).toEqual(['solid-1']);
+      expect(mixed.occurrence.resolvedPart.meshBodies.map(body => [body.featureId, body.visible])).toEqual([['mesh-1', true]]);
+      expect(mixed.occurrence.resolvedPart.liveBodyIds).toEqual(['solid-1', 'mesh-1']);
+    }
+  });
+
+  it('shares every identity refusal between the leaf lookup and the analytic lookup', async () => {
+    const f = await meshFixture();
+    const solved = view(f.nested);
+    expect(resolveJointOccurrenceLeaf({ ...f.nested, document: { ...f.nested.document } }, ['A', 'scan'], solved))
+      .toEqual({ ok: false, code: 'stale-view', index: 0 });
+    for (const ids of [[], ['A'], ['A', 'absent'], ['A', 'scan', 'extra']]) {
+      expect(resolveJointOccurrenceLeaf(f.nested, ids, solved)).toEqual(resolveJointOccurrence(f.nested, ids, solved));
+    }
   });
 });

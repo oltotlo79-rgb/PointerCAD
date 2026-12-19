@@ -30,7 +30,7 @@ describe('M-29 ローラフォロア 資料の表との突合せ', () => {
     const evidence = ROWS[0]?.evidence;
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K4-2 ')).toBe(true);
+    expect(evidence?.title).toBe('ローラフォロアの寸法表');
     expect(evidence).not.toHaveProperty('url');
     for (const row of ROWS) {
       expect(row.evidence).toBe(evidence);

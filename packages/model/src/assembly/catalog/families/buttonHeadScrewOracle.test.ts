@@ -29,7 +29,7 @@ describe('M-35 六角穴付きボタンボルト 資料の表との突合せ', (
     expect(ROWS.every((row) => row.evidence === evidence)).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-4 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1174 六角穴付きボタンボルト');
     expect(evidence).not.toHaveProperty('url');
     expect([BUTTON_HEAD_SCREW_FAMILY.id, BUTTON_HEAD_SCREW_FAMILY.catalogRevision, BUTTON_HEAD_SCREW_FAMILY.generatorRevision])
       .toEqual(['button-head-socket-screw', 'button-head-socket-screw-2026-11-r1', 'socket-head-screw-1']);

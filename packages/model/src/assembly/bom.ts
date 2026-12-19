@@ -13,6 +13,7 @@ import {
 import { massFromVolume } from '../measure/massProperties.js';
 import type { MaterialBearingPartDocument } from './massProperties.js';
 import { catalogItemFallbackMaterialLabel, catalogItemNominalMass, catalogItemRow, catalogSteelStockUse } from './catalog/source.js';
+import type { CatalogSteelStockUse } from './catalog/catalogSteelStockUse.js';
 import { materialOf } from './massProperties.js';
 import { partKeyOf, type StandardPartSource } from './resolveAssembly.js';
 import type { AssemblyComponent, AssemblyDocument, BomSettings } from './types.js';
@@ -188,6 +189,16 @@ function bomMaterialId(component: AssemblyComponent, document: MaterialBearingPa
   return material;
 }
 
+/** 族の鋼材の使い方(行の確かめ)を、この部品表を作る間に同じ保存の形(部品の鍵)で共有する。部品ごとに登録口を引き直さない。 */
+function bomSteelStock(source: StandardPartSource, steelStocks: Map<string, CatalogSteelStockUse | null>): CatalogSteelStockUse | null {
+  const key = partKeyOf(source);
+  const saved = steelStocks.get(key);
+  if (saved !== undefined) return saved;
+  const steelStock = catalogSteelStockUse(source);
+  steelStocks.set(key, steelStock);
+  return steelStock;
+}
+
 /**
  * 部品を同一性ごとに集計する。非表示は組み立ての一部なので数え、抑制は数えない。
  * サブアセンブリを展開するときも、循環・深さ超過・未解決なら親を 1 行として残す。
@@ -199,8 +210,9 @@ export function buildBom(
 ): readonly BomRow[] {
   const grouped = new Map<string, MutableBomRow>();
   const defaultCatalogMaterials = new Map<string, string>();
-  // 前の呼びの読み替え(行の確かめ)は、この呼び出しの中で部品の鍵ごとに 1 回だけ(部品表の窓は選択のたびに作り直すため)。
+  // 前の呼びの読み替えと族の鋼材の使い方(どちらも行の確かめ)は、この呼び出しの中で部品の鍵ごとに 1 回だけ(部品表の窓は選択のたびに作り直すため)。
   const currentSizes = new Map<string, StandardPartSource | null>();
+  const steelStocks = new Map<string, CatalogSteelStockUse | null>();
   let nextNumber = 1;
 
   const add = (
@@ -216,7 +228,7 @@ export function buildBom(
     const current = currentSizes.get(partKey) ?? (currentSizes.has(partKey) ? null : currentSizeSource(component));
     currentSizes.set(partKey, current);
     const source = component.source;
-    const steelStock = source.kind === 'standardPart' ? catalogSteelStockUse(source) : null;
+    const steelStock = source.kind === 'standardPart' ? bomSteelStock(source, steelStocks) : null;
     const identityKey = steelStock?.pieceKey ?? (current === null ? partKey : partKeyOf(current));
     const identity = `${scope}\u0000${identityKey}\u0000${materialId}`;
     const found = grouped.get(identity);

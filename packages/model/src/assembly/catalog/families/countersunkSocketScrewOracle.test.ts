@@ -35,7 +35,7 @@ describe('M-34 六角穴付き皿ボルト 資料の表との突合せ', () => {
     expect(ROWS.every((row) => row.evidence === evidence)).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-4 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1194 六角穴付き皿ボルト');
     expect(evidence).not.toHaveProperty('url');
     expect([COUNTERSUNK_SOCKET_SCREW_FAMILY.id, COUNTERSUNK_SOCKET_SCREW_FAMILY.catalogRevision,
       COUNTERSUNK_SOCKET_SCREW_FAMILY.generatorRevision])

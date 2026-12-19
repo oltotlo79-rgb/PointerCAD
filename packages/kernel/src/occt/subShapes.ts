@@ -343,7 +343,33 @@ function attachAdjacency(faces: SolidFaceInfo[], faceEdges: readonly (readonly n
   }
 }
 
-/** 面 1 枚の素性を組み立てる。 */
+interface FaceMoments {
+  readonly area: number;
+  readonly centroid: Vec3Tuple;
+}
+
+/** 範囲が共有する `planarMoments` の表から、面 index の面積と重心を読む。表が無ければ undefined。 */
+function tabulatedMoments(range: FaceTriangleRange, index: number): FaceMoments | undefined {
+  const table = range.planarMoments;
+  const at = index * 4;
+  if (table === undefined || table.length < at + 4) return undefined;
+  return { area: normalizeZero(table[at]),
+    centroid: [normalizeZero(table[at + 1]), normalizeZero(table[at + 2]), normalizeZero(table[at + 3])] };
+}
+
+/** 面の面積と重心を、厳密な面で積分して読む。 */
+function integrateFace(oc: OpenCascadeInstance, face: TopoDS_Face, allocations: Allocations): FaceMoments {
+  const properties = allocations.keep(new oc.GProp_GProps_1());
+  // 第 3・第 4 引数は SkipShared と UseTriangulation。共有面を飛ばさず、
+  // 三角形近似ではなく厳密な面で積分する(solidMesh.ts の体積の測り方と同じ)。
+  oc.BRepGProp.SurfaceProperties_1(face, properties, false, false);
+  return { area: normalizeZero(properties.Mass()), centroid: pointToTuple(allocations.keep(properties.CentreOfMass())) };
+}
+
+/**
+ * 面 1 枚の素性を組み立てる。範囲に `planarMoments` があり面が平面なら、積分の代わりにその面積と重心を使う
+ * (tessellate.ts の注。積分する領域と同じ多角形の式で、差は丸めの桁だけ)。
+ */
 function buildFaceInfo(
   oc: OpenCascadeInstance,
   face: TopoDS_Face,
@@ -352,11 +378,8 @@ function buildFaceInfo(
   allocations: Allocations,
 ): SolidFaceInfo {
   const geometry = readFaceGeometry(oc, face, allocations);
-  const properties = allocations.keep(new oc.GProp_GProps_1());
-  // 第 3・第 4 引数は SkipShared と UseTriangulation。共有面を飛ばさず、
-  // 三角形近似ではなく厳密な面で積分する(solidMesh.ts の体積の測り方と同じ)。
-  oc.BRepGProp.SurfaceProperties_1(face, properties, false, false);
-  const centre = allocations.keep(properties.CentreOfMass());
+  const { area, centroid } = (geometry.surfaceKind === 'plane' ? tabulatedMoments(range, index) : undefined)
+    ?? integrateFace(oc, face, allocations);
 
   return {
     index,
@@ -364,8 +387,8 @@ function buildFaceInfo(
     ...(geometry.planarBasis === undefined ? {} : { planarBasis: geometry.planarBasis }),
     ...(geometry.cylinderBasis === undefined ? {} : { cylinderBasis: geometry.cylinderBasis }),
     ...(geometry.analyticSurface === undefined ? {} : { analyticSurface: geometry.analyticSurface }),
-    area: normalizeZero(properties.Mass()),
-    centroid: pointToTuple(centre),
+    area,
+    centroid,
     ...(geometry.cylinderSpan === undefined ? {} : { cylinderSpan: geometry.cylinderSpan }),
     ...(geometry.cylinderAxialExtent === undefined ? {} : { cylinderAxialExtent: geometry.cylinderAxialExtent }),
     ...(geometry.cylinderExterior === undefined ? {} : { cylinderExterior: geometry.cylinderExterior }),

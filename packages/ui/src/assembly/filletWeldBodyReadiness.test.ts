@@ -2,15 +2,19 @@ import { placement } from './weldPlacement.testSupport.js';
 import { expressionValueFromNumber as number } from '@pointercad/expression';
 import {
   absoluteCoordinate, addComponent, appendSolid, createAssemblyDocument, createComponentFor, createEmptyPartDocument,
-  embedPart, EMPTY_PART_LIBRARY, resolveAssembly, type AssemblyDocument, type PartLibrary, type PrimitiveFeature, type SolidBody,
+  embedPart, EMPTY_PART_LIBRARY, resolveAssembly, type AssemblyComponent, type AssemblyDocument, type ImportedMeshFeature,
+  type PartLibrary, type PrimitiveFeature, type SolidBody,
 } from '@pointercad/model';
-import { beforeEach, expect, it } from 'vitest';
+import { weldTestBox } from '@pointercad/model/testing/ui-fixtures';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import type { AssemblyView } from '../store/assemblySlice.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { assemblyBuildReadiness, chooseAssemblyBuild } from '../shell/menus/assemblyToolActions.js';
 import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 import { planeBody } from './filletWeldBodies.testSupport.js';
+import { showWeldMeshGuide } from './weldMeshReplacement.js';
 
 beforeEach(resetTestStore);
 
@@ -80,4 +84,77 @@ it('一つの配置でも別の実ボディか子の別配置に届く時だけ�
   const cyclic = addComponent(childWithBoth, createComponentFor(childWithBoth, { kind: 'subAssembly', assemblyRef: 'child' }, {}));
   show(wrapped, { ...one.library, assemblies: new Map([['child', cyclic]]) }, childBodies);
   expect(assemblyBuildReadiness(useAppStore.getState(), 'circularFilletWeld')).toEqual(denied);
+});
+
+const MESH: ImportedMeshFeature = { id: 'mesh-1', name: 'scan', kind: 'importedMesh', meshRef: 'payload',
+  suppressed: false, triangleCount: 12, source: { format: 'stl', fileName: 'scan.stl', unit: 'mm', byteLength: 684 } };
+const BOX: PrimitiveFeature = { id: 'box-1', name: 'box', kind: 'primitive', suppressed: false,
+  origin: { kind: 'coordinate', value: absoluteCoordinate(0, 0, 0) }, axis: { kind: 'world', axis: 'z' },
+  shape: { kind: 'box', sizeX: number(20), sizeY: number(20), sizeZ: number(20) } };
+// Display bodies as the recompute publishes them: a triangle body carries no exact faces or edges.
+const MESH_BODY: SolidBody = { ...weldTestBox([-10, -10, -10], [10, 10, 10]), featureId: MESH.id, bodyKind: 'mesh', faces: [], edges: [] };
+const BOX_BODY: SolidBody = { ...weldTestBox([-10, -10, -10], [10, 10, 10]), featureId: BOX.id, bodyKind: 'solid' };
+
+/**
+ * A mesh-only placement and a placement whose part holds an exact box and a mesh, with the solved view published.
+ * Nested places both under one child assembly placement 'A'.
+ */
+async function openMeshAssembly(nested = false) {
+  const stamp = { importedAt: '2026-10-16T00:00:00.000Z' };
+  const scan = await embedPart(EMPTY_PART_LIBRARY, appendSolid(createEmptyPartDocument(), MESH), 'scan.pcad', 'scan', stamp);
+  const mixed = await embedPart(scan.library, appendSolid(appendSolid(createEmptyPartDocument(), BOX), MESH), 'mixed.pcad', 'mixed', stamp);
+  const component = (id: string, source: AssemblyComponent['source'], x: number): AssemblyComponent => ({ id, name: id, source,
+    placement: placement([x, 0, 0]), fixed: true, visible: true, suppressed: false });
+  const leaves = [component('mesh', { kind: 'part', partRef: scan.partRef }, 0),
+    component('mixed', { kind: 'part', partRef: mixed.partRef }, 40)];
+  const child = { ...createAssemblyDocument('child'), components: leaves };
+  const document = { ...createAssemblyDocument('mesh weld'),
+    components: nested ? [component('A', { kind: 'subAssembly', assemblyRef: 'child' }, 0)] : leaves };
+  const library: PartLibrary = nested ? { ...mixed.library, assemblies: new Map([['child', child]]) } : mixed.library;
+  useAppStore.getState().openAssembly(document, library);
+  const source = jointOccurrenceInputsOf(document, library);
+  const view: AssemblyView = { sourceDocument: document, source,
+    resolved: resolveAssembly(document, { library, subAssemblies: source.subAssemblies }),
+    bodies: new Map([[scan.partRef, [MESH_BODY]], [mixed.partRef, [BOX_BODY, MESH_BODY]]]),
+    appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() };
+  useAppStore.setState({ isComputing: false, assemblyView: view });
+  expect(useAppStore.getState().beginFilletWeld()).toBe(true);
+  return { mesh: scan.partRef, mixed: mixed.partRef };
+}
+
+describe('weld mesh guide target lookup', () => {
+  it.each([{ id: 'mesh', meshOnly: true }, { id: 'mixed', meshOnly: false }] as const)(
+    'opens the guide for the picked triangles of the $id placement', async ({ id, meshOnly }) => {
+      const refs = await openMeshAssembly(), before = useAppStore.getState();
+      expect(showWeldMeshGuide(before, { occurrencePath: [id], partKey: refs[id], bodyFeatureId: MESH.id })).toBe(true);
+      const after = useAppStore.getState(), guide = after.assemblyWeldMeshGuide;
+      expect(guide?.phase).toBe('choose');
+      expect(guide?.target).toMatchObject({ path: [id], partKey: refs[id], hostPartRef: refs[id],
+        bodyFeatureId: MESH.id, name: id, meshOnly });
+      expect(after.assemblyFilletWeldDraft).toBe(before.assemblyFilletWeldDraft);
+      expect(after.selection).toBe(before.selection);
+      expect(after.assembly).toBe(before.assembly);
+      expect(after.assemblyUndoStack).toBe(before.assemblyUndoStack);
+    });
+
+  it('leaves exact bodies, a mismatched part and unrouted hits to the weld picks', async () => {
+    const refs = await openMeshAssembly(), state = useAppStore.getState();
+    expect(showWeldMeshGuide(state, { occurrencePath: ['mixed'], partKey: refs.mixed, bodyFeatureId: BOX.id })).toBe(false);
+    expect(showWeldMeshGuide(state, { occurrencePath: ['mesh'], partKey: refs.mixed, bodyFeatureId: MESH.id })).toBe(false);
+    expect(showWeldMeshGuide(state, { partKey: refs.mesh, bodyFeatureId: MESH.id })).toBe(false);
+    expect(useAppStore.getState().assemblyWeldMeshGuide).toBeNull();
+  });
+
+  it('keeps a nested mesh-only placement out of the guide while its scoped replacement can only refuse', async () => {
+    const refs = await openMeshAssembly(true), before = useAppStore.getState();
+    expect(showWeldMeshGuide(before, { occurrencePath: ['A', 'mesh'], partKey: refs.mesh, bodyFeatureId: MESH.id })).toBe(false);
+    const after = useAppStore.getState();
+    expect(after.assemblyWeldMeshGuide).toBeNull();
+    expect(after.assemblyFilletWeldDraft).toBe(before.assemblyFilletWeldDraft);
+    expect(after.selection).toBe(before.selection);
+    expect(after.assembly).toBe(before.assembly);
+    // The nested mixed part reaches the same lookup but offers no replacement, only the way back to its exact faces.
+    expect(showWeldMeshGuide(before, { occurrencePath: ['A', 'mixed'], partKey: refs.mixed, bodyFeatureId: MESH.id })).toBe(true);
+    expect(useAppStore.getState().assemblyWeldMeshGuide?.target).toMatchObject({ path: ['A', 'mixed'], meshOnly: false });
+  });
 });

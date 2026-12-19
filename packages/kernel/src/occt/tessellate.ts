@@ -29,6 +29,19 @@ import { matchesTriangulation, type KnownTriangulation } from './triangulationRe
 export interface FaceTriangleRange {
   readonly triangleOffset: number;
   readonly triangleCount: number;
+  /**
+   * 直線で囲まれた凸の平面の面だけから成る厳密な網(展開金網)が、全部の範囲で共有する 1 本の表。
+   * 面 i の [面積 mm², 重心 x, y, z](部品の座標)が 4i から並ぶ。subShapes.ts が面の積分の代わりに読む。
+   */
+  readonly planarMoments?: Float64Array;
+}
+
+/** `planarMoments` の面 1 枚ぶんのバイト数(面積と重心の 4 つの倍精度)。 */
+export const PLANAR_MOMENT_BYTES = 4 * Float64Array.BYTES_PER_ELEMENT;
+
+/** 網の範囲が共有する `planarMoments` の表のバイト数。無ければ 0。 */
+export function planarMomentBytes(surface: Pick<SurfaceMesh, 'faceRanges'>): number {
+  return surface.faceRanges.length === 0 ? 0 : surface.faceRanges[0].planarMoments?.byteLength ?? 0;
 }
 
 export interface SurfaceMesh {

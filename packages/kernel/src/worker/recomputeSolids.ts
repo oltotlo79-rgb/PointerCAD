@@ -54,7 +54,7 @@ import { sewSolid, sewSolidFaces, SewFacesError } from '../occt/sewSolid.js';
 import { mirrorShape, scaleShape, transformShape } from '../occt/transformShape.js';
 import { rebindTransformedOrigins } from '../occt/subShapeOrigins.js';
 import { buildSolidBodyMesh, measureArea, type SolidMeshJsAdmission } from '../occt/solidMesh.js';
-import { tessellate, type SurfaceMesh, type TessellationAdmission } from '../occt/tessellate.js';
+import { planarMomentBytes, tessellate, type SurfaceMesh, type TessellationAdmission } from '../occt/tessellate.js';
 import { rememberTriangulation, type KnownTriangulation } from '../occt/triangulationReuse.js';
 import { boundingDiagonal, faceAt } from '../occt/subShapes.js';
 import type {
@@ -1362,12 +1362,28 @@ function localBackingBytes(buffers: readonly ArrayBufferLike[]): number {
   }
 }
 
-function surfaceBackingBytes(mesh: Pick<SurfaceMesh, 'positions' | 'normals' | 'indices'>): number {
-  return localBackingBytes([mesh.positions.buffer, mesh.normals.buffer, mesh.indices.buffer]);
+/** Each array backing once, plus the planar moment table an exact world surface shares across its ranges. */
+function surfaceBackingBytes(
+  mesh: Pick<SurfaceMesh, 'positions' | 'normals' | 'indices'> & Partial<Pick<SurfaceMesh, 'faceRanges'>>,
+): number {
+  const arrays = localBackingBytes([mesh.positions.buffer, mesh.normals.buffer, mesh.indices.buffer]);
+  return mesh.faceRanges === undefined ? arrays : checkedLocalBytes(arrays, planarMomentBytes({ faceRanges: mesh.faceRanges }));
 }
 
-function meshArrayBytes(mesh: SolidBodyMesh): number {
+/** Whole backing buffers the body keeps alive (each ArrayBuffer once). */
+function bodyBackingBytes(mesh: SolidBodyMesh): number {
   return localBackingBytes(solidMeshBuffers(mesh));
+}
+
+/** The four views themselves: the size of a fresh copy (local reply, structured clone, same-topology check). */
+function meshArrayBytes(mesh: SolidBodyMesh): number {
+  return checkedLocalBytes(mesh.positions.byteLength, mesh.normals.byteLength, mesh.indices.byteLength,
+    mesh.edgePositions.byteLength);
+}
+
+/** The known body in the cache's own unit: whole backings when the cache counts them, else views. */
+function knownCacheBytes(cache: ShapeCache<CachedSolid>, known: SolidBodyMesh): number {
+  return cache.meshBufferSnapshot?.().status === 'known' ? bodyBackingBytes(known) : meshArrayBytes(known);
 }
 
 function checkedLocalBytes(...parts: readonly number[]): number {
@@ -1398,7 +1414,7 @@ function measuredCacheBytes(cache: ShapeCache<CachedSolid>, known?: SolidBodyMes
   if (stats.meshBytesMeasured !== true || !Number.isSafeInteger(bytes) || bytes < 0
     || !Number.isSafeInteger(stats.shapeCount) || stats.shapeCount < cache.size
     || (stats.shapeCount > 0 && bytes === 0)
-    || (known !== undefined && bytes < meshArrayBytes(known))) {
+    || (known !== undefined && bytes < knownCacheBytes(cache, known))) {
     throw new RangeError(LOCAL_MESH_BUDGET_MESSAGE);
   }
   return bytes;
@@ -1446,7 +1462,7 @@ function measuredLiveBytes(
   const cacheBytes = measuredCacheBytes(cache, known);
   const live = liveBackingBytes(cache, retained, uncached);
   if (live === undefined) {
-    return checkedLocalBytes(cacheBytes, uncached === undefined ? 0 : meshArrayBytes(uncached));
+    return checkedLocalBytes(cacheBytes, uncached === undefined ? 0 : bodyBackingBytes(uncached));
   }
   if (live.status === 'unknown') {
     if (live.reason === 'overflow') throw new LocalMeshAccountingOverflow(LOCAL_MESH_BUDGET_MESSAGE);

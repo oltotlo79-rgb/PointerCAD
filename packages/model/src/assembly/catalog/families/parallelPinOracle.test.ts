@@ -41,7 +41,7 @@ describe('M-09 平行ピン 資料の表との突合せ', () => {
 
   it('出どころは資料の番号・SHA・頁だけを持ち、行の鍵は材料の記号と呼び径で重ならない', () => {
     expect(PARALLEL_PIN_EVIDENCE.reference).toBe(PARALLEL_PIN_ORACLE.reference);
-    expect(PARALLEL_PIN_EVIDENCE.title.startsWith('資料 K4-4 ')).toBe(true);
+    expect(PARALLEL_PIN_EVIDENCE.title).toBe('JIS B 1354 平行ピン');
     expect(PARALLEL_PIN_EVIDENCE).not.toHaveProperty('url');
     const keys = PARALLEL_PIN_ROWS.map((row) => row.key);
     expect(new Set(keys).size).toBe(40);

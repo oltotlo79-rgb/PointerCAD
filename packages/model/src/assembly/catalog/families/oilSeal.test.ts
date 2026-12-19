@@ -24,7 +24,7 @@ describe('M-30 オイルシール(寸法指定)', () => {
       .toEqual([['specified', '寸法指定', '寸法指定(規格の行ではない)', 'unverified', false, 0]]);
     const evidence = ROWS[0]?.evidence;
     expect(evidence?.reference).toBe('');
-    expect(evidence?.title).toContain('規格の値を使わない');
+    expect(evidence?.title).toBe('利用者指定の部品寸法');
   });
 
   it('形は内径・外径・幅の輪で、体積は π/4 (D² − d²) b、名前に寸法を入れる', () => {

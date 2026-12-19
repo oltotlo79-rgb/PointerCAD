@@ -3,14 +3,15 @@ import { expect, it } from 'vitest';
 import { BALL_SCREW_FAMILY } from './ballScrew.js';
 import { SHAFT_HOLDER_FAMILY } from './shaftHolder.js';
 
+// 寸法の欄(入力必須)と、任意の欄(保存に無ければ既定の値)の鍵。ボールねじの任意の欄は形の表し方だけ。
 const specifiedFamilies = [
   ['ball-screw-specified', BALL_SCREW_FAMILY, ['shaftDiameter', 'shaftLength', 'lead', 'grooveDepth', 'endMargin',
-    'nutDiameter', 'nutBore', 'nutLength', 'nutStart']],
+    'nutDiameter', 'nutBore', 'nutLength', 'nutStart'], ['representation']],
   ['shaft-holder-specified', SHAFT_HOLDER_FAMILY, ['width', 'depth', 'height', 'shaftDiameter', 'mountDiameter',
-    'mountSpacing']],
+    'mountSpacing'], []],
 ] as const;
 
-it.each(specifiedFamilies)('%s は寸法指定の1行だけを持ち、入力欄に初期値を補わない', (id, family, fields) => {
+it.each(specifiedFamilies)('%s は寸法指定の1行だけを持ち、入力欄に初期値を補わない', (id, family, fields, optionalFields) => {
   expect(family.id).toBe(id);
   expect(family.stock).toBe('count');
   expect(family.rows).toHaveLength(1);
@@ -26,6 +27,8 @@ it.each(specifiedFamilies)('%s は寸法指定の1行だけを持ち、入力欄
   expect(row.materialLabel).toBeUndefined();
   expect(row.densityMaterialId).toBeUndefined();
   expect(row.omitDefaultDensity).toBe(true);
-  expect(family.options.map(({ key }) => key)).toEqual(fields);
-  expect(family.options.every(({ kind, defaultValue }) => kind === 'lengthExpression' && defaultValue === '')).toBe(true);
+  const dimensionOptions = family.options.filter(({ optional }) => optional !== true);
+  expect(dimensionOptions.map(({ key }) => key)).toEqual(fields);
+  expect(dimensionOptions.every(({ kind, defaultValue }) => kind === 'lengthExpression' && defaultValue === '')).toBe(true);
+  expect(family.options.filter(({ optional }) => optional === true).map(({ key }) => key)).toEqual(optionalFields);
 });

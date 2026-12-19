@@ -320,7 +320,11 @@ describe('nested joint commands: zero-motion adapter', () => {
       b: { kind: 'origin', componentId: B, element: 'origin' } };
     const constrained = replaceRoot(f.context, { ...f.context.inputs.document, mates: [mate] });
     const refused = previewOccurrenceFilletWeld(constrained, f.picks, f.choices);
-    expect(refused).toEqual({ ok: false, reason: 'owner-constrained', rejections: [] });
+    // X-07: 溶接は拘束を消さずに断り、止める拘束を利用者が選ぶための計画(今の文書・持ち主・当たる拘束の行)を添える。
+    expect(refused).toEqual({ ok: false, reason: 'owner-constrained', rejections: [], conflictPlan: {
+      document: constrained.inputs.document, owners: [A, B],
+      conflicts: [{ kind: 'mate', id: 'mate-1', names: ['existing mate'] }] } });
+    expect(refused.ok ? null : refused.conflictPlan?.document).toBe(constrained.inputs.document);
     const noCommit = commitOccurrenceFilletWeld(constrained, f.picks, f.choices, preview);
     expect(noCommit.ok).toBe(false);
     expect(noCommit.document).toBe(constrained.inputs.document);

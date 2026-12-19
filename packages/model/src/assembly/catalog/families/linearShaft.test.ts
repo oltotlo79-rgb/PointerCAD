@@ -25,7 +25,7 @@ describe('P-14 リニアシャフト(寸法指定)', () => {
       'unverified', false, 0]]);
     const evidence = ROWS[0]?.evidence;
     expect(evidence?.reference).toBe('');
-    expect(evidence?.title).toContain('規格の値を使わない');
+    expect(evidence?.title).toBe('利用者指定の部品寸法');
   });
 
   it('形は軸径・長さの円柱で、体積は π/4 d² L、長さは入れた式のまま形と名前に残す', () => {

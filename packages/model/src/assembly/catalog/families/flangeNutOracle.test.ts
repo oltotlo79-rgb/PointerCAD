@@ -30,7 +30,7 @@ describe('M-06 フランジ付き六角ナット 資料の表との突合せ', (
     expect(ROWS.every((row) => row.evidence === evidence)).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-8 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1190 フランジ付き六角ナット');
     expect(evidence).not.toHaveProperty('url');
     expect([FLANGE_NUT_FAMILY.id, FLANGE_NUT_FAMILY.catalogRevision, FLANGE_NUT_FAMILY.generatorRevision])
       .toEqual(['flange-nut', 'flange-nut-2026-11-r1', 'flange-nut-1']);

@@ -24,7 +24,7 @@ describe('M-15 両角平行キー 資料の表との突合せ', () => {
     expect(ROWS.every((row) => row.evidence === evidence)).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-7 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1301 両角平行キー');
     expect(evidence).not.toHaveProperty('url');
     expect([PARALLEL_KEY_FAMILY.id, PARALLEL_KEY_FAMILY.catalogRevision, PARALLEL_KEY_FAMILY.generatorRevision])
       .toEqual(['parallel-key-square', 'parallel-key-2026-11-r1', 'key-1']);

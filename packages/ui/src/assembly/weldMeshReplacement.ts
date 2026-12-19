@@ -1,5 +1,5 @@
 import {
-  bodyWeldOccurrenceScope, embedPart, pruneContextPlaneLinks, resolveJointOccurrence, syncAccessorySets, syncDrives,
+  bodyWeldOccurrenceScope, embedPart, pruneContextPlaneLinks, resolveJointOccurrenceLeaf, syncAccessorySets, syncDrives,
   type AssemblyDocument, type JointOccurrencePath, type PartLibrary, type SolidBody,
 } from '@pointercad/model';
 import { readDocumentBundle } from '@pointercad/io';
@@ -85,12 +85,13 @@ function meshAt(state: AppState, hit: MeshHit) {
   if (state.assembly === null || state.assemblyView === null || hit.occurrencePath === undefined) return null;
   const context = nestedJointCommandContext(state.assembly, state.assemblyLibrary, state.assemblyView);
   if (context === null) return null;
-  const resolved = resolveJointOccurrence(context.inputs, hit.occurrencePath, context.view);
+  // The picked body is a triangle mesh, so the leaf must resolve without the analytic faces the weld commands need.
+  const resolved = resolveJointOccurrenceLeaf(context.inputs, hit.occurrencePath, context.view);
   if (!resolved.ok || resolved.occurrence.partKey !== hit.partKey) return null;
   const occurrence = resolved.occurrence, part = occurrence.leafComponent;
   if (part.source.kind !== 'part' || !part.visible
     || !occurrence.resolvedPart.liveBodyIds.includes(hit.bodyFeatureId)
-    || !occurrence.resolvedPart.steps.some(step => step.featureId === hit.bodyFeatureId && step.visible)) return null;
+    || !occurrence.resolvedPart.meshBodies.some(body => body.featureId === hit.bodyFeatureId && body.visible)) return null;
   const bodies = context.bodiesOf(occurrence);
   const actual = bodies?.filter(body => body.featureId === hit.bodyFeatureId);
   if (actual?.length !== 1 || actual[0]?.bodyKind !== 'mesh') return null;
@@ -101,7 +102,10 @@ export function showWeldMeshGuide(state: AppState, hit: MeshHit | null): boolean
   const draft = currentWeldCreation(state);
   if (draft === null || hit === null || state.assembly === null) return false;
   const found = meshAt(state, hit);
-  if (found === null) return false;
+  // A nested placement is replaced through the scoped weld edit. While that scope refuses the leaf (it needs analytic faces),
+  // choosing a file could only end in a refusal, so the press stays as before: consumed without a guide.
+  if (found === null || (found.meshOnly && found.occurrence.path.length > 1
+    && bodyWeldOccurrenceScope(found.context, found.occurrence.path) === null)) return false;
   const target: Target = { documentId: state.activeDocumentId, assembly: state.assembly, library: state.assemblyLibrary,
     draft, path: found.occurrence.path, hostPartRef: found.partRef, bodyFeatureId: hit.bodyFeatureId,
     partKey: hit.partKey, name: found.part.name, meshOnly: found.meshOnly };

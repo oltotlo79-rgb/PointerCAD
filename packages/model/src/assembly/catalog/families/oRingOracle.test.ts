@@ -41,7 +41,7 @@ describe('M-31 O リング 資料の表との突合せ', () => {
     expect(SERIES.every(([, family]) => family.rows.every((row) => row.evidence === evidence))).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.pages[0]}〜${ORACLE.pages[1]} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-9 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 2401 Oリングの寸法表');
     expect(evidence).not.toHaveProperty('url');
     expect(SERIES.map(([, family]) => [family.id, family.kindKey, family.catalogRevision, family.generatorRevision, family.options]))
       .toEqual([['o-ring-p', 'catalog.mechanical.kind.oRingP', 'o-ring-2026-11-r1', 'o-ring-1', []],

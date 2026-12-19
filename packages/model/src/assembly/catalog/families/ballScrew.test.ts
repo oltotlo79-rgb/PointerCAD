@@ -13,7 +13,8 @@ describe('P-14c ボールねじ（寸法指定）', () => {
     expect(PRODUCT_CATALOG_REGISTRY.loaded('ball-screw-specified')).toBe(BALL_SCREW_FAMILY);
     const row = BALL_SCREW_FAMILY.rows[0];
     if (row === undefined) throw new Error('specified row is missing');
-    expect(BALL_SCREW_FAMILY.options.every(({ defaultValue }) => defaultValue === '')).toBe(true);
+    expect(BALL_SCREW_FAMILY.options.filter(({ optional }) => optional !== true)
+      .every(({ defaultValue }) => defaultValue === '')).toBe(true);
     expect(row).toMatchObject({ verified: false, evidence: { reference: '' }, omitDefaultDensity: true });
     const source = createCatalogItemSource(BALL_SCREW_FAMILY, row, VALUES);
     expect(source.options).toEqual({ family: 'ball-screw-specified', item: 'specified', ...VALUES });
@@ -51,5 +52,33 @@ describe('P-14c ボールねじ（寸法指定）', () => {
       expect(buildCatalogItemPart(source)).toBeNull();
       expect(BALL_SCREW_FAMILY.build(row, values)).toBeNull();
     }
+  });
+
+  it('形の表し方は既定で実際の形(溝を削る)、省略を選ぶと溝を削らない円柱の軸にして、その値を保存する', async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(['ball-screw-specified']);
+    const row = BALL_SCREW_FAMILY.rows[0];
+    if (row === undefined) throw new Error('specified row is missing');
+    expect(BALL_SCREW_FAMILY.options.find(({ key }) => key === 'representation')).toMatchObject({
+      kind: 'choice', choices: ['modeled', 'simplified'], defaultValue: 'modeled', optional: true, shownInPicker: true,
+    });
+    // 実際の形は既定の値なので書き出さない(欄を足す前の保存と同じ形)。欄の無い保存は実際の形に組む。
+    const modeled = createCatalogItemSource(BALL_SCREW_FAMILY, row, { ...VALUES, representation: 'modeled' });
+    expect(modeled.options).toEqual({ family: 'ball-screw-specified', item: 'specified', ...VALUES });
+    expect(buildCatalogItemPart(modeled)?.solids.filter(({ kind }) => kind === 'spring')).toHaveLength(1);
+
+    const source = createCatalogItemSource(BALL_SCREW_FAMILY, row, { ...VALUES, representation: 'simplified' });
+    expect(source.options).toEqual({ family: 'ball-screw-specified', item: 'specified', ...VALUES, representation: 'simplified' });
+    const document = buildCatalogItemPart(source);
+    expect(document?.name).toBe('ボールねじ（寸法指定）軸径20×全長60*2 リード5');
+    expect(document?.solids.filter(({ kind }) => kind === 'spring' || kind === 'transform')).toEqual([]);
+    const cylinders = document?.solids.flatMap((feature) => feature.kind === 'primitive' && feature.shape.kind === 'cylinder'
+      ? [[feature.shape.radius.value, feature.shape.height.value]] : []);
+    expect(cylinders).toEqual([[10, 120], [17, 24], [10.25, 24]]);
+    // 残る差はナットの内径だけ(軸の円柱は差の対象にならない)。
+    expect(document?.solids.filter((feature) => feature.kind === 'boolean').map(({ operation }) => operation)).toEqual(['subtract']);
+
+    const unknown = catalogItemRejection(createCatalogItemSource(BALL_SCREW_FAMILY, row, { ...VALUES, representation: 'outline' }));
+    expect(unknown?.code).toBe('invalid-option-value');
+    expect(unknown?.fields).toEqual(['representation']);
   });
 });

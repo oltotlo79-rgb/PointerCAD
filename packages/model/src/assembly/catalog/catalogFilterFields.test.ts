@@ -2,7 +2,7 @@
  * 選ぶ画面の寸法の欄の宣言(族の `filterFields`。P-01・P-03)。登録の表の全部の族を読み、宣言を持つ族ごとに、欄が行の寸法で絞れる形かを
  * 確かめる(鍵が重ならない・選ぶ画面に出す行が全部その鍵の有限の値を持つ・値が 2 つ以上に散る)。族の一覧は手で持たず登録の表から回す。
  * 宣言の中身(鍵・比べ方・名前の鍵)は族の id ごとにそのまま照らす(族を足す時はここにも足す)。機械要素と配管の族は、出す行が 2 つ以上なら
- * 全部が宣言を持つ事を、分類の性質で確かめる(P-03。行が 1 つの寸法指定の族は絞れないので宣言しない)。
+ * 全部が宣言を持つ事を、分類の性質で確かめる(P-03。行が 1 つの寸法指定の族と、部位を行に持つ寸法指定の軸継手 2 族は絞れないので宣言しない)。
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -219,16 +219,22 @@ describe('寸法の欄の宣言', () => {
     expect(problems).toEqual([]);
   });
 
-  it('機械要素と配管の族は、出す行が 2 つ以上なら全部が欄を宣言し、行が 1 つの族は宣言しない(P-03)', () => {
+  it('機械要素と配管の族は、出す行が 2 つ以上なら全部が欄を宣言し(部位を行に持つ軸継手 2 族を除く)、行が 1 つの族は宣言しない(P-03)', () => {
     const groups = new Set<string>(['mechanical', 'piping']);
     const families = loadedFamilies().filter((family) => groups.has(family.group));
     const listedCount = (family: LoadedFamily): number => family.rows.filter((row) => row.listed !== false).length;
-    expect(families.filter((family) => listedCount(family) >= 2 && family.filterFields === undefined).map((family) => family.id)).toEqual([]);
+    // 部位(ハブ 2 つ)を行に持ち、行に寸法の値が無い寸法指定の軸継手 2 族(measuredFlangedCoupling.ts:16-21・:70-76)だけは、出す行が 2 つでも
+    // 絞れないので宣言しない(利用者の回答 2026-12-19「検査を今の製品に揃える」)。並びは登録の順(registry.ts:120-133 の P13・p13.ts:10-11)。
+    expect(families.filter((family) => listedCount(family) >= 2 && family.filterFields === undefined).map((family) => family.id))
+      .toEqual(['fixed-flanged-coupling-measured', 'flexible-flanged-coupling-measured']);
     expect(families.filter((family) => listedCount(family) < 2 && family.filterFields !== undefined).map((family) => family.id)).toEqual([]);
-    // 宣言しないのは、行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
+    // 宣言しないのは 19 族。行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
     // 軸用カラー(shaftCollar.ts:24)・リニアシャフト(linearShaft.ts:26)・段付き軸(keywaySteppedShaft.ts:60)・
     // 寸法指定の歯車 3 族(involuteGear.ts の ROW)と、出す行が無い(listed: false)命令だけの歯付きベルト(driveFamilies.ts:166)・
-    // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)に、P-14 の寸法指定シャフトホルダーとボールねじを加えた 12 族と、寸法指定の Vリブドプーリー 1 族。
+    // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)に、P-14 の寸法指定シャフトホルダーとボールねじを加えた 12 族と、
+    // 行が 1 つの寸法指定の Vリブドプーリー(measuredRibbedPulley.ts:24)・スプロケット(measuredSprocket.ts:36)・引張と
+    // ねじりのコイルばね(measuredSpring.ts:118)の 4 族と、行が 1 つの止め輪の溝つき軸(retainingGrooveShaft.ts:24)の 1 族と、
+    // 部位を行に持つ寸法指定の軸継手 2 族(上の名指し)。
     expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(70);
     const withoutFilters = families.filter((family) => family.filterFields === undefined);
     expect(withoutFilters.find((family) => family.id === 'retaining-groove-shaft')?.rows.map((row) => row.key))

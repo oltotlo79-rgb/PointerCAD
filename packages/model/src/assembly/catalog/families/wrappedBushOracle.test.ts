@@ -41,7 +41,7 @@ describe('M-20 巻きブシュ 資料の表との突合せ', () => {
     expect(WRAPPED_BUSH_EVIDENCE.reference).toBe(WRAPPED_BUSH_ORACLE.reference);
     expect(WRAPPED_BUSH_EVIDENCE.locator).toContain(`PDF ${WRAPPED_BUSH_ORACLE.page} 頁`);
     // 出どころの欄は資料の番号・SHA・頁だけ(URL と発行元は製品に書かない)。
-    expect(WRAPPED_BUSH_EVIDENCE.title.startsWith('資料 K4-3 ')).toBe(true);
+    expect(WRAPPED_BUSH_EVIDENCE.title).toBe('巻きブシュの寸法表');
     expect(WRAPPED_BUSH_EVIDENCE).not.toHaveProperty('url');
     expect(WRAPPED_BUSH_ROWS.every((row) => row.evidence === WRAPPED_BUSH_EVIDENCE
       && row.verification === 'manufacturer-catalog' && row.verified && row.note === '')).toBe(true);

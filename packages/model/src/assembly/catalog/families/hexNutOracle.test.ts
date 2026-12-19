@@ -64,7 +64,7 @@ describe('M-05 六角ナットの拡張 資料の表との突合せ', () => {
 
   it('出どころは資料の番号・SHA・頁だけを持ち、行の鍵は種類の記号とねじの呼びで重ならない', () => {
     expect(HEX_NUT_EXTENDED_EVIDENCE.reference).toBe(HEX_NUT_ORACLE.reference);
-    expect(HEX_NUT_EXTENDED_EVIDENCE.title.startsWith('資料 K4-5 ')).toBe(true);
+    expect(HEX_NUT_EXTENDED_EVIDENCE.title).toBe('JIS B 1181 六角ナット');
     expect(HEX_NUT_EXTENDED_EVIDENCE).not.toHaveProperty('url');
     const keys = ROWS.map((row) => row.key);
     expect(new Set(keys).size).toBe(60);

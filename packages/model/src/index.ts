@@ -1621,7 +1621,7 @@ export { readCadWeldSpanInputs, readSavedCadWeldInputs } from './analysis/weldSp
 
 export { placementFingerprint as weldPlacementFingerprint } from './assembly/fastening/frames.js';
 
-export { jointOccurrencePath, resolveJointOccurrence } from './assembly/jointOccurrence.js';
+export { jointOccurrencePath, resolveJointOccurrence, resolveJointOccurrenceLeaf } from './assembly/jointOccurrence.js';
 export { occurrenceEditScope } from './assembly/welding/isolatedWeldScope.js';
 export type {
   JointOccurrenceInputs,

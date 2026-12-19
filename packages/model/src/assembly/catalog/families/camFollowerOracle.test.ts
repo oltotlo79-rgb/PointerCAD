@@ -43,7 +43,7 @@ describe('M-28 カムフォロア 資料の表との突合せ', () => {
     expect(CAM_FOLLOWER_EVIDENCE.reference).toBe(CAM_FOLLOWER_ORACLE.reference);
     expect(CAM_FOLLOWER_EVIDENCE.locator).toContain(`PDF ${CAM_FOLLOWER_ORACLE.page} 頁`);
     // 出どころの欄は資料の番号・SHA・頁だけ(URL と発行元は製品に書かない)。
-    expect(CAM_FOLLOWER_EVIDENCE.title.startsWith('資料 K4-2 ')).toBe(true);
+    expect(CAM_FOLLOWER_EVIDENCE.title).toBe('カムフォロアの寸法表');
     expect(CAM_FOLLOWER_EVIDENCE).not.toHaveProperty('url');
     expect(CAM_FOLLOWER_ROWS.every((row) => row.evidence === CAM_FOLLOWER_EVIDENCE
       && row.verification === 'manufacturer-catalog' && row.verified && row.note === '')).toBe(true);

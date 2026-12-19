@@ -55,7 +55,7 @@ describe('M-27 単列円筒ころ軸受 資料の表との突合せ', () => {
     expect(CYLINDRICAL_ROLLER_BEARING_EVIDENCE?.reference).toBe(CYLINDRICAL_ROLLER_BEARING_ORACLE.reference);
     const [first, last] = CYLINDRICAL_ROLLER_BEARING_ORACLE.pages;
     expect(CYLINDRICAL_ROLLER_BEARING_EVIDENCE?.locator).toContain(`PDF ${first}〜${last} 頁`);
-    expect(CYLINDRICAL_ROLLER_BEARING_EVIDENCE?.title.startsWith('資料 K4-1 ')).toBe(true);
+    expect(CYLINDRICAL_ROLLER_BEARING_EVIDENCE?.title).toBe('単列円筒ころ軸受の寸法表');
     expect(CYLINDRICAL_ROLLER_BEARING_EVIDENCE).not.toHaveProperty('url');
     expect(FAMILIES.map(([type, family]) => [type, family.id, family.kindKey, family.rows.length])).toEqual([
       ['NU', 'cylindrical-roller-bearing-nu', 'catalog.mechanical.kind.cylindricalRollerBearingNU', 129],

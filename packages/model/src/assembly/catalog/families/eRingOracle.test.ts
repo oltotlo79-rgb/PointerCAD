@@ -36,7 +36,7 @@ describe('M-14 E 形止め輪 資料の表との突合せ', () => {
     expect(ROWS.every((row) => row.evidence === evidence)).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-6 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 2804 E形止め輪');
     expect(evidence).not.toHaveProperty('url');
     expect([E_RING_FAMILY.id, E_RING_FAMILY.catalogRevision, E_RING_FAMILY.generatorRevision])
       .toEqual(['e-ring', 'e-ring-2026-11-r1', 'retaining-ring-1']);

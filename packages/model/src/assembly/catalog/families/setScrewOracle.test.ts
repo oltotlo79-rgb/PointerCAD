@@ -97,7 +97,7 @@ describe('M-04 六角穴付き止めねじ 資料の表との突合せ', () => {
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain('PDF 28 頁');
     expect(evidence?.locator).toContain(`PDF 29〜${ORACLE.pages[1]} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-4 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1177 六角穴付き止めねじ');
     expect(evidence).not.toHaveProperty('url');
     expect(KINDS.map(([kind]) => [familyOf(kind).id, familyOf(kind).kindKey, familyOf(kind).catalogRevision,
       familyOf(kind).generatorRevision])).toEqual([

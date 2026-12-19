@@ -28,7 +28,7 @@ describe('M-12 割りピン 資料の表との突合せ', () => {
     expect(ROWS.every((row) => row.evidence === evidence)).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-7 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1351 割りピン');
     expect(evidence).not.toHaveProperty('url');
     expect([SPLIT_PIN_FAMILY.id, SPLIT_PIN_FAMILY.catalogRevision, SPLIT_PIN_FAMILY.generatorRevision])
       .toEqual(['split-pin', 'split-pin-2026-11-r1', 'split-pin-1']);

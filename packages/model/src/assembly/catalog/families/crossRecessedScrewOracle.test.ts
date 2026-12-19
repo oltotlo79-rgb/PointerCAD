@@ -75,7 +75,7 @@ describe('M-03 十字穴付き小ねじ 資料の表との突合せ', () => {
     expect(CROSS_RECESSED_SCREW_EVIDENCE?.reference).toBe(CROSS_RECESSED_SCREW_ORACLE.reference);
     expect(CROSS_RECESSED_SCREW_EVIDENCE?.locator).toContain(`PDF ${CROSS_RECESSED_SCREW_ORACLE.pages.pan} 頁`);
     expect(CROSS_RECESSED_SCREW_EVIDENCE?.locator).toContain(`PDF ${CROSS_RECESSED_SCREW_ORACLE.pages.countersunk} 頁`);
-    expect(CROSS_RECESSED_SCREW_EVIDENCE?.title.startsWith('資料 K5-1 ')).toBe(true);
+    expect(CROSS_RECESSED_SCREW_EVIDENCE?.title).toBe('JIS B 1111 十字穴付き小ねじ');
     expect(CROSS_RECESSED_SCREW_EVIDENCE).not.toHaveProperty('url');
     expect(FAMILIES.map((family) => [family.id, family.kindKey, family.catalogRevision, family.generatorRevision])).toEqual([
       ['cross-recessed-cheese-head-screw', 'catalog.mechanical.kind.cheeseHeadScrew', 'cross-recessed-screw-2026-11-r1', 'screw-1'],

@@ -20,6 +20,7 @@ const holder = {
     ['mountDiameter', 'catalog.mechanical.shaftHolder.mountDiameter', '6'],
     ['mountSpacing', 'catalog.mechanical.shaftHolder.mountSpacing', '44'],
   ],
+  choices: [],
   invalid: ['catalog.mechanical.shaftHolder.mountSpacing', '62'],
   unaffected: 'catalog.dimension.height',
   position: [25, -15, 5],
@@ -40,6 +41,8 @@ const screw = {
     ['nutLength', 'catalog.mechanical.ballScrew.nutLength', '24'],
     ['nutStart', 'catalog.mechanical.ballScrew.nutStart', '37'],
   ],
+  // 既定は実際の形(溝を削る)。画面検査は溝を省いた形で置く(2026-12-19 の利用者の指示「テストでは省略していい」)。
+  choices: [['representation', 'catalog.representation.label', 'modeled', 'simplified']],
   invalid: ['catalog.mechanical.ballScrew.lead', '1'],
   unaffected: 'catalog.mechanical.ballScrew.shaftLength',
   position: [155, 20, 10],
@@ -68,6 +71,7 @@ test('寸法指定の軸保持具とボールねじは不正な寸法を示し�
   const family = standardPartFamilyField(dialog);
   const button = (key: string) => dialog.getByRole('button', { name: uiMessage('assembly', key), exact: true });
   const field = (key: string) => fieldByMessageKey(page, dialog, 'catalog', key, { controlSelector: 'input' });
+  const choice = (key: string) => fieldByMessageKey(page, dialog, 'catalog', key, { controlSelector: 'select' });
   const adjust = button('assembly.place.adjust');
   const place = button('assembly.standardPart.place');
   const alert = dialog.getByRole('alert');
@@ -79,6 +83,10 @@ test('寸法指定の軸保持具とボールねじは不正な寸法を示し�
     for (const [, key, value] of part.fields) {
       await expect(field(key)).toHaveValue('');
       await field(key).fill(value);
+    }
+    for (const [, key, initial, value] of part.choices) {
+      await expect(choice(key)).toHaveValue(initial);
+      await choice(key).selectOption(value);
     }
     const [badKey, badValue] = part.invalid;
     await field(badKey).fill(badValue);
@@ -123,6 +131,7 @@ test('寸法指定の軸保持具とボールねじは不正な寸法を示し�
     expect(saved.document.components[index]?.source).toMatchObject({
       kind: 'standardPart', catalog: 'catalogItem', options: {
         family: part.family, item: 'specified', ...Object.fromEntries(part.fields.map(([key, , value]) => [key, value])),
+        ...Object.fromEntries(part.choices.map(([key, , , value]) => [key, value])),
       },
     });
   }

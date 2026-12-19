@@ -24,7 +24,7 @@ describe('M-10 テーパピン 資料の表との突合せ', () => {
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
     expect(evidence?.locator).toContain('テーパ比 1/50');
-    expect(evidence?.title.startsWith('資料 K5-7 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1352 テーパピン');
     expect(evidence).not.toHaveProperty('url');
     expect([TAPER_PIN_FAMILY.id, TAPER_PIN_FAMILY.catalogRevision, TAPER_PIN_FAMILY.generatorRevision])
       .toEqual(['taper-pin', 'taper-pin-2026-11-r1', 'taper-pin-1']);

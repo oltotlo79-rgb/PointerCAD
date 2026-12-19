@@ -34,7 +34,7 @@ describe('M-25 ソリッド形針状ころ軸受 内輪なし 資料の表との
     expect(NEEDLE_ROLLER_BEARING_EVIDENCE.reference).toBe(NEEDLE_ROLLER_BEARING_ORACLE.reference);
     const [first, last] = NEEDLE_ROLLER_BEARING_ORACLE.pages;
     expect(NEEDLE_ROLLER_BEARING_EVIDENCE.locator).toContain(`PDF ${first}〜${last} 頁`);
-    expect(NEEDLE_ROLLER_BEARING_EVIDENCE.title.startsWith('資料 K4-1 ')).toBe(true);
+    expect(NEEDLE_ROLLER_BEARING_EVIDENCE.title).toBe('内輪なしソリッド形針状ころ軸受の寸法表');
     expect(NEEDLE_ROLLER_BEARING_EVIDENCE).not.toHaveProperty('url');
     const order = NEEDLE_ROLLER_BEARING_ROWS.map((row) => [row.size.slice(0, 5), row.dims.rollerInscribedDiameter] as const);
     expect(order).toEqual([...order].sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]));

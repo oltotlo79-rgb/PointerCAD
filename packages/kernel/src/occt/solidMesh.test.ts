@@ -1,8 +1,9 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { BoxParameters, CurveSpec } from '../types.js';
+import type { BoxParameters, CurveSpec, Vec3Tuple } from '../types.js';
 import { loadOcctForNode } from './loadOcct.node.js';
 import { makeBox } from './makeBox.js';
+import { makeExpandedMetalBoundary } from './makeExpandedMetalBoundary.js';
 import { makePlanarFace } from './makePlanarFace.js';
 import { makeExtrudeSolid } from './makeSolidSweep.js';
 import { buildSolidBodyMesh, hasSolid, isValidShape, measureArea, measureVolume } from './solidMesh.js';
@@ -60,6 +61,24 @@ const SQUARE: readonly CurveSpec[] = [
   { kind: 'segment', from: [10, 10, 0], to: [0, 10, 0] },
   { kind: 'segment', from: [0, 10, 0], to: [0, 0, 0] },
 ];
+
+/** 0〜10 mm の立方体の 8 頂点。面は外から見て反時計回り(展開金網の境界と同じ形)。 */
+const CUBE_VERTICES: readonly Vec3Tuple[] = [
+  [0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10],
+];
+const CUBE_FACES: readonly (readonly number[])[] = [
+  [0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [3, 7, 6, 2], [0, 4, 7, 3], [1, 2, 6, 5],
+];
+/**
+ * 頂点 6 だけを z へ 8e-9 mm 上げると、上の面(4 頂点)は Newell の平面から ±8e-9/4 = ±2e-9 mm 離れ、
+ * 多角形の平面の上限 1e-9 mm(GEOMETRIC_CONFUSION_MM の 1%)を超える。横の 2 面は頂点 6 が面の中で動くだけ。
+ */
+const LIFTED_CUBE_VERTICES: readonly Vec3Tuple[] = CUBE_VERTICES.map((vertex, index): Vec3Tuple => (
+  index === 6 ? [vertex[0], vertex[1], vertex[2] + 8e-9] : vertex));
+
+function phaseField(line: unknown, name: string): unknown {
+  return typeof line === 'object' && line !== null && name in line ? Reflect.get(line, name) : undefined;
+}
 
 describe('ソリッドの体積・妥当性・表示用データのまとめ取り', () => {
   let oc: Awaited<ReturnType<typeof loadOcctForNode>>;
@@ -361,6 +380,49 @@ describe('ソリッドの体積・妥当性・表示用データのまとめ取�
       expect(body.threadMarks).toEqual(marks);
     } finally {
       handle.delete();
+    }
+  });
+
+  it('展開金網の面は多角形の平面を使い、平面から 1e-9 mm を超える面だけ元の平面探しへ戻る。面の面積と重心は表から読み、積分と同じ', async () => {
+    const lines: unknown[] = [];
+    const debug = vi.spyOn(console, 'debug').mockImplementation((prefix: unknown, body: unknown) => {
+      if (prefix === '[pcad:expanded-metal-phase]' && typeof body === 'string') lines.push(JSON.parse(body));
+    });
+    try {
+      for (const [vertices, searched] of [[CUBE_VERTICES, 0], [LIFTED_CUBE_VERTICES, 1]] as const) {
+        const solid = await makeExpandedMetalBoundary(oc, { vertices, faces: CUBE_FACES }, () => false);
+        if (solid === null) throw new Error('the cube boundary was cancelled');
+        try {
+          const construction = lines.filter(line => phaseField(line, 'phase') === 'construction').at(-1);
+          expect(phaseField(construction, 'searchedPlanes')).toBe(searched);
+          expect(solid.volume).toBeCloseTo(1000, 5);
+          expect(isValidShape(oc, solid.shape)).toBe(true);
+          const surface = solid.prepareSurface();
+          if (surface === undefined) throw new Error('the cube surface was not recovered');
+          expect(surface.faceRanges.every(range => range.planarMoments?.length === CUBE_FACES.length * 4)).toBe(true);
+          const tabulated = buildSolidBodyMesh(oc, 'tabulated', solid.shape, {}, [], true, undefined, undefined, surface);
+          const integrated = buildSolidBodyMesh(oc, 'integrated', solid.shape);
+          expect(tabulated.faces).toHaveLength(CUBE_FACES.length);
+          for (const [index, face] of tabulated.faces.entries()) {
+            expect(face.area).toBeCloseTo(integrated.faces[index].area, 9);
+            for (const axis of [0, 1, 2]) expect(face.centroid[axis]).toBeCloseTo(integrated.faces[index].centroid[axis], 9);
+          }
+          // 表を読んだ証: 表の値を 1e-10 ずらして組み直すと、面の情報はずらした表と完全一致する(積分へ戻れば一致しない)。
+          const table = surface.faceRanges[0]?.planarMoments;
+          if (table === undefined) throw new Error('the cube surface has no planar moments');
+          for (let at = 0; at < table.length; at++) table[at] += 1e-10;
+          const marked = buildSolidBodyMesh(oc, 'marked', solid.shape, {}, [], true, undefined, undefined, surface);
+          expect(marked.faces).toHaveLength(CUBE_FACES.length);
+          for (const [index, face] of marked.faces.entries()) {
+            expect(face.area).toBe(table[index * 4]);
+            for (const axis of [0, 1, 2]) expect(face.centroid[axis]).toBe(table[index * 4 + 1 + axis]);
+          }
+        } finally {
+          solid.delete();
+        }
+      }
+    } finally {
+      debug.mockRestore();
     }
   });
 });

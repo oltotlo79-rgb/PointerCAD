@@ -46,7 +46,7 @@ describe('M-01 六角ボルト 本体規格 資料の表との突合せ', () => 
     expect(ROWS.every((row) => row.evidence === evidence)).toBe(true);
     expect(evidence?.reference).toBe(ORACLE.reference);
     expect(evidence?.locator).toContain(`PDF ${ORACLE.page} 頁`);
-    expect(evidence?.title.startsWith('資料 K5-5 ')).toBe(true);
+    expect(evidence?.title).toBe('JIS B 1180 六角ボルト');
     expect(evidence).not.toHaveProperty('url');
     expect([HEX_BOLT_MAIN_FAMILY.id, HEX_BOLT_MAIN_FAMILY.catalogRevision, HEX_BOLT_MAIN_FAMILY.generatorRevision])
       .toEqual(['hex-bolt-main', 'hex-bolt-main-2026-11-r1', 'hex-bolt-main-1']);

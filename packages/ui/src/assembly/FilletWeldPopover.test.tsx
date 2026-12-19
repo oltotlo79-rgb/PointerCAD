@@ -1,12 +1,23 @@
 import { readFileSync } from 'node:fs';
-import React, { isValidElement } from 'react';
+import React, { isValidElement, useLayoutEffect } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { addComponent, createAssemblyDocument, createComponentFor } from '@pointercad/model';
+import { addComponent, createAssemblyDocument, createComponentFor, resolveAssembly } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../i18n/t.js';
+import { beginDocumentRequest } from '../store/documentRequest.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 import { FilletWeldPopover } from './FilletWeldPopover.js';
+import { WeldMeshReplacementPopover } from './WeldMeshReplacementPopover.js';
+import type { WeldMeshGuide } from './weldMeshReplacement.js';
+import type * as ImportedReactTypes from 'react';
+
+// 案内の窓の焦点の検査が、描いた時に積まれた layout effect を受け取って自分で流す(MatePopover.test.tsx と同じ形)。
+vi.mock('react', async importOriginal => {
+  const react = await importOriginal<typeof ImportedReactTypes>();
+  return { ...react, useLayoutEffect: vi.fn(react.useLayoutEffect) };
+});
 
 interface KeyInput {
   readonly key: string;
@@ -148,5 +159,176 @@ describe('FilletWeldPopover stacking order', () => {
     expect(timeline?.[1]).toBe('2');
     // 規則が無ければ窓は .pcad-popover の z-index 2 のままで、後に描く時間軸に「溶接する」が隠れる。
     expect(Number(weld?.[1])).toBeGreaterThan(Number(timeline?.[1]));
+  });
+});
+
+/*
+ * 差し替えの案内の窓は溶接の窓と同じ角に重なり、同じ z-index なので、焦点の在る窓だけが上に出る(appShell.css の :focus-within)。
+ * 段が替わって押した釦が消えても、次に押す釦へ焦点が戻る事と、利用者が案内の外の生きた物へ移した焦点は奪わない事を、React の commit
+ * と同じ順(依存の変わった layout effect だけを、変わった物の片付けを全部流してから流す)で確かめる。DOM は無いので、焦点を受けた物を
+ * 積む小さな偽物を使う。
+ */
+interface GuideButtonProps {
+  readonly title: string;
+  readonly disabled?: boolean;
+  readonly ref?: React.RefObject<unknown>;
+  readonly children?: React.ReactNode;
+}
+interface GuideRootProps {
+  readonly ref: React.RefObject<unknown>;
+  readonly children: React.ReactNode;
+}
+interface CommittedEffect {
+  readonly dependencies: React.DependencyList | undefined;
+  readonly cleanup: ReturnType<React.EffectCallback>;
+}
+function guideButtons(node: React.ReactNode): React.ReactElement<GuideButtonProps>[] {
+  return React.Children.toArray(node).flatMap(child => !isValidElement<GuideButtonProps>(child) ? []
+    : child.type === 'button' ? [child] : guideButtons(child.props.children));
+}
+function dependenciesChanged(before: React.DependencyList | undefined, after: React.DependencyList | undefined): boolean {
+  return before === undefined || after === undefined || before.length !== after.length
+    || after.some((value, index) => !Object.is(value, before[index]));
+}
+function weldMeshGuideHarness() {
+  // 焦点を受けた物を順に積む(activeElement は最後の 1 つ)。文書から外れた物は、Chrome のように body と同じに読む。keepRemovedFocus の
+  // 後は、Firefox のように外れた物のまま読む。使えない釦は焦点を受けない。
+  const focused: unknown[] = [];
+  let removedStaysActive = false;
+  class FocusNode {
+    isConnected = true;
+    disabled = false;
+    title = '';
+    focus(): void { if (!this.disabled) focused.push(this); }
+  }
+  const body = new FocusNode();
+  const buttons = new Map<string, FocusNode>();
+  let shown: FocusNode[] = [];
+  let committed: CommittedEffect[] = [];
+  // 窓の中で焦点を置けるのは釦だけなので、焦点の当たる物の最初(FOCUSABLE)は、描いた順で最初の使える釦。
+  const panel = {
+    contains: (node: unknown): boolean => shown.some(button => button === node),
+    querySelector: (): FocusNode | null => shown.find(button => !button.disabled) ?? null,
+  };
+  vi.stubGlobal('Node', FocusNode);
+  vi.stubGlobal('document', { body, get activeElement() {
+    const last = focused.at(-1);
+    return last instanceof FocusNode && (last.isConnected || removedStaysActive) ? last : body;
+  } });
+  // 案内を開く前の焦点は溶接の窓の欄(閉じた時の戻り先)。
+  const opener = Object.assign(new FocusNode(), { title: 'opener' });
+  opener.focus();
+  function Probe(): null {
+    const tree = WeldMeshReplacementPopover();
+    shown = [];
+    if (isValidElement<GuideRootProps>(tree)) {
+      tree.props.ref.current = panel;
+      // 同じ名前の釦は同じ物(React が同じ DOM を使い回す)。描かれなくなった釦は文書から外れる(押した釦が段の切り替えで消える)。
+      for (const button of guideButtons(tree.props.children)) {
+        const node = buttons.get(button.props.title) ?? Object.assign(new FocusNode(), { title: button.props.title });
+        node.disabled = button.props.disabled === true;
+        buttons.set(node.title, node);
+        shown.push(node);
+        if (button.props.ref !== undefined) button.props.ref.current = node;
+      }
+    }
+    for (const node of buttons.values()) node.isConnected = shown.includes(node);
+    return null;
+  }
+  const render = (): void => {
+    const layout = vi.mocked(useLayoutEffect).mockClear();
+    renderToStaticMarkup(<Probe />);
+    const calls = layout.mock.calls;
+    const runs = calls.map(([, dependencies], index) => {
+      const before = committed[index];
+      return before === undefined || dependenciesChanged(before.dependencies, dependencies);
+    });
+    for (const [index, effect] of committed.entries()) if (runs[index] === true && typeof effect.cleanup === 'function') effect.cleanup();
+    committed = calls.map(([create, dependencies], index): CommittedEffect => {
+      const before = committed[index];
+      return before !== undefined && runs[index] !== true ? before : { dependencies, cleanup: create() };
+    });
+  };
+  return { render, opener, button: (title: string) => buttons.get(title), inside: (node: unknown) => panel.contains(node),
+    outside: (title: string) => Object.assign(new FocusNode(), { title }),
+    keepRemovedFocus: () => { removedStaysActive = true; } };
+}
+function meshGuideTarget(): WeldMeshGuide['target'] {
+  const state = useAppStore.getState(), draft = state.assemblyFilletWeldDraft;
+  if (state.assembly === null || draft === null) throw new Error('fixture');
+  return { documentId: state.activeDocumentId, assembly: state.assembly, library: state.assemblyLibrary, draft,
+    path: ['component-1'], hostPartRef: 'a', bodyFeatureId: 'mesh-1', partKey: 'a', name: 'component-1', meshOnly: true };
+}
+
+describe('Weld mesh replacement guide focus over the open weld window', () => {
+  it('moves focus to the next guide button after every phase change and back to the weld window when the guide closes', () => {
+    const harness = weldMeshGuideHarness();
+    try {
+      const target = meshGuideTarget();
+      const confirm: WeldMeshGuide = { phase: 'confirm', request: beginDocumentRequest('assembly.weldMeshReplacement'), target,
+        nextName: 'exact', assembly: target.assembly, library: target.library, nestedChange: null };
+      // 選ぶ → 読む間(押した「選ぶ」が消える) → 差し替えの確かめ → 断られて選び直す → 状態が変わって戻るだけ。
+      const steps: readonly (readonly [WeldMeshGuide, string])[] = [
+        [{ phase: 'choose', target }, t('assembly.weldMesh.choose')],
+        [{ phase: 'opening', target }, t('assembly.weldMesh.back')],
+        [confirm, t('assembly.weldMesh.confirm')],
+        [{ phase: 'choose', target, issue: 'references' }, t('assembly.weldMesh.choose')],
+        [{ phase: 'choose', target, issue: 'stale' }, t('assembly.weldMesh.back')],
+      ];
+      for (const [guide, next] of steps) {
+        useAppStore.setState({ assemblyWeldMeshGuide: guide });
+        harness.render();
+        expect(document.activeElement).toBe(harness.button(next));
+        expect(harness.inside(document.activeElement)).toBe(true);
+      }
+      useAppStore.setState({ assemblyWeldMeshGuide: null });
+      harness.render();
+      expect(document.activeElement).toBe(harness.opener);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps focus a user moved outside the guide and focuses the reselect button only from body or a removed element', () => {
+    const harness = weldMeshGuideHarness();
+    // 再計算が走って終わる(選び直すが使えなくなり、また使えるようになる)。どちらの時も、案内の効果がもう一度流れる。
+    const recompute = (): void => {
+      useAppStore.setState({ isComputing: true });
+      harness.render();
+      useAppStore.setState({ isComputing: false });
+      harness.render();
+    };
+    try {
+      const target = meshGuideTarget();
+      useAppStore.setState({ assemblyWeldMeshGuide: { phase: 'done', target, assembly: target.assembly, library: target.library } });
+      harness.render();
+      const reselect = harness.button(t('assembly.weldMesh.reselect'));
+      expect(reselect?.disabled).toBe(true);
+      expect(document.activeElement).toBe(harness.opener);
+      // 差し替えた文書の解が出そろうと(weldMeshReturnReady)、選び直すが使えるようになる。焦点は案内の外の生きた欄に在るので、動かさない。
+      const source = jointOccurrenceInputsOf(target.assembly, target.library);
+      useAppStore.setState({ isComputing: false, assemblyView: { sourceDocument: target.assembly, source,
+        resolved: resolveAssembly(target.assembly, { library: target.library, subAssemblies: source.subAssemblies }),
+        bodies: new Map(), appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
+      harness.render();
+      expect(reselect?.disabled).toBe(false);
+      expect(document.activeElement).toBe(harness.opener);
+      // 欄が文書から外れて焦点が body へ落ちた後は、選び直すへ入れる。
+      harness.opener.isConnected = false;
+      expect(document.activeElement).toBe(document.body);
+      recompute();
+      expect(document.activeElement).toBe(reselect);
+      expect(harness.inside(reselect)).toBe(true);
+      // 外れた物に焦点が残る時(Firefox)も、選び直すへ入れる。
+      const field = harness.outside('field');
+      field.focus();
+      harness.keepRemovedFocus();
+      field.isConnected = false;
+      expect(document.activeElement).toBe(field);
+      recompute();
+      expect(document.activeElement).toBe(reselect);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

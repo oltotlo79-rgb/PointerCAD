@@ -1731,6 +1731,36 @@ describe('履歴の再計算(recomputeSolids)', () => {
     }
   });
 
+  /**
+   * 寸法指定のボールねじ(P-14c)の既定の形(実際の形)の溝。段の並びは model の families/ballScrew.ts と同じで、
+   * 円柱 → 表面に中心を置いたらせんの掃引 → 掃引を軸方向へ移す → 差(sweptCylinderSubtraction の道)。
+   * 巻数は 2 巻に絞る(画面検査の 20 巻は、外部検査の Chromium の組で差 6.2〜9.7 s・確かめ 3.9〜5.8 s。run 49757499428)。
+   * 削った体積は管の体積の半分未満(管の中心が円柱の面の上にあり、円柱は凸なので、内側に入るのは半分より少ない)。
+   * 差に使われる 3 段は、組み立ての側と同じく見せない段にする(見せる段は消費されてもボディとして返る)。
+   */
+  it('円柱をらせんの掃引で削ると、溝の分だけ体積が減った 1 つの立体になる(P-14c の実際の形、2 巻)', async () => {
+    const { cache } = newCache();
+    const turns = 2;
+    const moved: SolidStepRequest = { key: 'key-groove-moved', id: '工具の移動', label: '工具の移動', visible: false, step: {
+      kind: 'transform', targetKey: 'key-groove', translation: [0, 0, 10],
+      rotationOrigin: [0, 0, 0], rotationAxis: [0, 0, 1], rotationAngle: 0,
+    } };
+    const result = await recomputeSolids({ oc, cache }, request([
+      primitiveStep('軸', 'key-shaft', { kind: 'cylinder', radius: 10, height: 30 }, {}, false),
+      { ...springStep('溝の工具', 'key-groove', { turns }), visible: false },
+      moved,
+      booleanStep('溝', 'key-cut', 'subtract', 'key-shaft', 'key-groove-moved'),
+    ]));
+
+    expect(result.failures).toEqual([]);
+    expect(result.bodies.map((body) => body.id)).toEqual(['溝']);
+    const shaftVolume = Math.PI * 10 ** 2 * 30;
+    const tubeVolume = Math.PI * 1 ** 2 * Math.hypot(Math.PI * 20, 5) * turns;
+    const removed = shaftVolume - result.bodies[0].volume;
+    expect(removed).toBeGreaterThan(0.4 * tubeVolume);
+    expect(removed).toBeLessThan(0.5 * tubeVolume);
+  });
+
   // ---------------------------------------------------------------------------
   // 表面積・形の種類・外観の面の照合(P5 タスク3、FR-1102・FR-428・FR-1106)
   // ---------------------------------------------------------------------------

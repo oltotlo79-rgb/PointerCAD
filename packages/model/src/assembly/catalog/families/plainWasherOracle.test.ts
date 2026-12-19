@@ -53,7 +53,7 @@ describe('M-07 平座金 資料の表との突合せ', () => {
     expect(FAMILIES.every((family) => family.rows.every((row) => row.evidence === PLAIN_WASHER_EVIDENCE))).toBe(true);
     expect(PLAIN_WASHER_EVIDENCE?.reference).toBe(PLAIN_WASHER_ORACLE.reference);
     expect(PLAIN_WASHER_EVIDENCE?.locator).toContain(`PDF ${PLAIN_WASHER_ORACLE.page} 頁`);
-    expect(PLAIN_WASHER_EVIDENCE?.title.startsWith('資料 K5-2 ')).toBe(true);
+    expect(PLAIN_WASHER_EVIDENCE?.title).toBe('JIS B 1256 平座金');
     expect(PLAIN_WASHER_EVIDENCE).not.toHaveProperty('url');
     expect(FAMILIES.map((family) => [family.id, family.kindKey, family.catalogRevision, family.generatorRevision])).toEqual([
       ['plain-washer-normal', 'catalog.mechanical.kind.plainWasherNormal', 'plain-washer-2026-11-r1', 'washer-1'],

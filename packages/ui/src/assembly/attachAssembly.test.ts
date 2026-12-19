@@ -18,7 +18,7 @@ import { resetTestStore, resultFor } from '../store/testing/createTestStore.js';
 import { createFakeRecompute } from '../store/testing/createTestStore.js';
 import { attachAssembly, readAssemblyRecomputeGates } from './attachAssembly.js';
 import { buildAssemblyGeometry } from '../viewport/createAssemblyLayer.js';
-import { assemblyUiBackings, captureAssemblyMeshAdmission, currentAssemblyMeshAdmission } from '../viewport/assemblyMeshAdmission.js';
+import { assemblyPartReturnCount, assemblyUiBackings, captureAssemblyMeshAdmission, currentAssemblyMeshAdmission } from '../viewport/assemblyMeshAdmission.js';
 import { addMateTarget, commitMateDraft, startMate, updateMateSource } from './mateActions.js';
 import { subShapeRefOf } from '../solid/subShapeSelection.js';
 import { assemblyMateStatus } from '../shell/statusText.js';
@@ -294,6 +294,28 @@ describe('アセンブリの実経路', () => {
       expect(replacement?.localMesh).toEqual({ maximumFloat32ErrorMm: 0.005, maximumLiveMeshBytes: 512 * 1024 * 1024 });
       expect(fake.releasePart).toHaveBeenCalledWith('replacement:local-request');
       expect(replacement?.shouldCancel?.()).toBe(false);
+    } finally { detach(); }
+  });
+
+  // CI run 50501233756(weldMeshReplacementFlow.ts:146): 差し替えの下見の持ち主を返し終えた数えが、使い切った表示の取り直しの
+  // 許しを戻す(returnAssemblyPart → noteAssemblyPartReturned)。返せなかった時は数えない。
+  it('差し替えの下見の持ち主を返し終えると返し終えの数えが 1 増え、返せない時は増えない', async () => {
+    const f = await fixture(), fake = fakeBridge();
+    useAppStore.getState().openAssembly(f.document, f.library);
+    const detach = attachAssembly(fake.bridge);
+    try {
+      await settle();
+      const runner = useAppStore.getState().assemblyReplacementRunner;
+      if (runner === null) throw new Error('Missing replacement runner');
+      const attachments = { ...emptyEmbeddedPartAttachments(), shapes: new Map([['shape-1', Uint8Array.of(30)]]) };
+      const before = assemblyPartReturnCount();
+      await runner.resolve(importedPart(), attachments, 'returned-request');
+      expect(fake.releasePart.mock.calls.at(-1)).toEqual(['replacement:returned-request']);
+      expect(assemblyPartReturnCount()).toBe(before + 1);
+      fake.releasePart.mockImplementationOnce(() => Promise.reject(new Error('retained exact cleanup')));
+      await runner.resolve(importedPart(), attachments, 'refused-request');
+      expect(fake.releasePart.mock.calls.at(-1)).toEqual(['replacement:refused-request']);
+      expect(assemblyPartReturnCount()).toBe(before + 1);
     } finally { detach(); }
   });
 

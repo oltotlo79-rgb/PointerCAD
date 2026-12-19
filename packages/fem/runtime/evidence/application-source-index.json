@@ -1,5 +1,5 @@
 {
-  "actualTime": "2026-12-19T23:04:16.241883+09:00",
+  "actualTime": "2026-12-20T05:11:19.190564+09:00",
   "format": "pointercad-fem-application-source/1",
   "files": {
     "LICENSE": {
@@ -18433,13 +18433,13 @@
       "source": "packages/ui/src/assembly/assemblyStabilityRun.ts"
     },
     "packages/ui/src/assembly/attachAssembly.test.ts": {
-      "sha256": "66326288e98dc67a09c1f5a94a2e84d9b750b36ed695246b640cce823431d642",
-      "bytes": 159825,
+      "sha256": "11a8632a3cd3cbbbb04aba104058d3a1604104eb9e949d59e277b11cdd0a9c22",
+      "bytes": 161385,
       "source": "packages/ui/src/assembly/attachAssembly.test.ts"
     },
     "packages/ui/src/assembly/attachAssembly.ts": {
-      "sha256": "4b5897c3141ea6ca7478e948ce989b1338ddfb1f92e288e59954fced2462dae7",
-      "bytes": 74357,
+      "sha256": "010936a5c19a1d35afc37224dc3e7d3f544492421ea581b8e1ac0c8063235ba8",
+      "bytes": 74571,
       "source": "packages/ui/src/assembly/attachAssembly.ts"
     },
     "packages/ui/src/assembly/attachAssemblyInterference.test.ts": {
@@ -27063,8 +27063,8 @@
       "source": "packages/ui/src/viewport/ViewportCanvas.tsx"
     },
     "packages/ui/src/viewport/ViewportCanvasLifecycle.test.ts": {
-      "sha256": "17dc664eb0d59c2c0ea048c0fdb33a38dfacf9c94b705de500b4ed18261a070e",
-      "bytes": 91220,
+      "sha256": "bda8e61242b70f2daad10d55009036342eb9cc8da18ce05a6b0c00fb49b09788",
+      "bytes": 91221,
       "source": "packages/ui/src/viewport/ViewportCanvasLifecycle.test.ts"
     },
     "packages/ui/src/viewport/ViewportCanvasSphereGrid.test.ts": {
@@ -27083,8 +27083,8 @@
       "source": "packages/ui/src/viewport/assemblyMeshAdmission.test.ts"
     },
     "packages/ui/src/viewport/assemblyMeshAdmission.ts": {
-      "sha256": "fcbace7301a881e77ef7064d46133200addc7fa1fbcc90ee3b756c2e5db2fb2e",
-      "bytes": 20562,
+      "sha256": "cdf4c3b5a3e8f4ebf436d191b08944f13019d8b8361580d60b09bf756bc94b34",
+      "bytes": 21044,
       "source": "packages/ui/src/viewport/assemblyMeshAdmission.ts"
     },
     "packages/ui/src/viewport/assemblyOccurrencePaths.test.ts": {
@@ -27878,8 +27878,8 @@
       "source": "packages/ui/src/viewport/viewHistory.ts"
     },
     "packages/ui/src/viewport/viewportCanvasAssemblyInput.ts": {
-      "sha256": "720239bed4ee33ec3ed0da15478cc466d40253e1ffb0c1a046bb2944e425f428",
-      "bytes": 13568,
+      "sha256": "bb80e683022ab1000bebc755a233db9d8aca6b9ef5090d9c62beffd979669806",
+      "bytes": 13973,
       "source": "packages/ui/src/viewport/viewportCanvasAssemblyInput.ts"
     },
     "packages/ui/src/viewport/viewportCanvasCapture.ts": {
@@ -28598,7 +28598,7 @@
       "source": "tsconfig.tools.json"
     }
   },
-  "archiveSha256": "d8b0ab2d10b648f63d9f65f41afac6b955dbf147a009d140cde9c0dcf35db1f1",
+  "archiveSha256": "aeabf58b671c69666b127a86e652323b1ed9786d5b50e7291f99e8df7ccf8f39",
   "scope": "Exact integrated application/bridge/tests/build source; native rebuild and legal clearance remain incomplete",
   "excluded": [
     "fixed upstream runtime closure",
@@ -28608,7 +28608,7 @@
   ],
   "correspondingSourceComplete": false,
   "nativeRebuildExecuted": false,
-  "derivedFrom": "fbac1271ab3880111a587a451ab19269f5efb106b464a231b342f674dea9d76e",
+  "derivedFrom": "ea381b15313636ad297f829925692c789629d69baf56b57cc39b410d684e2815",
   "timestampMeaning": "Actual private source archive regeneration from the current working tree (every selected tracked or untracked-not-ignored file) by the r5 successor; native/legal/release acceptance remain separate",
   "proposedUnion": {
     "materializer": {
@@ -28700,14 +28700,14 @@
       "rule": "git ls-files -co --exclude-standard; existing regular files; archivePattern selected()",
       "gitHead": "2e62271d149c5a721b8f81d2cce1eeb7a7c9a8f9",
       "members": 5719,
-      "membersSha256": "7f41c13c3d18892f73ade1544144ad5f3d2c63838590da737099db9656add42f"
+      "membersSha256": "d579348cd74c6ee1ed62e96bba14ecbc10930c260abdb1342e0005a064252881"
     },
     "delta": {
-      "updated": 569,
+      "updated": 571,
       "new": 204,
       "removed": 0,
       "sourceFieldChanged": 0
     },
-    "deltaSha256": "ac50be8c11a0223a4d543b5fcc8c1b85a77248d8e635f6d22fb41a2eb70bded1"
+    "deltaSha256": "0ae3b821bb4050cc7a8d02812beb1fa0cdf81d4da8a7baedad879d6115bd7e6e"
   }
 }

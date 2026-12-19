@@ -18,7 +18,8 @@ import type { AppState } from '../store/appState.js';
 import { captureMeshBodyLayout, type RecomputeOutcome } from '../store/recomputeSlice.js';
 import { assemblyBackgroundLibrary, assemblyCalculation, assemblyCalculationPatch } from '../store/partEditActions.js';
 import { assemblyImportedBackingGeneration, assemblyUiBackings, currentAssemblyMeshPublication, liveAssemblyImportedBackings,
-  registerAssemblyImportedBackings, type AssemblyMeshOwnership, type AssemblySourceMeshOwner } from '../viewport/assemblyMeshAdmission.js';
+  noteAssemblyPartReturned, registerAssemblyImportedBackings, type AssemblyMeshOwnership, type AssemblySourceMeshOwner,
+} from '../viewport/assemblyMeshAdmission.js';
 import { LOCAL_DISPLAY_MESH_BUDGET, type PartRecomputer } from '../store/attachKernel.js';
 import { activeDocument } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -181,6 +182,8 @@ async function returnAssemblyPart(owner: AssemblyPartResources): Promise<boolean
     const claims = assemblyPartResources.get(owner.bridge);
     if (claims?.get(owner.ref) === owner) claims.delete(owner.ref);
     retiredAssemblyResources.delete(owner);
+    // 返し終えた後の台帳は落ち着いている。下見の最中に使い切った表示の取り直しを、ここで 1 回だけ戻す。
+    noteAssemblyPartReturned();
     return true;
   })().finally(() => { owner.cleanup = null; });
   return owner.cleanup;

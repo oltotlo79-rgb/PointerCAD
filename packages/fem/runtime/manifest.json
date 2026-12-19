@@ -404,11 +404,11 @@
       "sha256": "9eee0266fb68942775cebe7e34cf35b24455926539cd4f46e6d1808146aa66fd"
     },
     "sources/pointercad-beam-application-source.zip": {
-      "sha256": "d8b0ab2d10b648f63d9f65f41afac6b955dbf147a009d140cde9c0dcf35db1f1",
-      "bytes": 18654571
+      "sha256": "aeabf58b671c69666b127a86e652323b1ed9786d5b50e7291f99e8df7ccf8f39",
+      "bytes": 18655731
     },
     "evidence/application-source-index.json": {
-      "sha256": "aaef9e85e6f5ab90bcf6d4287f6fc92f0b764b00f3365e9d8925d49db581492f",
+      "sha256": "aa2e5e0d0be5cbcf856f4cc733e352ff8a365842e7d5a68e8cdc66d2c3f6840f",
       "bytes": 1377795
     },
     "sources/native-rebuild/oofem-051-timer.patch": {

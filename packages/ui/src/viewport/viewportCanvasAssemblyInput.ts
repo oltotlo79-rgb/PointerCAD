@@ -1,13 +1,15 @@
 import { useAppStore } from '../store/useAppStore.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
-import { currentAssemblyMeshAdmission, currentAssemblyMeshPublication, type AssemblyMeshOwnership } from './assemblyMeshAdmission.js';
+import { assemblyPartReturnCount, currentAssemblyMeshAdmission, currentAssemblyMeshPublication,
+  type AssemblyMeshOwnership } from './assemblyMeshAdmission.js';
 import type { AssemblyMateInputObservation } from './attachAssemblyInteraction.js';
 import type { ViewportScene } from './createViewportScene.js';
 import { assemblyBundleOf } from './viewportCanvasStoreViews.js';
 
 /*
  * ViewportCanvas の組立の入力の準備と観測(FR-605・FR-106)。表示の受領が失効していれば
- * 同じ公開のまま所有を 1 回だけ取り直し(使い切り)、取り直した形が今の文書と一致した時だけ表示を作り直す。
+ * 同じ公開のまま所有を 1 回だけ取り直し(使い切り。組立の部品の持ち主を返し終えるごとに 1 回戻る)、
+ * 取り直した形が今の文書と一致した時だけ表示を作り直す。
  * 押下(prepareMateInput)と hover(prepareHoverInput)は同じ取り直しを共有する。合致入力の観測は判定・保留・
  * 内部 id だけを最後の 2 件まで持ち、座標・文書・例外の文言は残さない。
  */
@@ -63,6 +65,8 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
     readonly generation: number;
     readonly document: AssemblyMeshOwnership['document'];
     readonly interference: InterferenceEpoch;
+    // 部品の持ち主を返し終えた回数。下見の返事を待つ間に使い切った許しは、返し終えた後に 1 回だけ戻る。
+    readonly returns: number;
   }>();
   // 拾いの null の理由の観測: 最後に表示の準備を断った理由と、最後の所有の取り直しの結果(名前だけ)。
   let assemblyReadyRefusal: string | null = null;
@@ -103,11 +107,11 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
       if (pendingAssemblyRefresh.has(owner)) return refuseReady('refresh-pending');
       const attempted = attemptedAssemblyRefresh.get(owner.bodies);
       if (attempted?.interference === interference && attempted.document === owner.document
-        && attempted.generation === owner.generation) return refuseReady('refresh-spent');
-    } catch { attemptedAssemblyRefresh.set(owner.bodies, { generation: owner.generation, document: owner.document, interference }); return refuseReady('threw'); }
+        && attempted.generation === owner.generation && attempted.returns === assemblyPartReturnCount()) return refuseReady('refresh-spent');
+    } catch { attemptedAssemblyRefresh.set(owner.bodies, { generation: owner.generation, document: owner.document, interference, returns: assemblyPartReturnCount() }); return refuseReady('threw'); }
     const refresh = owner.refreshOwnership;
     if (refresh === undefined) return refuseReady('no-refresh');
-    const attempt = { generation: owner.generation, document: owner.document, interference };
+    const attempt = { generation: owner.generation, document: owner.document, interference, returns: assemblyPartReturnCount() };
     attemptedAssemblyRefresh.set(owner.bodies, attempt);
     const cell: { outcome: string | null } = { outcome: null };
     const settleRefresh = (outcome: string): void => { assemblyRefreshOutcome = outcome; cell.outcome = outcome; };

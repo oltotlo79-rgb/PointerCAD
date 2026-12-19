@@ -359,6 +359,18 @@ export function assemblyImportedBackingGeneration(): number {
   return assemblyImportGrowth;
 }
 
+// 組立の部品の持ち主(下見の計算の分を含む)を返し終えた回数。返す事は公開を変えずに受領を古くするので、
+// 表示の取り直しの 1 回の許しは、返し終えるごとに戻す(viewportCanvasAssemblyInput.ts の assemblyReady)。
+let assemblyPartReturns = 0;
+
+export function noteAssemblyPartReturned(): void {
+  assemblyPartReturns += 1;
+}
+
+export function assemblyPartReturnCount(): number {
+  return assemblyPartReturns;
+}
+
 /** Retired buffers stay in the bound while a view or attachment still holds them. */
 export function liveAssemblyImportedBackings(): readonly ArrayBufferLike[] {
   return assemblyImportedBackings.buffers().filter(buffer => buffer.byteLength > 0);

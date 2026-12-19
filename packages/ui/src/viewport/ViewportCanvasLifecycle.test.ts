@@ -14,7 +14,7 @@ import { ViewportCanvas } from './ViewportCanvas.js';
 import { createViewportRepairPreview } from './viewportRepairPreview.js';
 import { createViewportLifetime } from './viewportLifetime.js';
 import { createAssemblyLayer, EMPTY_ASSEMBLY_GEOMETRY, type AssemblyGeometryBundle } from './createAssemblyLayer.js';
-import { AssemblyUiBackingLedger, type AssemblyMeshOwnership } from './assemblyMeshAdmission.js';
+import { AssemblyUiBackingLedger, noteAssemblyPartReturned, type AssemblyMeshOwnership } from './assemblyMeshAdmission.js';
 import type * as ImportedReactTypes from 'react';
 import type * as ImportedUseAppStoreTypes from '../store/useAppStore.js';
 import type * as ImportedCreateViewportSceneTypes from './createViewportScene.js';
@@ -1215,6 +1215,28 @@ describe('受領が失効した表示の hover を、取り直しの公開の後
       expect(useAppStore.getState().hoveredElementId).toBeNull();
       expect(f.source.refresh).toHaveBeenCalledTimes(1);
       expect(window.pcadViewportAssemblyOwner?.()?.assemblyReadyRefusal).toBe('refresh-spent');
+    } finally { f.close(); }
+  });
+
+  // CI run 50501233756(weldMeshReplacementFlow.ts:146): 差し替えの下見の計算の返事を待つ間に取り直しが null で終わり、
+  // 公開が同じままなので、下見の部品を返し終えた後も refresh-spent で押下が捨てられた。返し終えるごとに 1 回だけ戻す。
+  it('部品の持ち主を返し終えた後は使い切りの取り直しを 1 回だけ始め直し、次に返し終えるまでは繰り返さない', async () => {
+    const f = invalidatedHoverViewport();
+    try {
+      f.hover(); await Promise.resolve();
+      f.source.settle(null); await finishOwnershipMicrotasks();
+      f.hover(); await finishOwnershipMicrotasks();
+      expect(f.source.refresh).toHaveBeenCalledTimes(1);
+      expect(window.pcadViewportAssemblyOwner?.()?.assemblyReadyRefusal).toBe('refresh-spent');
+      noteAssemblyPartReturned();
+      f.hover(); await finishOwnershipMicrotasks();
+      expect(f.source.refresh).toHaveBeenCalledTimes(2);
+      expect(f.source.refresh).toHaveBeenLastCalledWith(f.source.owner);
+      expect(window.pcadViewportAssemblyOwner?.()?.assemblyRefreshOutcome).toBe('none');
+      f.hover(); await finishOwnershipMicrotasks();
+      expect(f.source.refresh).toHaveBeenCalledTimes(2);
+      expect(window.pcadViewportAssemblyOwner?.()?.assemblyReadyRefusal).toBe('refresh-spent');
+      expect(useAppStore.getState().hoveredElementId).toBeNull();
     } finally { f.close(); }
   });
 });

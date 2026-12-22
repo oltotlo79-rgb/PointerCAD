@@ -12,7 +12,7 @@ import type { SteelSectionCatalog } from '@pointercad/model';
 import { placementTurnHint } from '../commands/commandLabels.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { currentShortcutAssignments } from '../settings/shortcutSettings.js';
-import { activeComponentPick, canTurnPlacement, type ComponentPickSlice } from '../store/componentPickActions.js';
+import { activeComponentPick, awaitsPlacementShape, canTurnPlacement, type ComponentPickSlice } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { pickedAccessory, standardAccessoryOptionsFor } from './accessoryChoice.js';
 import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
@@ -87,12 +87,13 @@ export function PlacePointButton<Reason extends PlacementError>({
   const pick = useAppStore((state) => activeComponentPick(state));
   const assembly = useAppStore((state) => state.assembly);
   const turnable = useAppStore((state) => canTurnPlacement(state));
+  const awaitingShape = useAppStore(awaitsPlacementShape);
   const assignments = useAppStore((state) => currentShortcutAssignments(state.displaySettings));
   if (placement === null) return null;
   const picking = pick?.purpose === 'placementPoint';
   const adjustment = picking ? pick.placementAdjustment : undefined;
   const adjustable = !file && !copy;
-  const previewLoading = picking && pick.previewGeometry?.phase === 'loading' ? t('assembly.place.previewLoading') : undefined;
+  const previewLoading = picking && (awaitingShape || pick.previewGeometry?.phase === 'loading') ? t('assembly.place.previewLoading') : undefined;
   const text = BUTTON_TEXT[file ? 'file' : copy ? 'copy' : 'part'];
   const toggle = (adjust = false): void => {
     const built = picking && adjust === (adjustment !== undefined) ? null : placement();

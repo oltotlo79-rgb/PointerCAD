@@ -462,6 +462,7 @@ describe('ソリッドの段の欄と既定値(§0.a-0.8 / 0.9 / 0.7、NFR-UX-4)
       chamfer: 'chamferSize',
       linearPattern: 'linearPattern',
       circularPattern: 'circularPattern',
+      curvePattern: 'curvePattern',
       spring: 'springShape',
       // 基本形状5種(FR-429、P5 タスク18)。どれも寸法の 1 段だけ。
       sphere: 'sphereSize',

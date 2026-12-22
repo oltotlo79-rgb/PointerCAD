@@ -2,7 +2,7 @@ import {
   drawingViewBasis, type DimensionTarget, type DrawingDocument, type Vector3,
 } from '@pointercad/drawing';
 import {
-  applyPlacementToDirection, applyPlacementToPoint, createSubShapeReference, dotVec3, drawingModelPointToPaper,
+  applyPlacementToDirection, applyPlacementToPoint, createSubShapeReference, dotVec3, drawingModelPointToPaper, drawingShapeTarget,
   lengthVec3, placedFrameMembers, resolveDimensionTarget, resolvedDimensionView, rigidGroupsOf, scaleVec3, subVec3,
   withinMagnitude, type AssemblyDocument, type DrawingDimensionInstance, type DrawingSourceResolution, type ResolvedAssembly,
 } from '@pointercad/model';
@@ -41,7 +41,7 @@ interface DatumContext {
 }
 
 function endDatums(context: DatumContext, instance: DrawingDimensionInstance): readonly [Datum, Datum] | null {
-  const { body, placement, componentId, sourceRef } = instance;
+  const { body, placement, componentId } = instance;
   if (!body.isValid || body.vertices.length < 2 || !componentId) return null;
   const coordinate = (point: Vector3) => dotVec3(subVec3(applyPlacementToPoint(placement, point), context.center), context.axis);
   let min = Infinity;
@@ -59,7 +59,7 @@ function endDatums(context: DatumContext, instance: DrawingDimensionInstance): r
     if (faces.length !== 1) return null;
     const ref = createSubShapeReference(body, 'face', faces[0].index);
     return ref === null ? null : { coordinate: coordinate(faces[0].centroid),
-      target: { kind: 'subShape', viewId: context.viewId, sourceRef, componentId, ref } };
+      target: drawingShapeTarget(instance, context.viewId, ref) };
   };
   const low = datum(min, -1), high = datum(max, 1);
   return low === null || high === null ? null : [low, high];

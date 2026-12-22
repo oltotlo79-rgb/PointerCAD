@@ -215,32 +215,69 @@ export function sphereGridSpecOf(source: SphereGridSource): SphereGridSpec | nul
  * ホバー・選択は部品の立体と同じ欄(`hoveredElementId` / `selection`)に乗る。部品の id は
  * `component-<n>` でフィーチャーの id とは形が違うので、取り違えは起きない。
  */
-/** 簡易表示を外す条件が読む状態の欄。表示を作り直す合図(viewportCanvasStoreSync.ts)も同じ表から作る。 */
+/** 簡易表示の判定が読む状態の欄。描画と変更判定に同じ型を使う。 */
 export const SIMPLE_RENDERING_STATE_KEYS = [
   'assemblyRendering', 'activeDocumentId', 'selectionKind', 'assemblyDrag', 'assemblyPlacement', 'assemblyComponentPick',
 ] as const satisfies readonly (keyof AppState)[];
 
 export type SimpleRenderingInputs = Pick<AppState, (typeof SIMPLE_RENDERING_STATE_KEYS)[number]>;
 
-/** 簡易表示を外す条件が読む欄のどれかが変わったか(変わった時は部品の表示を作り直す)。 */
+/** 設定を取り出し直す必要があるか。操作中の欄の入力など、表示と無関係な値もここでは検出する。 */
 export function simpleRenderingInputsChanged(next: SimpleRenderingInputs, previous: SimpleRenderingInputs): boolean {
   return SIMPLE_RENDERING_STATE_KEYS.some(key => next[key] !== previous[key]);
 }
 
+type SimpleRenderingChoice = NonNullable<SimpleRenderingInputs['assemblyRendering']>;
+
 // 引数を表の欄だけに絞る(表に無い欄を条件に足すと型検査で落ち、合図の書き漏れが起きない)。
-function simpleRootsForRendering(state: SimpleRenderingInputs, ids: readonly string[]): ReadonlySet<string> {
+function activeSimpleRenderingChoice(state: SimpleRenderingInputs): SimpleRenderingChoice | undefined {
   const choice = state.assemblyRendering;
   if (choice?.documentId !== state.activeDocumentId || state.selectionKind !== 'body'
-    || state.assemblyDrag !== null || state.assemblyPlacement !== null || state.assemblyComponentPick !== null) return new Set();
-  return new Set(ids.filter(id => (choice.overrides.get(id) ?? choice.overrides.get(id.split('/')[0]) ?? choice.all) === 'simple'));
+    || state.assemblyDrag !== null || state.assemblyPlacement !== null || state.assemblyComponentPick !== null) return undefined;
+  return choice;
+}
+
+function componentRenderingChoice(choice: SimpleRenderingChoice | undefined, id: string): 'real' | 'simple' {
+  return choice?.overrides.get(id) ?? choice?.overrides.get(id.split('/')[0]) ?? choice?.all ?? 'real';
+}
+
+/** 実際に描画で使う値を比べる。部品ごとの指定は親からの継承まで解決する。 */
+export function simpleRenderingOutputChanged(next: SimpleRenderingInputs, previous: SimpleRenderingInputs): boolean {
+  if (next.activeDocumentId !== previous.activeDocumentId) return true;
+  if (!simpleRenderingInputsChanged(next, previous)) return false;
+  const after = activeSimpleRenderingChoice(next), before = activeSimpleRenderingChoice(previous);
+  if (after === before) return false;
+  if ((after?.all ?? 'real') !== (before?.all ?? 'real')) return true;
+  const overridden = new Set([...(before?.overrides.keys() ?? []), ...(after?.overrides.keys() ?? [])]);
+  return [...overridden].some(id => componentRenderingChoice(after, id) !== componentRenderingChoice(before, id));
+}
+
+function simpleRootsForRendering(state: SimpleRenderingInputs, ids: readonly string[]): ReadonlySet<string> {
+  const choice = activeSimpleRenderingChoice(state);
+  return new Set(choice === undefined ? [] : ids.filter(id => componentRenderingChoice(choice, id) === 'simple'));
 }
 
 export function assemblyBundleOf(
   state: ReturnType<typeof useAppStore.getState>,
 ): AssemblyGeometryBundle {
+  return buildCurrentAssemblyBundle(state) ?? EMPTY_ASSEMBLY_GEOMETRY;
+}
+
+/** A display-only update uses the same resolved occurrences and mesh bodies as the normal publication. */
+export function assemblyBundleAfterSimpleRenderingChange(
+  state: ReturnType<typeof useAppStore.getState>,
+  previous: SimpleRenderingInputs,
+): AssemblyGeometryBundle | undefined {
+  return buildCurrentAssemblyBundle(state, previous);
+}
+
+function buildCurrentAssemblyBundle(
+  state: ReturnType<typeof useAppStore.getState>,
+  previousSimpleRendering?: SimpleRenderingInputs,
+): AssemblyGeometryBundle | undefined {
   const assembly = activeAssemblyDocument(state);
   if (assembly === null) {
-    return EMPTY_ASSEMBLY_GEOMETRY;
+    return undefined;
   }
   const view = state.assemblyView;
   const calculation = assemblyCalculation(state);
@@ -249,14 +286,15 @@ export function assemblyBundleOf(
   if (view === null || view.sourceDocument !== assembly
     || calculation.requestedGeneration !== calculation.completedGeneration || calculation.recomputeCancelled
     || (view.meshOwnership !== undefined && !view.meshOwnership.publicationCurrent())) {
-    return EMPTY_ASSEMBLY_GEOMETRY;
+    return undefined;
   }
   const resolved = view.resolved;
   const edit = state.partEdit;
   if (edit !== null) {
+    if (previousSimpleRendering !== undefined) return undefined;
     const background = flattenAssemblyGeometry(assembly, resolved);
     const anchor = partEditAnchor(edit, resolved.placements, background.placements);
-    if (anchor === undefined) return EMPTY_ASSEMBLY_GEOMETRY;
+    if (anchor === undefined) return undefined;
     return buildAssemblyGeometry({ ...background,
       components: background.components.filter(component => component.id !== edit.componentId),
       placements: new Map([...background.placements].map(([id, pose]) => [id, relativePlacement(anchor, pose)])),
@@ -270,6 +308,18 @@ export function assemblyBundleOf(
     displayedAssemblyPlacements(state) ?? resolved.placements,
     shownOccurrencePlacements(state),
   );
+  const simpleComponents = simpleRootsForRendering(state, flattened.components.map(component => component.id));
+  if (previousSimpleRendering !== undefined) {
+    const previousChoice = activeSimpleRenderingChoice(previousSimpleRendering);
+    const changed = flattened.components.some(component => {
+      const partKey = flattened.partKeys.get(component.id);
+      // buildAssemblyGeometry uses a proxy only for a standard part with mesh bodies.
+      return component.visible && component.source.kind === 'standardPart'
+        && partKey !== undefined && view.bodies.has(partKey)
+        && simpleComponents.has(component.id) !== (componentRenderingChoice(previousChoice, component.id) === 'simple');
+    });
+    if (!changed) return undefined;
+  }
   const selectedRoots = new Set([
     ...state.selection,
     ...(state.assemblyMateDraft?.targets.filter((target) => target.kind === 'origin').map((target) => target.componentId) ?? []),
@@ -279,7 +329,7 @@ export function assemblyBundleOf(
     .map((component) => component.id);
   return buildAssemblyGeometry({
     ...flattened,
-    simpleComponents: simpleRootsForRendering(state, flattened.components.map(component => component.id)),
+    simpleComponents,
     bodies: view.bodies,
     appearances: view.appearances,
     hoveredComponentId: state.hoveredElementId,

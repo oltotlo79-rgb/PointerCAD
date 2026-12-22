@@ -167,6 +167,9 @@ export interface SolidChoiceSummary {
   readonly presentation?: 'menu';
   readonly key:
     | 'sweepGuide'
+    | 'curvePatternPath'
+    | 'curvePatternDistribution'
+    | 'curvePatternOrientation'
     | 'threadDesignation'
     | 'threadSeries'
     | 'threadRepresentation'

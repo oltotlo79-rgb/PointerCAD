@@ -2,28 +2,46 @@ import type { DimensionTarget, DrawingDocument, GdtFeature } from '@pointercad/d
 import { collectRepairSlots, type RepairConsumer, type RepairSlot } from './referenceRepairSlots.js';
 import type { RepairRequirement } from './referenceRepairGeometry.js';
 
-export function drawingRepairSlots(document: DrawingDocument): readonly RepairSlot<DrawingDocument>[] {
-  const slots: RepairSlot<DrawingDocument>[] = [];
+type DrawingShapeTarget = Extract<DimensionTarget, { kind: 'subShape' }>;
+interface DrawingRepairSlot extends RepairSlot<DrawingDocument> {
+  readonly target: DrawingShapeTarget;
+  readonly usesAnnotationAnchor: boolean;
+  readonly usesAngleDirection: boolean;
+  readonly replaceTarget: (target: DrawingShapeTarget) => DrawingDocument;
+}
+
+interface DrawingRepairOptions {
+  readonly requirement?: RepairRequirement;
+  readonly usesAnnotationAnchor?: boolean;
+  readonly usesAngleDirection?: boolean;
+}
+
+export function drawingRepairSlots(document: DrawingDocument): readonly DrawingRepairSlot[] {
+  const slots: DrawingRepairSlot[] = [];
   function target(consumer: RepairConsumer, id: string, field: string, value: DimensionTarget,
-    replace: (next: Extract<DimensionTarget, { kind: 'subShape' }>) => DrawingDocument, requirement: RepairRequirement = 'same-kind'): void {
+    replace: (next: DrawingShapeTarget) => DrawingDocument, options: DrawingRepairOptions = {}): void {
     if (value.kind !== 'subShape') return;
-    collectRepairSlots(slots, consumer, id, id, value, (value, map) => ({ ...value, ref: map(value.ref, field, requirement) }), replace,
+    const { requirement = 'same-kind', usesAnnotationAnchor = false, usesAngleDirection = false } = options;
+    const referenceSlots: RepairSlot<DrawingDocument>[] = [];
+    collectRepairSlots(referenceSlots, consumer, id, id, value, (value, map) => ({ ...value, ref: map(value.ref, field, requirement) }), replace,
       { sourceRef: value.sourceRef, ...(value.componentId === undefined ? {} : { componentId: value.componentId }) });
+    slots.push(...referenceSlots.map(slot => ({ ...slot, target: value, replaceTarget: replace, usesAnnotationAnchor, usesAngleDirection })));
   }
   for (const dimension of document.dimensions) dimension.targets.forEach((value, index) => {
     target('dimension', dimension.id, `targets:${index}`, value, next => ({ ...document,
       dimensions: document.dimensions.map(item => item === dimension
         ? { ...dimension, targets: dimension.targets.map((item, at) => at === index ? next : item) } : item) }),
-    dimension.kind === 'radius' || dimension.kind === 'diameter' || dimension.kind === 'arcLength' ? 'circle'
-      : dimension.kind === 'sphereRadius' || dimension.kind === 'sphereDiameter' ? 'sphere' : 'same-kind');
+    { requirement: dimension.kind === 'radius' || dimension.kind === 'diameter' || dimension.kind === 'arcLength' ? 'circle'
+      : dimension.kind === 'sphereRadius' || dimension.kind === 'sphereDiameter' ? 'sphere' : 'same-kind',
+    usesAngleDirection: dimension.kind === 'angle' });
   });
   for (const annotation of document.annotations) {
     if (annotation.sourceTarget !== undefined) target('annotation', annotation.id, 'sourceTarget', annotation.sourceTarget,
-      next => ({ ...document, annotations: document.annotations.map(item => item === annotation ? { ...annotation, sourceTarget: next } : item) }));
+      next => ({ ...document, annotations: document.annotations.map(item => item === annotation ? { ...annotation, sourceTarget: next } : item) }), { usesAnnotationAnchor: true });
   }
   for (const balloon of document.balloons) {
     if (balloon.sourceTarget !== undefined) target('annotation', balloon.id, 'sourceTarget', balloon.sourceTarget,
-      next => ({ ...document, balloons: document.balloons.map(item => item === balloon ? { ...balloon, sourceTarget: next } : item) }));
+      next => ({ ...document, balloons: document.balloons.map(item => item === balloon ? { ...balloon, sourceTarget: next } : item) }), { usesAnnotationAnchor: true });
   }
   for (const weld of document.weldSymbols) target('annotation', weld.id, 'target', weld.target,
     next => ({ ...document, weldSymbols: document.weldSymbols.map(item => item === weld ? { ...weld, target: next } : item) }));

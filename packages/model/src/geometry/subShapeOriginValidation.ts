@@ -1,5 +1,5 @@
 import { isFiniteNumber, hasExactOwnKeys as record } from '../valueGuards.js';
-import type { SubShapeOrigin } from './subShapeOrigin.js';
+import type { HolePlacementRole, SubShapeOrigin } from './subShapeOrigin.js';
 
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 function text(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0; }
@@ -69,10 +69,38 @@ function pointSource(value: unknown, depth: number): boolean {
     default: return false;
   }
 }
+function curveStation(value: unknown): boolean {
+  if (record(value, ['kind', 'step']) && value.kind === 'pitch') {
+    return index(value.step) && value.step >= 1 && value.step < 100;
+  }
+  if (!record(value, ['kind', 'numerator', 'denominator', 'closed']) || value.kind !== 'count'
+    || !index(value.numerator) || !index(value.denominator) || typeof value.closed !== 'boolean') return false;
+  const { numerator, denominator, closed } = value;
+  if (numerator === 0 || denominator > (closed ? 100 : 99)
+    || numerator > denominator || (closed && numerator === denominator)) return false;
+  let a = numerator, b = denominator;
+  while (b !== 0) [a, b] = [b, a % b];
+  return a === 1;
+}
+
+const CURVE_STATION_KEYS = ['kind', 'sketchId', 'curveId', 'reverse', 'station'] as const;
+
+export function isCurvePatternAttachmentId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+}
+
+export function isCurveStationRole(value: unknown): value is Extract<HolePlacementRole, { kind: 'curve-station' }> {
+  const exactFields = record(value, CURVE_STATION_KEYS)
+    || (record(value, [...CURVE_STATION_KEYS, 'attachmentId']) && isCurvePatternAttachmentId(value.attachmentId));
+  return exactFields && value.kind === 'curve-station' && text(value.sketchId) && text(value.curveId)
+    && typeof value.reverse === 'boolean' && curveStation(value.station);
+}
+
 function holePlacement(value: unknown, depth: number): boolean {
   if (record(value, ['kind']) && value.kind === 'original') return true;
   if (record(value, ['kind', 'step'])) return value.kind === 'linear' && index(value.step);
   if (record(value, ['kind', 'slotId', 'source'])) return value.kind === 'point-slot' && text(value.slotId) && pointSource(value.source, depth + 1);
+  if (isCurveStationRole(value)) return true;
   return copyPlacement(value) && typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'circular';
 }
 function identity(value: unknown, shape: string, depth: number): boolean {

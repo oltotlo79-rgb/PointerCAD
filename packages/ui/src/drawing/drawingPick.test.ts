@@ -55,6 +55,21 @@ describe('図面ピックの現body意味参照', () => {
       [segment], [100, 100], 1)).toMatchObject({ kind: 'subShape', ref: { fingerprint: { kind: 'edge' } } });
   });
 
+  it('参照を作れない線の近くを押しても、下の面を選べる', () => {
+    const faceDocument: DrawingDocument = { ...document, views: [{ ...drawingView, direction: [0, 0, -1] }] };
+    const body: SolidBody = { ...edgeBody,
+      mesh: { positions: new Float32Array([0, 0, 0, 20, 0, 0, 0, 20, 0]), normals: new Float32Array(),
+        indices: new Uint32Array([0, 1, 2]), edgePositions: new Float32Array(), triangleCount: 1 },
+      faces: [{ index: 4, surfaceKind: 'plane', area: 200, centroid: [20 / 3, 20 / 3, 0], axis: [0, 0, 1],
+        radius: null, triangleOffset: 0, triangleCount: 1 }],
+      origins: { version: 1, state: 'tracked', bindings: [
+        { origin: edgeOrigin, state: 'split', candidates: [{ kind: 'edge', index: 0 }, { kind: 'edge', index: 9 }] },
+        { origin: faceOrigin, state: 'unique', current: { kind: 'face', index: 4 } },
+      ] } };
+    expect(pickDrawingGeometry(faceDocument, source(body), [segment], [105, 100.5], 1))
+      .toMatchObject({ kind: 'subShape', ref: { index: 4, origin: faceOrigin } });
+  });
+
   it('実meshのface自身の起点だけを採り、追跡不明と重複instanceを採らない', () => {
     const faceView: DrawingView = { ...drawingView, direction: [0, 0, -1] };
     const faceDocument: DrawingDocument = { ...document, views: [faceView] };

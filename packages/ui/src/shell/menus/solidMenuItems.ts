@@ -6,6 +6,7 @@
 
 import type { BooleanOperation } from '@pointercad/model';
 import type { SolidToolId } from '../../sketch/numericInput.js';
+import { CURVE_PATTERN_MENU_ENTRY } from './curvePatternMenuEntry.js';
 import type { PushPullActionId } from '../../solid/pushPull.js';
 import {
   BoxIcon,
@@ -251,6 +252,7 @@ export const MACHINING_MENU_ITEMS: readonly ToolMenuItem<SolidToolId | PushPullA
     tooltipKey: 'toolbar.machining.circularPatternTooltip',
     Icon: CircularPatternIcon,
   },
+  CURVE_PATTERN_MENU_ENTRY,
   /*
     Should 群のうち「できあがった立体へ手を入れる」9 つ。
     抜き勾配(FR-417)・くり抜き(FR-418)・リブ(FR-420)・エンボス(FR-421)・

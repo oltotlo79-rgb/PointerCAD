@@ -1,3 +1,5 @@
+import { assemblyDrawingReadFailure } from './assemblyDrawingReadFailure.js';
+import { writeBoundaryError } from './writeBoundaryDiagnostic.js';
 import { pcadWriteErrorFromDiagnostic } from './writeDiagnostic.js';
 import { parseFailure as failure } from './codedFailure.js';
 import type { DrawingContentDiagnostic } from './readDiagnostics.js';
@@ -54,7 +56,6 @@ export type ParseDrawingResult =
     }
   | { readonly ok: false; readonly error: ParseError };
 
-const NOT_DRAWING_MESSAGE = 'この形式の図面ではありません。';
 
 function cleanStyle(style: DrawingElementStyle | null | undefined): DrawingElementStyle | null | undefined {
   if (style === undefined || style === null) return style;
@@ -179,7 +180,9 @@ function cleanDimensionTarget(target: Dimension['targets'][number]): Dimension['
     ? { kind: 'point', viewId: target.viewId, paperPoint: [...target.paperPoint],
       ...(target.modelPoint === undefined ? {} : { modelPoint: [...target.modelPoint] }) }
     : { kind: 'subShape', viewId: target.viewId, sourceRef: target.sourceRef,
-      ...(target.componentId === undefined ? {} : { componentId: target.componentId }), ref: cleanSubShapeRef(target.ref) };
+      ...(target.componentId === undefined ? {} : { componentId: target.componentId }),
+      ...(target.threadRepresentation === undefined ? {} : { threadRepresentation: target.threadRepresentation }),
+      ref: cleanSubShapeRef(target.ref) };
 }
 
 function cleanDimension(dimension: Dimension): Dimension {
@@ -316,6 +319,31 @@ function cleanDrawingDocument(document: DrawingDocument): DrawingDocument {
   return preserveDrawingJsonFields(document, clean);
 }
 
+// 図面の版33では、従来の図面形式に外ねじ参照の表し方だけを足す。
+const DRAWING_THREAD_REFERENCE_SCHEMA = 33;
+function validDrawingThreadBase(base: unknown): base is number {
+  return typeof base === 'number' && Number.isInteger(base) && base >= PCAD_SCHEMA_VERSION
+    && (base <= PCAD_MAX_SCHEMA_VERSION || base === DRAWING_FEATURE_SCHEMA);
+}
+
+const threadTarget = (target: Dimension['targets'][number] | undefined): boolean =>
+  target?.kind === 'subShape' && target.threadRepresentation !== undefined;
+
+function drawingUsesThreadReferences(document: DrawingDocument): boolean {
+  return document.dimensions.some(item => item.targets.some(threadTarget))
+    || document.annotations.some(item => threadTarget(item.sourceTarget))
+    || document.balloons.some(item => threadTarget(item.sourceTarget))
+    || document.weldSymbols.some(item => threadTarget(item.target))
+    || [...document.datums, ...document.gdtFrames].some(({ feature }) => feature.kind === 'medianPlane'
+      ? feature.targets.some(threadTarget) : threadTarget(feature.target))
+    || document.views.some(({ construction }) => {
+      if (construction?.kind !== 'section' && construction?.kind !== 'auxiliary') return false;
+      const { plane } = construction;
+      return plane.kind === 'face' ? threadTarget(plane.target)
+        : plane.kind === 'threePoints' && plane.points.some(threadTarget);
+    });
+}
+
 /** 未知の指定を保ち、投影線などの導出値を除いて図面の封筒を書く。 */
 export function serializeDrawing(
   document: DrawingDocument,
@@ -330,17 +358,24 @@ export function serializeDrawing(
     throw new RangeError('Steel stock drawing tables require schema19');
   }
   if (document.schemaVersion < 24 && document.tables.some((table) => table.kind === 'parameter')) {
-    throw new RangeError('係数の表を保存するには保存形式の版24が必要です。');
+    throw writeBoundaryError('drawingParameterTableVersion');
   }
   if (!hasOnlyFiniteJsonNumbers(document)) {
     throw pcadWriteErrorFromDiagnostic({ code: 'drawingNonFinite' }, '図面に有限でない数値が含まれるため保存できません。');
   }
-  const envelope: PcadDrawingEnvelope = {
-    schema: document.schemaVersion,
+  const cleaned = cleanDrawingDocument(document);
+  const threadReferences = drawingUsesThreadReferences(cleaned);
+  if (threadReferences && (kind !== PCAD_DRAWING_KIND || document.source.sourceKind !== 'assembly'
+    || !validDrawingThreadBase(document.schemaVersion))) {
+    throw new RangeError('External-thread references require a supported assembly drawing');
+  }
+  const envelope: PcadDrawingEnvelope & { readonly drawingThreadBaseSchema?: number } = {
+    schema: threadReferences ? DRAWING_THREAD_REFERENCE_SCHEMA : document.schemaVersion,
     kind,
     app: PCAD_APP_NAME,
     savedAt: options.savedAt ?? new Date().toISOString(),
-    document: cleanDrawingDocument(document),
+    ...(threadReferences ? { drawingThreadBaseSchema: document.schemaVersion } : {}),
+    document: threadReferences ? { ...cleaned, schemaVersion: DRAWING_THREAD_REFERENCE_SCHEMA } : cleaned,
   };
   return `${JSON.stringify(envelope, null, 2)}\n`;
 }
@@ -510,10 +545,13 @@ function isDimensionTarget(value: unknown): boolean {
   }
   if (value['kind'] === 'point') {
     return isPoint2(value['paperPoint'])
+      && value['threadRepresentation'] === undefined
       && (value['modelPoint'] === undefined || isVector3(value['modelPoint']));
   }
   return hasString(value, 'sourceRef')
     && (value['componentId'] === undefined || typeof value['componentId'] === 'string')
+    && (value['threadRepresentation'] === undefined || (typeof value['componentId'] === 'string'
+      && value['componentId'].length > 0 && isLiteral(value['threadRepresentation'], ['simplified', 'modeled'])))
     && isSubShapeRef(value['ref']);
 }
 
@@ -701,24 +739,25 @@ function isDrawingDocument(value: unknown): value is DrawingDocument {
 type DrawingReadResult = Extract<ParseDrawingResult, { readonly ok: true }>
   | { readonly ok: false; readonly error: ParseError & { readonly diagnostic?: DrawingContentDiagnostic; readonly drawingField?: string } };
 
-function readCurrentEnvelope(raw: Record<string, unknown>): DrawingReadResult {
+function readCurrentEnvelope(raw: Record<string, unknown>, expectThreadReferences = false): DrawingReadResult {
   if (raw['app'] !== PCAD_APP_NAME || typeof raw['savedAt'] !== 'string') {
-    return failure('notPcad', NOT_DRAWING_MESSAGE);
+    return assemblyDrawingReadFailure({ reason: 'notDrawing' });
   }
   if (!isLiteral(raw['kind'], PCAD_DRAWING_KINDS)) {
-    return failure('unsupportedKind', NOT_DRAWING_MESSAGE);
+    return assemblyDrawingReadFailure({ reason: 'wrongDrawingKind' });
   }
   if (!isDrawingDocument(raw['document'])) {
-    return failure('invalidField', 'ファイルの中身が壊れています(document の形が違います)。');
+    return assemblyDrawingReadFailure({ reason: 'drawingBody' });
   }
   if (raw['document'].schemaVersion !== raw['schema']) {
-    return failure(
-      'versionMismatch',
-      `ファイルの版の記録が食い違っています(封筒 ${String(raw['schema'])} / 文書 ${String(raw['document'].schemaVersion)})。`,
-    );
+    return assemblyDrawingReadFailure({ reason: 'versionMismatch', envelope: raw['schema'], document: raw['document'].schemaVersion });
+  }
+  if (drawingUsesThreadReferences(raw['document']) !== expectThreadReferences
+    || (expectThreadReferences && raw['document'].source.sourceKind !== 'assembly')) {
+    return assemblyDrawingReadFailure({ reason: 'drawingThreadReferenceVersion' });
   }
   if (!drawingFeatureSchemaMatches(raw['document'], raw['kind'])) {
-    return failure('invalidField', 'Drawing schema32 requires a supported new drawing feature');
+    return assemblyDrawingReadFailure({ reason: 'drawingFeatureVersion' });
   }
   const numberIssue = drawingNumberIssue(raw['document'], true);
   if (numberIssue !== null) {
@@ -745,28 +784,34 @@ export function parseDrawingWithDiagnostic(text: string): DrawingReadResult {
   try {
     parsed = JSON.parse(text) as unknown;
   } catch {
-    return failure('invalidJson', '図面ファイルの中身を読み取れませんでした。');
+    return assemblyDrawingReadFailure({ reason: 'invalidDrawingJson' });
   }
   if (!hasOnlyFiniteJsonNumbers(parsed)) {
     return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingReadNonFinite', message: '図面に有限でない数値が含まれています。' } };
   }
   if (!isRecord(parsed) || typeof parsed['schema'] !== 'number') {
-    return failure('notPcad', NOT_DRAWING_MESSAGE);
+    return assemblyDrawingReadFailure({ reason: 'notDrawing' });
   }
   const schema = parsed['schema'];
+  const base = parsed['drawingThreadBaseSchema'];
+  if (schema === DRAWING_THREAD_REFERENCE_SCHEMA && parsed['kind'] === PCAD_DRAWING_KIND && base !== undefined) {
+    if (!validDrawingThreadBase(base)) {
+      return assemblyDrawingReadFailure({ reason: 'drawingThreadBaseVersion' });
+    }
+    const document = parsed['document'];
+    if (!isRecord(document) || document['schemaVersion'] !== schema) {
+      return assemblyDrawingReadFailure({ reason: 'drawingThreadEnvelopeVersion' });
+    }
+    // 既存の図面機能・由来・長いらせんの計算は元の版で読み、参照を全て外せば次は元の版で書く。
+    return readCurrentEnvelope({ ...parsed, schema: base, document: { ...document, schemaVersion: base } }, true);
+  }
   if (schema > PCAD_MAX_SCHEMA_VERSION && schema !== DRAWING_FEATURE_SCHEMA) {
-    return failure(
-      'unsupportedNewVersion',
-      `この図面は新しい版の PointerCAD で保存されています(版 ${String(schema)})。`,
-    );
+    return assemblyDrawingReadFailure({ reason: 'newDrawingVersion', version: schema });
   }
   if (isRecord(parsed['document'])
     && typeof parsed['document']['schemaVersion'] === 'number'
     && parsed['document']['schemaVersion'] !== schema) {
-    return failure(
-      'versionMismatch',
-      `ファイルの版の記録が食い違っています(封筒 ${String(schema)} / 文書 ${String(parsed['document']['schemaVersion'])})。`,
-    );
+    return assemblyDrawingReadFailure({ reason: 'versionMismatch', envelope: schema, document: parsed['document']['schemaVersion'] });
   }
   if (schema < 19 && isRecord(parsed['document']) && isUnknownArray(parsed['document']['tables'])
     && parsed['document']['tables'].some((table) => isRecord(table) && isRecord(table['options']) && table['options']['stockList'] === true)) {
@@ -781,7 +826,7 @@ export function parseDrawingWithDiagnostic(text: string): DrawingReadResult {
   if (schema < PCAD_SCHEMA_VERSION) {
     const migrated = migrateToCurrentSchema(parsed, schema);
     if (migrated === null) {
-      return failure('unsupportedOldVersion', `対応していない古い版です(版 ${String(schema)})。`);
+      return assemblyDrawingReadFailure({ reason: 'unsupportedOldVersion', version: schema });
     }
     return readCurrentEnvelope(migrated);
   }

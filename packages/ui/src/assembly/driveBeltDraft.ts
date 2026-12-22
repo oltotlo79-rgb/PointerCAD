@@ -6,13 +6,14 @@
  *   大きさ(歯付きベルト・チェーンは歯数、ほかは基準の径 mm。空は族の行から読む)・長さ(歯数・リンク数・長さ mm。空は候補を見るだけ)・
  *   動かす輪(動かさない・輪 1・輪 2)。数の欄は式でよい。
  * - 種類・呼び・幅は規格の表(DriveCatalog)に在る物へ寄せる(無ければ表の最初の物)。種類を替えた時は、意味の変わる長さと輪の大きさを空にする。
+ *   呼びを替えた時は長さを残し、数か式として読めない長さの呼び(例 120XL)だけを空にする。
  * - 予告: model の命令(planDriveCommand)の結果。確定は予告と同じ入力で作り直し、通った時だけ 1 回の文書で入れる(店の操作)。
  * 日本語の文は持たない(理由は符号だけ。文は driveBeltText.ts)。
  */
-import { evaluateExpression } from '@pointercad/expression';
+import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 import {
   DRIVE_RECORD_KINDS, driveRowPitch, planDriveCommand, type AssemblyDocument, type DriveCatalog, type DriveCommandRequest,
-  type DriveCommandResult, type DriveProfile, type DriveRecordMember, type DriveWheelSize, type MateTarget,
+  type DriveCommandResult, type DriveProfile, type DriveRecord, type DriveRecordMember, type DriveWheelSize, type MateTarget,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -49,10 +50,11 @@ export interface DriveBeltDraft {
   readonly wheels: DriveBeltWheels;
   /** 長さの入力の文字(式でよい)。空は計画と候補を見るだけ。 */
   readonly selection: string;
+  readonly editingRecord?: DriveRecord;
   readonly move: DriveBeltMove;
 }
 
-export type DriveBeltDraftPatch = Partial<Omit<DriveBeltDraft, 'documentId' | 'componentIds'>>;
+export type DriveBeltDraftPatch = Partial<Omit<DriveBeltDraft, 'documentId' | 'componentIds' | 'editingRecord'>>;
 
 /** 命令へ渡す前に画面が断る理由。 */
 export type DriveBeltIssue = 'stale' | 'noProfile' | 'ribCount' | 'wheelSize' | 'selection';
@@ -104,15 +106,66 @@ export function createDriveBeltDraft(documentId: string, componentIds: readonly 
   }, catalog);
 }
 
+/** 記録の輪の軸を窓の選択肢に読み替える。自分の部品の x・y・z の軸でない物は窓に出せないので null。 */
+function wheelAxisFromRecord({ axis, componentId }: DriveRecordMember): DriveBeltAxis | null {
+  if (axis === undefined) return 'catalog';
+  if (axis.kind !== 'origin' || axis.componentId !== componentId) return null;
+  const { element } = axis;
+  return element === 'x' || element === 'y' || element === 'z' ? element : null;
+}
+
+function wheelFromRecord(member: DriveRecordMember, kind: Exclude<DriveBeltKind, 'rollerChain'>): DriveBeltWheelDraft | null {
+  const { size } = member;
+  const draftAxis = wheelAxisFromRecord(member);
+  if (draftAxis === null) return null;
+  if (size === undefined) return { axis: draftAxis, size: '' };
+  const value = kind === 'timingBelt'
+    ? size.type === 'toothedPulley' ? size.toothCount : null
+    : size.type === 'referenceDiameter' ? size.diameter : null;
+  return value === null || !Number.isFinite(value) || value <= 0
+    ? null : { axis: draftAxis, size: exactExpressionValueFromNumber(value).source };
+}
+
+/** A directly selected generated belt identifies one saved record, never a pair of wheels. */
+export function recordedDriveBeltDraft(document: AssemblyDocument, documentId: string, selection: readonly string[],
+  catalog: DriveCatalog): DriveBeltDraft | null {
+  const [selected] = selection;
+  if (selection.length !== 1 || selected === undefined) return null;
+  const records = document.drives?.filter(record => record.componentIds.includes(selected)) ?? [];
+  const [record] = records;
+  if (records.length !== 1 || record === undefined || record.kind === 'rollerChain'
+    || record.componentIds.length !== 1 || record.members.length !== 2
+    || !Number.isFinite(record.selection) || record.selection <= 0) return null;
+  const [first, second] = record.members;
+  if (first === undefined || second === undefined) return null;
+  const componentIds = driveBeltComponentPair(document, [first.componentId, second.componentId]);
+  const profile = driveBeltProfiles(catalog, record.kind).find(candidate => candidate.row.key === record.designation.profile);
+  if (componentIds === null || profile === undefined) return null;
+  const widthKey = record.kind === 'timingBelt' ? record.designation.width : '';
+  if (widthKey === undefined || (record.kind === 'timingBelt' && profile.widths?.some(width => width.key === widthKey) !== true)) return null;
+  const ribs = record.designation.ribCount;
+  if (record.kind === 'vRibbedBelt' && (ribs === undefined || !Number.isInteger(ribs) || ribs < 1)) return null;
+  const a = wheelFromRecord(first, record.kind), b = wheelFromRecord(second, record.kind);
+  return a === null || b === null ? null : { documentId, componentIds, kind: record.kind, profileKey: profile.row.key,
+    widthKey, ribCount: record.kind === 'vRibbedBelt' ? String(ribs) : '', wheels: [a, b],
+    selection: exactExpressionValueFromNumber(record.selection).source, move: 'none', editingRecord: record };
+}
+
 /** 輪 1 つの欄を替えた輪の組。 */
 export function withDriveBeltWheel(wheels: DriveBeltWheels, index: 0 | 1, patch: Partial<DriveBeltWheelDraft>): DriveBeltWheels {
   return index === 0 ? [{ ...wheels[0], ...patch }, wheels[1]] : [wheels[0], { ...wheels[1], ...patch }];
 }
 
-/** 欄を替える。種類を替えた時は、長さと輪の大きさ(数える物が替わる)を空にしてから表に寄せる。 */
+/** 欄を替える。種類を替えた時は、長さと輪の大きさ(数える物が替わる)を空にしてから表に寄せる。呼びを替えた時は数か式の長さを残す。 */
 export function patchDriveBeltDraft(draft: DriveBeltDraft, patch: DriveBeltDraftPatch, catalog: DriveCatalog): DriveBeltDraft {
   const next: DriveBeltDraft = { ...draft, ...patch };
-  if (patch.kind === undefined || patch.kind === draft.kind) return settled(next, catalog);
+  if (patch.kind === undefined || patch.kind === draft.kind) {
+    const choice = settled(next, catalog);
+    // 長さの呼びは前の呼びの表の文字で、新しい呼びの表には無いので空にする。
+    const calloutLeft = choice.profileKey !== draft.profileKey && patch.selection === undefined
+      && driveBeltProfile(catalog, draft)?.timingLengthCallouts !== undefined && valueOf(draft.selection) === null;
+    return calloutLeft ? { ...choice, selection: '' } : choice;
+  }
   const wheels: DriveBeltWheels = [{ ...next.wheels[0], size: '' }, { ...next.wheels[1], size: '' }];
   return settled({ ...next, wheels, selection: '' }, catalog);
 }
@@ -162,6 +215,19 @@ function requestOf(draft: DriveBeltDraft, inputs: DriveBeltInputs): DriveCommand
 /** 呼びのピッチが要る種類で、行にピッチが無い時の結果(命令が呼びを断る時と同じ符号)。 */
 const NO_PITCH: DriveBeltPreview = { kind: 'command', result: { ok: false, failure: { code: 'invalidProfile', detail: {} } } };
 
+
+function driveSelectionOf(text: string, profile: DriveProfile): number | null | undefined {
+  const number = valueOf(text);
+  if (number !== null || profile.timingLengthCallouts === undefined) return number;
+  const callout = text.trim();
+  const matches = Object.entries(profile.timingLengthCallouts)
+    .filter(([, size]) => size?.callout === callout);
+  const [match] = matches;
+  if (matches.length !== 1 || match === undefined) return null;
+  const teeth = Number(match[0]);
+  return Number.isSafeInteger(teeth) && teeth > 0 ? teeth : null;
+}
+
 /** 欄を読む。読めない欄が在れば、その理由。 */
 function inputsOf(draft: DriveBeltDraft, profile: DriveProfile): DriveBeltInputs | DriveBeltPreview {
   const pitch = driveBeltToothed(draft.kind) ? driveRowPitch(profile.row) : null;
@@ -172,7 +238,7 @@ function inputsOf(draft: DriveBeltDraft, profile: DriveProfile): DriveBeltInputs
   if (size0 === null) return { kind: 'issue', issue: 'wheelSize', wheel: 0 };
   const size1 = sizeOf(draft.kind, pitch, draft.wheels[1].size);
   if (size1 === null) return { kind: 'issue', issue: 'wheelSize', wheel: 1 };
-  const selection = valueOf(draft.selection);
+  const selection = driveSelectionOf(draft.selection, profile);
   if (selection === null) return { kind: 'issue', issue: 'selection' };
   return { sizes: [size0, size1], ribCount: ribCount ?? undefined, selection };
 }
@@ -185,7 +251,7 @@ DriveBeltPreview {
   if (profile === undefined) return { kind: 'issue', issue: 'noProfile' };
   const inputs = inputsOf(draft, profile);
   if ('kind' in inputs) return inputs;
-  return { kind: 'command', result: planDriveCommand(document, view.resolved.placements, catalog, requestOf(draft, inputs)) };
+  return { kind: 'command', result: planDriveCommand(document, view.resolved.placements, catalog, requestOf(draft, inputs), draft.editingRecord) };
 }
 
 /** 確定を押せるか(命令が通り、次の文書が在る)。 */

@@ -1,7 +1,7 @@
 /** Circular weld authoring state only. A saved snapshot never certifies current contact. */
 import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 import {
-  applyCircularFilletWeld, bodyWeldOccurrenceScope, createSubShapeReference, occurrenceEditScope, planCircularFilletWeld,
+  applyCircularFilletWeld, bodyWeldOccurrenceScope, createSubShapeReference, jointOccurrencePath, occurrenceEditScope, planCircularFilletWeld,
   readCircularFilletWeldSource, resolveCircularWeldSelection, type WeldConstraintSuspensionPlan,
   resolveJointOccurrence, resolveSubShapeReference, segmentsFromLengthsAndGaps,
   type ApplyCircularFilletWeldResult, type AssemblyDocument, type CircularFilletWeldFailure, type CircularFilletWeldPlan, type CircularFilletWeldRequest,
@@ -65,10 +65,26 @@ export function editCircularFilletWeldDraft(draft: CircularFilletWeldDraft, fiel
 export function circularFilletWeldPickKind(draft: CircularFilletWeldDraft): 'plane' | 'edge' | 'cylinder' | null {
   return (['plane', 'edge', 'cylinder'] as const)[draft.picks.length] ?? null;
 }
+
+/** Reject picks that cannot belong to the saved child scope or supply the last cylinder. */
+export function circularWeldPickOwnerMatches(draft: CircularFilletWeldDraft,
+  path: readonly string[] | undefined, bodyFeatureId: string): boolean {
+  const owner = draft.editOwner;
+  if (owner !== undefined && (path === undefined || !same(owner, path.slice(0, owner.length))
+    || jointOccurrencePath(path.slice(owner.length)) === null)) return false;
+  if (circularFilletWeldPickKind(draft) !== 'cylinder') return true;
+  const [plane, edge] = draft.picks;
+  if (plane === undefined || edge === undefined) return false;
+  // If the edge can belong to the plane, the last face is still an explicit free pick.
+  if (edge.reference.bodyFeatureId === plane.reference.bodyFeatureId && same(edge.path, plane.path)) return true;
+  return path !== undefined && same(edge.path, path) && edge.reference.bodyFeatureId === bodyFeatureId;
+}
+
 export function appendCircularFilletWeldPick(draft: CircularFilletWeldDraft, pick: CircularDraftPick, nextGeneration: string): CircularFilletWeldDraft | null {
   const kind = circularFilletWeldPickKind(draft), f = pick.reference.fingerprint;
   if (kind === null || !pick.path.length || !isFreshDraftGeneration(draft, nextGeneration)
-    || (kind === 'edge' ? f.kind !== 'edge' || f.curveKind !== 'circle' : f.kind !== 'face' || f.surfaceKind !== kind)) return null;
+    || (kind === 'edge' ? f.kind !== 'edge' || f.curveKind !== 'circle' : f.kind !== 'face' || f.surfaceKind !== kind)
+    || !circularWeldPickOwnerMatches(draft, pick.path, pick.reference.bodyFeatureId)) return null;
   const first = draft.picks[0], edge = draft.picks[1];
   if (kind === 'cylinder' && first !== undefined && same(first.path, pick.path)
     && (first.reference.bodyFeatureId === pick.reference.bodyFeatureId || edge === undefined

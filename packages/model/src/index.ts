@@ -22,6 +22,8 @@ export { createFunctionSurface, type FunctionSurfaceFeature } from './functionGe
 export { functionSurfaceRequest } from './functionGeometry/functionSurfaceRequest.js';
 export { allocatePatternPointSlots, isPatternPointSlot, isPatternPointSlotError, patternSlotHighWater, retainPatternSlotHighWater, readPatternSlotHighWater } from './part/patternPointSlots.js';
 export type { PatternPointSlot } from './part/patternPointSlots.js';
+export { isCurvePatternAttachmentId, isCurveStationRole } from './geometry/subShapeOriginValidation.js';
+export { curvePatternPathFeature, curvePatternWorkPlaneIds, isPlanarCurvePatternFeature, retainUnavailableCurvePatternPaths } from './part/curvePatternPath.js';
 export type { FunctionRequestContext } from './functionGeometry/functionRequestInputs.js';
 export { mapFunctionDefinition } from './functionGeometry/mapFunctionDefinition.js';
 export { createFunctionCurve } from './functionGeometry/createFunctionCurve.js';
@@ -377,6 +379,7 @@ export type {
   PatternDirection,
   PatternFeature,
   PatternPlacement,
+  CurvePatternPlacement,
   ReferenceAxisDefinition,
   ReferenceFeature,
   ReferenceFeatureKind,
@@ -584,7 +587,7 @@ export type {
   SubShapeQueryPlan,
 } from './part/resolvePart.js';
 export {
-  referencedSketchIds,
+  curvePatternPathWouldReferenceSelf, referencedSketchIds,
   resolveHoleCenters, resolveMachiningTarget, resolvePart, resolvePatternTransforms,
   resolveRevolveAxis, resolveSpringLength, resolveSpringOrigin, resolveTiltedDirection,
   translateCurve,
@@ -1172,7 +1175,7 @@ export type {
 } from './assembly/resolveAssembly.js';
 /** 画面に出す失敗の文の鍵と差し込む値(文は ui の文言の表が持つ。D4)。 */
 export type { FailureText } from './failureText.js';
-export { FailureTextError, plainText, plainTextValue } from './failureText.js';
+export { failureDisplayText, FailureTextError, plainText, plainTextValue, withFailureDisplayText } from './failureText.js';
 export {
   assemblyVariables, assemblyExpressionContext, MISSING_PART_MESSAGE,
   MAX_SUB_ASSEMBLY_DEPTH, partKeyOf, resolveAssembly,
@@ -1185,7 +1188,7 @@ export { detectCycle, detectSubAssemblyProblem, resolveSubAssembly } from './ass
 export type {
   ReplacementPlan,
 } from './assembly/replaceComponent.js';
-export { applyReplacement, planReplacement } from './assembly/replaceComponent.js';
+export { applyReplacement, planReplacement, resolveUnchangedAssemblyDimensionReference } from './assembly/replaceComponent.js';
 export {
   ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement, type CatalogVariantReplacement,
 } from './assembly/catalogVariantReplacement.js';
@@ -1439,7 +1442,7 @@ export * from './assembly/joints/crossLevelCam.js';
 export * from './assembly/joints/crossLevelCamLifecycle.js';
 export * from './assembly/presentation.js';
 
-export { drawingDimensionContext, drawingModelPointToPaper, resolvedDimensionView, drawingTargetFromProjection, resolveDimensionTarget, resolveDrawingDimensions,
+export { drawingDimensionContext, drawingModelPointToPaper, resolvedDimensionView, drawingTargetFromProjection, drawingShapeTarget, drawingShapeInstance, resolveDimensionTarget, resolveDrawingDimensions,
   resolveDrawingAnnotationTarget, type ResolvedDimensionTarget, type DrawingDimensionInstance, type DimensionResolveContext, type ResolvedDrawingDimension } from './drawing/dimensionTarget.js';
 export { suggestDimensionKind, type SuggestedDimensionKind } from './drawing/dimensionKind.js';
 export { machiningSymbols, type MachiningNote } from './drawing/machiningSymbols.js';
@@ -1666,7 +1669,8 @@ export {
 
 export {
   previewOccurrenceFilletWeldEdit,
-  commitOccurrenceFilletWeldEdit,
+  commitOccurrenceFilletWeldEdit, straightWeldPickOwnerMatches, straightWeldReselectionOwners,
+  type StraightWeldPickOwner,
   type OccurrenceWeldEditPreview,
   type CommitOccurrenceWeldEditResult,
 } from './assembly/welding/bindWeldSelection.js';

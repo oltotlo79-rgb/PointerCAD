@@ -11,6 +11,8 @@ import { useAppStore } from '../store/useAppStore.js';
 import { recomputePartWithMath as recomputePart } from '../math/recomputePartWithMath.js';
 import { prepareAssemblyDrawingSource, type PreparedAssemblyDrawing } from './prepareAssemblyDrawingSource.js';
 import { prepareFlatDrawingSource } from './prepareFlatDrawingSource.js';
+import { prepareThreadDrawingShapes } from './threadDrawingShapePlan.js';
+import { attachDerivedThreadRepair } from './derivedThreadReferenceHost.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
 
 function cancelledDrawingRefresh(): Error {
@@ -36,6 +38,7 @@ interface Request {
   readonly sources: DrawingSourceLibrary;
   readonly importedShapes: ImportedShapeBytes;
   readonly documentId: string;
+  readonly documentVersion: number;
 }
 interface Prepared {
   readonly partId: string;
@@ -65,12 +68,52 @@ function sourceCenter(result: PartRecomputeResult): Vector3 {
   return [(xmin + xmax) / 2, (ymin + ymax) / 2, (zmin + zmax) / 2];
 }
 
+async function drawingOwnersAvailable(bridge: AssemblyKernelBridge, owners: Iterable<readonly [string, readonly string[]]>):
+  Promise<boolean> {
+  for (const [id, keys] of owners) {
+    if (keys.length > 0 && (await bridge.checkShapeAvailability(id, keys)).missingKeys.length > 0) return false;
+  }
+  return true;
+}
+
+async function preparedDrawingAvailable(bridge: AssemblyKernelBridge, prepared: Prepared, projectionOwnerId: string): Promise<boolean> {
+  const projectionKeys = [...prepared.result.threadDrawingShapes?.values() ?? []].map((shape) => shape.projectionBodyId);
+  return drawingOwnersAvailable(bridge, [[prepared.shapePartId, prepared.result.bodyIds], [projectionOwnerId, projectionKeys]]);
+}
+
+async function standaloneDrawingSource(sourceRef: string, result: PartRecomputeResult,
+  replay: Parameters<typeof prepareThreadDrawingShapes>[0], partId: string): Promise<DrawingSourceResolution> {
+  const dimensionInstances = result.bodies.map((body) => {
+    const step = replay.real.steps.find((item) => item.visible && item.featureId === body.featureId);
+    if (step === undefined) throw new Error(t('drawing.error.viewFailed'));
+    return { sourceRef, bodyId: step.key, body, placement: IDENTITY_PLACEMENT };
+  });
+  const threadDrawingShapes = await prepareThreadDrawingShapes(replay);
+  if (replay.shouldCancel()) throw cancelledDrawingRefresh();
+  const bodyIds = dimensionInstances.map((instance) => instance.bodyId);
+  const available = await replay.bridge.checkShapeAvailability(partId, bodyIds);
+  if (replay.shouldCancel()) throw cancelledDrawingRefresh();
+  if (available.missingKeys.length > 0) throw new Error(t('drawing.error.viewFailed'));
+  return { bodyIds, dimensionInstances, center: sourceCenter(result),
+    ...(threadDrawingShapes.size === 0 ? {} : { threadDrawingShapes }) };
+}
+
 /** 図面の元部品・投影・寸法を直列に更新し、最新文書だけを画面へ渡す(P8-28/39/40)。 */
 type CandidateProjection = (document: DrawingDocument, stillCurrent: () => boolean) => Promise<ResolvedDrawing | null>;
 let projectCandidate: CandidateProjection | null = null;
 
 export function projectDrawingSheetCandidate(document: DrawingDocument, stillCurrent: () => boolean): Promise<ResolvedDrawing | null> {
   return projectCandidate?.(document, stillCurrent) ?? Promise.resolve(null);
+}
+
+type RunCandidate = <Result>(stillCurrent: () => boolean, project: () => Promise<Result>) => Promise<Result | null>;
+function projectDerivedDrawing(prepareDrawingSource: (source: DrawingSource) => Promise<DrawingSourceResolution>,
+  kernel: ReturnType<typeof createDrawingResolveKernel>, runCandidate: RunCandidate): ReturnType<typeof attachDerivedThreadRepair> {
+  return attachDerivedThreadRepair((document, expected, stillCurrent) => runCandidate(stillCurrent, async () => {
+    const source = await prepareDrawingSource(document.source);
+    return source === expected && stillCurrent()
+      ? resolveDrawing(document, { ...kernel, prepareDrawingSource: () => Promise.resolve(source) }) : null;
+  }));
 }
 
 export function attachDrawing(
@@ -102,11 +145,7 @@ export function attachDrawing(
     const input = drawingSourceInputOf(entry);
     if (input?.sourceKind === 'assembly') {
       if (preparedAssembly?.entry === entry && preparedAssembly.documentId === request.documentId) {
-        let available = true;
-        for (const [id, keys] of preparedAssembly.output.owners) {
-          if ((await bridge.checkShapeAvailability(id, keys)).missingKeys.length > 0) available = false;
-        }
-        if (available && !obsolete(request)) return preparedAssembly.output.result;
+        if (await drawingOwnersAvailable(bridge, preparedAssembly.output.owners) && !obsolete(request)) return preparedAssembly.output.result;
       }
       await release();
       if (obsolete(request)) throw cancelledDrawingRefresh();
@@ -121,13 +160,13 @@ export function attachDrawing(
     }
     const partId = `drawing:${request.documentId}:${source.sourceRef}`;
     const shapePartId = input.flatSheet === undefined ? partId : `${partId}:flat`;
+    const projectionOwnerId = JSON.stringify(['thread-projection', request.documentId, source.sourceRef]);
     // 取り込み直しとUndoは文書と添付を一組で切り替える。前版の原本へ戻さない。
     const importedShapes = entry.attachments?.shapes ?? request.importedShapes;
-    if ([...retained].some((id) => id !== partId && id !== shapePartId)) await release();
+    if ([...retained].some((id) => id !== partId && id !== shapePartId && id !== projectionOwnerId)) await release();
     if (prepared !== null && prepared.partId === partId && prepared.entry === entry && prepared.document === entry.document
       && prepared.importedShapes === importedShapes) {
-      const available = await bridge.checkShapeAvailability(prepared.shapePartId, prepared.result.bodyIds);
-      if (available.missingKeys.length === 0) return prepared.result;
+      if (await preparedDrawingAvailable(bridge, prepared, projectionOwnerId) && !obsolete(request)) return prepared.result;
       prepared = null;
     }
     if (obsolete(request)) throw cancelledDrawingRefresh();
@@ -148,15 +187,10 @@ export function attachDrawing(
       prepared = { partId, shapePartId, entry, document: entry.document, importedShapes, result: flat.result, resolved: part, holes: new Map() };
       return flat.result;
     }
-    const dimensionInstances = result.bodies.map((body) => {
-      // featureIdは文書の名前であり、Workerのshape cache keyではない。
-      const step = part.steps.find((item) => item.visible && item.featureId === body.featureId);
-      if (step === undefined) throw new Error(t('drawing.error.viewFailed'));
-      return { sourceRef: source.sourceRef, bodyId: step.key, body, placement: IDENTITY_PLACEMENT };
-    });
-    const output = { bodyIds: dimensionInstances.map((instance) => instance.bodyId), dimensionInstances, center: sourceCenter(result) };
-    const available = await bridge.checkShapeAvailability(partId, output.bodyIds);
-    if (available.missingKeys.length > 0) throw new Error(t('drawing.error.viewFailed'));
+    const output = await standaloneDrawingSource(source.sourceRef, result, {
+      document: entry.document, real: part, bodies: result.bodies, ownerId: projectionOwnerId,
+      bridge, recompute, attachments: importedShapes, shouldCancel: () => obsolete(request), retain: (id) => { retained.add(id); },
+    }, partId);
     prepared = { partId, shapePartId, entry, document: entry.document, importedShapes, result: output, resolved: part, holes: new Map() };
     return output;
   };
@@ -209,6 +243,7 @@ export function attachDrawing(
         current = request;
         try {
           const result = await refreshDrawing(request.document, kernel, {
+            onThreadReferenceRepair: (plan, source) => { if (!obsolete(request)) derivedRepair.capture(request, source, plan); },
             describeUnexpectedFailure: (error) => obsolete(request)
               ? { ok: false, message: t('drawing.error.viewFailed') } : drawingRefreshFailure(error),
           });
@@ -228,6 +263,7 @@ export function attachDrawing(
   }
 
   function enqueue(): void {
+    derivedRepair.reset();
     const state = useAppStore.getState();
     if (state.drawing === null) {
       latest = null; queued = null;
@@ -235,20 +271,20 @@ export function attachDrawing(
       return;
     }
     const request = { document: state.drawing, sources: state.drawingSources,
-      importedShapes: state.drawingImportedShapes, documentId: state.activeDocumentId };
+      importedShapes: state.drawingImportedShapes, documentId: state.activeDocumentId, documentVersion: state.documentVersion };
     latest = request;
     queued = request;
     useAppStore.setState({ drawingBusy: true, drawingMessage: null, drawingTargets: [] });
     if (!running) void drain().catch((error: unknown) => { console.error('PointerCAD drawing refresh cleanup', error); });
   }
-  const resolveCandidate: CandidateProjection = async (document, stillCurrent) => {
+  async function runCandidate<Result>(stillCurrent: () => boolean, project: () => Promise<Result>): Promise<Result | null> {
     const request = latest;
     if (detached || running || request === null || !stillCurrent()) return null;
     running = true;
     current = request;
     candidateCurrent = stillCurrent;
     try {
-      const result = await resolveDrawing(document, kernel);
+      const result = await project();
       return obsolete(request) || !stillCurrent() ? null : result;
     } catch (error) {
       if (!obsolete(request) && stillCurrent()) console.error('PointerCAD candidate drawing projection', error);
@@ -263,7 +299,10 @@ export function attachDrawing(
         void release().catch(() => { /* Worker shutdown disposes its ownership. */ });
       }
     }
-  };
+  }
+  const resolveCandidate: CandidateProjection = (document, stillCurrent) =>
+    runCandidate(stillCurrent, () => resolveDrawing(document, kernel));
+  const derivedRepair = projectDerivedDrawing(prepareDrawingSource, kernel, runCandidate);
   projectCandidate = resolveCandidate;
   const unsubscribe = useAppStore.subscribe((next, previous) => {
     if (next.drawing !== previous.drawing || next.drawingSources !== previous.drawingSources
@@ -273,6 +312,7 @@ export function attachDrawing(
   return () => {
     detached = true; latest = null; queued = null; unsubscribe();
     if (projectCandidate === resolveCandidate) projectCandidate = null;
+    derivedRepair.detach();
     if (!running) void release().catch(() => { /* Worker終了時は所有先も破棄される。 */ });
   };
 }

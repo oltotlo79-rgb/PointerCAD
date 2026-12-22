@@ -22,9 +22,9 @@ const REASONS = ['stale', 'missing', 'inputOpen', 'unavailable'] as const;
 /** 文の中の「…」で囲んだ釦の名前を全部取る。 */
 const buttonNames = (text: string | null): string[] => Array.from((text ?? '').matchAll(/「([^」]+)」/gu), (match) => match[1] ?? '');
 
-/** 製品のファイルの中の extrudePreviewRefusalMessage の呼び出しが渡す道(最後の引数の文字列)を、書いた順に取る。 */
+/** 製品のファイルの中の extrudePreviewRefusalMessage の呼び出しが渡す道(道の引数の文字列)を、書いた順に取る。 */
 const routesIn = (file: string): string[] => Array.from(
-  readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/extrudePreviewRefusalMessage\([^;]*?,\s*'(\w+)'\)/gu),
+  readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/extrudePreviewRefusalMessage\([^;]*?,\s*'(\w+)'(?:,\s*[\w.]+)?\)/gu),
   (match) => match[1] ?? '');
 
 describe('プロパティの押し出しのプレビューを始めない理由', () => {

@@ -31,6 +31,8 @@ export interface CatalogStockItem {
   readonly evidence: CatalogItemRow['evidence'];
   /** 部品表の材質の表示(行が持つ時だけ)。 */
   readonly materialLabel: string | null;
+  /** A placed material differing from the catalog default; the stock grade remains unchanged. */
+  readonly placementMaterialId?: string;
   /** 行の密度の材質 id(密度の表に無い材料の行は null。その時の 1 本の質量は行の単位質量だけから出す)。 */
   readonly densityMaterialId: string | null;
   readonly catalogRevision: string;
@@ -53,7 +55,8 @@ function miterEndsOf(options: Readonly<Record<string, string>>): number {
 }
 
 /** 族の部品の保存の形から、切断の一覧の 1 本を作る。'linear' でない族・読み込んでいない族・確かめに通らない保存は null。 */
-export function catalogStockItem(source: StandardPartSource, registry: CatalogRegistry): CatalogStockItem | null {
+export function catalogStockItem(source: StandardPartSource, registry: CatalogRegistry,
+  specifiedMaterialId?: string): CatalogStockItem | null {
   if (source.catalog !== 'catalogItem') return null;
   const familyId = source.options.family ?? '';
   const family = registry.loaded(familyId);
@@ -61,11 +64,18 @@ export function catalogStockItem(source: StandardPartSource, registry: CatalogRe
   const row = family === undefined || family.stock !== 'linear' ? null : catalogItemRow(source, registry);
   const length = lengthOf(source.options);
   if (family === undefined || row === null || length === null || !(length.value > 0)) return null;
-  const steelStock = row.steelStock === undefined ? null : catalogSteelStockUse(source, registry);
+  const stock = row.steelStock === undefined ? null : catalogSteelStockUse(source, registry);
+  const placementMaterialId = stock !== null && specifiedMaterialId !== row.densityMaterialId ? specifiedMaterialId : undefined;
+  const steelStock = stock === null || placementMaterialId === undefined ? stock : {
+    ...stock,
+    pieceKey: JSON.stringify([stock.pieceKey, placementMaterialId]),
+    sectionKey: JSON.stringify([stock.sectionKey, placementMaterialId]),
+  };
   const volume = catalogItemNominalVolume(source.size, source.options, registry);
   // 密度の材質を持たない行は、密度を引かない(体積 × 密度で質量を作らない)。
-  const density = row.densityMaterialId === undefined ? undefined : findDensityMaterial(row.densityMaterialId)?.density;
-  const nominalMass = catalogItemNominalMass(source, registry);
+  const densityMaterialId = placementMaterialId ?? row.densityMaterialId;
+  const density = densityMaterialId === undefined ? undefined : findDensityMaterial(densityMaterialId)?.density;
+  const nominalMass = placementMaterialId === undefined ? catalogItemNominalMass(source, registry) : null;
   const miterEnds = miterEndsOf(source.options);
   // 留めの部材は、留めの向きごとに別の行に束ねる(留めの無い部材の鍵は前と同じ)。
   const miterKey = miterEnds === 0 ? '' : `:miter=${source.options.startMiter ?? 'none'}/${source.options.endMiter ?? 'none'}`;
@@ -74,9 +84,10 @@ export function catalogStockItem(source: StandardPartSource, registry: CatalogRe
     ...(steelStock === null ? {} : { steelStock }),
     familyId, kindKey: family.kindKey, itemKey: row.key, size: row.size, standardLabel: row.standardLabel, evidence: row.evidence,
     materialLabel: row.materialLabel ?? null,
-    densityMaterialId: row.densityMaterialId ?? null, catalogRevision: family.catalogRevision, generatorRevision: family.generatorRevision,
+    ...(placementMaterialId === undefined ? {} : { placementMaterialId }),
+    densityMaterialId: densityMaterialId ?? null, catalogRevision: family.catalogRevision, generatorRevision: family.generatorRevision,
     lengthMm: length.value,
-    unitMassKgPerM: row.dims.unitMassKgPerM ?? null,
+    unitMassKgPerM: placementMaterialId === undefined ? row.dims.unitMassKgPerM ?? null : null,
     // 族が単位質量を持つ時はその値(× 長さ)、無い時は形の体積 × 行の材質の密度。
     massEachG: nominalMass ?? (volume === null || density === undefined ? null : massFromVolume(volume, density)),
     miterEnds,

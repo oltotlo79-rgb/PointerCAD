@@ -136,6 +136,7 @@ const GUIDE_KEYS = {
   chamfer: 'statusBar.guide.chamfer',
   linearPattern: 'statusBar.guide.linearPattern',
   circularPattern: 'statusBar.guide.circularPattern',
+  curvePattern: 'numericInput.curvePattern.pickCurve',
   spring: 'statusBar.guide.spring',
   // `ShapeToolId`(`NumericInputToolId` の一部)の図形の道具
   // (FR-314〜318、FR-326)。この表は網羅が要るので、段を足した同じタスクで案内も足す
@@ -1177,6 +1178,14 @@ function failureLine(prefixKey: MessageKey | null, text: string): StatusLineWith
 }
 
 /**
+ * 部品ドラッグの知らせが、合致・締結の失敗の文と順序の入れ替えの一言を隠すか。
+ * 'notReady'(準備の途中で捨てた 3D の押下)はいちばん弱い知らせなので隠さない(resolveGuide で、ほかに出す物が無い時だけ出す)。
+ */
+function dragNoticeHoldsLine(notice: AssemblyDragNotice | null | undefined): boolean {
+  return notice !== undefined && notice !== null && notice !== 'notReady';
+}
+
+/**
  * 帯に出す 1 文を決める(FR-905)。優先順位は上から順に次のとおり。
  *
  * 1. ファイル操作の失敗 … いま押したボタンへの返事。理由の文だけで通じるので頭の言葉は付けない。
@@ -1295,11 +1304,11 @@ function resolveLine(input: StatusInput): StatusLineWithoutSelectionKind {
     return failureLine('statusBar.timelineError', input.timelineRefusalMessage);
   }
   if (input.assemblyMateStatus?.failed === true
-    && (input.assemblyDragNotice === undefined || input.assemblyDragNotice === null)) {
+    && !dragNoticeHoldsLine(input.assemblyDragNotice)) {
     return failureLine(null, input.assemblyMateStatus.text);
   }
   if (input.assemblyBoltedJointStatus?.failed === true
-    && (input.assemblyDragNotice === undefined || input.assemblyDragNotice === null)) {
+    && !dragNoticeHoldsLine(input.assemblyDragNotice)) {
     return failureLine(null, input.assemblyBoltedJointStatus.text);
   }
   if (input.commandLineFailure !== undefined && input.commandLineFailure !== null) {
@@ -1339,7 +1348,7 @@ function resolveLine(input: StatusInput): StatusLineWithoutSelectionKind {
   if (input.timelineNoticeKey !== undefined && input.timelineNoticeKey !== null
     && (input.timelineNoticeKey !== 'timeline.hint'
       || (input.fileMessage === null && !hasActiveToolGuide(input)
-        && (input.assemblyDragNotice === undefined || input.assemblyDragNotice === null)))) {
+        && !dragNoticeHoldsLine(input.assemblyDragNotice)))) {
     // つまみを末尾へ戻したことの知らせ(FR-507)。断りではないので赤くしない。
     return { kind: 'saved', text: t(input.timelineNoticeKey), hint: null, progress: null };
   }
@@ -1483,16 +1492,24 @@ function resolveGuide(input: StatusInput): StatusLineWithoutSelectionKind {
     いま手を動かしている操作の案内なので、拘束の決まり具合より先に立つ(NFR-UX-7)。
   */
   const draggingText = input.dragging === true ? t('statusBar.guide.dragging') : null;
+  const specificText =
+    draggingText ??
+    constraintText ??
+    numericStepGuideText(input.numericInputStep) ??
+    machiningText ??
+    mathGeometryText ??
+    summaryText;
+  /*
+    準備の途中で捨てた 3D の押下(押した所を黙って捨てない)。いちばん弱い知らせなので、保存・進み・計算中・
+    失敗の文・組立の段の案内・吸着や道具の具体的な案内のどれも隠さず、ほかに出す物が無い時だけ、
+    道具の基本の案内の代わりに出す。
+  */
+  if (specificText === null && input.assemblyDragNotice === 'notReady') {
+    return failureLine(null, t('assembly.drag.notReady'));
+  }
   return {
     kind: 'guide',
-    text:
-      draggingText ??
-      constraintText ??
-      numericStepGuideText(input.numericInputStep) ??
-      machiningText ??
-      mathGeometryText ??
-      summaryText ??
-      t(guideKeyFor(input.activeTool, input.selectedBodyCount)),
+    text: specificText ?? t(guideKeyFor(input.activeTool, input.selectedBodyCount)),
     // 3D スケッチ(FR-330)では、道具の案内に「立体の頂点を押すと、その頂点に
     // 付く点ができる」ことを添える。3D スケッチにしかない入り口で、押せることが画面から
     // だけでは分からないため(NFR-UX-7)。

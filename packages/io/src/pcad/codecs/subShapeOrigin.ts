@@ -1,5 +1,6 @@
 /** Saved origin-v1 only. Current addresses and native history never enter this codec. */
 import type { ProfileLineAnchor, ProfileRegionAnchor, SubShapeOrigin, PointProducerAnchor, PointPlacementSourceAnchor, CopyPointPlacementRole, HolePlacementRole } from '@pointercad/model';
+import { isCurveStationRole } from '@pointercad/model';
 import { checkRecord, fieldProblem, indexPath, isUnknownArray, joinPath, readLiteral, readString, readBoolean,
   type Checked } from '../guards.js';
 
@@ -273,6 +274,9 @@ function holePlacement(value: unknown, path: string): Checked<HolePlacementRole>
   const checked = checkRecord(value, path);
   if (!checked.ok) return checked;
   const record = checked.value;
+  if (record['kind'] === 'curve-station') {
+    return isCurveStationRole(record) ? { ok: true, value: record } : fieldProblem(path, 'type');
+  }
   if (record['kind'] === 'original') {
     const fields = exact(record, path, ['kind']);
     return fields.ok ? { ok: true, value: { kind: 'original' } } : fields;

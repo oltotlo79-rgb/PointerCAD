@@ -5,13 +5,14 @@ import { applyBreak, breakDrawingCurve, checkedHatchArea, clipCurves, detailOuts
 import { resolvePlaneSpec, type PlaneResolveContext, type PlaneSpec, type ResolvedPlane } from '../geometry/planeSpec.js';
 import { resolveAuxiliaryDirection } from './viewDirection.js';
 import { dotVec3 } from '../sketch/vec3.js';
-import { validateSectionSpec, type SectionSpec } from './sectionSpec.js';
+import { sectionBoundaryIssue, type SectionSpec } from './sectionSpec.js';
 import type { RigidPlacement } from '../assembly/placementMath.js';
 import type { DrawingDimensionInstance } from './dimensionTarget.js';
+import type { SolidBody } from '../kernelBridge/solidContracts.js';
 import type { SteelStockList } from '../assembly/standard/steelStockList.js';
 import type { BomRow } from '../assembly/bom.js';
 import type { HoleScheduleResult } from './holeSchedule.js';
-import { resolveViewConstructions, type ConstructedDrawingView } from './viewConstruction.js';
+import { resolveViewConstructions, type ConstructedDrawingView, type ThreadReferenceRepairPlan } from './viewConstruction.js';
 import { drawingThreadOverlay } from './threadDrawingOverlay.js';
 import { projectionCenterMarkGroups } from './projectionCenterMarks.js';
 import { addDrawingViewDecorations } from './viewDecorations.js';
@@ -43,6 +44,7 @@ export interface DrawingExplosionFrame {
 }
 
 export interface DrawingSourceResolution {
+  readonly threadDrawingShapes?: ReadonlyMap<string, { readonly projectionBodyId: string; readonly edges: SolidBody['edges'] }>;
   /** Derived on demand from the embedded assembly. */
   readonly explosionForStep?: (id: string) => DrawingExplosionFrame | null;
   /** Derived from the current solved assembly, never copied into a drawing file. */
@@ -66,6 +68,7 @@ export interface DrawingSourceResolution {
 }
 
 export interface DrawingProjectionRequest {
+  readonly threadProjections?: readonly { readonly bodyId: string; readonly projectionBodyId: string }[];
   readonly bodyIds: readonly string[];
   readonly instances?: readonly DrawingInstance[];
   readonly views: readonly {
@@ -126,6 +129,8 @@ export interface DrawingResolutionOptions {
   readonly sections?: Readonly<Record<string, SectionSpec>>;
   readonly auxiliary?: Readonly<Record<string, { readonly plane: PlaneSpec; readonly originalViewV: Vector3 }>>;
   readonly partial?: Readonly<Record<string, ClipRegion>>;
+  /** Invoked only for an actual representation mismatch; not part of published projection results. */
+  readonly onThreadReferenceRepair?: (plan: ThreadReferenceRepairPlan, source: DrawingSourceResolution) => void;
 }
 
 export function createDrawingResolveKernel(
@@ -238,7 +243,11 @@ export async function resolveDrawingWithSource(
 ): Promise<ResolvedDrawing> {
   if (source.bodyIds.length === 0) return drawingViewFailure('drawing.error.noSolid', '図にできるソリッドがありません。');
   const construction = resolveViewConstructions(document, source);
-  if (!construction.ok) return construction;
+  if (!construction.ok) {
+    const { threadReferenceRepair, ...failure } = construction;
+    if (threadReferenceRepair !== undefined) options.onThreadReferenceRepair?.(threadReferenceRepair, source);
+    return failure;
+  }
   const viewFrames = construction.views;
   const effectiveViews: DrawingView[] = [];
   const sections = new Map<string, DrawingSectionRequest>();
@@ -261,8 +270,8 @@ export async function resolveDrawingWithSource(
     if (frame?.section !== undefined) {
       sections.set(view.id, { bodyIds: source.bodyIds, instances: layoutInstances, view: projectionRequest(view.id, view), ...frame.section });
     } else if (spec !== undefined) {
-      const invalid = validateSectionSpec(spec);
-      if (invalid !== null) return { ok: false, message: invalid };
+      const invalid = sectionBoundaryIssue(spec);
+      if (invalid !== null) return typeof invalid === 'string' ? { ok: false, message: invalid } : invalid;
       if (options.planeContext === undefined) return drawingViewFailure('drawing.error.sectionDirection', '切断面の向きを決められません。');
       const plane = resolvePlaneSpec(spec.plane, options.planeContext);
       if (!plane.ok) return { ok: false, message: plane.message };
@@ -279,8 +288,14 @@ export async function resolveDrawingWithSource(
 
   const instancesFor = (view: DrawingView): readonly DrawingInstance[] | undefined =>
     viewFrames.get(view.id)?.explosion?.instances ?? source.instances;
-  const cacheKey = (view: DrawingView): string =>
-    directionKey(view, document.source.contentHash, source.bodyIds, sections.get(view.id), instancesFor(view));
+  const threadProjections = [...source.threadDrawingShapes ?? []].map(([bodyId, shape]) => (
+    { bodyId, projectionBodyId: shape.projectionBodyId }
+  ));
+  const cacheKey = (view: DrawingView): string => {
+    const section = sections.get(view.id);
+    const key = directionKey(view, document.source.contentHash, source.bodyIds, section, instancesFor(view));
+    return section === undefined && threadProjections.length > 0 ? JSON.stringify([key, threadProjections]) : key;
+  };
   const representatives = new Map<string, DrawingView>();
   for (const view of effectiveViews) {
     const key = cacheKey(view);
@@ -304,6 +319,7 @@ export async function resolveDrawingWithSource(
     for (const [instances, entries] of groups) {
       if (cancelled) break;
       const result = await kernel.hiddenLineViews({ bodyIds: source.bodyIds, instances,
+        ...(threadProjections.length === 0 ? {} : { threadProjections }),
         views: entries.map(({ key, view }) => projectionRequest(key, view)) });
       failures = [...failures, ...result.failures];
       cancelled = result.cancelled;
@@ -344,7 +360,8 @@ export async function resolveDrawingWithSource(
       return clipped.map((curve) => transformCurve(curve, center, view, scale));
     };
     const visible = mapped(raw.visible), hidden = mapped(raw.hidden);
-    const threads = drawingThreadOverlay(view, frame?.explosion?.dimensionInstances ?? source.dimensionInstances ?? [], raw.visible, raw.hidden);
+    const threads = viewThreadOverlay(view, frame?.explosion?.dimensionInstances ?? source.dimensionInstances ?? [],
+      raw, sections.has(view.id) ? undefined : source.threadDrawingShapes);
     const cutting = mapped((raw.cuttingCurves ?? []).map((curve) => ({ curve, provenance: {} })));
     const breakSpec = frame?.breakSpec;
     const broken = (curves: readonly DrawingProjectionCurve[]): readonly DrawingProjectionCurve[] => breakSpec === undefined ? curves
@@ -418,6 +435,26 @@ export async function resolveDrawingWithSource(
 function projectionRequest(id: string, view: DrawingView): DrawingProjectionRequest['views'][number] {
   const opposite = (value: number): number => value === 0 ? 0 : -value;
   return { id, origin: [0, 0, 0], normal: [opposite(view.direction[0]), opposite(view.direction[1]), opposite(view.direction[2])], xDir: view.xDir, includeHidden: view.showHidden, mode: 'precise' };
+}
+
+function viewThreadOverlay(view: DrawingView, physical: readonly DrawingDimensionInstance[], raw: CachedProjection,
+  shapes: DrawingSourceResolution['threadDrawingShapes']): ReturnType<typeof drawingThreadOverlay> {
+  const instances = shapes === undefined ? physical : physical.map((instance) => {
+    const drawingShape = shapes.get(instance.bodyId);
+    return drawingShape === undefined ? instance : { ...instance, body: { ...instance.body, edges: drawingShape.edges } };
+  });
+  return drawingThreadOverlay(view, instances, threadOverlayInput(raw.visible, shapes), threadOverlayInput(raw.hidden, shapes));
+}
+
+function threadOverlayInput(curves: readonly DrawingProjectionCurve[], shapes: DrawingSourceResolution['threadDrawingShapes']):
+  readonly DrawingProjectionCurve[] {
+  if (shapes === undefined || shapes.size === 0) return curves;
+  return curves.map((item) => {
+    const provenance = item.provenance;
+    if (typeof provenance.bodyId !== 'string' || !shapes.has(provenance.bodyId)) return item;
+    const index = provenance.projectionEdgeIndex;
+    return { ...item, provenance: { ...provenance, edgeIndex: index, dimensionTarget: typeof index === 'number' } };
+  });
 }
 
 function projectedCenter(center: Vector3, view: DrawingView): Point2 | null {

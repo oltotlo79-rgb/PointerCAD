@@ -94,6 +94,7 @@ const KIND_ICONS: Readonly<
   chamfer: ChamferIcon,
   linearPattern: LinearPatternIcon,
   circularPattern: CircularPatternIcon,
+  curvePattern: ProjectCurveIcon,
   spring: SpringIcon,
   // 基本形状5種(FR-429)。
   sphere: SphereIcon,

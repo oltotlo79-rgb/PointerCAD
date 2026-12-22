@@ -640,6 +640,7 @@ describe('名前と id の採番(§0.a-0.19、FR-501)', () => {
       chamfer: 'C面取り',
       linearPattern: '直線パターン',
       circularPattern: '円形パターン',
+      curvePattern: '曲線パターン',
       spring: 'ばね',
       sphere: '球',
       box: '箱',
@@ -782,7 +783,7 @@ describe('ボディの消費と、いま画面に出るボディ(§0.a-0.5)', ()
 });
 
 describe('加工フィーチャーとばねの名前・id の採番(P3 タスク13、FR-501)', () => {
-  it('厚み付けと板金へ変換を含む種類ごとの既定名は45個', () => {
+  it('厚み付けと板金へ変換を含む種類ごとの既定名は46個', () => {
     // P5 タスク15 で基本形状5種(球・箱・円柱・円錐・トーラス)が増えて 13 → 18 になり、
     // タスク25 で面をつなぐ(FR-430)・ロフト(FR-410)が増えて 18 → 20 になった。
     // タスク43 で Should 群 9 種と点パターン(FR-425)が増えて 20 → 30 になり、
@@ -792,8 +793,9 @@ describe('加工フィーチャーとばねの名前・id の採番(P3 タスク
     // P10の板金基板・フランジ・指定線曲げを含む。EX-18 の平らな面の移動で 39 → 40 になった。
     // EX-04 の面による切断を足して 40 → 41 になった。
     // M-08 の板金へ変換(sheetConvert)を足して 44 → 45。
+    // T-07 の曲線パターン(curvePattern)を足して 45 → 46。
     // 全キーの一致は上の独立した表で検査する。
-    expect(Object.keys(SOLID_LABELS)).toHaveLength(45);
+    expect(Object.keys(SOLID_LABELS)).toHaveLength(46);
     expect(SOLID_LABELS.faceOffset).toBe('面の移動');
     expect(SOLID_LABELS.functionSurface).toBe('関数曲面');
     expect(SOLID_LABELS.hole).toBe('穴');

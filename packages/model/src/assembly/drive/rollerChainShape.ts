@@ -17,7 +17,7 @@ import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '..
 import type { PartDocument, PrimitiveFeature } from '../../part/types.js';
 import { addScaled, addVec3, scaleVec3 } from '../../sketch/vec3.js';
 import { appendBoolean, origin } from '../standard/partPrimitives.js';
-import { allPositive, rejectShape, type DriveChainLink, type DriveShapeResult, type RollerChainShapeSpec } from './driveShapeTypes.js';
+import { allPositive, chainPlateLayout, rejectShape, type DriveChainLink, type DriveShapeResult, type RollerChainShapeInput } from './driveShapeTypes.js';
 import type { DriveFrame, DrivePath, DrivePlan, DrivePoint } from './driveTypes.js';
 import { pathPoint, segmentStarts } from './shapePath.js';
 
@@ -62,9 +62,9 @@ function pairOfCylinders(built: Built, pitch: number, radius: number, span: { re
   return union(first, cylinder(first.document, [pitch, span.bottom], radius, span.height));
 }
 
-function innerLinkPart(spec: RollerChainShapeSpec, pitch: number): PartDocument {
+function innerLinkPart(spec: RollerChainShapeInput, pitch: number, height: number): PartDocument {
   const half = spec.innerWidth / 2;
-  const size = { pitch, height: spec.plateHeight, thickness: spec.innerPlateThickness };
+  const size = { pitch, height, thickness: spec.innerPlateThickness };
   const lower = plate(createEmptyPartDocument(), size, -half - spec.innerPlateThickness);
   const withRollers = pairOfCylinders(lower, pitch, spec.rollerDiameter / 2, { bottom: -half, height: spec.innerWidth });
   const upperPlate = plate(withRollers.document, size, half);
@@ -78,9 +78,9 @@ function innerLinkPart(spec: RollerChainShapeSpec, pitch: number): PartDocument 
   return body.document;
 }
 
-function outerLinkPart(spec: RollerChainShapeSpec, pitch: number): PartDocument {
+function outerLinkPart(spec: RollerChainShapeInput, pitch: number, height: number): PartDocument {
   const inside = spec.innerWidth / 2 + spec.innerPlateThickness;
-  const size = { pitch, height: spec.plateHeight, thickness: spec.outerPlateThickness };
+  const size = { pitch, height, thickness: spec.outerPlateThickness };
   const lower = plate(createEmptyPartDocument(), size, -inside - spec.outerPlateThickness);
   const withPins = pairOfCylinders(lower, pitch, spec.pinDiameter / 2, { bottom: -spec.pinLength / 2, height: spec.pinLength });
   return union(withPins, plate(withPins.document, size, inside)).document;
@@ -153,17 +153,31 @@ function linkFrame(frame: DriveFrame, from: DrivePoint, to: DrivePoint, pitch: n
   };
 }
 
-function validSpec(spec: RollerChainShapeSpec): boolean {
-  const values = [spec.rollerDiameter, spec.innerWidth, spec.pinDiameter, spec.bushingBore, spec.plateHeight,
+interface ChainPlateHeights {
+  readonly inner: number;
+  readonly outer: number;
+}
+
+function plateHeights(spec: RollerChainShapeInput): ChainPlateHeights | null {
+  const layout = chainPlateLayout(spec);
+  if (layout === null) return null;
+  return layout.plateHeight === undefined
+    ? { inner: layout.innerPlateHeight, outer: layout.outerPlateHeight }
+    : { inner: layout.plateHeight, outer: layout.plateHeight };
+}
+
+function validSpec(spec: RollerChainShapeInput, heights: ChainPlateHeights): boolean {
+  const values = [spec.rollerDiameter, spec.innerWidth, spec.pinDiameter, spec.bushingBore, heights.inner, heights.outer,
     spec.innerPlateThickness, spec.outerPlateThickness, spec.pinLength];
   return allPositive(values) && spec.pinDiameter <= spec.bushingBore && spec.bushingBore < spec.rollerDiameter
-    && spec.bushingBore < spec.plateHeight
+    && spec.bushingBore < heights.inner && spec.pinDiameter < heights.outer
     && spec.pinLength >= spec.innerWidth + 2 * (spec.innerPlateThickness + spec.outerPlateThickness);
 }
 
 /** ローラチェーンの部品と置き場。`linkCount` は選んだリンク数、`pitch` はチェーンのピッチ。 */
-export function rollerChainShape(plan: DrivePlan, spec: RollerChainShapeSpec, linkCount: number, pitch: number): DriveShapeResult {
-  if (!validSpec(spec) || !allPositive([pitch])) return rejectShape('invalidSpec');
+export function rollerChainShape(plan: DrivePlan, spec: RollerChainShapeInput, linkCount: number, pitch: number): DriveShapeResult {
+  const heights = plateHeights(spec);
+  if (heights === null || !validSpec(spec, heights) || !allPositive([pitch])) return rejectShape('invalidSpec');
   if (linkCount % 2 !== 0) return rejectShape('oddLinkCount', { linkCount });
   const pins = pinCenters(plan.path, linkCount);
   if (pins === null) return rejectShape('invalidSpec');
@@ -171,5 +185,6 @@ export function rollerChainShape(plan: DrivePlan, spec: RollerChainShapeSpec, li
     link: index % 2 === 0 ? 'inner' : 'outer',
     frame: linkFrame(plan.frame, pin, pins[(index + 1) % pins.length], pitch),
   }));
-  return { ok: true, shape: { kind: 'chain', innerLink: innerLinkPart(spec, pitch), outerLink: outerLinkPart(spec, pitch), links } };
+  return { ok: true, shape: { kind: 'chain', innerLink: innerLinkPart(spec, pitch, heights.inner),
+    outerLink: outerLinkPart(spec, pitch, heights.outer), links } };
 }

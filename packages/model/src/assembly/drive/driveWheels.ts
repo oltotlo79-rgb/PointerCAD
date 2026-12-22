@@ -21,7 +21,7 @@ export type DriveWheelIssue =
 
 type DriveWheelResult = { readonly ok: true; readonly wheel: DriveWheel } | { readonly ok: false; readonly issue: DriveWheelIssue };
 type LocalWheel = { readonly ok: true; readonly center: Vec3; readonly axis: Vec3; readonly size: DriveWheelSize;
-  readonly catalogFaceWidthMm?: number }
+  readonly catalogFaceWidthMm?: number; readonly catalogTimingProfile?: string }
   | { readonly ok: false; readonly issue: DriveWheelIssue };
 
 /** 部品の原点の軸のうち、輪の軸にできる物(部品の座標)。 */
@@ -34,7 +34,9 @@ function localWheel(component: AssemblyComponent, catalog: DriveCatalog, member:
   const { axis } = member;
   if (axis === undefined) {
     if (catalogWheel === null) return { ok: false, issue: 'notCatalogWheel' };
-    return { ok: true, ...catalogWheel, size: member.size ?? catalogWheel.size };
+    const { catalogTimingProfile, ...actualWheel } = catalogWheel;
+    return { ok: true, ...actualWheel, size: member.size ?? actualWheel.size,
+      ...(member.size === undefined && catalogTimingProfile !== undefined ? { catalogTimingProfile } : {}) };
   }
   const direction = axis.kind === 'origin' && axis.componentId === component.id ? ORIGIN_AXES[axis.element] : undefined;
   if (direction === undefined) return { ok: false, issue: 'axisNotSupported' };
@@ -57,6 +59,7 @@ export function driveWheelOf(document: AssemblyDocument, placements: ReadonlyMap
   return {
     ok: true,
     wheel: { center: applyPlacementToPoint(placement, local.center), axis: applyPlacementToDirection(placement, local.axis), size: local.size,
-      ...(local.catalogFaceWidthMm === undefined ? {} : { catalogFaceWidthMm: local.catalogFaceWidthMm }) },
+      ...(local.catalogFaceWidthMm === undefined ? {} : { catalogFaceWidthMm: local.catalogFaceWidthMm }),
+      ...(local.catalogTimingProfile === undefined ? {} : { catalogTimingProfile: local.catalogTimingProfile }) },
   };
 }

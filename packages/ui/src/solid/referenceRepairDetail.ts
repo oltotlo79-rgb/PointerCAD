@@ -60,7 +60,8 @@ export function ReferenceRepairDetail({ session, selected, fresh, ready, onSelec
   };
   return h('div', { 'data-testid': 'reference-repair-detail' },
     h('h4', null, session.slot.name),
-    h('p', { role: 'status' }, fresh ? t(REPAIR_STATUS_LABELS[session.status]) : t('propertyPanel.repair.stale')),
+    h('p', { role: 'status' }, !fresh ? t('propertyPanel.repair.stale') : session.slot.requiresReselection === true
+      ? t('propertyPanel.repair.threadReferenceMissing') : t(REPAIR_STATUS_LABELS[session.status])),
     session.slot.available ? null : h('p', null, t('propertyPanel.repair.unavailable')),
     h('h4', null, t('propertyPanel.repair.original')),
     h('p', null, summarizeRepairReference(session.slot.reference)),

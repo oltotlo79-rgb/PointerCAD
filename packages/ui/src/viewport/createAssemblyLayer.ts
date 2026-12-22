@@ -206,6 +206,8 @@ function nestedFrameChange(outer: RootFrameChange | undefined, original: RigidPl
 
 type FlattenedGeometry = Pick<AssemblyGeometryInput, 'components' | 'placements' | 'partKeys' | 'sourceDocument' | 'occurrencePaths'> & {
   readonly displayIds?: ReadonlyMap<string, string>;
+  /** 検査用に分けた行IDと、元の配置経路との対応。 */
+  readonly exactOccurrencePaths?: ReadonlyMap<string, AssemblyOccurrencePath>;
 };
 
 interface InterferenceOccurrence {
@@ -222,6 +224,7 @@ function interferenceOccurrenceGeometry(occurrences: readonly InterferenceOccurr
   const placements = new Map<string, RigidPlacement>();
   const partKeys = new Map<string, string>();
   const displayIds = new Map<string, string>();
+  const exactOccurrencePaths = new Map<string, AssemblyOccurrencePath>();
   const components = occurrences.map(({ component, path, placement, partKey }) => {
     let id = component.id;
     if (paths.get(id) === null) {
@@ -233,9 +236,10 @@ function interferenceOccurrenceGeometry(occurrences: readonly InterferenceOccurr
     }
     if (placement !== undefined) placements.set(id, placement);
     if (partKey !== undefined) partKeys.set(id, partKey);
+    exactOccurrencePaths.set(id, path);
     return id === component.id ? component : { ...component, id };
   });
-  return { components, placements, partKeys, displayIds };
+  return { components, placements, partKeys, displayIds, exactOccurrencePaths };
 }
 
 /** 入れ子の組を、描画層が扱う葉の部品一覧へ展開する。行IDは親からの経路を含む。 */

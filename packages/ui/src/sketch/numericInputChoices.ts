@@ -572,6 +572,19 @@ function holePlacementChoice(options: NumericInputOptions): NumericChoice {
   };
 }
 
+/** 曲線パターンの並べ方と向き。入力の窓とプロパティの欄(solidSummary.ts)が同じ選択肢を使う。 */
+export function curvePatternChoices(distribution = 'count', orientation = 'fixed'):
+  readonly (NumericChoice & { readonly key: 'curvePatternDistribution' | 'curvePatternOrientation' })[] {
+  return [
+    { key: 'curvePatternDistribution', labelKey: 'numericInput.curvePattern.distribution', value: distribution,
+      options: [{ value: 'count', labelKey: 'numericInput.curvePattern.countMode' },
+        { value: 'pitch', labelKey: 'numericInput.curvePattern.pitchMode' }] },
+    { key: 'curvePatternOrientation', labelKey: 'numericInput.curvePattern.orientation', value: orientation,
+      options: [{ value: 'fixed', labelKey: 'numericInput.curvePattern.fixed' },
+        { value: 'tangent', labelKey: 'numericInput.curvePattern.tangent' }] },
+  ];
+}
+
 function solidResultChoices(options: NumericInputOptions, extrude = false): readonly NumericChoice[] {
   const targets = options.extrudeTargets ?? [];
   const operations: NumericChoiceOption[] = [
@@ -609,22 +622,12 @@ export function choicesFor(step: NumericInputStep, options: NumericInputOptions)
       return [referencePlaneBaseChoice()];
     case 'referencePlaneTilt':
       return [
-        referenceAxisChoice(
-          'referenceAxisSpec',
-          'numericInput.choice.referenceAxisSpec',
-          'x',
-          options.referenceAxes,
-        ),
+        referenceAxisChoice('referenceAxisSpec', 'numericInput.choice.referenceAxisSpec', 'x', options.referenceAxes),
       ];
     case 'referencePlaneThrough':
       return [
         referencePlaneThroughModeChoice(),
-        referenceAxisChoice(
-          'referenceAxisSpec',
-          'numericInput.choice.referenceAxisSpec',
-          'z',
-          options.referenceAxes,
-        ),
+        referenceAxisChoice('referenceAxisSpec', 'numericInput.choice.referenceAxisSpec', 'z', options.referenceAxes),
       ];
     case 'referenceAxisKind':
       return [referenceAxisKindChoice()];
@@ -632,18 +635,8 @@ export function choicesFor(step: NumericInputStep, options: NumericInputOptions)
       return [referencePointKindChoice()];
     case 'referenceCsAxes':
       return [
-        referenceAxisChoice(
-          'referenceCsXAxis',
-          'numericInput.choice.referenceCsXAxis',
-          'x',
-          options.referenceAxes,
-        ),
-        referenceAxisChoice(
-          'referenceCsYAxis',
-          'numericInput.choice.referenceCsYAxis',
-          'y',
-          options.referenceAxes,
-        ),
+        referenceAxisChoice('referenceCsXAxis', 'numericInput.choice.referenceCsXAxis', 'x', options.referenceAxes),
+        referenceAxisChoice('referenceCsYAxis', 'numericInput.choice.referenceCsYAxis', 'y', options.referenceAxes),
       ];
     case 'polygonShape':
       return [polygonRadiusModeChoice()];
@@ -661,6 +654,8 @@ export function choicesFor(step: NumericInputStep, options: NumericInputOptions)
       return [patternDirectionChoice(options.axisLine)];
     case 'circularPattern':
       return [axisChoice(options.axisLine, DEFAULT_REVOLVE_AXIS)];
+    case 'curvePattern':
+      return curvePatternChoices();
     case 'springShape':
       return [axisChoice(options.axisLine, DEFAULT_REVOLVE_AXIS), springHandednessChoice()];
     case 'springLength':

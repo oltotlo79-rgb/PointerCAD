@@ -127,6 +127,9 @@ const MIN_POINT_ARRAY_COUNT = 1;
 /** 平面の当てはめに使う円弧の標本点の数(両端を含む)。 */
 const ARC_PLANE_SAMPLES = 5;
 
+/** 平面の当てはめで、外積の長さの二乗だけを見て候補から外すときの余り。二乗と長さの丸めの差(比で 1e-15 程度)より大きく取る。 */
+const SHORTER_NORMAL_MARGIN = 1 + 1e-9;
+
 /**
  * 曲線の上の点・全周の判定は `intersectionMath.ts` にある(交点の計算がこれらを使うため
  * そちらへ移した)。ここから再輸出して、呼び出し側の import を変えずに済ませる。
@@ -168,20 +171,34 @@ export function azimuthToEllipseParameter(
 /**
  * 点群が乗る平面の法線を求める。すべて一直線上に並んでいるときは null を返す。
  * 最も大きな外積を選ぶのは、ほとんど一直線に近い3点から不安定な法線を得ないため。
+ *
+ * 点の組の数は点数の二乗で増える(歯数 80 の歯付きプーリーの外形で約 370 万組)。いまの最大より明らかに短い組は
+ * 長さの二乗だけで外し、残りだけを元の式で比べるので、選ばれる組と法線の値は全部の組を比べた時と同じ。
  */
 export function fitPlaneNormal(points: readonly Vec3[]): Vec3 | null {
   if (points.length < 3) {
     return null;
   }
   const origin = points[0];
+  const spokes = points.map((point) => subVec3(point, origin));
   let best: Vec3 | null = null;
   let bestLength = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    for (let j = i + 1; j < points.length; j += 1) {
-      const normal = crossVec3(subVec3(points[i], origin), subVec3(points[j], origin));
+  let bestSquared = 0;
+  for (let i = 1; i < spokes.length; i += 1) {
+    const first = spokes[i];
+    for (let j = i + 1; j < spokes.length; j += 1) {
+      const second = spokes[j];
+      const x = first[1] * second[2] - first[2] * second[1];
+      const y = first[2] * second[0] - first[0] * second[2];
+      const z = first[0] * second[1] - first[1] * second[0];
+      if ((x * x + y * y + z * z) * SHORTER_NORMAL_MARGIN < bestSquared) {
+        continue;
+      }
+      const normal: Vec3 = [x, y, z];
       const length = lengthVec3(normal);
       if (length > bestLength) {
         bestLength = length;
+        bestSquared = length * length;
         best = normal;
       }
     }

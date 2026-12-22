@@ -17,7 +17,7 @@ import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/
 
 import type { PartDocument } from '../../part/types.js';
 import { representationOf, representationOptionSpec } from '../catalog/lengthOption.js';
-import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../catalog/types.js';
+import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec, DriveBomDetails } from '../catalog/types.js';
 import { driveRowPitch, driveRowSpec } from './driveRowGeometry.js';
 import type { DriveRecord } from './driveRecord.js';
 import { buildDriveShape } from './driveShape.js';
@@ -30,6 +30,7 @@ type ChainLink = 'inner' | 'outer';
 type WheelSizes = readonly [DriveWheelSize, DriveWheelSize];
 /** 族の決まり(表が入る時に決める所)。 */
 type FamilyIdentity = Pick<CatalogFamily, 'id' | 'kindKey' | 'catalogRevision' | 'generatorRevision' | 'diagram'>;
+type DriveFamily = CatalogFamily & Required<Pick<CatalogFamily, 'mechanicalBomDetails'>>;
 
 /** コマの部品を作るための掛け方(コマの形は輪に依らないので、ピッチの合う同じ歯数の輪 2 つに偶数のリンク数で掛ける)。 */
 const LINK_BUILD_TEETH = 12;
@@ -117,6 +118,28 @@ function beltWheels(kind: BeltKind, row: CatalogItemRow, values: Readonly<Record
     { type: 'toothedPulley', toothCount: numberOf(values, 'pulleyTeeth1'), pitch }];
 }
 
+function beltMeasure(kind: BeltKind, values: Readonly<Record<string, string>>): number {
+  return numberOf(values, kind === 'timingBelt' ? BELT_TEETH.key : BELT_LENGTH.key);
+}
+
+function beltReport(kind: BeltKind, row: CatalogItemRow, values: Readonly<Record<string, string>>): DriveBomDetails | null {
+  const designation = row.size;
+  const measure = beltMeasure(kind, values);
+  if (designation.trim() === '' || !Number.isFinite(measure) || measure <= 0) return null;
+  switch (kind) {
+    case 'timingBelt': {
+      const widthMm = numberOf(values, BELT_WIDTH.key);
+      return Number.isSafeInteger(measure) && Number.isFinite(widthMm) && widthMm > 0
+        ? { kind, designation, teeth: measure, widthMm } : null;
+    }
+    case 'vBelt': return { kind, designation, lengthMm: measure };
+    case 'vRibbedBelt': {
+      const ribs = numberOf(values, RIB_COUNT.key);
+      return Number.isSafeInteger(ribs) && ribs > 0 ? { kind, designation, lengthMm: measure, ribs } : null;
+    }
+  }
+}
+
 function beltName(kind: BeltKind, row: CatalogItemRow, values: Readonly<Record<string, string>>): string {
   switch (kind) {
     case 'timingBelt':
@@ -130,10 +153,10 @@ function beltName(kind: BeltKind, row: CatalogItemRow, values: Readonly<Record<s
 
 function buildBelt(kind: BeltKind, row: CatalogItemRow, values: Readonly<Record<string, string>>): PartDocument | null {
   const sizes = beltWheels(kind, row, values);
-  const choice = kind === 'timingBelt' ? { width: numberOf(values, 'width') }
-    : kind === 'vRibbedBelt' ? { ribCount: numberOf(values, 'ribCount') } : {};
+  const choice = kind === 'timingBelt' ? { width: numberOf(values, BELT_WIDTH.key) }
+    : kind === 'vRibbedBelt' ? { ribCount: numberOf(values, RIB_COUNT.key) } : {};
   const spec = driveRowSpec(kind, row, choice);
-  const plan = sizes === null ? null : matchedLocalPlan(kind, sizes, numberOf(values, kind === 'timingBelt' ? 'teeth' : 'length'));
+  const plan = sizes === null ? null : matchedLocalPlan(kind, sizes, beltMeasure(kind, values));
   if (spec === null || plan === null) return null;
   const shape = buildDriveShape(plan, spec, representationOf(values));
   return shape.ok && shape.shape.kind === 'belt' ? { ...shape.shape.part, name: beltName(kind, row, values) } : null;
@@ -141,6 +164,13 @@ function buildBelt(kind: BeltKind, row: CatalogItemRow, values: Readonly<Record<
 
 function linkOf(values: Readonly<Record<string, string>>): ChainLink {
   return values.link === 'outer' ? 'outer' : 'inner';
+}
+
+function linkReport(row: CatalogItemRow, values: Readonly<Record<string, string>>): DriveBomDetails | null {
+  const links = numberOf(values, LINK_COUNT.key);
+  const link = values[LINK_KIND.key];
+  return (link === 'inner' || link === 'outer') && row.size.trim() !== '' && Number.isSafeInteger(links) && links > 0
+    ? { kind: 'rollerChain', designation: row.size, link, links } : null;
 }
 
 function linkName(row: CatalogItemRow, values: Readonly<Record<string, string>>): string {
@@ -164,22 +194,24 @@ function unlisted(row: CatalogItemRow): CatalogItemRow {
 }
 
 /** ベルトの族(歯付き・V・V リブド)。行は呼び(寸法は driveCatalog.ts の鍵)。 */
-export function createDriveBeltFamily(kind: BeltKind, identity: FamilyIdentity, rows: readonly CatalogItemRow[]): CatalogFamily {
+export function createDriveBeltFamily(kind: BeltKind, identity: FamilyIdentity, rows: readonly CatalogItemRow[]): DriveFamily {
   return {
     ...identity, group: 'mechanical', options: BELT_OPTIONS[kind], stock: 'count', rows: rows.map(unlisted),
     build: (row, values) => buildBelt(kind, row, values),
     nominalVolume: () => null,
     partName: (row, values) => beltName(kind, row, values),
+    mechanicalBomDetails: (row, values) => beltReport(kind, row, values),
   };
 }
 
 /** ローラチェーンのコマの族(内リンク・外リンク)。行は呼び。 */
-export function createDriveChainLinkFamily(identity: FamilyIdentity, rows: readonly CatalogItemRow[]): CatalogFamily {
+export function createDriveChainLinkFamily(identity: FamilyIdentity, rows: readonly CatalogItemRow[]): DriveFamily {
   return {
     ...identity, group: 'mechanical', options: [LINK_KIND, LINK_COUNT], stock: 'count', rows: rows.map(unlisted),
     build: buildLink,
     nominalVolume: () => null,
     partName: linkName,
+    mechanicalBomDetails: linkReport,
   };
 }
 

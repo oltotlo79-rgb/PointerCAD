@@ -807,6 +807,7 @@ describe('選択の種類の札と加工の案内(§0.a-0.6、タスク28)', () 
     // 直線/円形パターン・ばねは選択の進み具合で文を替える(`machiningGuideText`)。
     linearPattern: 'base',
     circularPattern: 'base',
+    curvePattern: 'base',
     springShape: 'base',
     springLength: 'base',
     // 基本形状・球面上の点は、窓が開いている間も基本案内(中心の選び方・直接入れられること)が当たる。
@@ -1319,6 +1320,19 @@ describe('合致を保つ部品ドラッグの帯(P7 タスク18)', () => {
     expect(interrupted.text).toBe(t('assembly.drag.interrupted'));
     expect([...t('assembly.drag.interrupted')].length).toBeLessThanOrEqual(150);
     expect(describeStatus({ ...quiet(), fileMessage: saved, assemblyDragNotice: 'cancelled' }).text).toBe(t('file.saved'));
+  });
+
+  it('準備の途中で捨てた 3D の押下は、計算の途中の断りと別の 1 文で、ほかに出す物が無い時だけ知らせる', () => {
+    const line = describeStatus({ ...quiet(), assemblyDragNotice: 'notReady' });
+    expect(line.kind).toBe('failure');
+    expect(line.text).toBe(t('assembly.drag.notReady'));
+    expect(line.text).not.toBe(t('assembly.drag.waiting'));
+    expect([...t('assembly.drag.notReady')].length).toBeLessThanOrEqual(150);
+    const saved = { key: 'file.saved', failed: false } as const;
+    expect(describeStatus({ ...quiet(), fileMessage: saved, assemblyDragNotice: 'notReady' }).text).toBe(t('file.saved'));
+    expect(describeStatus({ ...quiet(), isComputing: true, assemblyDragNotice: 'notReady' }).text).toBe(t('statusBar.loading'));
+    expect(describeStatus({ ...quiet(), assemblyMateStatus: { failed: true, text: '合致の診断' }, assemblyDragNotice: 'notReady' }).text)
+      .toBe('合致の診断');
   });
 });
 

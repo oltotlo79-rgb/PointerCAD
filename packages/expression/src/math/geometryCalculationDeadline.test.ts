@@ -278,15 +278,25 @@ describe('計算の期限は機械の今の速さ（倍率1〜4）に合わせ�
     expect(calculationPace()).toBe(1);
   });
 
-  it('基準の計算は決めた回数だけ測り、最も速い1回の時間を使う', () => {
-    const marks = [0, 30, 100, 112, 200, 250];
-    let index = 0;
-    const now = (): number => marks[index++] ?? 0;
-    expect(measureCalculationReferenceMs(now)).toBe(12);
-    expect(index).toBe(CALCULATION_PACE_LIMITS.runs * 2);
+  it('基準の計算は3回だけ測り、正常な3回の中央値を使う。異常値では従来の規則を保つ', () => {
+    expect(CALCULATION_PACE_LIMITS.runs).toBe(3);
+    const measure = (marks: readonly number[]): number => {
+      let index = 0;
+      const elapsed = measureCalculationReferenceMs(() => marks[index++] ?? NaN);
+      expect(index).toBe(CALCULATION_PACE_LIMITS.runs * 2);
+      return elapsed;
+    };
+    expect(measure([0, 30, 100, 112, 200, 250])).toBe(30);
+    for (const invalid of [0, -1, NaN, -Infinity]) {
+      expect(calculationPaceFromElapsed(measure([0, invalid, 100, 130, 200, 250]))).toBe(1);
+    }
+    expect(measure([0, Infinity, 100, 130, 200, 250])).toBe(30);
+    expect(measure([0, Infinity, 100, Infinity, 200, 230])).toBe(30);
+    expect(calculationPaceFromElapsed(measure([0, Infinity, 100, Infinity, 200, Infinity]))).toBe(1);
   });
 
   it('測った値を5秒の間は使い回し、古くなったら測り直す', () => {
+    expect(CALCULATION_PACE_LIMITS.reuseMs).toBe(5_000);
     let time = 0;
     const measured = [CALCULATION_PACE_LIMITS.referenceMs * 3, CALCULATION_PACE_LIMITS.referenceMs / 2];
     const measure = vi.fn(() => measured.shift() ?? 0);

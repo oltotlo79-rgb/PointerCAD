@@ -2295,6 +2295,41 @@ describe('パターンの並べ方(PatternPlacement)の2種類の往復(§0.a-0.
   });
 });
 
+describe('曲線パターンを使った部品の往復 (T-07)', () => {
+  it('使用時だけ版34で経路と向きを保ち、失った経路を同じ番号に結び直さない', () => {
+    const line: SketchLineFeature = {
+      id: 'line-1', kind: 'line', planeId: 'xy', name: '経路', construction: false,
+      from: absoluteCoordinate(0, 0, 0), to: absoluteCoordinate(120, 0, 0),
+    };
+    const base = documentWithSketchFeature(line);
+    const sketch = base.sketches[0];
+    const seed = createPrimitiveFeature(base, 'box');
+    const placement = {
+      kind: 'curve',
+      path: { sketchId: sketch.id, curveIds: [line.id], attachmentId: '844fd83a-5b0c-459a-8ac7-a05c75463c1a' },
+      distribution: { kind: 'pitch', pitch: ev('120 / 4', 30) },
+      orientation: 'tangent',
+      reverse: true,
+    } as const;
+    const pattern = {
+      id: 'pattern-1', kind: 'pattern', name: '曲線パターン1', suppressed: false, sourceFeatureId: seed.id, placement,
+    } as const;
+    const used = documentWithSolids([seed, pattern]);
+    const original = { ...used, sketches: base.sketches, activeSketchId: sketch.id };
+    expect(JSON.parse(serializeDocument(base, { savedAt: SAVED_AT }))).toMatchObject({ schema: PCAD_SCHEMA_VERSION });
+    const text = serializeDocument(original, { savedAt: SAVED_AT });
+    expect(JSON.parse(text)).toMatchObject({ schema: 34, document: { priorCurvePatternSchemaVersion: PCAD_SCHEMA_VERSION } });
+    const reopened = expectOk(parseDocument(text));
+    expect(reopened.schemaVersion).toBe(PCAD_SCHEMA_VERSION);
+    expect(reopened.solids[1]).toEqual(pattern);
+    const lost = replaceSketch(reopened, { ...sketch, features: [] });
+    const reused = replaceSketch(lost, sketch);
+    expect(roundTrip(reused).solids[1]).toMatchObject({
+      placement: { ...placement, path: { ...placement.path, unavailable: true } },
+    });
+  });
+});
+
 describe('ばね(SpringFeature)の derived / handedness の往復(FR-414、§0.a-0.30、§0.a-0.33)', () => {
   const DERIVED_VALUES = ['length', 'pitch', 'turns'] as const;
   const HANDEDNESS_VALUES = ['right', 'left'] as const;

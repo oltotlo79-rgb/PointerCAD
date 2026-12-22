@@ -1,6 +1,6 @@
 import { createSubShapeReference, drawingDimensionContext, resolvedDimensionView, resolveDrawingAnnotationTarget, unfoldDrawingPick, drawingSectionRetainsPoint } from '@pointercad/model';
-import { autoDimension, resolveStyle, type Annotation, type AutoDimensionCircle, type AutoDimensionPoint, type DimensionTarget, type DrawingDocument } from '@pointercad/drawing';
-import { drawingTargetFromProjection, resolveDimensionTarget, resolveDrawingDimensions, type DrawingSourceLibrary, type DrawingSourceResolution, type ResolvedDrawingView } from '@pointercad/model';
+import { autoDimension, resolveStyle, type Annotation, type AutoDimensionCircle, type AutoDimensionPoint, type DrawingDocument } from '@pointercad/drawing';
+import { drawingShapeTarget, drawingTargetFromProjection, resolveDimensionTarget, resolveDrawingDimensions, type DrawingSourceLibrary, type DrawingSourceResolution, type ResolvedDrawingView } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { drawingFont } from './drawingFont.js';
@@ -8,6 +8,7 @@ import { drawingNoteFields } from './drawingNoteFields.js';
 import { displayDrawingDimension, type OutlineDrawingText } from './dimensionDisplay.js';
 import { drawingCreationLayer } from './drawingCreationLayer.js';
 import { distanceToDrawingCurve } from './drawingPick.js';
+import { drawingRepairViewInstances } from './drawingRepairViewInstances.js';
 import { resolveMachiningAnnotation } from './annotationDisplay.js';
 
 const machiningAutoPrefix = 'auto-machining:';
@@ -47,17 +48,16 @@ function generateAutoDimensionsResult(document: DrawingDocument, source: Drawing
     if (resolvedView === undefined) return null;
     const projection = projections.find((item) => item.viewId === view.id);
     if (projection === undefined) return null;
+    const instances = drawingRepairViewInstances(document, source, { views: projections, viewFrames: context.viewFrames }, view.id);
     const boundary: AutoDimensionPoint[] = [];
-    for (const instance of context.instances) {
-      if (instance.sourceRef !== document.source.sourceRef || context.instances.filter((other) => other.sourceRef === instance.sourceRef
+    for (const instance of instances) {
+      if (instance.sourceRef !== document.source.sourceRef || instances.filter((other) => other.sourceRef === instance.sourceRef
         && other.body.featureId === instance.body.featureId && other.componentId === instance.componentId).length !== 1) continue;
       for (const vertex of instance.body.vertices) {
         const ref = instance.body.origins?.state === 'tracked' ? createSubShapeReference(instance.body, 'vertex', vertex.index)
           : { bodyFeatureId: instance.body.featureId, index: vertex.index, fingerprint: { kind: 'vertex' as const, position: vertex.position } };
         if (ref === null) continue;
-        const target: DimensionTarget = { kind: 'subShape', sourceRef: document.source.sourceRef, viewId: view.id,
-          ...(instance.componentId === undefined ? {} : { componentId: instance.componentId }),
-          ref };
+        const target = drawingShapeTarget(instance, view.id, ref);
         const resolved = resolveDimensionTarget(target, document, context);
         if (resolved?.kind !== 'point') continue;
         if (frame !== undefined && ((frame.clips?.length ?? 0) > 0 || frame.section !== undefined || frame.breakSpec !== undefined)
@@ -80,7 +80,7 @@ function generateAutoDimensionsResult(document: DrawingDocument, source: Drawing
     const includeMachiningNotes = library !== undefined && machiningLayer !== null;
     for (const curve of projection.visible) {
       // The same unique typed face used by the manual machining note can survive a missing edge origin.
-      const target = drawingTargetFromProjection(curve, view.id, document.source.sourceRef, context.instances, includeMachiningNotes);
+      const target = drawingTargetFromProjection(curve, view.id, document.source.sourceRef, instances, includeMachiningNotes);
       if (target === null) continue;
       const key = JSON.stringify(target);
       if (seen.has(key)) continue;

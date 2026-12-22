@@ -17,6 +17,6 @@ export const X14_BARS_AND_PIPES: readonly CatalogFamilyEntry[] = [
     load: async () => (await import('../families/steelStock/barAndPipeFamily.js')).SMALL_TUBE_STOCK_FAMILY },
   { id: 'steel-stock-round-tubes', group: 'steel', kindKey: 'catalog.steelStock.roundTubes',
     load: async () => (await import('../families/steelStock/barAndPipeFamily.js')).ROUND_TUBE_STOCK_FAMILY },
-  { id: 'steel-stock-column-backing-sets', group: 'steel', kindKey: 'catalog.steelStock.columnBackingSets',
+  { id: 'steel-stock-column-backing-sets', group: 'steel', kindKey: 'catalog.steelStock.columnBackingSets', requiresSolidPlacement: 2,
     load: async () => (await import('../families/steelStock/columnBackingStockFamily.js')).COLUMN_BACKING_STOCK_FAMILY },
 ];

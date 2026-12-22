@@ -6,6 +6,9 @@ import { resolveDrawing, type DrawingResolveKernel, type DrawingSourceResolution
 import { refreshDrawing } from './refreshDrawing.js';
 import { resolveViewConstructions } from './viewConstruction.js';
 import { resolveDrawingPlane } from './resolveDrawingPlane.js';
+import type { DrawingDimensionInstance } from './dimensionTarget.js';
+import { IDENTITY_PLACEMENT } from '../assembly/placementMath.js';
+import type { SolidBody } from '../kernelBridge.js';
 
 const expression = expressionValueFromNumber;
 const metadata = { sourceRef: 'part', sourceKind: 'part', fileName: 'box.pcad', path: '', contentHash: 'hash', importedAt: '2026-09-10T00:00:00.000Z' } as const;
@@ -203,6 +206,29 @@ describe('保存条件から投影・寸法を共通に解く派生図', () => {
   it('補助投影では親の視線ではなく指定面の法線を用いる', () => {
     const result = resolveViewConstructions(document([front, derived('aux', { kind: 'auxiliary', sourceViewId: 'front', plane: { kind: 'workPlane', planeId: 'yz', offset: expression(0) } })]), source);
     expect(result.ok && result.views.get('aux')?.view).toMatchObject({ direction: [1, 0, 0], xDir: [0, -1, 0] });
+  });
+
+  it('断面の面と表し方が違う時だけ選び直しを案内し、欄の無い参照・同じ表し方・部品なしは面なしの失敗だけにする', () => {
+    const unmarked: Extract<DimensionTarget, { kind: 'subShape' }> = { kind: 'subShape', viewId: 'front', sourceRef: 'part', componentId: 'bolt',
+      ref: { bodyFeatureId: 'bolt', index: 0,
+        fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1, position: [0, 0, 0], axis: [0, 0, 1], radius: null } } };
+    const target: DimensionTarget = { ...unmarked, threadRepresentation: 'simplified' };
+    const body: SolidBody = { featureId: 'bolt', isValid: true, volume: 1, bodyKind: 'solid', threadMarks: [], edges: [], vertices: [],
+      mesh: { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), edgePositions: new Float32Array(), triangleCount: 0 },
+      faces: [{ index: 0, surfaceKind: 'plane', area: 1, centroid: [0, 0, 0], axis: [0, 0, 1], radius: null, triangleOffset: 0, triangleCount: 0 }] };
+    const modeled: DrawingDimensionInstance = { sourceRef: 'part', bodyId: 'bolt', componentId: 'bolt', body, threadRepresentation: 'modeled', placement: IDENTITY_PLACEMENT };
+    const faceless: DrawingDimensionInstance = { ...modeled, body: { ...body, faces: [] } };
+    const cut = (face: DimensionTarget, dimensionInstances: readonly DrawingDimensionInstance[]) => resolveViewConstructions(document([front,
+      derived('cut', { kind: 'section', plane: { kind: 'face', target: face, offset: expression(0) }, mode: 'full', keepSide: 'positive', reversed: false, label: 'A' })]),
+    { ...source, dimensionInstances });
+    const missing = { ok: false, viewId: 'cut', text: { key: 'drawing.error.missingFace' } };
+    expect(cut(target, [modeled])).toMatchObject({ ...missing,
+      threadReferenceRepair: { viewId: 'cut', parentViewId: 'front', parentViewIds: ['front'], targetIndices: [0], remainingCount: 1 } });
+    expect(cut({ ...target, threadRepresentation: 'modeled' }, [modeled]).ok).toBe(true);
+    for (const failed of [cut(unmarked, [faceless]), cut({ ...target, threadRepresentation: 'modeled' }, [faceless]), cut(target, [])]) {
+      expect(failed).toMatchObject(missing);
+      expect(failed).not.toHaveProperty('threadReferenceRepair');
+    }
   });
 
   it('図上の実寸切断線と見る方向から平面を作る', () => {

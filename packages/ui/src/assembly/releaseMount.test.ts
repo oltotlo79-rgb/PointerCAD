@@ -1,8 +1,10 @@
 import { createAssemblyDocument, createEmptyPartDocument, resolveAssembly, resolvePart, EMPTY_PART_LIBRARY,
   createCatalogItemSource, CATALOG_FAMILY_ID, DEFAULT_COMPONENT_PLACEMENT, PRODUCT_CATALOG_REGISTRY, WORK_PLANES,
-  type AssemblyComponent, type PartDocument, type SolidBody } from '@pointercad/model';
+  type AssemblyComponent, type MateTarget, type PartDocument, type SolidBody } from '@pointercad/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as actions from './dragComponentActions.js';
+import { mountedMechanicalBatch } from './mechanicalBatchMount.js';
+import { mountedMechanicalDocument, supportsMechanicalMount, supportsMechanicalMountShaft } from './mechanicalMount.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import type { AssemblyMateFaceHit } from '../viewport/createAssemblyLayer.js';
@@ -54,6 +56,7 @@ const bearing = (): SolidBody => solid('bearing', [plane(0, 0, [0]), cylinder(1,
 interface DragBearingFixture {
   readonly source: AssemblyComponent['source'];
   readonly body: SolidBody;
+  readonly placement?: AssemblyComponent['placement'];
 }
 
 function openFixture(host: SolidBody, installed?: DragBearingFixture): void {
@@ -64,7 +67,8 @@ function openFixture(host: SolidBody, installed?: DragBearingFixture): void {
   const components: AssemblyComponent[] = [
     { id: 'host', name: 'host', source: { kind: 'part', partRef: 'part' }, placement: DEFAULT_COMPONENT_PLACEMENT,
       fixed: true, visible: true, suppressed: false },
-    { id: 'bearing', name: 'bearing', placement: DEFAULT_COMPONENT_PLACEMENT, fixed: false, visible: true, suppressed: false,
+    { id: 'bearing', name: 'bearing', placement: installed?.placement ?? DEFAULT_COMPONENT_PLACEMENT,
+      fixed: false, visible: true, suppressed: false,
       source: installed?.source ?? { kind: 'standardPart', catalog: 'deepGrooveBallBearing', size: '6206', options: {},
         catalogRevision: 'test-catalog', generatorRevision: 'test-generator' } },
   ];
@@ -134,6 +138,123 @@ function expectCatalogShaftDisposition({ id, key, boreRadius: radius, seat }: Ca
   expect(placed.position?.[2]).toBeCloseTo(position[2], 9);
   expect(useAppStore.getState().assembly?.components.find(({ id: key }) => key === 'bearing')?.source).toEqual(source);
 }
+
+function mountTarget(body: SolidBody, face: Face): MateTarget {
+  return { kind: 'subShape', componentId: 'host', ref: { bodyFeatureId: body.featureId, index: face.index,
+    fingerprint: { kind: 'face', surfaceKind: face.surfaceKind, area: face.area, position: face.centroid,
+      axis: face.axis, radius: face.radius } } };
+}
+
+function shaftAndShoulder(radius: number, outer: number, length: number, exterior = true, x = 0, offset = 0): SolidBody {
+  const center: Point = [x, 0, 0];
+  const shoulder = { ...plane(3 + offset, 0, [8 + offset, 9 + offset]), centroid: [x + 1, 2, 0] as const };
+  const shaft = { ...cylinder(4 + offset, radius, center, exterior, [8 + offset]), cylinderSpan: [0, length] as const };
+  return { ...solid('box', [shoulder, shaft], [circle(8 + offset, radius, center), circle(9 + offset, outer, center)]),
+    bodyKind: 'solid' };
+}
+
+describe('P-09 軸に合わせて置く', () => {
+  it.each([
+    { familyId: CATALOG_FAMILY_ID.needleRollerBearingRna, itemKey: 'RNA4900', radius: 7, outer: 11, length: 13 },
+    { familyId: CATALOG_FAMILY_ID.linearBushClosedMetric, itemKey: 'd3-D7-L10', radius: 1.5, outer: 3.5, length: 10 },
+  ])('$itemKey の実寸の外側円筒と環状座だけを受ける', async ({ familyId, itemKey, radius, outer, length }) => {
+    await PRODUCT_CATALOG_REGISTRY.ensure([familyId]);
+    expect(supportsMechanicalMount(familyId, itemKey)).toBe(true);
+    const family = PRODUCT_CATALOG_REGISTRY.loaded(familyId);
+    const row = family?.rows.find(entry => entry.key === itemKey);
+    if (family === undefined || row === undefined) throw new Error('Expected the persisted sleeve choice');
+    const source = createCatalogItemSource(family, row);
+    const bore = { ...cylinder(1, radius, [0, 0, 0], false, [0, 2]), cylinderSpan: [0, length] as const };
+    const local = { ...solid('bearing', [plane(0, 0, [0, 1]), bore, plane(2, length, [2, 3])],
+      [circle(0, radius, [0, 0, 0]), circle(1, outer, [0, 0, 0]),
+        circle(2, radius, [0, 0, length]), circle(3, outer, [0, 0, length])]), bodyKind: 'solid' as const };
+    const target = shaftAndShoulder(radius, outer, length);
+    const drop = () => faceHit(4, 'part');
+    const normal = { finished: true, position: [0, 0, 0], mates: ['concentric', 'coincident'], undo: 1 };
+    expect(dragBearing(target, drop, { source, body: local })).toMatchObject(normal);
+    const oppositeAxis = { ...target, faces: target.faces.map(face => face.surfaceKind === 'cylinder'
+      ? { ...face, axis: [0, 0, -1] as const, cylinderSpan: [-length, 0] as const } : face) };
+    const reverse = { finished: true, position: [0, 0, length], mates: ['concentric', 'distance'], undo: 1 };
+    expect(dragBearing(oppositeAxis, drop, { source, body: local,
+      placement: { ...DEFAULT_COMPONENT_PLACEMENT, rotation: [1, 0, 0, 0] } })).toMatchObject(reverse);
+    expect(useAppStore.getState().assembly?.mates.at(-1)).toMatchObject({ kind: 'distance', flipped: false });
+    const fitted = useAppStore.getState().assembly?.components.find(component => component.id === 'bearing');
+    if (fitted === undefined) throw new Error('Expected the preceding remount result');
+    expect(dragBearing(target, drop, { source: fitted.source, body: local, placement: fitted.placement })).toMatchObject(reverse);
+    const incomplete = { ...local, faces: local.faces.filter(face => face.index !== 2) };
+    expect(dragBearing(target, drop, { source, body: incomplete })).toMatchObject({ mates: [] });
+    expect(dragBearing(shaftAndShoulder(radius, outer, length - 0.25), drop, { source, body: local }))
+      .toMatchObject({ mates: [] });
+    expect(useAppStore.getState().assembly?.components.find(component => component.id === 'bearing')?.source).toEqual(source);
+    const choice = { familyId, itemKey, values: undefined };
+    const bodies = [
+      shaftAndShoulder(radius, outer, length),
+      shaftAndShoulder(radius + 0.25, outer, length),
+      shaftAndShoulder(radius, outer, length - 0.25),
+      shaftAndShoulder(radius, outer, length, false),
+      shaftAndShoulder(radius, outer - 0.25, length),
+    ];
+    for (const [index, body] of bodies.entries()) {
+      openFixture(body);
+      const { assembly, assemblyView, activeDocumentId } = useAppStore.getState();
+      if (assembly === null || assemblyView === null) throw new Error('Expected the manual placement fixture');
+      const axis = mountTarget(body, body.faces[1]), seat = mountTarget(body, body.faces[0]);
+      expect(supportsMechanicalMountShaft(assembly, assemblyView, choice, axis)).toBe(index === 0 || index === 4);
+      const next = mountedMechanicalDocument(assembly, assemblyView, { ...choice, axis, seat, documentId: activeDocumentId, reversed: false });
+      if (index === 0) {
+        expect(next?.components.at(-1)?.source).toMatchObject({ kind: 'standardPart', options: { family: familyId, item: itemKey } });
+        expect(next?.mates.map(mate => mate.kind)).toEqual(['concentric', 'coincident']);
+        const reversed = mountedMechanicalDocument(assembly, assemblyView, {
+          ...choice, axis, seat, documentId: activeDocumentId, reversed: true,
+        });
+        expect(reversed?.components.at(-1)?.placement.position.map(point => point.value)).toEqual([0, 0, length]);
+        expect(reversed?.mates.map(mate => mate.kind)).toEqual(['concentric', 'distance']);
+      } else {
+        expect(next).toBeNull();
+      }
+      expect(useAppStore.getState().assembly).toBe(assembly);
+    }
+  });
+
+  it('一括で合わせる台が一つでも寸法違いなら、最初の取り付けも文書に渡さない', async () => {
+    const familyId = CATALOG_FAMILY_ID.linearBushClosedMetric;
+    await PRODUCT_CATALOG_REGISTRY.ensure([familyId]);
+    const fixture = { familyId, itemKey: 'd3-D7-L10', values: undefined, reversed: false };
+    for (const secondRadius of [1.5, 1.75]) {
+      const first = shaftAndShoulder(1.5, 3.5, 10);
+      const second = shaftAndShoulder(secondRadius, 3.5, 10, true, 30, 10);
+      const host = { ...first, faces: [...first.faces, ...second.faces], edges: [...first.edges, ...second.edges] };
+      openFixture(host);
+      const { assembly, assemblyView, activeDocumentId } = useAppStore.getState();
+      if (assembly === null || assemblyView === null) throw new Error('Expected the manual placement fixture');
+      const sites = [
+        { axis: mountTarget(host, host.faces[1]), seat: mountTarget(host, host.faces[0]), contact: [0, 0, 0] as const,
+          direction: [0, 0, 1] as const },
+        { axis: mountTarget(host, host.faces[3]), seat: mountTarget(host, host.faces[2]), contact: [30, 0, 0] as const,
+          direction: [0, 0, 1] as const },
+      ];
+      const next = mountedMechanicalBatch(assembly, assemblyView, { ...fixture, documentId: activeDocumentId }, sites);
+      if (secondRadius === 1.5) {
+        expect(next?.components).toHaveLength(assembly.components.length + 2);
+        expect(next?.mates.map(mate => mate.kind)).toEqual(['concentric', 'coincident', 'concentric', 'coincident']);
+      } else {
+        expect(next).toBeNull();
+      }
+      expect(useAppStore.getState().assembly).toBe(assembly);
+    }
+  });
+
+  it('テーパ穴とスラストの登録済み行を円筒軸の選択肢にしない', async () => {
+    const families = [CATALOG_FAMILY_ID.selfAligningBallTaperedBore, CATALOG_FAMILY_ID.selfAligningRollerTaperedBore,
+      CATALOG_FAMILY_ID.cylindricalThrustRollerBearing];
+    await PRODUCT_CATALOG_REGISTRY.ensure(families);
+    for (const familyId of families) {
+      const row = PRODUCT_CATALOG_REGISTRY.loaded(familyId)?.rows.find(item => item.verified);
+      if (row === undefined) throw new Error(`Expected the registered catalogue family ${familyId}`);
+      expect(supportsMechanicalMount(familyId, row.key)).toBe(false);
+    }
+  });
+});
 
 describe('離した所での取り付け: 穴が無い・対象でない時は普通の移動として確定する(R6-J1)', () => {
   it('組の中の部品の面で離すと、面を見ない離し(束の前)と同じ移動になる', () => {

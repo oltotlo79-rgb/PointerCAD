@@ -12,6 +12,8 @@ export const P07_CATALOG_FAMILIES: readonly CatalogFamilyEntry[] = [
     load: async () => (await import('../families/curvedTimingPulley.js')).CURVED_TIMING_PULLEY },
   { id: 'drive-timing-belt-trapezoidal', group: 'mechanical', kindKey: 'catalog.mechanical.kind.driveTimingBelt', commandOnly: true,
     load: async () => (await import('../families/timingBeltProfiles.js')).DRIVE_TIMING_FAMILY },
+  { id: 'drive-timing-belt-jis-h', group: 'mechanical', kindKey: 'catalog.mechanical.kind.driveTimingBelt', commandOnly: true,
+    load: async () => (await import('../families/curvedTimingBeltProfiles.js')).DRIVE_CURVED_TIMING_FAMILY },
   { id: CATALOG_FAMILY_ID.timingPulleyTrapezoidal, group: 'mechanical', kindKey: 'catalog.mechanical.kind.timingPulley',
     hint: { key: 'catalog.mechanical.timingPulley.hint', rowLabel: 'simplified' },
     load: async () => (await import('../families/timingPulley.js')).TIMING_PULLEY_FAMILY },

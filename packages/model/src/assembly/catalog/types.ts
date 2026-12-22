@@ -52,6 +52,8 @@ export interface CatalogOptionSpec {
   readonly guideKey?: string;
   /** `choice` の選択肢(出どころのある物だけ)。 */
   readonly choices?: readonly string[];
+  /** 選択行で使える表示候補。保存値の照合は族の invalidOptionFields が行う。 */
+  readonly rowChoices?: (row: CatalogItemRow) => readonly string[];
   readonly choiceLabelKeys?: Readonly<Record<string, string>>;
   readonly choicePlaceholderKey?: string;
   /** 式の値の下限・上限(両端を含む。アプリの範囲で、規格や供給の約束ではない)。 */
@@ -105,13 +107,24 @@ export interface CatalogSteelStock {
 }
 
 /** 族の 1 行。保存されるのは `key` と `size` だけで、ほかは導出と表示に使う(`size` は今の呼びか `formerSizes` のどれかで読む)。 */
+type JisStandardNumber = `JIS ${string} ${number}${string}`;
+type CatalogStandardNumber = JisStandardNumber | `ISO ${number}${string}`;
+
+/** 構成する規格を列挙する。追補は対象のJIS番号を1件に特定する。 */
+export type CatalogStandardCitation =
+  | { readonly numbers: readonly [CatalogStandardNumber, ...CatalogStandardNumber[]]; readonly amendment?: never }
+  | { readonly numbers: readonly [JisStandardNumber]; readonly amendment: { readonly sequence: number; readonly year: number } };
+
 export interface CatalogItemRow {
+  /** 検索で照合する規格品の一般呼び。保存される呼びと行の鍵はそのまま使う。 */
+  readonly searchCallout?: string;
   /** 版の中で凍結する行の鍵(保存される)。 */
   readonly key: string;
   /** 呼び(保存される)。 */
   readonly size: string;
   /** 例 `JIS B 1354`。 */
   readonly standardLabel: string;
+  readonly standardCitation?: CatalogStandardCitation;
   /** Display color applied when placing a catalog finish. */
   readonly placementColor?: string;
   /** 部品表の材質の表示。 */
@@ -189,6 +202,30 @@ export interface CatalogSpurMeshDimensions {
   readonly dedendum: number;
 }
 
+interface DriveBomDetailsBase { readonly designation: string }
+
+export type DriveBomDetails = DriveBomDetailsBase & (
+  | { readonly kind: 'timingBelt'; readonly teeth: number; readonly widthMm: number; readonly pitchLengthMm?: number;
+      readonly lengthCallout?: string; readonly widthCallout?: string }
+  | { readonly kind: 'vBelt'; readonly lengthMm: number }
+  | { readonly kind: 'vRibbedBelt'; readonly lengthMm: number; readonly ribs: number }
+  | { readonly kind: 'rollerChain'; readonly link: 'inner' | 'outer'; readonly links: number }
+);
+
+export type MechanicalBomDetails = DriveBomDetails | (
+  | { readonly kind: 'catalogGear'; readonly form: 'spur' | 'rack' | 'helical'; readonly designation: string;
+      readonly teeth: number; readonly widthMm: number; readonly pressureAngle: number; readonly helixAngle: number | null }
+  | { readonly kind: 'catalogTimingPulley'; readonly form: 'trapezoidal' | 'curved'; readonly designation: string;
+      readonly faceWidthMm: number; readonly boreMm: number }
+  | { readonly kind: 'catalogVPulley'; readonly designation: string; readonly datumDiameterMm: number; readonly boreMm: number }
+  | { readonly kind: 'catalogTaperKey'; readonly designation: string; readonly lengthMm: number }
+  | { readonly kind: 'catalogWoodruffKey'; readonly designation: string; readonly form: 'round' | 'flat' }
+  | { readonly kind: 'catalogCountersunkRivet'; readonly designation: string; readonly lengthMm: number;
+      readonly headDiameterMm: number; readonly includedAngle: 75 | 90 }
+  | { readonly kind: 'catalogSquareNut'; readonly designation: string; readonly acrossFlatsMm: number;
+      readonly heightMm: number; readonly pitchMm: number }
+);
+
 export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
   spurMeshDimensions?(row: Row, values: Readonly<Record<string, string>>): CatalogSpurMeshDimensions | null;
   /** 例 `jis-b-1354-parallel-pin`(保存される)。 */
@@ -212,6 +249,14 @@ export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
   readonly filterFields?: readonly CatalogFilterField[];
   /** Validated dimensions derived from the picked design and its entered measurements. */
   dimensionsFor?(row: Row, values: Readonly<Record<string, string>>): Readonly<Record<string, number>>;
+  /** 実際に使う断面の根拠。行の既定分類を参照する既存の保存識別とは独立。 */
+  stockGeometryFor?(row: Row, values: Readonly<Record<string, string>>): CatalogSteelStock['geometry'];
+  /** Same fixed bore, envelope and axial length as the family builder. */
+  shaftMountDimensions?(row: Row): { readonly innerDiameter: number; readonly outerDiameter: number; readonly length: number };
+  /** A configured row may claim its standard only after its family validates these details. */
+  readonly standardRequiresMechanicalBomDetails?: true;
+  /** The saved parameters used to make this part, with the catalogue designation. */
+  mechanicalBomDetails?(row: Row, values: Readonly<Record<string, string>>): MechanicalBomDetails | null;
   /** Option keys in a combination that cannot form the catalog part. */
   invalidOptionFields?(row: Row, values: Readonly<Record<string, string>>): readonly string[];
   build(row: Row, values: Readonly<Record<string, string>>): PartDocument | null;
@@ -238,6 +283,10 @@ export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
  * 登録口の 1 行。**族の表は必要な時だけ読む**(選ぶ画面を開いた時、文書に族の部品が見つかった時)ので、
  * ここには表を持たず、読む入口 `load` だけを置く(起動の時の読み込みを増やさない)。
  */
+type CatalogAxisMount =
+  | 'radial-ring' | 'wrapped-ring' | 'sintered-sleeve' | 'shaft-sleeve'
+  | 'flanged-housing' | 'taper-bore' | 'axial-bearing' | 'not-applicable';
+
 export interface CatalogFamilyEntry {
   readonly id: string;
   readonly group: CatalogGroup;
@@ -248,8 +297,10 @@ export interface CatalogFamilyEntry {
    * (簡略の印を持つ行は、呼びに印を添える)。族を足す時は、この行だけを書けばよい(ui に族ごとの表を持たない)。
    */
   readonly hint?: { readonly key: string; readonly rowLabel: 'specified' | 'simplified' | 'default' };
-  /** A new placement needs a current native proof for exactly these catalog inputs. */
-  readonly requiresSolidPlacement?: true;
+  /** A current native proof of the catalog spring or the declared number of final solids. */
+  readonly requiresSolidPlacement?: true | number;
+  /** Bearings and bushes explicitly declare which shaft or housing placement they support. */
+  readonly axisMount?: CatalogAxisMount;
   /** Created by assembly commands and resolved by saved ID. */
   readonly commandOnly?: true;
   readonly load: () => Promise<CatalogFamily>;

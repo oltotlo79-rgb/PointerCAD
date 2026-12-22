@@ -6,7 +6,8 @@
  */
 import { Children, isValidElement, type ReactNode } from 'react';
 import {
-  createAssemblyDocument, createStandardPartSource, DEFAULT_COMPONENT_PLACEMENT,
+  createAssemblyDocument, createCatalogItemSource, createStandardPartSource, DEFAULT_COMPONENT_PLACEMENT,
+  PRODUCT_CATALOG_REGISTRY, PRODUCT_DRIVE_CATALOG, resolveAssembly,
   type AssemblyComponent, type ComponentSource,
 } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,6 +61,27 @@ beforeEach(resetTestStore);
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
 
 describe('部品表の CSV の規格番号と出どころの確認の列(V-04)', () => {
+  it('歯付きベルトの規格番号と、名前と分けて得た呼び・歯数・幅を既存の列に書く', async () => {
+    const profile = PRODUCT_DRIVE_CATALOG.profiles.find(({ row }) => row.key === 'XL');
+    if (profile === undefined) throw new Error('XL が登録されていません');
+    await PRODUCT_CATALOG_REGISTRY.ensure([profile.family.id]);
+    const source = createCatalogItemSource(profile.family, profile.row,
+      { pulleyTeeth0: '20', pulleyTeeth1: '20', teeth: '100', width: '7.9' });
+    const document = { ...createAssemblyDocument('組立'), components: [component('belt', '交換用ベルト', source)] };
+    const save = vi.fn<(name: string, kind: string, bytes: Uint8Array) => Promise<boolean>>(() => Promise.resolve(true));
+    useAppStore.setState({ assembly: document, fileGateway: { ...useAppStore.getState().fileGateway, saveFileAs: save },
+      assemblyView: { sourceDocument: document, resolved: resolveAssembly(document), bodies: new Map(),
+        appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
+    const { props, click } = bomCsvExport();
+    expect(props.rows[0]?.cells.name).toBe('交換用ベルト / 歯付きベルト 200XL（ピッチ周長 508 mm・100 歯・呼び幅 031・幅 7.9 mm）');
+    click();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    const [header, exported] = new TextDecoder().decode(save.mock.calls[0][2]).split('\r\n').map((line) => line.split(','));
+    expect(header).toHaveLength(props.columns.length + 2);
+    expect(exported[1]).toBe(props.rows[0]?.cells.name);
+    expect(exported.slice(-2)).toEqual([profile.row.standardLabel,
+      t('assembly.bom.source.standard') + ' / ' + t('assembly.drive.referenceWidthCombination')]);
+  });
   it('見出しの終わりに2列が出て、行ごとに保存された寸法行の規格番号と確かめの印を書き、規格でない部品は空にする', async () => {
     const save = vi.fn<(name: string, kind: string, bytes: Uint8Array) => Promise<boolean>>(() => Promise.resolve(true));
     const document = { ...createAssemblyDocument('組立'), components: [

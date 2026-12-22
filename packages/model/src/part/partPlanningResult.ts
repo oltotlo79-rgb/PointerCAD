@@ -1,4 +1,4 @@
-import { plainText, type FailureText } from '../failureText.js';
+import { plainText, withFailureDisplayText, type FailureText } from '../failureText.js';
 import type { SolidFailureReason } from './surfaceBodyPlan.js';
 import type { SolidStepPlan } from './solidStepPlan.js';
 
@@ -47,12 +47,16 @@ export type PlanOutcome =
   | { readonly ok: true; readonly plan: SolidStepPlan }
   | { readonly ok: false; readonly error: PartError };
 
-export function partError(featureId: string, code: PartErrorCode, message: string): PartError {
-  return { featureId, code, text: plainText(message) };
+export function partErrorWithDisplay(featureId: string, code: PartErrorCode, message: string, text: FailureText): PartError {
+  return withFailureDisplayText(partError(featureId, code, message), text);
 }
 
-export function fail(featureId: string, code: PartErrorCode, message: string): PlanOutcome {
-  return { ok: false, error: partError(featureId, code, message) };
+export function failWithDisplay(featureId: string, code: PartErrorCode, message: string, text: FailureText): PlanOutcome {
+  return { ok: false, error: partErrorWithDisplay(featureId, code, message, text) };
+}
+
+export function partError(featureId: string, code: PartErrorCode, message: string): PartError {
+  return { featureId, code, text: plainText(message) };
 }
 
 /** 画面の文を鍵と値で持つ誤り(0b-3b から。文は ui の文言の表が鍵ごとに持つ)。 */

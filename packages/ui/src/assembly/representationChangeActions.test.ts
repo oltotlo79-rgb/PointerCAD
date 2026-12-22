@@ -4,8 +4,9 @@
  * 記録の種類を返す事。形の計算は検査の中の偽物(平らな体を返す)で置き換える(カーネルは起動しない)。
  */
 import {
-  componentRepresentation, createAssemblyDocument, createCatalogItemSource, DEFAULT_COMPONENT_PLACEMENT, PRODUCT_CATALOG_REGISTRY,
-  type AssemblyComponent, type AssemblyDocument,
+  assemblyDimensionRequiredSchema, componentRepresentation, createAssemblyDocument, createCatalogItemSource,
+  DEFAULT_COMPONENT_PLACEMENT, PRODUCT_CATALOG_REGISTRY, resolveUnchangedAssemblyDimensionReference,
+  type AssemblyComponent, type AssemblyDimension, type AssemblyDocument, type MateTarget,
 } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,7 +14,7 @@ import { subShapeRefOf } from '../solid/subShapeSelection.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { planeBody } from './filletWeldBodies.testSupport.js';
-import { startRepresentationChange } from './replaceActions.js';
+import { cancelReplacementPreview, confirmReplacementPreview, startRepresentationChange } from './replaceActions.js';
 
 // 族の id は registry の族の表(hexBoltMain.ts)。行は族の最初の行(値を推し量らない)。欄が無ければ省いた形。
 const HEX = 'hex-bolt-main';
@@ -65,5 +66,39 @@ describe('形の表し方の切り替えの呼び手', () => {
     expect(representations()).toEqual(['simplified', 'modeled']);
     useAppStore.getState().undoAssembly();
     expect(representations()).toEqual(['simplified', 'simplified']);
+  });
+
+  it('寸法だけが選び直せない時も確認し、取消と確定で近い別の面に移さない', async () => {
+    const offset = 1e-10;
+    const near = planeBody([[0, 0, offset], [20, 0, offset], [20, 20, offset], [0, 20, offset]], [0, 0, 1]);
+    const oldRef = subShapeRefOf([near], `${near.featureId}#face:0`);
+    const stableRef = subShapeRefOf([BODY], `${BODY.featureId}#face:0`);
+    if (oldRef === null || stableRef === null) throw new Error('Missing dimension fixture');
+    const original = document();
+    const datum: MateTarget = { kind: 'origin', componentId: 'bolt-1', element: 'xy' };
+    const before: AssemblyDocument = { ...original,
+      schemaVersion: Math.max(original.schemaVersion, assemblyDimensionRequiredSchema('planeDistance')),
+      assemblyDimensions: [oldRef, stableRef].map<AssemblyDimension>((ref, index) => ({
+        id: `dimension-${index + 1}`, kind: 'planeDistance', name: '座面の寸法',
+        a: { kind: 'subShape', componentId: 'bolt-2', ref }, b: datum, leader: [0, 0, 0],
+      })),
+    };
+    useAppStore.getState().openAssembly(before);
+    useAppStore.setState({ assemblyReplacementRunner: { resolve: () => Promise.resolve([BODY]) } });
+    const opened = useAppStore.getState().assembly;
+    expect(await startRepresentationChange(['bolt-2'], 'modeled'))
+      .toEqual({ result: 'confirm', held: 0, kinds: [] });
+    const prepared = useAppStore.getState().assemblyReplacementPreview?.prepared;
+    expect(prepared?.plan).toMatchObject({ matchedCount: 0, unmatchedCount: 0, unresolvedDimensionIds: ['dimension-1'] });
+    expect(resolveUnchangedAssemblyDimensionReference([BODY], oldRef).status).toBe('missing');
+    expect(resolveUnchangedAssemblyDimensionReference([BODY], stableRef).status).toBe('matched');
+    cancelReplacementPreview();
+    expect(useAppStore.getState().assembly).toBe(opened);
+    await startRepresentationChange(['bolt-2'], 'modeled');
+    confirmReplacementPreview();
+    expect(representations()).toEqual(['simplified', 'modeled']);
+    expect(useAppStore.getState().assembly?.assemblyDimensions?.[0]).toBe(before.assemblyDimensions?.[0]);
+    useAppStore.getState().undoAssembly();
+    expect(useAppStore.getState().assembly).toBe(opened);
   });
 });

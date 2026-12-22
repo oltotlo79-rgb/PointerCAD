@@ -26,7 +26,7 @@ import {
 import type { PickerJumpTarget } from '../assembly/catalogSearch.js';
 import { rememberPlacedPart } from '../assembly/recentStandardParts.js';
 import { hasMechanicalMountSite, mountedMechanicalBatch, type MechanicalMountSite } from '../assembly/mechanicalBatchMount.js';
-import { mechanicalContactFor, mountedMechanicalDocument, supportsMechanicalMount, supportsMechanicalMountShaft,
+import { isFlangedHousingMountFamily, mechanicalContactFor, mountedMechanicalDocument, supportsMechanicalMount, supportsMechanicalMountShaft,
   supportsStandardBearingMount, type MechanicalMountChoice } from '../assembly/mechanicalMount.js';
 import {
   currentSideSeatFace, mountedSideSeatDocument, sideSeatGeometryForChoice, supportsSideSeat, type SideSeatRequest,
@@ -38,7 +38,7 @@ import {
   placementRotationWithAngles, type PlacementTurn,
 } from '../assembly/placementRotation.js';
 import type { PlacementPreviewGeometry } from '../assembly/placementPreviewGeometry.js';
-import { requiresMeasuredSpringPlacement } from '../assembly/measuredSpringPlacement.js';
+import { requiresVerifiedCatalogPlacement } from '../assembly/measuredSpringPlacement.js';
 import type { StandardPartCategory } from '../assembly/standardPartPicker.js';
 import type { AppState } from './appState.js';
 import { editingDocumentKind } from './documentKind.js';
@@ -128,6 +128,10 @@ function reviewsMechanicalSeat(placement: ComponentPick['placement']): boolean {
     && placement.itemKey === 'D19' && placement.reviewMountSeat === true && placement.mountMultiple !== true && placement.mountSideDistance === undefined;
 }
 
+function picksFlangedHousing(placement: ComponentPick['placement']): boolean {
+  return placement?.kind === 'catalogItem' && isFlangedHousingMountFamily(placement.familyId);
+}
+
 function mechanicalChoice(placement: PickPart): MechanicalMountChoice {
   return placement.kind === 'standardPart' ? { standardBearing: placement.choiceKey }
     : { familyId: placement.familyId, itemKey: placement.itemKey, values: placement.values };
@@ -196,7 +200,7 @@ export function adjustedPlacementPose(state: AppState, pick: ComponentPick): Pla
 
 function placeCatalogAt(state: AppState, placement: Extract<PickPart, { readonly kind: 'catalogItem' }>,
   target: Placement | Vec3, rotation: Quaternion | undefined, preview: PlacementPreviewGeometry | undefined): boolean {
-  if (!requiresMeasuredSpringPlacement(placement.familyId)) {
+  if (!requiresVerifiedCatalogPlacement(placement.familyId)) {
     return state.placeCatalogItem(placement.familyId, placement.itemKey, placement.values, placement.accessory, target, rotation);
   }
   return preview?.phase === 'ready' && state.placeCatalogItemWithGeometry(placement.familyId, placement.itemKey, placement.values,
@@ -283,6 +287,8 @@ const REQUESTERS: Readonly<Record<ComponentPick['purpose'], Requester>> = {
 /** 今の頼み。頼んだ道具が閉じた・別の文書へ移った時は null。3D の画面の押下と窓の表示が使う。 */
 export function activeComponentPick(state: AppState): ComponentPickSlice['assemblyComponentPick'] {
   const pick = state.assemblyComponentPick;
+  if (pick?.purpose === 'placementMount' && picksFlangedHousing(pick.placement)
+    && pick.mountDocument !== state.assembly) return null;
   return pick !== null && pick.documentId === state.activeDocumentId && REQUESTERS[pick.purpose].open(state, pick) ? pick : null;
 }
 
@@ -290,6 +296,18 @@ export function activeComponentPick(state: AppState): ComponentPickSlice['assemb
 export function componentPickAccepts(state: AppState): 'component' | 'faceOrEdge' | 'point' | null {
   const pick = activeComponentPick(state);
   return pick === null ? null : REQUESTERS[pick.purpose].accepts;
+}
+
+/**
+ * 点で置く頼みが、置く族の形の確かめを待っているか。確かめが要る族は、確かめた形が無いと置けない(placeCatalogAt)。
+ * まだ始めていない間(計算中に頼みを開いた時)も待つ。確かめに失敗した時と、形を作る口が無い時は待たない(押すと置けない理由が出る)。
+ */
+export function awaitsPlacementShape(state: AppState): boolean {
+  const pick = activeComponentPick(state);
+  if (pick?.purpose !== 'placementPoint' || pick.placement?.kind !== 'catalogItem'
+    || !requiresVerifiedCatalogPlacement(pick.placement.familyId)) return false;
+  const phase = pick.previewGeometry?.phase;
+  return state.assemblyReplacementRunner?.resolvePlacementPreview !== undefined && (phase === undefined || phase === 'loading');
 }
 
 /** 道具を閉じる時に、その道具の頼みも閉じる欄(ほかの欄の頼みは残す)。 */
@@ -397,6 +415,8 @@ function placementAdjustmentActions(set: SetState, get: () => AppState):
 
 function refuseCurrentPlacement(state: AppState, pick: ComponentPick, set: SetState, get: () => AppState): false {
   const current = get();
+  // 形の確かめを待つ間は、指定の誤りの文を出さない(窓は形を準備している事を出している)。
+  if (awaitsPlacementShape(current)) return false;
   if (current.assemblyComponentPick === pick && current.assembly === state.assembly) {
     set({ assemblyComponentPick: { ...pick, notice: 'notPlaced' } });
   }
@@ -416,14 +436,16 @@ export function createComponentPickActions(set: SetState, get: () => AppState): 
       const requester = REQUESTERS[purpose];
       const mountingBatch = purpose === 'placementMount' && isPickPart(placement) && placement.mountMultiple === true;
       const mountingSide = purpose === 'placementMount' && placement?.kind === 'catalogItem' && placement.mountSideDistance !== undefined;
+      const mountingHousing = purpose === 'placementMount' && picksFlangedHousing(placement);
       const next = { documentId: state.activeDocumentId, purpose, candidates: [...candidates], placement,
         ...(mountingBatch ? { mountBatch: [] } : {}), ...seededPlacementRotation(state, purpose, placement),
-        ...((mountingBatch || mountingSide || (purpose === 'placementMount' && reviewsMechanicalSeat(placement))) && state.assembly !== null ? { mountDocument: state.assembly } : {}) };
+        ...((mountingBatch || mountingSide || mountingHousing || (purpose === 'placementMount' && reviewsMechanicalSeat(placement))) && state.assembly !== null ? { mountDocument: state.assembly } : {}) };
       const active = activeComponentPick(state);
       const placementAdjustment = adjustable && purpose === 'placementPoint' && isPickPart(placement)
         ? { position: ZERO_PLACEMENT_SOURCES, angles: ZERO_PLACEMENT_SOURCES } : undefined;
       const closing = active?.purpose === purpose && (active.placementAdjustment !== undefined) === (placementAdjustment !== undefined) && (purpose !== 'placementMount' || ((active.mountBatch !== undefined) === mountingBatch
-          && (active.placement?.kind === 'catalogItem' && active.placement.mountSideDistance !== undefined) === mountingSide));
+          && (active.placement?.kind === 'catalogItem' && active.placement.mountSideDistance !== undefined) === mountingSide
+          && picksFlangedHousing(active.placement) === mountingHousing));
       const refused = (requester.accepts === 'component' && candidates.length === 0)
         || (requester.accepts === 'point' && placement === null) || !requester.open(state, next);
       const frameStroke = state.frameStroke;

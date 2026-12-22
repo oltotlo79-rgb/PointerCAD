@@ -20,6 +20,7 @@ import { nextSerialId } from '../../sketch/createSketchDocument.js';
 import { scaleVec3, type Vec3 } from '../../sketch/vec3.js';
 import { addComponent, createComponentFor } from '../assemblyEdit.js';
 import { createCatalogItemSource } from '../catalog/source.js';
+import { nextComponentNameFor } from '../componentNames.js';
 import { rigidPlacementOf } from '../fastening/frames.js';
 import { componentReferenceCount } from '../frame/memberSplitMerge.js';
 import { quaternionFromBasis, type RigidPlacement } from '../placementMath.js';
@@ -46,7 +47,8 @@ type Wheels = readonly [DriveWheel, DriveWheel];
 /** 命令が自分で断る理由。 */
 type DriveCommandIssue =
   | 'unknownProfile' | 'invalidProfile' | 'invalidWidth' | 'invalidRibCount' | 'sameComponent' | DriveWheelIssue
-  | 'profilePitchMismatch' | 'beltWiderThanPulley' | 'sameGroup' | 'fixed' | 'referenced' | 'drivenElsewhere' | 'placementFailed';
+  | 'profilePitchMismatch' | 'timingWheelProfileMismatch' | 'timingBeltLengthNotListed'
+  | 'beltWiderThanPulley' | 'sameGroup' | 'fixed' | 'referenced' | 'drivenElsewhere' | 'placementFailed';
 
 /** 断る理由の符号。命令・計算(Q-01)・形(Q-03)の符号は重ならない。画面は符号ごとに文を持つ。 */
 export type DriveCommandFailureCode = DriveCommandIssue | DriveFailureCode | DriveShapeFailureCode;
@@ -162,6 +164,14 @@ function prepare(document: AssemblyDocument, placements: Placements, catalog: Dr
   if (!wheels.ok) return wheels;
   const incompatiblePitch = pitchProblem(profile, wheels.value);
   if (incompatiblePitch !== null) return incompatiblePitch;
+  const requiredWheelProfile = profile.requiredTimingWheelProfile;
+  if (requiredWheelProfile !== undefined) {
+    const index = wheels.value.findIndex(({ catalogTimingProfile }) => catalogTimingProfile !== requiredWheelProfile);
+    if (index !== -1) return refused('timingWheelProfileMismatch', { wheel: index });
+    if (request.selection !== undefined && !profile.series?.includes(request.selection)) {
+      return refused('timingBeltLengthNotListed', { selection: request.selection });
+    }
+  }
   if (width !== null) {
     const index = wheels.value.findIndex(({ catalogFaceWidthMm }) =>
       catalogFaceWidthMm !== undefined && width - catalogFaceWidthMm > DRIVE_LENGTH_TOLERANCE_MM);
@@ -212,7 +222,7 @@ function shiftedComponent(component: AssemblyComponent, step: Vec3): AssemblyCom
 
 /** 輪 `move`(と、その締結の組)を、輪 0 から輪 1 へ向かう向き `xAxis` に沿って中心距離が `shift` 増えるように動かす。 */
 function movedWheels(document: AssemblyDocument, placements: Placements, request: DriveCommandRequest, move: 0 | 1,
-  motion: { readonly xAxis: Vec3; readonly shift: number }): Checked<{ readonly document: AssemblyDocument; readonly placements: Placements }> {
+  motion: { readonly xAxis: Vec3; readonly shift: number }, editing?: DriveRecord): Checked<{ readonly document: AssemblyDocument; readonly placements: Placements }> {
   const movedIds = rigidGroupMemberIds(document, request.members[move].componentId);
   if (movedIds.includes(request.members[move === 0 ? 1 : 0].componentId)) return refused('sameGroup');
   const moved = document.components.filter((component) => movedIds.includes(component.id));
@@ -220,7 +230,7 @@ function movedWheels(document: AssemblyDocument, placements: Placements, request
   // 組の中の締結の記録は組ごと動くので指し先として数えない(組の外の合致・ジョイントなどは数える)。
   const referenced = componentReferenceCount({ ...document, boltedJoints: undefined }, movedIds);
   if (referenced > 0) return refused('referenced', { count: referenced });
-  const driven = (document.drives ?? []).filter((record) => [...record.members.map((member) => member.componentId), ...record.componentIds]
+  const driven = (document.drives ?? []).filter((record) => record !== editing && [...record.members.map((member) => member.componentId), ...record.componentIds]
     .some((id) => movedIds.includes(id))).length;
   if (driven > 0) return refused('drivenElsewhere', { count: driven });
   const step = scaleVec3(motion.xAxis, move === 1 ? motion.shift : -motion.shift);
@@ -296,12 +306,80 @@ function withDrive(document: AssemblyDocument, request: DriveCommandRequest, pro
   };
 }
 
+/** Replace only an unambiguous generated belt, preserving its occurrence and record IDs. */
+interface RecordedBelt {
+  readonly component: AssemblyComponent;
+  readonly priorName: string;
+}
+
+function recordedBeltForEdit(document: AssemblyDocument, catalog: DriveCatalog, request: DriveCommandRequest,
+  edit: DriveRecord): RecordedBelt | null {
+  const [id] = edit.componentIds;
+  if (id === undefined || edit.componentIds.length !== 1 || edit.kind === 'rollerChain' || request.kind !== edit.kind
+    || edit.members.length !== 2 || request.members.some((member, at) => member.componentId !== edit.members[at]?.componentId)) return null;
+  const records = document.drives ?? [];
+  const sameId = records.filter(record => record.id === edit.id);
+  if (sameId.length !== 1 || sameId[0] !== edit || records.some(record => record !== edit
+    && (record.componentIds.includes(id) || record.members.some(member => member.componentId === id)))) return null;
+  const found = document.components.filter(component => component.id === id);
+  const owner = found[0];
+  if (found.length !== 1 || owner?.source.kind !== 'standardPart' || owner.source.catalog !== 'catalogItem'
+    || owner.fixed || owner.suppressed || !owner.visible || owner.rigidGroupId !== undefined) return null;
+  const profile = driveProfileOf(catalog, edit.kind, edit.designation.profile);
+  if (profile === null || owner.source.options.family !== profile.family.id || owner.source.options.item !== profile.row.key
+    || !Number.isFinite(edit.selection) || edit.selection <= 0
+    || owner.source.catalogRevision !== profile.family.catalogRevision
+    || owner.source.generatorRevision !== profile.family.generatorRevision) return null;
+  const options = owner.source.options;
+  if (edit.kind === 'timingBelt') {
+    const width = driveWidthOf(profile, edit.designation.width);
+    if (options.teeth !== String(edit.selection) || width === null || Number(options.width) !== width) return null;
+  } else {
+    if (options.length !== exactExpressionValueFromNumber(edit.selection).source) return null;
+    const ribs = edit.designation.ribCount;
+    if (edit.kind === 'vRibbedBelt'
+      && (ribs === undefined || !Number.isInteger(ribs) || ribs < 1 || options.ribCount !== String(ribs))) return null;
+  }
+  return { component: owner, priorName: profile.family.partName(profile.row, owner.source.options) };
+}
+
+function beltEditReferenced(document: AssemblyDocument, id: string): boolean {
+  if (componentReferenceCount(document, [id]) > 0) return true;
+  if (document.assemblyDimensions?.some(dimension => dimension.a.componentId === id
+    || (dimension.kind !== 'radius' && dimension.b.componentId === id))) return true;
+  const quoted = JSON.stringify(id);
+  return [document.frameJoints, document.accessorySets].some(records => records !== undefined && JSON.stringify(records).includes(quoted));
+}
+
+function withEditedBelt(document: AssemblyDocument, request: DriveCommandRequest, profile: DriveProfile,
+  planned: PlannedParts, edit: DriveRecord, belt: RecordedBelt):
+  { readonly document: AssemblyDocument; readonly componentIds: readonly string[] } | null {
+  const { selected } = planned.plan;
+  const [replacement] = planned.parts;
+  if (selected === null || replacement === undefined || planned.parts.length !== 1) return null;
+  const owner = belt.component;
+  const name = nextComponentNameFor(owner.name, { before: belt.priorName, after: replacement.partName }, document.components.map(component => component.name));
+  const source = replacement.source;
+  const next = { ...owner, source, name, placement: replacement.placement };
+  const record = { ...edit, members: [...request.members], designation: designationOf(request, profile),
+    selection: selected.count ?? selected.length };
+  if (name === owner.name && JSON.stringify(owner.source) === JSON.stringify(source)
+    && JSON.stringify(owner.placement) === JSON.stringify(next.placement) && JSON.stringify(edit) === JSON.stringify(record)) {
+    return { document, componentIds: edit.componentIds };
+  }
+  return { document: { ...document, components: document.components.map(component => component === owner ? next : component),
+    drives: document.drives?.map(existing => existing === edit ? record : existing) ?? [] }, componentIds: edit.componentIds };
+}
+
 /**
  * ベルト・チェーンを掛ける命令の計画。通る時は今の計画と中心距離の差を返し、確定できる時だけ次の文書を添える。
  * `placements` は解いた配置(表示の配置。部品の id → 世界の配置)。
  */
 export function planDriveCommand(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog,
-  request: DriveCommandRequest): DriveCommandResult {
+  request: DriveCommandRequest, editing?: DriveRecord): DriveCommandResult {
+  const belt = editing === undefined ? undefined : recordedBeltForEdit(document, catalog, request, editing);
+  if (belt === null) return refused('placementFailed');
+  if (belt !== undefined && beltEditReferenced(document, belt.component.id)) return refused('referenced', { count: 1 });
   const prepared = prepare(document, placements, catalog, request);
   if (!prepared.ok) return prepared;
   const current = planDrive(planInput(request, prepared.value.profile, prepared.value.wheels));
@@ -316,13 +394,15 @@ export function planDriveCommand(document: AssemblyDocument, placements: Placeme
   let target = { document, placements };
   if (!selected.matchesCurrentCenter) {
     if (request.move === undefined) return waiting;
-    const moved = movedWheels(document, placements, request, request.move, { xAxis: plan.frame.xAxis, shift: centerShift });
+    const moved = movedWheels(document, placements, request, request.move, { xAxis: plan.frame.xAxis, shift: centerShift }, editing);
     if (!moved.ok) return moved;
     target = moved.value;
   }
   const planned = plannedDriveParts(target.document, target.placements, catalog, request);
   if (!planned.ok) return planned;
-  const built = withDrive(target.document, request, prepared.value.profile, planned.value);
+  const built = editing !== undefined && belt !== undefined
+    ? withEditedBelt(target.document, request, prepared.value.profile, planned.value, editing, belt)
+    : withDrive(target.document, request, prepared.value.profile, planned.value);
   if (built === null) return refused('placementFailed');
   return { ok: true, plan, centerShift, document: built.document, componentIds: built.componentIds };
 }

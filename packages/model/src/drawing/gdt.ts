@@ -3,7 +3,7 @@ import { dotVec3 as dot, subVec3 as subtract } from '../sketch/vec3.js';
 import type { DrawingDocument, GdtFeature, GdtShapeTarget, Point2, Vector3 } from '@pointercad/drawing';
 import { applyPlacementToDirection, applyPlacementToPoint } from '../assembly/placementMath.js';
 import { resolveSubShapeReference, type SolidEdgeEntry, type SolidFaceEntry } from '../kernelBridge.js';
-import { drawingModelPointToPaper, resolvedDimensionView, type DimensionResolveContext, type DrawingDimensionInstance } from './dimensionTarget.js';
+import { drawingModelPointToPaper, drawingShapeInstance, resolvedDimensionView, type DimensionResolveContext, type DrawingDimensionInstance } from './dimensionTarget.js';
 import { createDrawingSurfaceAnchor } from './drawingSurfaceAnchor.js';
 
 export interface ResolvedGdtFeature {
@@ -28,10 +28,9 @@ interface MatchedShape {
 }
 function match(target: GdtShapeTarget, document: DrawingDocument, context: DimensionResolveContext): MatchedShape | null {
   if (target.sourceRef !== document.source.sourceRef) return null;
-  const candidates = context.instances.filter((instance) => instance.sourceRef === target.sourceRef
-    && instance.componentId === target.componentId && instance.body.featureId === target.ref.bodyFeatureId);
-  if (candidates.length !== 1) return null;
-  const instance = candidates[0], resolution = resolveSubShapeReference(instance.body, target.ref);
+  const instance = drawingShapeInstance(target, context.instances);
+  if (instance === null) return null;
+  const resolution = resolveSubShapeReference(instance.body, target.ref);
   if (resolution.status !== 'matched') return null;
   const ref = resolution.match.reference;
   if (ref.fingerprint.kind === 'vertex') return null;

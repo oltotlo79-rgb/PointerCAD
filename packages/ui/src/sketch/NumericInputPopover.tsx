@@ -373,7 +373,7 @@ export interface NumericInputPopoverProps {
 
 function canPreviewSolidInput(store: ReturnType<typeof useAppStore.getState>): boolean {
   const tool = store.numericInput?.toolId;
-  return tool !== undefined && (stagesImportedSew(tool, store)
+  return tool !== undefined && (tool === 'curvePattern' || stagesImportedSew(tool, store)
     || (supportsSolidOperation(tool)
       && (tool !== 'extrude' || selectedExtrudeProfiles(store.document, store.selection).length < 2)));
 }

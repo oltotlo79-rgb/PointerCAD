@@ -18,9 +18,10 @@ import { measurePoseJointValues } from './jointSlider.js';
  * interrupted: the drag ended for a change the user did not make in this drag (shown above the save message, A-26).
  * waiting / operation / selectionKind / tool: why a drag did not start (W-01・R-12): the shape is still being solved,
  * a placement or mate is in progress, the pick kind is not the solid, the tool is not select.
+ * notReady: a 3D press was dropped because the shape or the display was still being prepared (it was not taken).
  */
 export type AssemblyDragNotice = 'dragging' | 'fixed' | 'waiting' | 'operation' | 'selectionKind' | 'tool' | 'unavailable'
-  | 'cancelled' | 'failed' | 'complete' | 'limited' | 'interrupted';
+  | 'cancelled' | 'failed' | 'complete' | 'limited' | 'interrupted' | 'notReady';
 export interface AssemblyDragState {
   readonly token: string;
   readonly document: AssemblyDocument;

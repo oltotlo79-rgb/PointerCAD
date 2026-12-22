@@ -2,16 +2,19 @@ import { t } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { activeComponentPick } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
-import { sinteredSleeveSupportDimensions } from './mechanicalMount.js';
+import { fittedSleeveSupportDimensions } from './mechanicalMount.js';
 
-export function renderSinteredSleevePickGuide(pick: NonNullable<ReturnType<typeof activeComponentPick>>): React.JSX.Element | null {
+export function renderFittedSleevePickGuide(pick: NonNullable<ReturnType<typeof activeComponentPick>>): React.JSX.Element | null {
   if (pick.placement?.kind !== 'catalogItem') return null;
-  const support = sinteredSleeveSupportDimensions(pick.placement.familyId, pick.placement.itemKey);
+  const support = fittedSleeveSupportDimensions(pick.placement.familyId, pick.placement.itemKey);
   if (support === null) return null;
   const choosingAxis = pick.mountAxis === undefined;
-  const instructions = t(choosingAxis ? 'assembly.mechanicalMount.sleeveAxis' : 'assembly.mechanicalMount.sleeveSeat')
+  const seatKey = support.kind === 'sinteredSleeve' ? 'assembly.mechanicalMount.sleeveSeat'
+    : 'assembly.mechanicalMount.fittedSleeveSeat';
+  const instructions = t(choosingAxis ? 'assembly.mechanicalMount.sleeveAxis' : seatKey)
     .replace('{diameter}', displayNumber(support.diameter).text)
-    .replace('{length}', displayNumber(support.length).text);
+    .replace('{length}', displayNumber(support.length).text)
+    .replace('{outerDiameter}', displayNumber(support.outerDiameter).text);
   return <p className="pcad-popover__hint" aria-live="polite">
     {pick.notice === 'notPlaced' ? t(choosingAxis ? 'assembly.mechanicalMount.sleeveAxisRejected'
       : 'assembly.mechanicalMount.sleeveSeatRejected') : null}
@@ -28,7 +31,7 @@ export function MechanicalBatchMountControl(): React.JSX.Element | null {
   if (pick === null || assembly === null || pick.mountBatch === undefined) return null;
 
   const sites = pick.mountBatch;
-  const sleeveGuide = renderSinteredSleevePickGuide(pick);
+  const sleeveGuide = renderFittedSleevePickGuide(pick);
   return <section aria-label={t('assembly.mechanicalMount.batchLabel')}>
     {sleeveGuide ?? <p className="pcad-popover__hint" aria-live="polite">
       {t(pick.mountAxis === undefined ? 'assembly.mechanicalMount.batchAxis' : 'assembly.mechanicalMount.seat')}

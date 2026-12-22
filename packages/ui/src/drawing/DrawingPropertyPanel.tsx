@@ -16,6 +16,7 @@ import { DrawingAnnotationPopover } from './DrawingAnnotationPopover.js';
 import { DrawingDimensionSeriesPanel } from './DrawingDimensionSeriesPanel.js';
 import { DrawingGdtPanel } from './DrawingGdtPanel.js';
 import { DrawingWeldPanel } from './DrawingWeldPanel.js';
+import { DrawingDerivedThreadRepair } from './DrawingDerivedThreadRepair.js';
 
 const labels: Readonly<Record<DrawingPropertyKind, MessageKey>> = {
   sheet: 'drawing.property.sheet', view: 'drawing.property.view', dimension: 'drawing.property.dimension',
@@ -72,6 +73,7 @@ export function DrawingPropertyPanel(): React.JSX.Element {
   return <section className="pcad-panel pcad-panel--right">
     <h2 className="pcad-panel__title">{t('drawing.property.title')}</h2>
     <div className="pcad-panel__body" key={documentId}>
+      <DrawingDerivedThreadRepair />
       <ReferenceRepairSection />
       {selection.kind === 'multiple' ? <p>{t('drawing.property.multiple').replace('{count}', String(selection.count))}</p> : null}
       {singleElement === null || drawing === null ? null : <label className="pcad-drawing-element-layer">

@@ -23,6 +23,7 @@ const C20_DIMENSIONS = {
 
 const C20_ROW: GrooveRow = {
   key: 'shaft-ring-groove-001',
+  searchCallout: `C${C20_DIMENSIONS.grooveSeatExact}`,
   size: `C形 d1=${C20_DIMENSIONS.grooveSeatExact}・d2=${C20_DIMENSIONS.grooveDiameter}`
     + `・m=${C20_DIMENSIONS.grooveWidth}・n≥${C20_DIMENSIONS.grooveEndMinimum} mm`,
   standardLabel: '軸用止め輪溝（公称寸法）',
@@ -41,26 +42,27 @@ const value = (options: Options, key: string): number => {
   return evaluated.ok ? evaluated.value.value : NaN;
 };
 
-function shaftCoordinates(row: GrooveRow, options: Options) {
+function assessShaft(row: GrooveRow, options: Options) {
   const { grooveSeatExact: seat, grooveWidth, grooveEndMinimum } = row.dims;
   const shoulder = value(options, 'shoulderDiameter'), seatLength = value(options, 'seatLength');
   const shoulderLength = value(options, 'shoulderLength'), start = value(options, 'endDistance');
-  if (![shoulder, seatLength, shoulderLength, start].every(Number.isFinite) || shoulder <= seat || start < grooveEndMinimum) {
-    return null;
-  }
+  if (!Number.isFinite(shoulder) || shoulder <= seat) return { shaft: null, fields: ['shoulderDiameter'] };
+  if (!Number.isFinite(seatLength) || seatLength <= 0) return { shaft: null, fields: ['seatLength'] };
+  if (!Number.isFinite(start) || start < grooveEndMinimum) return { shaft: null, fields: ['endDistance'] };
   const total = increasingAxialEnd(seatLength, shoulderLength);
+  if (total === null) return { shaft: null, fields: ['shoulderLength'] };
   const grooveEnd = increasingAxialEnd(start, grooveWidth);
-  if (total === null || grooveEnd === null || grooveEnd >= seatLength) return null;
-  return { seat, shoulder, seatLength, shoulderLength, start, grooveEnd, total };
+  if (grooveEnd === null || grooveEnd >= seatLength) return { shaft: null, fields: ['endDistance', 'seatLength'] };
+  return { shaft: { seat, shoulder, seatLength, shoulderLength, start, grooveEnd, total }, fields: [] };
 }
 
-function shaftLabel(row: GrooveRow, shaft: ReturnType<typeof shaftCoordinates>): string {
+function shaftLabel(row: GrooveRow, shaft: ReturnType<typeof assessShaft>['shaft']): string {
   return shaft === null ? `段付き軸 ${row.size}`
     : `段付き軸 ${row.size}・細段 φ${shaft.seat}×${shaft.seatLength}・太段 φ${shaft.shoulder}×${shaft.shoulderLength}・溝開始${shaft.start} mm`;
 }
 
 function buildShaft(row: GrooveRow, options: Options): PartDocument | null {
-  const shaft = shaftCoordinates(row, options);
+  const { shaft } = assessShaft(row, options);
   if (shaft === null) return null;
   const { seat, shoulder, seatLength, start, grooveEnd, total } = shaft;
   const radius = seat / 2, neck = row.dims.grooveDiameter / 2, larger = shoulder / 2;
@@ -82,12 +84,13 @@ export const RETAINING_GROOVE_SHAFT_FAMILY: CatalogFamily<GrooveRow> = {
     { key: 'shoulderLength', kind: 'lengthExpression', labelKey: 'catalog.mechanical.grooveShaft.shoulderLength', defaultValue: '' },
     { key: 'endDistance', kind: 'lengthExpression', labelKey: 'catalog.mechanical.grooveShaft.endDistance', defaultValue: '' },
   ],
+  invalidOptionFields: (row, options) => assessShaft(row, options).fields,
   dimensionsFor: (row, options): Readonly<Record<string, number>> => {
-    const shaft = shaftCoordinates(row, options);
+    const { shaft } = assessShaft(row, options);
     return shaft === null ? {} : { appliedDiameter: shaft.seat, outerDiameter: shaft.shoulder,
       length: shaft.total, grooveEndDistance: shaft.start };
   },
   build: buildShaft,
-  partName: (row, options) => shaftLabel(row, shaftCoordinates(row, options)),
+  partName: (row, options) => shaftLabel(row, assessShaft(row, options).shaft),
   nominalVolume: () => null,
 };

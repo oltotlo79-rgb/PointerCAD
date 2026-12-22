@@ -5,6 +5,7 @@ import type { HoleCenterAnchor, HolePlacementRole } from '../geometry/subShapeOr
 import type { HoleTranslateKeyMaterial, FaceRotateKeyMaterial } from './directEditOperations.js';
 import type { BlendPlan, ThickenPlan, OffsetBodyPlan } from './surfaceBodyPlan.js';
 import type { FaceOffsetKeyMaterial } from './directFaceEdit.js';
+import type { CurvePatternPlan } from './curvePatternPlan.js';
 /**
  * ソリッドの計算結果を覚えておく
  * 形状キャッシュの鍵。
@@ -202,6 +203,7 @@ export interface BooleanKeyMaterial {
   readonly targetKey: string;
   readonly toolKey: string;
   readonly transforms?: readonly KeyTransform[];
+  readonly curvePattern?: CurvePatternPlan;
   readonly patternTool?: 'rib';
   /** 何も削れない差を断るか。立てたときだけ鍵の文字列へ `;requireRemoval=true` を足す。 */
   readonly requireRemoval?: true;
@@ -259,6 +261,7 @@ export type HoleEntryKeyMaterial =
  */
 export interface HoleKeyMaterial {
   readonly pointPlacementReferences?: readonly { readonly slotId: string; readonly reference: PointReference }[];
+  readonly curvePattern?: CurvePatternPlan;
   readonly centerAnchors?: readonly HoleCenterAnchor[];
   readonly placementRoles?: readonly HolePlacementRole[];
   readonly kind: 'hole';
@@ -323,6 +326,7 @@ export interface CylindricalHoleKeyMaterial {
  * (簡略表示は下穴だけを掘り、実らせんはさらにらせんを差し引く)。
  */
 export interface ThreadKeyMaterial {
+  readonly curvePattern?: CurvePatternPlan;
   /** 下穴の面の名前の材料(`HoleKeyMaterial` と同じ)。**欄が無ければ鍵の文字列にも出さない。** */
   readonly centerAnchors?: readonly HoleCenterAnchor[];
   readonly placementRoles?: readonly HolePlacementRole[];
@@ -983,7 +987,12 @@ function keyTransform(transform: KeyTransform): string {
 /** 省略した通常の和・差は従来の鍵。空配列は配置済みの元だけを残すパターン。 */
 function optionalBooleanPattern(material: BooleanKeyMaterial): string {
   const placement = material.transforms === undefined ? '' : `;transforms=${keyTransformList(material.transforms)}`;
-  return placement + (material.patternTool === undefined ? '' : `;patternTool=${material.patternTool}`);
+  return placement + curvePatternKey(material.curvePattern)
+    + (material.patternTool === undefined ? '' : `;patternTool=${material.patternTool}`);
+}
+
+function curvePatternKey(pattern: CurvePatternPlan | undefined): string {
+  return pattern === undefined ? '' : `;curvePattern=${keyLogicalValue(pattern)}`;
 }
 
 /** 剛体変換の並び。長さを混ぜるので、空と恒等1つは必ず別の文字列になる。 */
@@ -1231,6 +1240,7 @@ function keyHoleMaterial(material: HoleKeyMaterial): string {
     (material.centerAnchors === undefined ? '' : `;centerAnchors=${keyLogicalValue(material.centerAnchors)}`) +
     (material.placementRoles === undefined ? '' : `;placementRoles=${keyLogicalValue(material.placementRoles)}`) +
     (material.pointPlacementReferences === undefined ? '' : `;pointPlacementReferences=${keyLogicalValue(material.pointPlacementReferences)}`) +
+    curvePatternKey(material.curvePattern) +
     `;diameter=${keyNumber(material.diameter)}` +
     `;depth=${keyOptionalNumber(material.depth)}` +
     `;tiltAngle=${keyNumber(material.tiltAngle)}` +
@@ -1248,6 +1258,7 @@ function keyThreadMaterial(material: ThreadKeyMaterial): string {
     `;centers=${keyVec3List(material.centers)}` +
     (material.centerAnchors === undefined ? '' : `;centerAnchors=${keyLogicalValue(material.centerAnchors)}`) +
     (material.placementRoles === undefined ? '' : `;placementRoles=${keyLogicalValue(material.placementRoles)}`) +
+    curvePatternKey(material.curvePattern) +
     `;drillDiameter=${keyNumber(material.drillDiameter)}` +
     `;majorDiameter=${keyNumber(material.majorDiameter)}` +
     `;pitch=${keyNumber(material.pitch)}` +

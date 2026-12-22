@@ -72,6 +72,7 @@ export const NEEDLE_ROLLER_BEARING_FAMILY: CatalogFamily = {
     { key: 'outsideDiameter', labelKey: 'catalog.dimension.outerDiameter', unit: 'mm', kind: 'range' },
     { key: 'width', labelKey: 'catalog.dimension.width', unit: 'mm', kind: 'range' },
   ],
+  shaftMountDimensions: dimensionsOf,
   build: (row) => buildBushPart(dimensionsOf(row), bearingName(row)),
   nominalVolume: (row) => bushVolume(dimensionsOf(row)),
   partName: (row) => bearingName(row),

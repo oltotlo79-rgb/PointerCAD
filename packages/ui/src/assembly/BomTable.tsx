@@ -11,7 +11,11 @@ import { useState } from 'react';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { bomTableRows } from './bomTableRows.js';
+import { materialLabel } from './assemblyMaterialLabel.js';
+
 import { BomCsvButton, BOM_SOURCE_LABELS } from './BomCsvButton.js';
+
+export { materialLabel } from './assemblyMaterialLabel.js';
 
 const EMPTY_PART_KEYS: ReadonlyMap<string, string> = new Map();
 const EMPTY_BODIES: ReadonlyMap<string, readonly BomBody[]> = new Map();
@@ -32,35 +36,8 @@ const SORT_LABEL_KEYS: Readonly<Record<BomSortKey, MessageKey>> = {
   mass: 'assembly.bom.sort.mass',
 };
 
-const MATERIAL_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
-  steel: 'material.steel',
-  stainless: 'material.stainless',
-  aluminum: 'material.aluminum',
-  brass: 'material.brass',
-  copper: 'material.copper',
-  titanium: 'material.titanium',
-  abs: 'material.abs',
-  pc: 'material.pc',
-  nylon: 'material.nylon',
-  acrylic: 'material.acrylic',
-  pla: 'material.pla',
-  glass: 'material.glass',
-  rubber: 'material.rubber',
-  'wood-hinoki': 'material.wood-hinoki',
-  'wood-sugi': 'material.wood-sugi',
-  'wood-oak': 'material.wood-oak',
-  'wood-walnut': 'material.wood-walnut',
-  'wood-teak': 'material.wood-teak',
-  'wood-maple': 'material.wood-maple',
-};
-
 function isBomSortKey(value: string): value is BomSortKey {
   return BOM_SORT_KEYS.some((key) => key === value);
-}
-
-export function materialLabel(materialId: string, fallback: string): string {
-  const key = MATERIAL_LABEL_KEYS[materialId];
-  return key === undefined ? fallback : t(key);
 }
 
 /** 右の既存プロパティ区画へ置く部品表。設定変更は通常のUndo 1段として確定する。 */

@@ -18,6 +18,7 @@ import {
 function booleanToolMaterial(plan: Extract<SolidStepPlan, { readonly kind: 'boolean' }>) {
   return { toolKey: plan.toolKey,
     ...(plan.transforms === undefined ? {} : { transforms: plan.transforms.map(toKeyTransform) }),
+    ...(plan.curvePattern === undefined ? {} : { curvePattern: plan.curvePattern }),
     ...(plan.patternTool === undefined ? {} : { patternTool: plan.patternTool }) };
 }
 

@@ -10,6 +10,7 @@
 
 import { allocatePatternPointSlots, patternSlotHighWater, retainPatternSlotHighWater } from './patternPointSlots.js';
 import { createDefaultConfigurations } from './configurationDefaults.js';
+import { retainUnavailableCurvePatternPaths } from './curvePatternPath.js';
 import { createDefaultNamedViews } from './namedViews.js';
 import { type ExpressionValue, expressionValueFromNumber } from '@pointercad/expression';
 
@@ -452,6 +453,7 @@ export type SolidLabelKey =
   | 'chamfer'
   | 'linearPattern'
   | 'circularPattern'
+  | 'curvePattern'
   | 'spring'
   /*
     基本形状(FR-429)は5種を別々の連番にする(「球1」「箱1」…)。
@@ -599,6 +601,7 @@ export const SOLID_LABELS: Readonly<Record<SolidLabelKey, string>> = {
   chamfer: 'C面取り',
   linearPattern: '直線パターン',
   circularPattern: '円形パターン',
+  curvePattern: '曲線パターン',
   spring: 'ばね',
   sphere: '球',
   box: '箱',
@@ -690,6 +693,11 @@ export function findReference(
   return document.references.find((feature) => feature.id === featureId);
 }
 
+/** Commit the reference list and invalidated curve attachments in the same document change. */
+function withPartReferences(document: PartDocument, references: PartDocument['references']): PartDocument {
+  return { ...retainUnavailableCurvePatternPaths(document, document.sketches, undefined, references), references };
+}
+
 /**
  * 基準ジオメトリを履歴の末尾へ足す(FR-328、FR-329)。
  * 作業平面の id はそのまま作図面の id になるので、すでに同じ id があれば足さずに返す。
@@ -701,7 +709,7 @@ export function appendReference(
   if (findReference(document, feature.id) !== undefined) {
     return document;
   }
-  return { ...document, references: [...document.references, feature] };
+  return withPartReferences(document, [...document.references, feature]);
 }
 
 /** 1つを差し替える(名前の変更・表示の切替もこれで行う)。見つからなければそのまま返す。 */
@@ -713,12 +721,8 @@ export function replaceReference(
   if (findReference(document, featureId) === undefined) {
     return document;
   }
-  return {
-    ...document,
-    references: document.references.map((feature) =>
-      feature.id === featureId ? next : feature,
-    ),
-  };
+  const references = document.references.map(feature => feature.id === featureId ? next : feature);
+  return withPartReferences(document, references);
 }
 
 /**
@@ -729,10 +733,7 @@ export function removeReference(document: PartDocument, featureId: string): Part
   if (findReference(document, featureId) === undefined) {
     return document;
   }
-  return {
-    ...document,
-    references: document.references.filter((feature) => feature.id !== featureId),
-  };
+  return withPartReferences(document, document.references.filter(feature => feature.id !== featureId));
 }
 
 /** 同じ種類の既存の名前の最大連番 + 1(ソリッドと同じ方式)。 */
@@ -812,7 +813,7 @@ export function removeSketch(document: PartDocument, sketchId: string): PartDocu
   }
   const sketches = document.sketches.filter((sketch) => sketch.id !== sketchId);
   return {
-    ...document,
+    ...retainUnavailableCurvePatternPaths(document, sketches, sketchId),
     sketches,
     activeSketchId:
       document.activeSketchId === sketchId ? sketches[0].id : document.activeSketchId,
@@ -824,10 +825,8 @@ export function replaceSketch(document: PartDocument, sketch: SketchDocument): P
   if (findSketch(document, sketch.id) === undefined) {
     return document;
   }
-  return {
-    ...document,
-    sketches: document.sketches.map((current) => (current.id === sketch.id ? sketch : current)),
-  };
+  const sketches = document.sketches.map((current) => (current.id === sketch.id ? sketch : current));
+  return { ...retainUnavailableCurvePatternPaths(document, sketches, sketch.id), sketches };
 }
 
 /** 編集中のスケッチを切り替える。実在しない id なら元の文書をそのまま返す。 */

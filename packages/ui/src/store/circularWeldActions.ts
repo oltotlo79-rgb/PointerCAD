@@ -5,6 +5,7 @@ import {
   editCircularFilletWeldDraft, previewCircularFilletWeldDraft, restoreCircularFilletWeldDraft, restoreCircularWeldTargets,
   type CircularDraftFields, type CircularDraftPick, type CircularDraftPreview, type CircularFilletWeldDraft,
 } from '../assembly/circularFilletWeldDraft.js';
+import { selectedWeldGroupId } from '../assembly/filletWeldDraft.js';
 import { nestedJointCommandContext, weldCommitKeepsOtherConstraints } from '../assembly/nestedWeldDraft.js';
 import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 import type { AppState } from './appState.js';
@@ -15,7 +16,7 @@ type ReadyPreview = Extract<CircularDraftPreview, { readonly ok: true }>;
 export interface CircularWeldSlice {
   readonly assemblyCircularWeldDraft: CircularFilletWeldDraft | null;
   readonly assemblyCircularWeldPreview: CircularDraftPreview | null;
-  readonly beginCircularWeld: () => boolean;
+  readonly beginCircularWeld: (selection?: readonly string[]) => boolean;
   readonly beginChildCircularWeldEdit: (path: readonly string[]) => boolean;
   readonly pickCircularWeldTarget: (pick: CircularDraftPick) => boolean;
   readonly updateCircularWeldDraft: (draft: CircularFilletWeldDraft, fields: CircularDraftFields) => boolean;
@@ -44,9 +45,7 @@ function circularWeldContextWithChoice(document: AssemblyDocument, library: Part
 
 /** A selected circular bead edits its complete weld; straight sources are not reinterpreted. */
 export function selectedCircularWeldId(document: AssemblyDocument, selection: readonly string[]): string | null {
-  if (selection.length !== 1) return null;
-  const component = document.components.find(value => value.id === selection[0]);
-  return component?.source.kind === 'standardPart' ? readCircularFilletWeldSource(component.source)?.options.weldId ?? null : null;
+  return selectedWeldGroupId(document, selection, source => readCircularFilletWeldSource(source)?.options.weldId);
 }
 
 function busy(state: AppState): boolean {
@@ -69,9 +68,14 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
     set({ assemblyCircularWeldDraft: draft, assemblyCircularWeldPreview: preview,
       ...(clearChoice ? { assemblyWeldConstraintChoice: null } : {}) });
   };
-  const publish = (state: AppState, draft: CircularFilletWeldDraft, clearChoice = false): void => {
+  const publish = (state: AppState, draft: CircularFilletWeldDraft,
+    { clearChoice = false, rejectOwnerMismatch = false }: { clearChoice?: boolean; rejectOwnerMismatch?: boolean } = {}): boolean => {
     const context = currentContext(state, clearChoice ? null : state.assemblyWeldConstraintChoice);
-    show(state, draft, context === null ? { ok: false, reason: 'stale' } : previewCircularFilletWeldDraft(context, draft), clearChoice);
+    const preview: CircularDraftPreview = context === null ? { ok: false, reason: 'stale' }
+      : previewCircularFilletWeldDraft(context, draft);
+    if (rejectOwnerMismatch && draft.editOwner !== undefined && !preview.ok && preview.reason === 'owner-unavailable') return false;
+    show(state, draft, preview, clearChoice);
+    return true;
   };
   const open = (draft: CircularFilletWeldDraft): boolean => {
       set({ assemblyWeldConstraintChoice: null, assemblyCircularWeldDraft: draft, assemblyCircularWeldPreview: null, assemblyDragNotice: null,
@@ -82,10 +86,10 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
       return true;
   };
   return {
-    beginCircularWeld: () => {
+    beginCircularWeld: (selection) => {
       const state = get(), document = state.assembly;
       if (document === null || busy(state)) return false;
-      const weldId = selectedCircularWeldId(document, state.selection);
+      const weldId = selectedCircularWeldId(document, selection ?? state.selection);
       const capturedGeneration = crypto.randomUUID();
       const draft = weldId === null ? createCircularFilletWeldDraft(document, createDocumentElementId(), capturedGeneration)
         : restoreCircularFilletWeldDraft(document, weldId, capturedGeneration);
@@ -113,8 +117,7 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
       if (draft === null || busy(state) || draft.sourceDocument !== state.assembly) return false;
       const next = appendCircularFilletWeldPick(draft, pick, crypto.randomUUID());
       if (next === null) return false;
-      publish(state, next, true);
-      return true;
+      return publish(state, next, { clearChoice: true, rejectOwnerMismatch: true });
     },
     updateCircularWeldDraft: (draft, fields) => {
       const state = get();
@@ -143,7 +146,7 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
       const state = get();
       if (state.assemblyCircularWeldDraft !== draft) return false;
       // Keep exact typed values and all replacement identities; only the three picks expire.
-      publish(state, Object.freeze({ ...draft, picks: Object.freeze([]), draftEpoch: crypto.randomUUID() }), true);
+      publish(state, Object.freeze({ ...draft, picks: Object.freeze([]), draftEpoch: crypto.randomUUID() }), { clearChoice: true });
       return true;
     },
     cancelCircularWeld: draft => {
@@ -168,7 +171,7 @@ export function createCircularWeldActions(set: (patch: Partial<AppState>) => voi
         set({ assemblyCircularWeldPreview: { ok: false, reason: result.reason } });
         return false;
       }
-      if (!weldCommitKeepsOtherConstraints(state, result.document, result.library ?? state.assemblyLibrary)) {
+      if (!weldCommitKeepsOtherConstraints(state, result.document, result.library ?? state.assemblyLibrary, preview.scope?.ownerPath)) {
         set({ assemblyCircularWeldPreview: { ok: false, reason: 'preview-changed' } });
         return false;
       }

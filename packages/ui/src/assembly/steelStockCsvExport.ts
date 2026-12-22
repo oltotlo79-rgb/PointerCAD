@@ -8,7 +8,7 @@ import { familyKindKey } from './catalogFamilyChoices.js';
 import { catalogSteelCondition, catalogSteelGeometry, catalogSteelOptionText } from './catalogSteelReportText.js';
 import { steelShapeLabelKey } from './standardPartPicker.js';
 import { DEFAULT_STOCK_CUTTING, type StockCuttingSettings } from './stockCuttingSettings.js';
-import { catalogMiterNote, catalogStockCuttingRows, steelStockCuttingRows, stockCuttingView } from './stockCuttingView.js';
+import { catalogCutPlacementMaterial, catalogMiterNote, catalogStockCuttingRows, steelStockCuttingRows, stockCuttingView } from './stockCuttingView.js';
 import { activeDocumentKind } from '../store/documentKind.js';
 import { loadSteelStockCatalog } from './steelStockCatalogLoading.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -113,13 +113,15 @@ function catalogGeometry(row: SteelStockList['catalogRows'][number]): string {
  */
 function catalogStockRows(stock: SteelStockList): (string | number)[][] {
   if (stock.catalogRows.length === 0) return [];
-  const rows: (string | number)[][] = stock.catalogRows.map((row) => [t('assembly.steel.csv.cut'), row.materialLabel ?? '', '',
+  const rows: (string | number)[][] = stock.catalogRows.map((row) => [t('assembly.steel.csv.cut'),
+    [row.materialLabel, catalogCutPlacementMaterial(row)].filter(Boolean).join(' / '), '',
     row.standardLabel, t(familyKindKey(row.kindKey)), row.size,
     row.steelStock === undefined ? '' : catalogSteelCondition(row.steelStock.stock), row.lengthMm, row.quantity, row.totalLengthMm,
     JSON.stringify(row.occurrencePaths), row.steelStock === undefined ? unitMassNote(row) + catalogMiterNote(row)
       : [unitMassNote(row) + catalogMiterNote(row), catalogSteelOptionText(row.steelStock, 'full')].filter(Boolean).join(' / '),
     '', t('assembly.steel.finishedUnknown'),
-    row.catalogRevision, row.generatorRevision, catalogGeometry(row), row.standardLabel, '', '',
+    row.catalogRevision, row.generatorRevision, catalogGeometry(row),
+    row.steelStock?.documentedStandardNumber ?? row.standardLabel, '', '',
     row.standardLabel.match(/(?:JIS|ISO)\s+[A-Z]?\s*\d+(?:-\d+)?/u)?.[0] ?? '', '', '', t('assembly.steel.csv.profileSourceNone'),
     t('assembly.steel.csv.sameAsDimensionSource'), t('assembly.steel.csv.sameAsDimensionSource'), ...NO_STANDARD_EDITION]);
   rows.push([t('catalog.stock.total'), '', '', '', '', '', '', '', stock.catalogRows.reduce((total, row) => total + row.quantity, 0),

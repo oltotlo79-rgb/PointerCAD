@@ -10,13 +10,14 @@ import { MathExpressionDialog } from './MathExpressionDialog.js';
 import { currentMathGeometry, mathGeometryInputsFor } from './mathGeometryResults.js';
 import { t } from '../i18n/t.js';
 import { failureMessage } from '../i18n/failureMessage.js';
-import { extrudePreviewRefusalMessage, type ExtrudePreviewStart } from '../solid/extrudePropertyPreview.js';
+import { extrudePreviewRefusalMessage, type ExtrudePreviewStart, type PropertyPreviewOperation } from '../solid/extrudePropertyPreview.js';
 
 interface PropertyMathFieldProps extends ExpressionFieldProps {
   readonly storedValue: ExpressionValue;
   /** Pure replacement: no store writes until the entire candidate is evaluated. */
   readonly replaceValue: (document: PartDocument, value: ExpressionValue) => PartDocument;
   readonly stageDocument?: (base: PartDocument, document: PartDocument) => ExtrudePreviewStart;
+  readonly stageOperation?: PropertyPreviewOperation;
 }
 interface Target {
   readonly document: PartDocument;
@@ -24,6 +25,7 @@ interface Target {
   readonly initialValue: ExpressionValue;
   readonly replaceValue: PropertyMathFieldProps['replaceValue'];
   readonly stageDocument?: PropertyMathFieldProps['stageDocument'];
+  readonly stageOperation?: PropertyPreviewOperation;
 }
 
 export function replacePropertySketchFeature(document: PartDocument, featureId: string, feature: SketchFeature): PartDocument {
@@ -45,7 +47,7 @@ function verifiedPropertyValue(state: AppState, value: ExpressionValue): Express
 }
 
 /** All property editors share cancellation, coefficient identities, current values, and one Undo. */
-export function PropertyMathField({ storedValue, replaceValue, stageDocument, ...props }: PropertyMathFieldProps): React.JSX.Element {
+export function PropertyMathField({ storedValue, replaceValue, stageDocument, stageOperation, ...props }: PropertyMathFieldProps): React.JSX.Element {
   const [target, setTarget] = useState<Target | null>(null);
   const structured = storedValue.mathDefinition !== undefined && props.field.source === storedValue.source;
   const verified = useAppStore(state => structured ? verifiedPropertyValue(state, storedValue) : null);
@@ -58,7 +60,8 @@ export function PropertyMathField({ storedValue, replaceValue, stageDocument, ..
       const current = useAppStore.getState();
       const initialValue = props.field.source === storedValue.source ? storedValue : { ...storedValue, mathDefinition: undefined,
         source: fieldExpression({ ...props.field, typed: true }, props.lengthUnit) };
-      setTarget({ document: current.document, documentVersion: current.documentVersion, initialValue, replaceValue, stageDocument });
+      setTarget({ document: current.document, documentVersion: current.documentVersion, initialValue, replaceValue, stageDocument,
+        ...(stageOperation === undefined ? {} : { stageOperation }) });
     }} />
     {structured && verified === null ? <p role="status" className="pcad-field__message">{t('math.calculating')}</p> : null}
     {target === null ? null : <MathExpressionDialog document={target.document} documentVersion={target.documentVersion}
@@ -81,7 +84,7 @@ export function PropertyMathField({ storedValue, replaceValue, stageDocument, ..
         }
         if (!evaluated.ok) return { ok: false, message: evaluated.failures.map((failure) => failureMessage(failure.text))[0] ?? t('math.workerFailed') };
         if (target.stageDocument !== undefined) {
-          const refusal = extrudePreviewRefusalMessage(target.stageDocument(target.document, evaluated.document), 'mathWindow');
+          const refusal = extrudePreviewRefusalMessage(target.stageDocument(target.document, evaluated.document), 'mathWindow', target.stageOperation);
           return refusal === null ? { ok: true } : { ok: false, message: refusal };
         }
         useAppStore.getState().applyDocument(evaluated.document);

@@ -1,8 +1,10 @@
 import { useAppStore } from '../store/useAppStore.js';
+import type { AppState } from '../store/appState.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { assemblyPartReturnCount, currentAssemblyMeshAdmission, currentAssemblyMeshPublication,
   type AssemblyMeshOwnership } from './assemblyMeshAdmission.js';
 import type { AssemblyMateInputObservation } from './attachAssemblyInteraction.js';
+import type { AssemblyGeometryBundle } from './createAssemblyLayer.js';
 import type { ViewportScene } from './createViewportScene.js';
 import { assemblyBundleOf } from './viewportCanvasStoreViews.js';
 
@@ -86,14 +88,15 @@ export function createViewportAssemblyInput(deps: ViewportAssemblyInputDependenc
   }>();
 
   /** 表示を今の受領で出してよいか。断る時は理由を残し、取り直せる所有なら 1 回だけ取り直しを始める。 */
-  function assemblyReady(): boolean {
+  function assemblyReady(prepared?: { readonly state: AppState; readonly bundle: AssemblyGeometryBundle }): boolean {
     readyCallRefusal = null;
     const state = useAppStore.getState(), owner = state.assemblyView?.meshOwnership;
+    if (prepared !== undefined && prepared.state !== state) return refuseReady('publication-stale');
     const interference = state.assemblyInterferenceInFlightRequests;
     if (activeAssemblyDocument(state) === null || owner === undefined) return true;
     // The bridge's synchronous checks do not observe an intervening Worker cache epoch.
     if (interference.size !== 0) return refuseReady('interference-worker-active');
-    const bundle = assemblyBundleOf(state);
+    const bundle = prepared?.bundle ?? assemblyBundleOf(state);
     try {
       if (currentAssemblyMeshAdmission({ bundle, ownership: owner, state }, state)) return true;
       if (!currentAssemblyMeshPublication(owner, state)) return refuseReady('publication-stale');

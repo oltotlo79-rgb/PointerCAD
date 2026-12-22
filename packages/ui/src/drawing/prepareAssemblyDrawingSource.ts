@@ -1,4 +1,4 @@
-import { buildSteelStockList, buildBom, buildStandardPartFromSource, createBodyMateTargetResolver, resolveMatePair, drawingSourceCenter, EMPTY_PART_LIBRARY, resolveConstrainedAssembly,
+import { buildSteelStockList, buildBom, buildStandardPartFromSource, componentRepresentation, createBodyMateTargetResolver, resolveMatePair, drawingSourceCenter, EMPTY_PART_LIBRARY, resolveConstrainedAssembly,
   type AssemblyDocument, type AssemblyKernelBridge, type BomResolvedData, type DrawingDimensionInstance,
   type DrawingSourceInput, type DrawingSourceResolution, type ResolvedAssembly, type ResolvedPart,
   type FailureText, type MateResidualTargetPair, type PartDocument, type RigidPlacement, type SolidBody } from '@pointercad/model';
@@ -11,6 +11,7 @@ import type { DrawingPartRecomputer } from './attachDrawing.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
 import { assemblyMotionPlacements } from '../assembly/animation.js';
 import { frameDimensionGroups } from './insideDimensionSeries.js';
+import { prepareThreadDrawingShapes } from './threadDrawingShapePlan.js';
 
 export interface PreparedAssemblyDrawing {
   readonly result: DrawingSourceResolution;
@@ -39,6 +40,7 @@ export async function prepareAssemblyDrawingSource(source: Extract<DrawingSource
   const bodies = new Map<string, readonly SolidBody[]>();
   const documents = new Map<string, PartDocument>();
   const owners = new Map<string, readonly string[]>();
+  const threadDrawingShapes = new Map<string, { projectionBodyId: string; edges: SolidBody['edges'] }>();
   for (const ref of references) {
     if (shouldCancel()) throw new Error(t('drawing.error.viewFailed'));
     const standard = standardSources.get(ref);
@@ -59,22 +61,38 @@ export async function prepareAssemblyDrawingSource(source: Extract<DrawingSource
     const keys = resolved.steps.filter((step) => step.visible && result.bodies.some((body) => body.featureId === step.featureId)).map((step) => step.key);
     if ((await bridge.checkShapeAvailability(partId, keys)).missingKeys.length > 0) throw new Error(t('drawing.error.viewFailed'));
     owners.set(partId, keys); bodies.set(ref, result.bodies); documents.set(ref, document);
+    const projectionOwner = JSON.stringify(['thread-projection', documentId, sourceRef, ref]);
+    const alternatives = await prepareThreadDrawingShapes({
+      document, real: resolved, bodies: result.bodies, ownerId: projectionOwner, bridge, recompute,
+      attachments: library.attachments.get(ref)?.shapes, shouldCancel, retain,
+    });
+    if (shouldCancel()) throw new Error(t('drawing.error.viewFailed'));
+    if (alternatives.size > 0) owners.set(projectionOwner, [...alternatives.values()].map((shape) => shape.projectionBodyId));
+    for (const [key, alternative] of alternatives) threadDrawingShapes.set(key, alternative);
   }
   const resolved = resolveConstrainedAssembly(source.document, bodies, { library, resolvedParts,
     standardPart: buildStandardPartFromSource, subAssemblies: library.assemblies });
   if (!resolved.ok) throw new Error(resolved.messages.length > 0 ? mixedFailureMessages(resolved.messages).join('\n') : t('drawing.error.assemblyConstraints'));
   const solved = resolved.resolved;
   const toDimensionInstances = (pose: ReadonlyMap<string, RigidPlacement>): readonly DrawingDimensionInstance[] => {
-    const flat = flattenAssemblyGeometry(source.document, solved, pose);
+    const flat = flattenAssemblyGeometry(source.document, solved, pose, undefined, true);
     const instances: DrawingDimensionInstance[] = [];
     for (const component of flat.components) {
-      if (!component.visible) continue;
+      if (!component.visible || component.suppressed || component.source.kind === 'subAssembly') continue;
       const ref = flat.partKeys.get(component.id), placement = flat.placements.get(component.id);
-      if (ref === undefined || placement === undefined) throw new Error(t('drawing.error.viewFailed'));
+      if (ref === undefined || placement === undefined) continue;
+      // 行IDが重なった配置も位置は別々に描き、図面の参照には今までと同じ名前を渡す。
+      const componentId = flat.exactOccurrencePaths?.get(component.id)?.join('/') ?? component.id;
+      const document = documents.get(ref);
+      const componentMode = componentRepresentation(component);
+      const usesExternalThread = componentMode !== null && document?.solids.some(feature =>
+        feature.kind === 'threadShaft' && feature.modeled === (componentMode === 'modeled')) === true;
+      const representation = usesExternalThread ? componentMode : null;
       for (const body of bodies.get(ref) ?? []) {
         const step = resolvedParts.get(ref)?.steps.find((entry) => entry.visible && entry.featureId === body.featureId);
         if (step === undefined) throw new Error(t('drawing.error.viewFailed'));
-        instances.push({ sourceRef, componentId: component.id, bodyId: step.key, body, placement });
+        instances.push({ sourceRef, componentId, bodyId: step.key, body, placement,
+          ...(representation === null ? {} : { threadRepresentation: representation }) });
       }
     }
     return instances;
@@ -110,6 +128,7 @@ export async function prepareAssemblyDrawingSource(source: Extract<DrawingSource
   const center = drawingSourceCenter(dimensionInstances);
   if (center === null) throw new DrawingCreationError('drawing.error.noSolid');
   return { owners, result: { dimensionInstances, center, explosionForStep,
+    ...(threadDrawingShapes.size === 0 ? {} : { threadDrawingShapes }),
     frameDimensionGroups: frameDimensionGroups(source.document, resolved.resolved),
     bodyIds: [...new Set(dimensionInstances.map((instance) => instance.bodyId))],
     instances: toProjection(dimensionInstances),

@@ -112,8 +112,8 @@ export function beginReferenceRepair(key: string): ReferenceRepairSession | null
   const slot = currentRepairSlots(state).find(slot => slot.key === key);
   if (slot === undefined) return null;
   // No old session token, slot getter or callback retains the original AppState/mesh graph.
-  const { bodies, apply: _apply, hoverId: _hoverId, ...metadata } = slot;
-  void _apply; void _hoverId; // Excluded callbacks must never become part of the borrowed metadata closure.
+  const { bodies, apply: _apply, hoverId: _hoverId, canSelect: _canSelect, ...metadata } = slot;
+  void _apply; void _hoverId; void _canSelect; // Excluded callbacks must never become part of the borrowed metadata closure.
   const weakBodies = bodies.map(body => new WeakRef(body));
   const lifetime: { active: boolean; candidates: readonly RepairCandidate[] } = { active: true, candidates: repairCandidates(slot) };
   const currentSlot = (state: AppState): CurrentRepairSlot | undefined => lifetime.active
@@ -176,7 +176,7 @@ export function commitReferenceRepair(session: ReferenceRepairSession, candidate
   const verified = repairCandidates(current).find(item => item.body === candidate.body
     && item.selectable && sameRepairReference(item.reference, candidate.reference));
   if (verified === undefined) return 'unavailable';
-  if (sameRepairReference(current.reference, verified.reference)) return 'unchanged';
+  if (current.requiresReselection !== true && sameRepairReference(current.reference, verified.reference)) return 'unchanged';
   hoverReferenceRepair(session, null);
   if (!referenceRepairCurrent(session)) return 'stale';
   cancelReferenceRepair(session);

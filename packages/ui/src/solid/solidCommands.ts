@@ -725,6 +725,7 @@ export function solidToolReadiness(
     case 'fillet':
     case 'chamfer':
     case 'linearPattern':
+    case 'curvePattern':
     case 'circularPattern': {
       const context: MachiningContext = { document, selection, bodies };
       return machiningToolReadiness(context, tool);
@@ -973,6 +974,8 @@ export function commitSolidInput(
       const context: MachiningContext = { document, selection, bodies };
       return commitMachiningInput(context, commit);
     }
+    case 'curvePattern':
+      return { ok: false, reasonKey: 'machiningError.curvePattern.curve' };
     // ばね(FR-414)。始点はスケッチの点フィーチャーの参照のみ。
     case 'spring': {
       const origin = selectedSpringOrigin(document, selection);

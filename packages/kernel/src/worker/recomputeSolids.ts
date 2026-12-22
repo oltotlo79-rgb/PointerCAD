@@ -48,6 +48,7 @@ import { makeSweep } from '../occt/makeSweep.js';
 import { makeThinExtrude } from '../occt/makeThinExtrude.js';
 import { makeThreadHole, makeThreadShaft } from '../occt/makeThread.js';
 import { retainsExternalUnionMark } from '../occt/unionThreadMark.js';
+import { curvePatternStations } from '../occt/curvePatternTransforms.js';
 import { makeThruSections, sectionWireFromFace } from '../occt/makeThruSections.js';
 import { makeVariableFillet } from '../occt/makeVariableFillet.js';
 import { resolveFaceReference } from '../occt/matchSubShape.js';
@@ -571,14 +572,15 @@ function createBooleanSolid(
   context: SolidStepContext,
 ): StepSolidResult {
   const { featureId, useOrientedBounds } = context;
-  const pattern = spec.transforms !== undefined;
+  const pattern = spec.transforms !== undefined || spec.curvePattern !== undefined;
   const target = findStepInput(cache, failedLabels, spec.targetKey, pattern);
   const tool = findStepInput(cache, failedLabels, spec.toolKey, pattern);
-  if (spec.transforms !== undefined) {
+  if (pattern) {
     const shape = spec.patternTool === 'rib' ? tool.ribTool : tool.shape;
-    const transforms = spec.transforms;
     const combined = runGeometryProducer('boolean-pattern', () => {
       if (shape === undefined) throw new Error(MISSING_INPUT_MESSAGE);
+      const transforms = spec.curvePattern === undefined ? spec.transforms ?? []
+        : curvePatternStations(oc, spec.curvePattern).transforms;
       return booleanPattern(oc, spec, transforms, { shape: target.shape, origins: target.mesh.origins }, shape, featureId);
     });
     return noMarks(combined, combined.volume);
@@ -1004,7 +1006,7 @@ function createStepSolid(
     case 'boolean':
       return createBooleanSolid(oc, spec, cache, failedLabels, context);
     case 'hole': {
-      const target = findStepInput(cache, failedLabels, spec.targetKey, spec.transforms.length > 0);
+      const target = findStepInput(cache, failedLabels, spec.targetKey, spec.transforms.length > 0 || spec.curvePattern !== undefined);
       // 入口の形(ざぐり・皿もみ、FR-422)。省かれていれば makeHole が真っ直ぐな穴にする。
       const drilled = makeHole(oc, withEdgeDistanceCenters(oc, spec, target), target.shape, target.mesh.faces, {
         entry: spec.entry, origins: target.mesh.origins, featureId,
@@ -1012,7 +1014,7 @@ function createStepSolid(
       return noMarks(drilled, drilled.volume);
     }
     case 'thread': {
-      const target = findStepInput(cache, failedLabels, spec.targetKey, spec.transforms.length > 0);
+      const target = findStepInput(cache, failedLabels, spec.targetKey, spec.transforms.length > 0 || spec.curvePattern !== undefined);
       // 入口の形(ざぐり・皿もみ、FR-422)は段の欄のまま `makeThreadHole` が読む
       // (段の型が作り手の依頼の上位互換なので詰め替えない)。省かれていれば真っ直ぐな下穴。
       const { handle, marks } = makeThreadHole(oc, withEdgeDistanceCenters(oc, spec, target), target.shape, target.mesh.faces, target.mesh.origins, featureId);

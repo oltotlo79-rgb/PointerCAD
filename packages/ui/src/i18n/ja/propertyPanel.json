@@ -6,6 +6,7 @@
   "propertyPanel.repair.impacts": "影響する寸法・合致・加工・外観",
   "propertyPanel.repair.unique": "一意",
   "propertyPanel.repair.missing": "消失",
+  "propertyPanel.repair.threadReferenceMissing": "外ねじの図面参照が見つかりません。選び直してください。",
   "propertyPanel.repair.ambiguous": "曖昧",
   "propertyPanel.repair.pending": "計算の完了後に参照を確認します。",
   "propertyPanel.repair.unavailable": "この参照元の現在形状を取得できないため、候補を確認できません。",

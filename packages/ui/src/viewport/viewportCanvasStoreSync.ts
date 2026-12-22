@@ -28,7 +28,8 @@ import { sketchDragTimingOwnerChanged, type sketchDragTimingForE2E } from './ske
 import { solidBodiesForAdmission, solidMeshOwnershipChanged } from './solidMeshAdmission.js';
 import type { ViewportAssemblyInput } from './viewportCanvasAssemblyInput.js';
 import {
-  assemblyBundleOf, cutPreviewOf, printabilityHighlightOf, sectionViewRenderOf, simpleRenderingInputsChanged, sphereGridNeedsUpdate,
+  assemblyBundleAfterSimpleRenderingChange, assemblyBundleOf, cutPreviewOf, printabilityHighlightOf,
+  sectionViewRenderOf, simpleRenderingOutputChanged, sphereGridNeedsUpdate,
   sphereGridSpecOf,
 } from './viewportCanvasStoreViews.js';
 
@@ -211,7 +212,7 @@ function syncAssemblyDisplay(sync: ViewportStoreSync, next: AppState, previous: 
   if (
     next.assembly !== previous.assembly ||
     next.assemblyView !== previous.assemblyView ||
-    simpleRenderingInputsChanged(next, previous) ||
+    next.activeDocumentId !== previous.activeDocumentId ||
     next.partEdit?.id !== previous.partEdit?.id ||
     assemblyCalculation(next).requestedGeneration !== assemblyCalculation(previous).requestedGeneration ||
     assemblyCalculation(next).completedGeneration !== assemblyCalculation(previous).completedGeneration ||
@@ -225,6 +226,12 @@ function syncAssemblyDisplay(sync: ViewportStoreSync, next: AppState, previous: 
     next.selection !== previous.selection
   ) {
     if (sync.assemblyInput.assemblyReady()) scene.setAssembly(assemblyBundleOf(useAppStore.getState()));
+  } else if (simpleRenderingOutputChanged(next, previous)) {
+    const state = useAppStore.getState();
+    const bundle = assemblyBundleAfterSimpleRenderingChange(state, previous);
+    if (bundle !== undefined && sync.assemblyInput.assemblyReady({ state, bundle }) && useAppStore.getState() === state) {
+      scene.setAssembly(bundle);
+    }
   }
   if (next.assemblyInterferenceResult !== previous.assemblyInterferenceResult
     || next.assemblyInterferenceSelectedKey !== previous.assemblyInterferenceSelectedKey) {
@@ -427,10 +434,13 @@ function syncViewRequests(sync: ViewportStoreSync, next: AppState, previous: App
 /** ストアの変化を 1 回受け取り、材料が変わった表示だけを決まった順に渡し直す。 */
 export function syncStoreChange(sync: ViewportStoreSync, next: AppState, previous: AppState): void {
   // Do not skip subscribers or admission checks: only the final draw request is conditional.
-  const progressOnly = next.assemblyInterferenceProgress !== previous.assemblyInterferenceProgress
-    && Object.keys(next).length === Object.keys(previous).length
-    && Object.keys(next).every(key => key === 'assemblyInterferenceProgress'
-      || Object.is(Reflect.get(next, key), Reflect.get(previous, key)));
+  // Progress text uses these values; geometry, tools and display receipts use other store fields.
+  const progressChanged = next.assemblyInterferenceProgress !== previous.assemblyInterferenceProgress
+    || next.recomputeProgress !== previous.recomputeProgress;
+  const nextKeys = progressChanged ? Reflect.ownKeys(next) : [];
+  const progressOnly = progressChanged && nextKeys.length === Reflect.ownKeys(previous).length
+    && nextKeys.every(key => Object.hasOwn(previous, key) && (key === 'assemblyInterferenceProgress'
+      || key === 'recomputeProgress' || Object.is(Reflect.get(next, key), Reflect.get(previous, key))));
   // render中に所有が変わって元へ戻る場合も、旧receiptを再利用しない。
   if (sync.sketchTiming !== undefined && (next.sketchDrag !== previous.sketchDrag || next.document !== previous.document
     || next.documentVersion !== previous.documentVersion

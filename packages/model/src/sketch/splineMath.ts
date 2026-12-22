@@ -51,6 +51,20 @@ export const SPLINE_DUPLICATE_POINT_MESSAGE =
   '同じ位置の点が続いているため、通過点のスプラインを作れません。点をずらしてください。';
 export const SPLINE_TOO_MANY_MESSAGE = `スプラインの点は ${String(MAX_SPLINE_POINTS)} 個以下にしてください。`;
 
+const SPLINE_INPUT_ISSUES = {
+  tooFewOpen: { legacy: SPLINE_TOO_FEW_OPEN_MESSAGE, text: { key: 'sketch.error.splineTooFewOpen', parameters: {} } },
+  tooFewClosed: { legacy: SPLINE_TOO_FEW_CLOSED_MESSAGE, text: { key: 'sketch.error.splineTooFewClosed', parameters: {} } },
+  tooMany: { legacy: SPLINE_TOO_MANY_MESSAGE, text: { key: 'sketch.error.splineTooMany', parameters: { maximum: String(MAX_SPLINE_POINTS) } } },
+  duplicate: { legacy: SPLINE_DUPLICATE_POINT_MESSAGE, text: { key: 'sketch.error.splineDuplicatePoint', parameters: {} } },
+} as const;
+
+export function splinePointCountIssue(count: number, closed: boolean) {
+  if (count > MAX_SPLINE_POINTS) return SPLINE_INPUT_ISSUES.tooMany;
+  if (closed && count < MIN_CLOSED_SPLINE_POINTS) return SPLINE_INPUT_ISSUES.tooFewClosed;
+  if (!closed && count < MIN_SPLINE_POINTS) return SPLINE_INPUT_ISSUES.tooFewOpen;
+  return null;
+}
+
 /**
  * OCCT の `Geom_BSplineCurve` へそのまま渡せる形。
  * 節点は**同じ値をまとめた並び**で、`multiplicities` がその重なり回数を持つ。

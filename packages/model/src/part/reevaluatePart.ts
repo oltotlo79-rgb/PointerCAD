@@ -163,6 +163,12 @@ function rebuildPatternPlacement(placement: PatternPlacement, map: ValueMapper):
       return { ...placement, spacing: map(placement.spacing), count: map(placement.count) };
     case 'circular':
       return { ...placement, angle: map(placement.angle), count: map(placement.count) };
+    case 'curve': {
+      const distribution = placement.distribution;
+      return { ...placement, distribution: distribution.kind === 'count'
+        ? { kind: 'count', count: map(distribution.count) }
+        : { kind: 'pitch', pitch: map(distribution.pitch) } };
+    }
     case 'points':
       return {
         ...placement,

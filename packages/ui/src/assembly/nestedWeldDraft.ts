@@ -84,14 +84,43 @@ export function nestedJointCommandContext(
   };
 }
 
+function weldChildAssembly(document: AssemblyDocument, library: PartLibrary, id: string): AssemblyDocument | undefined {
+  const matches = document.components.filter(component => component.id === id);
+  const source = matches[0]?.source;
+  return matches.length === 1 && source?.kind === 'subAssembly' ? library.assemblies?.get(source.assemblyRef) : undefined;
+}
+
 /** Validate the existing commit's automatic reconciliation before a chosen pause can be stored. */
-export function weldCommitKeepsOtherConstraints(state: AppState, assembly: AssemblyDocument, library: PartLibrary): boolean {
-  if (!state.assemblyWeldConstraintChoice?.selected.length) return true;
-  const previous = state.assembly ?? undefined;
+export function weldCommitKeepsOtherConstraints(state: AppState, assembly: AssemblyDocument, library: PartLibrary,
+  selectedPath: readonly string[] = []): boolean {
+  const choice = state.assemblyWeldConstraintChoice;
+  if (choice == null || choice.selected.length === 0) return true;
+  let previous = state.assembly;
+  if (previous === null) return false;
   const accessories = syncAccessorySets(assembly, undefined, previous);
-  return (!accessories.ok || accessories.document === assembly) && syncDrives(assembly, undefined, previous) === assembly
-    && state.pruneAssemblyCrossLevelCouplings(assembly, library.assemblies ?? new Map()).document === assembly
-    && pruneContextPlaneLinks(assembly, library) === assembly;
+  const nextAssemblies = library.assemblies ?? new Map();
+  if ((accessories.ok && accessories.document !== assembly) || syncDrives(assembly, undefined, previous) !== assembly
+    || state.pruneAssemblyCrossLevelCouplings(assembly, nextAssemblies).document !== assembly
+    || pruneContextPlaneLinks(assembly, library) !== assembly) return false;
+  if (previous === choice.plan.document) return true;
+
+  // The root commit cannot repair relations saved in an intermediate assembly. Follow the
+  // picked occurrence in each library because a shared definition can get a new ref.
+  let updated = assembly;
+  const previousAssemblies = state.assemblyLibrary.assemblies ?? new Map();
+  for (const id of selectedPath) {
+    const oldChild = weldChildAssembly(previous, state.assemblyLibrary, id);
+    const newChild = weldChildAssembly(updated, library, id);
+    if (oldChild === undefined || newChild === undefined) return false;
+    const priorRepairs = state.pruneAssemblyCrossLevelCouplings(oldChild, previousAssemblies).repairs;
+    const nextRepairs = state.pruneAssemblyCrossLevelCouplings(newChild, nextAssemblies).repairs;
+    if (nextRepairs.some(repair => !priorRepairs.some(prior => prior.couplingId === repair.couplingId
+      && prior.code === repair.code && prior.action === repair.action))) return false;
+    if (oldChild === choice.plan.document) return true;
+    previous = oldChild;
+    updated = newChild;
+  }
+  return false;
 }
 
 export type NestedWeldPreview =

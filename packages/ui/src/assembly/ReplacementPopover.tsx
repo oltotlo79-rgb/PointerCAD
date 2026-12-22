@@ -55,6 +55,7 @@ export function ReplacementPopover(): React.JSX.Element | null {
   const blocked = preview.refusal !== undefined;
   // 形の表し方の切り替え(replaceActions.ts の startRepresentationChange)だけが、替えた部品の一覧を持つ。
   const keys = preview.prepared?.changedComponentIds === undefined ? REPLACEMENT_KEYS : REPRESENTATION_KEYS;
+  const missingDimensions = keys === REPRESENTATION_KEYS ? plan?.unresolvedDimensionIds?.length ?? 0 : 0;
   const batchDescription = catalogBatchCount === undefined || plan?.nextSource.kind !== 'standardPart' ? null
     : t('assembly.replace.catalogBatchPreview').replace('{count}', String(catalogBatchCount))
       .replace('{target}', catalogSourceLabel(plan.nextSource));
@@ -83,9 +84,13 @@ export function ReplacementPopover(): React.JSX.Element | null {
       }}
     >
       <DraggableWindowTitle className="pcad-popover__title">{t(keys.title)}</DraggableWindowTitle>
-      <p className="pcad-popover__hint">
+      {missingDimensions === 0 || (plan?.unmatchedCount ?? 0) > 0 ? <p className="pcad-popover__hint">
         {description}
-      </p>
+      </p> : null}
+      {missingDimensions > 0 ? <p className="pcad-popover__hint">
+        {t('assembly.representation.unmatchedDimensions').replace('{count}', String(missingDimensions))}
+      </p> : null}
+      {keys === REPRESENTATION_KEYS ? <p className="pcad-popover__hint">{t('assembly.representation.drawingReferenceNotice')}</p> : null}
       <div className="pcad-popover__actions">
         {blocked || endCapLengthChange !== undefined || catalogBatchCount !== undefined
           ? <button title={t('controlGuide.button.replacementFromFile')} type="button" className="pcad-button"

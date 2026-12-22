@@ -1,4 +1,4 @@
-import { createSubShapeReference, drawingDimensionContext, resolveSubShapeReference, withinMagnitude, type SolidBody } from '@pointercad/model';
+import { createSubShapeReference, drawingDimensionContext, drawingShapeInstance, resolveSubShapeReference, withinMagnitude, type SolidBody } from '@pointercad/model';
 import { createArrowTriangle, drawingSymbol, surfaceFinish, type Annotation, type DimensionTarget, type DrawingDocument,
   type DrawingRenderCurve, type DrawingRenderElement, type OutlinedText, type Point2, type RenderSubpath } from '@pointercad/drawing';
 import { evaluateExpression } from '@pointercad/expression';
@@ -9,10 +9,9 @@ import { displayDrawingNote } from './noteDisplay.js';
 import { drawingNoteFields } from './drawingNoteFields.js';
 
 function machiningTarget(target: Extract<DimensionTarget, { kind: 'subShape' }>, source: DrawingSourceResolution) {
-  const matches = drawingDimensionContext(source).instances.filter((item) => item.sourceRef === target.sourceRef
-    && item.componentId === target.componentId && item.body.featureId === target.ref.bodyFeatureId);
-  if (matches.length !== 1 || !matches[0].body.isValid) return null;
-  const { body } = matches[0];
+  const instance = drawingShapeInstance(target, drawingDimensionContext(source).instances);
+  if (instance === null || !instance.body.isValid) return null;
+  const { body } = instance;
   const result = resolveSubShapeReference(body, target.ref);
   if (result.status !== 'matched') return null;
   const reference = result.match.reference;

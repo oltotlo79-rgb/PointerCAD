@@ -5,7 +5,7 @@ import { balloon, bomTable, tableLayout, createPaperFrame, holeTable, paperSizeO
 import { BOM_COLUMN_IDS, resolveDrawingAnnotationTarget, type DrawingSourceLibrary, type DrawingSourceResolution } from '@pointercad/model';
 import { steelStockIssueText } from '../assembly/steelStockCsvExport.js';
 import { materialLabel } from '../assembly/BomTable.js';
-import { formatBomMass } from '../assembly/bomTableRows.js';
+import { formatBomMass, mechanicalBomPrintName } from '../assembly/bomTableRows.js';
 import { t } from '../i18n/t.js';
 import { steelShapeLabelKey } from '../assembly/standardPartPicker.js';
 import { drawingNoteGeometryElement } from './noteDisplay.js';
@@ -107,8 +107,11 @@ export function displayDrawingTables(document: DrawingDocument, source: DrawingS
         const columnWidths: Partial<Record<BomColumnId, number>> = {};
         for (const id of columns) if (table.options[`width.${id}`] !== undefined) columnWidths[id] = numericOption(table, `width.${id}`, NaN);
         // 部品表の画面と同じ決まり: 材質の無い族の部品で行が密度の材質を持たない時は行の材質の表示(統括 22:5x の (d))。
-        const rows = source.bomRows.map((row) => ({ ...row,
-          materialName: row.catalogMaterialLabel ?? materialLabel(row.materialId, row.materialName) }));
+        const rows = source.bomRows.map((row) => {
+          const displayName = mechanicalBomPrintName(row);
+          return { ...row, materialName: row.catalogMaterialLabel ?? materialLabel(row.materialId, row.materialName),
+            ...(displayName === undefined ? {} : { displayName }) };
+        });
         const bom = bomTable({ ...common, rows, columns, direction, sortBy, columnWidths,
           sortDescending: table.options.sortDescending === true, formatMass: formatBomMass, unknownMassText: '',
           headings: { number: t('assembly.bom.column.number'), name: t('assembly.bom.column.name'),

@@ -3,7 +3,7 @@
  * 動かす輪を入れると、今の中心距離・選んだ長さに合う中心距離と差・作る部品の数を予告し、断る時は理由を出す。予告が通るまで確定を押せない。
  * 長さは、今の中心距離に近い候補(短い方・長い方)の釦でも入れられる。
  */
-import { useMemo, useRef } from 'react';
+import { useId, useMemo, useRef } from 'react';
 import { PRODUCT_DRIVE_CATALOG } from '@pointercad/model';
 
 import { isCompositionKey } from '../commands/compositionKey.js';
@@ -50,7 +50,7 @@ function ProfileFields({ draft, update }: FieldsProps): React.JSX.Element {
   return (<>
     <label className="pcad-field">
       <span className="pcad-field__label">{t('assembly.drive.profile')}</span>
-      <select className="pcad-field__input" value={draft.profileKey} data-testid="drive-belt-profile" title={t('assembly.drive.profileTooltip')}
+      <select className="pcad-field__input" value={draft.profileKey} name="profile" data-testid="drive-belt-profile" title={t('assembly.drive.profileTooltip')}
         onChange={(event) => { update({ profileKey: event.currentTarget.value }); }}>
         {profiles.map((profile) => <option key={profile.row.key} value={profile.row.key}>{profile.row.size}</option>)}
       </select>
@@ -64,6 +64,7 @@ function ProfileFields({ draft, update }: FieldsProps): React.JSX.Element {
           {widths.map((width) => <option key={width.key} value={width.key}>{driveBeltNumber(width.width)}</option>)}
         </select>
       </label>) : null}
+    {widths.length > 0 ? <p className="pcad-popover__hint">{t('assembly.drive.referenceWidthCombination')}</p> : null}
     {draft.kind === 'vRibbedBelt' ? (
       <label className="pcad-field">
         <span className="pcad-field__label">{t('assembly.drive.ribCount')}</span>
@@ -101,19 +102,31 @@ function WheelFields({ draft, update, index, name }: FieldsProps & { readonly in
 
 /** 長さ(候補の釦つき)と動かす輪。 */
 function SelectionFields({ draft, update, preview }: FieldsProps & { readonly preview: DriveBeltPreview | null }): React.JSX.Element {
+  const listId = useId();
+  const callouts = driveBeltProfile(PRODUCT_DRIVE_CATALOG, draft)?.timingLengthCallouts;
+  const calloutText = (teeth: number): string => {
+    const size = callouts?.[teeth];
+    return size === undefined ? driveBeltNumber(teeth) : t('assembly.drive.selection.catalogSize')
+      .replace('{callout}', size.callout).replace('{length}', driveBeltNumber(size.pitchLengthMm))
+      .replace('{teeth}', driveBeltNumber(teeth));
+  };
   const candidate = (which: 'shorter' | 'longer', key: MessageKey, tooltip: MessageKey): React.JSX.Element => {
     const value = driveBeltCandidate(preview, which);
     return (
       <button type="button" className="pcad-button" disabled={value === null} data-testid={`drive-belt-${which}`} title={t(tooltip)}
         onClick={() => { if (value !== null) update({ selection: String(value) }); }}>
-        {value === null ? t(key) : `${t(key)} ${driveBeltNumber(value)}`}</button>
+        {value === null ? t(key) : `${t(key)} ${calloutText(value)}`}</button>
     );
   };
   return (<>
     <label className="pcad-field">
       <span className="pcad-field__label">{t(SELECTION_KEYS[draft.kind])}</span>
       <input className="pcad-field__input" value={draft.selection} data-testid="drive-belt-selection" title={t('assembly.drive.selectionTooltip')}
+        list={callouts === undefined ? undefined : listId}
         onChange={(event) => { update({ selection: event.currentTarget.value }); }} />
+      {callouts === undefined ? null : <datalist id={listId}>
+        {Object.keys(callouts).map((teeth) => <option key={teeth} value={teeth} label={calloutText(Number(teeth))} />)}
+      </datalist>}
     </label>
     <div className="pcad-popover__actions">
       {candidate('shorter', 'assembly.drive.selection.shorter', 'assembly.drive.selection.shorterTooltip')}
@@ -141,7 +154,8 @@ export function DriveBeltPopover(): React.JSX.Element | null {
   const root = useRef<HTMLFormElement>(null);
   const first = useRef<HTMLSelectElement>(null);
   // 開いた時は最初の欄(種類)へ、閉じた時は開いた元(「組む」のメニューの釦)へ焦点を戻す(C-03)。
-  useDialogFocus(() => root.current, draft !== null, { initial: () => first.current });
+  useDialogFocus(() => root.current, draft !== null, { initial: () => draft?.editingRecord === undefined ? first.current
+    : root.current?.querySelector<HTMLSelectElement>('select[name=profile]') ?? null });
   if (draft === null) return null;
   const title = t('assembly.drive.title');
   const update = useAppStore.getState().updateDriveBeltDraft;
@@ -155,11 +169,11 @@ export function DriveBeltPopover(): React.JSX.Element | null {
         event.preventDefault(); event.stopPropagation(); useAppStore.getState().cancelDriveBelt();
       }}>
       <DraggableWindowTitle className="pcad-popover__title">{title}</DraggableWindowTitle>
-      <p role="status">{t('assembly.drive.prompt')}</p>
+      <p role="status">{t(draft.editingRecord === undefined ? 'assembly.drive.prompt' : 'assembly.drive.editPrompt')}</p>
       <div className="pcad-popover__fields">
         <label className="pcad-field">
           <span className="pcad-field__label">{t('assembly.drive.kind')}</span>
-          <select ref={first} className="pcad-field__input" value={draft.kind} data-testid="drive-belt-kind" title={t('assembly.drive.kindTooltip')}
+          <select ref={first} className="pcad-field__input" value={draft.kind} data-testid="drive-belt-kind" disabled={draft.editingRecord !== undefined} title={t('assembly.drive.kindTooltip')}
             onChange={(event) => {
               const picked = kinds.find((kind) => kind === event.currentTarget.value);
               if (picked !== undefined) update({ kind: picked });

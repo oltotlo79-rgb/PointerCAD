@@ -318,6 +318,54 @@ function editFailure(reason: OccurrenceWeldEditFailure,
   return { ok: false, reason, rejections };
 }
 
+function straightWeldAssociation(document: AssemblyDocument, weldId: string) {
+  const beads = weldSegmentsOf(document).get(weldId);
+  if (beads === undefined || beads.length === 0) return editFailure('weld-association-missing');
+  const ids = new Set(beads.map(component => component.id));
+  const connections = document.jointOccurrenceConnections ?? [];
+  const matching = connections.flatMap((connection, index) => connection.componentIds.some(id => ids.has(id)) ? [index] : []);
+  const index = matching[0];
+  if (index === undefined) return editFailure('weld-association-missing');
+  if (matching.length !== 1) return editFailure('weld-association-ambiguous');
+  const connection = connections[index];
+  if (connection === undefined || connection.kind !== 'weld' || ids.size !== beads.length
+      || connection.componentIds.length !== ids.size || new Set(connection.componentIds).size !== ids.size
+      || !connection.componentIds.every(id => ids.has(id))) return editFailure('weld-association-damaged');
+  // Replacing a bead used as another connection's source would require explicit
+  // path reassociation; this edit must not cascade into that other connection.
+  if (connections.some(entry => ids.has(entry.firstPath[0]) || ids.has(entry.secondPath[0]))) {
+    return editFailure('weld-association-damaged');
+  }
+  return { ok: true as const, beads, connection, index };
+}
+
+/** A saved straight weld authorizes a particular placement and, for body welds, a particular body. */
+export interface StraightWeldPickOwner {
+  readonly path: readonly string[];
+  readonly bodyFeatureId?: string;
+}
+
+export function straightWeldPickOwnerMatches(owner: StraightWeldPickOwner, path: readonly string[] | undefined,
+  bodyFeatureId: string): boolean {
+  return path !== undefined && sameWeldOccurrence(owner.path, path)
+    && (owner.bodyFeatureId === undefined || owner.bodyFeatureId === bodyFeatureId);
+}
+
+export function straightWeldReselectionOwners(document: AssemblyDocument, weldId: string):
+  readonly [StraightWeldPickOwner, StraightWeldPickOwner, StraightWeldPickOwner] | null {
+  const association = straightWeldAssociation(document, weldId);
+  if (!association.ok) return null;
+  const { connection } = association;
+  if (connection.bodyWeld === undefined) {
+    return [{ path: connection.firstPath }, { path: connection.firstPath }, { path: connection.secondPath }];
+  }
+  const saved = savedStraightBodyWeld(document, weldId);
+  if (saved === null || saved.connection !== connection || saved.picks === null) return null;
+  const { first, second } = saved.picks;
+  const firstOwner = { path: first.path, bodyFeatureId: first.ref.bodyFeatureId };
+  return [firstOwner, firstOwner, { path: second.path, bodyFeatureId: second.ref.bodyFeatureId }];
+}
+
 type OccurrenceWeldEditSceneResult =
   | ReturnType<typeof editFailure>
   | { readonly body: NonNullable<ReturnType<typeof savedStraightBodyWeld>> }
@@ -338,23 +386,9 @@ function occurrenceWeldEditScene(context: JointOccurrenceCommandContext,
   const document = context.inputs.document;
   const body = savedStraightBodyWeld(document, request.weldId);
   if (body !== null) return { body };
-  const beads = weldSegmentsOf(document).get(request.weldId);
-  if (beads === undefined || beads.length === 0) return editFailure('weld-association-missing');
-  const ids = new Set(beads.map(component => component.id));
-  const connections = document.jointOccurrenceConnections ?? [];
-  const matching = connections.flatMap((connection, index) => connection.componentIds.some(id => ids.has(id)) ? [index] : []);
-  const index = matching[0];
-  if (index === undefined) return editFailure('weld-association-missing');
-  if (matching.length !== 1) return editFailure('weld-association-ambiguous');
-  const connection = connections[index];
-  if (connection === undefined || connection.kind !== 'weld' || ids.size !== beads.length
-      || connection.componentIds.length !== ids.size || new Set(connection.componentIds).size !== ids.size
-      || !connection.componentIds.every(id => ids.has(id))) return editFailure('weld-association-damaged');
-  // Replacing a bead used as another connection's source would require explicit
-  // path reassociation; this edit must not cascade into that other connection.
-  if (connections.some(entry => ids.has(entry.firstPath[0]) || ids.has(entry.secondPath[0]))) {
-    return editFailure('weld-association-damaged');
-  }
+  const association = straightWeldAssociation(document, request.weldId);
+  if (!association.ok) return association;
+  const { beads, connection, index } = association;
   const prepared = prepareExistingWeldPair(context, connection.firstPath, connection.secondPath);
   if (!prepared.ok) return editFailure(prepared.reason);
   const pair = prepared.pair;

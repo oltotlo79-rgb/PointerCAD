@@ -7,7 +7,7 @@
  */
 import { evaluateExpression } from '@pointercad/expression';
 import {
-  ALL_DEEP_GROOVE_BALL_BEARINGS, buildStandardPartFromSource, CHANNEL_TABLE, createCatalogItemSource, EQUAL_ANGLE_TABLE,
+  ALL_DEEP_GROOVE_BALL_BEARINGS, buildStandardPartFromSource, CATALOG_FAMILY_ID, CHANNEL_TABLE, createCatalogItemSource, EQUAL_ANGLE_TABLE,
   type CatalogRegistry, type FastenerDimensionSeries, HEX_BOLT_TABLE, HEX_NUT_TABLE, H_BEAM_TABLE, PAN_HEAD_SCREW_TABLE,
   type PartDocument, PLAIN_WASHER_TABLE, simplifiedPartsOf, SOCKET_HEAD_CAP_SCREW_TABLE, SPRING_WASHER_TABLE, type SteelProduct,
   type ThreadSeries,
@@ -183,9 +183,15 @@ export function dimensionTableColumn(key: string): { readonly label: MessageKey;
 }
 
 /** 寸法の鍵と値から表の行(白の一覧の鍵で、有限の数の物だけ。並びは渡した順)。 */
-function dimensionRows(dims: Readonly<Record<string, number>>): readonly DimensionRow[] {
+const KEYWAY_SHAFT_DIMENSION_LABELS = new Map([
+  ['width', L('catalog.dimension.slotWidth')],
+  ['depth', L('catalog.mechanical.ballScrew.grooveDepth')],
+]);
+
+export function dimensionRows(dims: Readonly<Record<string, number>>, familyId?: string): readonly DimensionRow[] {
+  const labels = familyId === CATALOG_FAMILY_ID.keywaySteppedShaft ? KEYWAY_SHAFT_DIMENSION_LABELS : null;
   return Object.entries(dims).flatMap(([key, value]): DimensionRow[] => {
-    const label = DIMENSION_LABELS.get(key);
+    const label = labels?.get(key) ?? DIMENSION_LABELS.get(key);
     return label === undefined || !Number.isFinite(value) ? [] : [{ key, label: label.label, value, unit: label.unit }];
   });
 }
@@ -255,7 +261,7 @@ export function standardFigurePart(category: StandardPartCategory, choice: Stand
 }
 
 /**
- * 族の窓の寸法の図と表。線図は置く時と同じ保存の形から作り、今の指定の値が通らない時(打ちかけの長さなど)は既定の値で作る。
+ * 鋼材は今の指定の値が通る時だけ線図を出す。それ以外の族は値が通らない時に既定の値で作る。
  * 表の下に、行の要確認の理由と、簡略にした所を出す。
  */
 export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: Readonly<Record<string, string>>): DimensionFigurePart {
@@ -269,7 +275,7 @@ export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: R
     marks.push({ kind: 'toolScreen', parts: source.fields.flatMap((key) => DIMENSION_LABELS.get(key)?.label ?? []) });
   }
   const selected = createCatalogItemSource(family, row, values);
-  const dims = dimensionRows({ ...row.dims, ...family.dimensionsFor?.(row, selected.options) });
+  const dims = dimensionRows({ ...row.dims, ...family.dimensionsFor?.(row, selected.options) }, family.id);
   const entered = family.options.flatMap((option): DimensionRow[] => {
     if (option.kind !== 'lengthExpression' || option.optional === true || dims.some(dimension => dimension.key === option.key)) return [];
     const source = values[option.key];
@@ -280,7 +286,11 @@ export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: R
   });
   return {
     key: `family:${family.id}:${family.catalogRevision}:${family.generatorRevision}:${row.key}:${JSON.stringify(values)}`,
-    build: () => buildStandardPartFromSource(selected) ?? buildStandardPartFromSource(createCatalogItemSource(family, row)),
+    build: () => {
+      const part = buildStandardPartFromSource(selected);
+      if (part !== null || row.steelStock !== undefined) return part;
+      return buildStandardPartFromSource(createCatalogItemSource(family, row));
+    },
     outlineDimensions: familyOutlineDimensions(family, row, selected.options),
     rows: [...dims, ...entered],
     ...(family.id === 'steel-stock-expanded-sheets' ? { expandedMetalLongSide: selected.options.longAxis ?? '' } : {}),

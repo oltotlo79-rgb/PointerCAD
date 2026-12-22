@@ -1,3 +1,4 @@
+import { catalogStandardFields } from '../catalogStandardCitation.js';
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { CATALOG_FAMILY_ID } from '../familyIds.js';
 import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
@@ -5,7 +6,7 @@ import { buildHeadlessTaperKey, headlessTaperKeyOutline, type HeadlessTaperKeyDi
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 const title = CATALOG_EVIDENCE_TITLES.headlessTaperKey;
-const standardLabel = 'JIS B 1301:1996／追補1:2009';
+const standard = catalogStandardFields({ numbers: ['JIS B 1301:1996'], amendment: { sequence: 1, year: 2009 } });
 
 const SOURCE_ROWS: readonly (readonly [key: string, width: number, height: number,
   min: number, max: number, page: number, line: number])[] = [
@@ -28,9 +29,10 @@ const SOURCE_ROWS: readonly (readonly [key: string, width: number, height: numbe
 ];
 
 const rows = SOURCE_ROWS.map(([key, width, height, lengthMin, lengthMax, page, line]) => ({
-  key, size: key.replace('x', '×'), standardLabel, verified: true, verification: 'final-standard', note: '',
+  key, size: key.replace('x', '×'), ...standard, verified: true, verification: 'final-standard', note: '',
   dims: { width, height, lengthMin, lengthMax }, omitDefaultDensity: true,
-  evidence: { title, edition: '1996＋追補1:2009', locator: `付表2 ${page} 頁 第${line}行 頭なし T`, reference: standardLabel },
+  evidence: { title, edition: '1996＋追補1:2009', locator: `付表2 ${page} 頁 第${line}行 頭なし T`,
+    reference: standard.standardLabel },
   simplified: ['厚い端を原点として、上面に基準のこう配 1:100 を付けます。面取り・丸みと公差は形に含みません。'],
 } satisfies CatalogItemRow));
 
@@ -55,4 +57,9 @@ export const HEADLESS_TAPER_KEY: CatalogFamily = {
   invalidOptionFields: (row, values) => headlessTaperKeyOutline(dimensions(row, values)) === null ? ['length'] : [],
   build: (row, values) => buildHeadlessTaperKey(dimensions(row, values), partName(row, values)),
   nominalVolume: () => null, partName,
+  mechanicalBomDetails(row, values) {
+    const measured = dimensions(row, values);
+    return headlessTaperKeyOutline(measured) === null ? null
+      : { kind: 'catalogTaperKey', designation: row.size, lengthMm: measured.length };
+  },
 };

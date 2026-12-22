@@ -38,7 +38,7 @@ import {
 } from '@pointercad/model';
 
 import type { MessageKey } from '../i18n/t.js';
-import { createPartLineageId, SecurePartIdentityError } from '../store/fileSlice.js';
+import { createPartLineageId, SecurePartIdentityError, type FileMessage } from '../store/fileSlice.js';
 
 import {
   extensionsOf,
@@ -48,6 +48,7 @@ import {
 } from './fileGateway.js';
 import { openErrorMessageKey } from './partFile.js';
 import { saveFailureMessageKey } from './saveFailure.js';
+import { documentSaveDiagnosticFailure } from './saveWriteFailure.js';
 import { encodePcadInWorker, PcadSaveWorkerError } from './pcadSaveWorker.js';
 
 // ---------------------------------------------------------------------------
@@ -451,7 +452,7 @@ export type SaveTemplateOutcome =
       /** ファイルにも書いたか(窓を取り消したら false。置き場へは残っている)。 */
       readonly wroteFile: boolean;
     }
-  | { readonly ok: false; readonly messageKey: MessageKey }
+  | { readonly ok: false; readonly messageKey: MessageKey; readonly parameters?: FileMessage['parameters'] }
   | { readonly ok: false; readonly cancelled: true };
 
 /**
@@ -477,6 +478,7 @@ export async function saveTemplate(
   });
   const savedAt = deps.now?.() ?? new Date().toISOString();
   const isCurrent = (): boolean => control.signal?.aborted !== true && (control.isCurrent?.() ?? true);
+  let encoding = true;
   try {
     if (!isCurrent()) return { ok: false, cancelled: true };
     const bytes = await (deps.encodeSave ?? encodePcadInWorker)({ kind: 'part', document: template.document, options: {
@@ -486,6 +488,7 @@ export async function saveTemplate(
       toolDefaults: template.toolDefaults,
       savedAt,
     } }, control);
+    encoding = false;
     if (!isCurrent() || control.beginWriting?.() === false) return { ok: false, cancelled: true };
     const record: StoredTemplate = { id: templateIdOf(name), name, savedAt, bytes };
     await deps.storage.put(record);
@@ -502,6 +505,11 @@ export async function saveTemplate(
     return { ok: true, saved: summaryOf(record), wroteFile };
   } catch (error) {
     if (!isCurrent()) return { ok: false, cancelled: true };
+    const diagnostic = encoding ? documentSaveDiagnosticFailure(error) : undefined;
+    if (diagnostic !== undefined) {
+      return { ok: false, messageKey: diagnostic.key,
+        ...(diagnostic.parameters === undefined ? {} : { parameters: diagnostic.parameters }) };
+    }
     // ファイルへの書出しだけが失敗した場合にも、先行して入れた棚の記録は残す。
     return { ok: false, messageKey: error instanceof PcadSaveWorkerError ? 'file.saveEncodingFailed' : saveFailureMessageKey(error) };
   }

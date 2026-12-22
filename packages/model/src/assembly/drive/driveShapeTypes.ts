@@ -53,7 +53,7 @@ export interface VRibbedBeltShapeSpec {
 }
 
 /** ローラチェーンの 1 コマ。ピッチは計画(選んだ長さ ÷ リンク数)から取る。 */
-export interface RollerChainShapeSpec {
+interface RollerChainShapeDimensions {
   readonly kind: 'rollerChain';
   readonly rollerDiameter: number;
   /** 内リンクの内幅(2 枚の内プレートの間)。 */
@@ -61,14 +61,44 @@ export interface RollerChainShapeSpec {
   readonly pinDiameter: number;
   /** ブシュの内径(ピンが通る穴)。ピンの径以上。 */
   readonly bushingBore: number;
-  readonly plateHeight: number;
   readonly innerPlateThickness: number;
   readonly outerPlateThickness: number;
   /** ピンの全長。 */
   readonly pinLength: number;
 }
 
-export type DriveShapeSpec = ToothedBeltShapeSpec | VBeltShapeSpec | VRibbedBeltShapeSpec | RollerChainShapeSpec;
+interface CommonChainPlateHeight {
+  readonly plateHeight: number;
+  readonly innerPlateHeight?: never;
+  readonly outerPlateHeight?: never;
+}
+
+interface SeparateChainPlateHeights {
+  readonly plateHeight?: never;
+  readonly innerPlateHeight: number;
+  readonly outerPlateHeight: number;
+}
+
+export interface RollerChainShapeSpec extends RollerChainShapeDimensions, CommonChainPlateHeight {}
+
+export type RollerChainShapeInput = RollerChainShapeSpec | (RollerChainShapeDimensions & SeparateChainPlateHeights);
+
+export type DriveShapeSpec = ToothedBeltShapeSpec | VBeltShapeSpec | VRibbedBeltShapeSpec | RollerChainShapeInput;
+
+function finiteDimension(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** Read one exclusive plate layout. A key explicitly set to undefined is still a supplied key. */
+export function chainPlateLayout(input: object): CommonChainPlateHeight | SeparateChainPlateHeights | null {
+  if ('plateHeight' in input) {
+    if ('innerPlateHeight' in input || 'outerPlateHeight' in input || !finiteDimension(input.plateHeight)) return null;
+    return { plateHeight: input.plateHeight };
+  }
+  if (!('innerPlateHeight' in input) || !('outerPlateHeight' in input)
+    || !finiteDimension(input.innerPlateHeight) || !finiteDimension(input.outerPlateHeight)) return null;
+  return { innerPlateHeight: input.innerPlateHeight, outerPlateHeight: input.outerPlateHeight };
+}
 
 /** チェーンの 1 コマの置き場。部品の x は 1 つ目のピンから 2 つ目のピンへ、z は軸の向き。 */
 export interface DriveChainLink {

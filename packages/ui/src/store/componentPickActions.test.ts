@@ -5,15 +5,19 @@
  */
 import {
   addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument, DEFAULT_APPEARANCE, DEFAULT_COMPONENT_PLACEMENT,
-  EMPTY_PART_LIBRARY, emptyEmbeddedPartAttachments, PRODUCT_CATALOG_REGISTRY, resolveAssembly,
+  EMPTY_PART_LIBRARY, emptyEmbeddedPartAttachments, PRODUCT_CATALOG_REGISTRY, resolveAssembly, resolvePart, type SolidBody,
 } from '@pointercad/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { standardPlacedTarget } from '../assembly/catalogSearch.js';
 import { createDimensionMoveDraft } from '../assembly/dimensionMoveDraft.js';
+import { resolveVerifiedCatalogPlacement } from '../assembly/measuredSpringPlacement.js';
+import { placementSourceFor } from '../assembly/placementGhost.js';
+import type { PlacementPreviewGeometry } from '../assembly/placementPreviewGeometry.js';
+import type { AssemblyReplacementRunner } from '../assembly/replaceCommands.js';
 import { DEFAULT_STANDARD_PART_PICKER } from '../assembly/standardPartPicker.js';
 import { createAssemblyInitialState } from './assemblySlice.js';
-import { activeComponentPick, canTurnPlacement, componentPickAccepts, type ComponentPickSlice } from './componentPickActions.js';
+import { activeComponentPick, awaitsPlacementShape, canTurnPlacement, componentPickAccepts, type ComponentPickSlice } from './componentPickActions.js';
 import { resetTestStore } from './testing/createTestStore.js';
 import { useAppStore } from './useAppStore.js';
 
@@ -440,5 +444,81 @@ describe('規格部品以外の置き方の回し(R-05)', () => {
     expect(state().assemblyUndoStack?.past).toHaveLength(1);
     state().undo();
     expect(state().assembly?.components).toEqual(before?.components);
+  });
+});
+
+/*
+ * 確かめた形が無いと置けない族(敷板など)の点で置く頼み: 形の確かめを待つ間は置かず、指定の誤りの文も出さない。
+ * 確かめが済めば置け、確かめに失敗した時は今までどおり断った印を立てる。
+ */
+describe('形の確かめを待つ置く頼み', () => {
+  const ROAD_PLATE = { kind: 'catalogItem' as const, familyId: 'steel-road-plate-measured', itemKey: 'road-plate-19-1524-3048',
+    values: { holes: '[[0,0,30]]' }, accessory: undefined, recent: { kind: 'family' as const, group: 'steel' as const,
+      start: { familyId: 'steel-road-plate-measured', itemKey: 'road-plate-19-1524-3048', material: '', values: {} } } };
+  const state = () => useAppStore.getState();
+
+  /** 頼まれた文書の最後の立体を、有効な形として返す計算の口。 */
+  const runner: AssemblyReplacementRunner = {
+    resolve: () => Promise.resolve([]),
+    settlePlacementPreviews: () => Promise.resolve(true),
+    resolvePlacementPreview: (document) => Promise.resolve([...resolvePart(document).liveBodyIds].map((featureId): SolidBody => ({
+      featureId, bodyKind: 'solid', volume: 1, isValid: true, faces: [], edges: [], vertices: [], threadMarks: [],
+      mesh: { positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), normals: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1),
+        indices: Uint32Array.of(0, 1, 2), edgePositions: new Float32Array(), triangleCount: 1 },
+    }))),
+  };
+
+  /** 組立と選ぶ窓を開き、敷板を点で置く頼みを開く(初めは数値の欄つき)。 */
+  async function openRoadPlatePick(adjustable = true): Promise<void> {
+    await PRODUCT_CATALOG_REGISTRY.ensure([ROAD_PLATE.familyId]);
+    state().openAssembly(createAssemblyDocument('組立'), EMPTY_PART_LIBRARY);
+    useAppStore.setState({ standardPartPickerOpen: true, assemblyReplacementRunner: runner });
+    state().toggleComponentPick('placementPoint', [], ROAD_PLATE, adjustable);
+  }
+  function publish(previewGeometry: PlacementPreviewGeometry): void {
+    const pick = state().assemblyComponentPick;
+    if (pick === null) throw new Error('置く頼みが無い');
+    useAppStore.setState({ assemblyComponentPick: { ...pick, previewGeometry } });
+  }
+
+  it('確かめを始める前と途中は、数値の確定も 3D の押下も置かず、断った印を立てずに頼みを残す', async () => {
+    await openRoadPlatePick();
+    expect(awaitsPlacementShape(state())).toBe(true);
+    expect(state().confirmAdjustedPlacement()).toBe(false);
+    publish({ phase: 'loading' });
+    expect(awaitsPlacementShape(state())).toBe(true);
+    expect(state().confirmAdjustedPlacement()).toBe(false);
+    expect(state().assemblyComponentPick).toMatchObject({ purpose: 'placementPoint', notice: null });
+    await openRoadPlatePick(false);
+    publish({ phase: 'loading' });
+    expect(state().answerComponentPickPoint([20, -40, 0])).toBe(false);
+    expect(state().assemblyComponentPick).toMatchObject({ purpose: 'placementPoint', notice: null });
+    expect(state().assembly?.components).toHaveLength(0);
+  });
+
+  it('確かめた形が届くと待ちが終わり、打った位置に置く', async () => {
+    await openRoadPlatePick();
+    state().updatePlacementAdjustment('position', 0, '200');
+    const source = placementSourceFor(ROAD_PLATE);
+    if (source === null) throw new Error('敷板の元が作れない');
+    publish({ phase: 'ready', bodies: await resolveVerifiedCatalogPlacement(runner, source, () => true) });
+    expect(awaitsPlacementShape(state())).toBe(false);
+    expect(state().confirmAdjustedPlacement()).toBe(true);
+    expect(state().assembly?.components).toHaveLength(1);
+    expect(state().assembly?.components[0]?.placement.position.map((value) => value.value)).toEqual([200, 0, 0]);
+  });
+
+  it('確かめに失敗した時・形を作る口が無い時は待たず、置かずに断った印を立てる', async () => {
+    await openRoadPlatePick();
+    publish({ phase: 'unavailable' });
+    expect(awaitsPlacementShape(state())).toBe(false);
+    expect(state().confirmAdjustedPlacement()).toBe(false);
+    expect(state().assemblyComponentPick?.notice).toBe('notPlaced');
+    await openRoadPlatePick();
+    useAppStore.setState({ assemblyReplacementRunner: null });
+    expect(awaitsPlacementShape(state())).toBe(false);
+    expect(state().confirmAdjustedPlacement()).toBe(false);
+    expect(state().assemblyComponentPick?.notice).toBe('notPlaced');
+    expect(state().assembly?.components).toHaveLength(0);
   });
 });

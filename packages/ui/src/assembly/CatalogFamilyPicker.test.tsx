@@ -6,7 +6,7 @@
 import React, { Children, isValidElement, type ReactElement, type ReactNode, type SetStateAction } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readPcadaFile, writePcadaFile } from '@pointercad/io';
-import { buildStandardPartFromSource, createAssemblyDocument, PRODUCT_CATALOG_REGISTRY, resolveAssembly,
+import { buildStandardPartFromSource, CATALOG_FAMILY_ID, createAssemblyDocument, PRODUCT_CATALOG_REGISTRY, resolveAssembly,
   type StandardPartSource, type Vec3 } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ImportedReactTypes from 'react';
@@ -27,6 +27,7 @@ import { CatalogSizeTable } from './CatalogSizeTable.js';
 import { CatalogStockTable } from './CatalogStockTable.js';
 import { FramePanelDetails } from './FramePanelDetails.js';
 import { FrameMemberTools } from './FrameMemberTools.js';
+import { renderFittedSleevePickGuide } from './MechanicalBatchMountControl.js';
 import { PlacePointButton } from './PlacePointButton.js';
 import { PartGallery } from './PartGallery.js';
 import { useRecentParts } from './recentStandardParts.js';
@@ -251,6 +252,32 @@ it('注文寸法の板だけ枠への配置を表示し、材質の変更に追�
   expect(one(nodes, (item) => item.type === FramePanelDetails).props.catalogItemKey).toBe(nextKey);
   nodes = change(select(nodes, 'catalog.frame.kindGuide'), 'panel-board-fixed');
   expect(nodes.some((item) => item.type === FramePanelDetails)).toBe(false);
+});
+
+describe('軸に合わせて置く寸法の案内 (P-09)', () => {
+  it.each([
+    [CATALOG_FAMILY_ID.needleRollerBearingRna, 'RNA4900', '14', '13', '22'],
+    [CATALOG_FAMILY_ID.linearBushClosedMetric, 'd3-D7-L10', '3', '10', '7'],
+    [CATALOG_FAMILY_ID.sinteredBushStraight, 'd5-D8-L4', '5', '4', null],
+  ] as const)('%s は選択行から軸の外径と支持長、座の条件を案内する', async (familyId, itemKey, diameter, length, outer) => {
+    await PRODUCT_CATALOG_REGISTRY.ensure([familyId]);
+    const pick: Parameters<typeof renderFittedSleevePickGuide>[0] = {
+      documentId: 'fixture', purpose: 'placementMount', candidates: [], notice: null,
+      placement: { kind: 'catalogItem', familyId, itemKey, values: undefined, accessory: undefined,
+        recent: { kind: 'family', group: MECHANICAL_PICKER_CATEGORY, start: { familyId, itemKey, material: '', values: {} } } },
+    };
+    const axisHint = t('assembly.mechanicalMount.sleeveAxis').replace('{diameter}', diameter).replace('{length}', length);
+    expect(renderToStaticMarkup(renderFittedSleevePickGuide(pick))).toContain(axisHint);
+    expect(renderToStaticMarkup(renderFittedSleevePickGuide({ ...pick, mountBatch: [], notice: 'notPlaced' })))
+      .toContain(t('assembly.mechanicalMount.sleeveAxisRejected').trim());
+    const seatHint = outer === null ? t('assembly.mechanicalMount.sleeveSeat')
+      : t('assembly.mechanicalMount.fittedSleeveSeat').replace('{outerDiameter}', outer);
+    const seat = { ...pick, mountAxis: { kind: 'origin', componentId: 'fixture-axis', element: 'z' } } as const;
+    expect(renderToStaticMarkup(renderFittedSleevePickGuide(seat))).toContain(seatHint);
+    const batchFailure = renderToStaticMarkup(renderFittedSleevePickGuide({ ...seat, mountBatch: [], notice: 'notPlaced' }));
+    expect(batchFailure).toContain(t('assembly.mechanicalMount.sleeveSeatRejected').trim());
+    expect(batchFailure).toContain(seatHint);
+  });
 });
 
 describe('選ぶ窓の機械要素', () => {
@@ -731,6 +758,36 @@ describe('選ぶ窓の機械要素', () => {
     useAppStore.getState().closeStandardPartPicker();
     expect(useAppStore.getState().placeCatalogItem('wrapped-bush', 'd15-L8')).toBe(false);
     expect(useAppStore.getState().assembly?.components).toHaveLength(0);
+  });
+});
+
+describe('形の確かめを待つ間の「置く」', () => {
+  it('確かめが要る族を点で置く頼みは、形が届くまで「置く」を押せずに準備中と出し、届くか失敗すると押せる', async () => {
+    await loadAll();
+    mechanical();
+    const familyId = CATALOG_FAMILY_ID.keywaySteppedShaft;
+    const placement = { kind: 'catalogItem' as const, familyId, itemKey: 'specified', values: undefined, accessory: undefined,
+      recent: { kind: 'family' as const, group: 'mechanical' as const, start: { familyId, itemKey: 'specified', material: '', values: {} } } };
+    const place = (): Element => one(render(), (item) => item.type === 'button' && item.props.type === 'submit');
+    const status = (): string => renderToStaticMarkup(<PlacePointButton placement={() => ({ ok: true, value: placement })} />);
+    const loading = t('assembly.place.previewLoading');
+    useAppStore.setState({ assemblyReplacementRunner: { resolve: () => Promise.resolve([]), resolvePlacementPreview: () => Promise.resolve([]) } });
+    expect(place().props).toMatchObject({ disabled: false, title: t('catalog.mechanical.placeGuide') });
+    expect(status()).not.toContain(loading);
+
+    useAppStore.getState().toggleComponentPick('placementPoint', [], placement, true);
+    const pick = useAppStore.getState().assemblyComponentPick;
+    if (pick === null) throw new Error('置く頼みが無い');
+    expect(place().props).toMatchObject({ disabled: true, title: loading });
+    expect(status()).toContain(loading);
+    useAppStore.setState({ assemblyComponentPick: { ...pick, previewGeometry: { phase: 'loading' } } });
+    expect(place().props).toMatchObject({ disabled: true, title: loading });
+    expect(status()).toContain(loading);
+    for (const previewGeometry of [{ phase: 'ready', bodies: [] }, { phase: 'unavailable' }] as const) {
+      useAppStore.setState({ assemblyComponentPick: { ...pick, previewGeometry } });
+      expect(place().props).toMatchObject({ disabled: false, title: t('catalog.mechanical.placeGuide') });
+      expect(status()).not.toContain(loading);
+    }
   });
 });
 

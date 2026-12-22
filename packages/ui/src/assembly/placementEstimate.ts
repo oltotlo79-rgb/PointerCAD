@@ -214,7 +214,8 @@ function primitiveBox(plan: StepPlan<'primitive'>): PartBox | null {
 function booleanBox(plan: StepPlan<'boolean'>, boxes: StepBoxes): PartBox | null {
   const target = boxes.get(plan.targetKey) ?? null;
   if (plan.operation !== 'union') return target;
-  if ((plan.transforms?.length ?? 0) > 0 || plan.patternTool !== undefined) return null;
+  // 曲線に沿った配列は transforms が空で、写しの位置は形の計算で決まる。
+  if ((plan.transforms?.length ?? 0) > 0 || plan.curvePattern !== undefined || plan.patternTool !== undefined) return null;
   return unionOf([target, boxes.get(plan.toolKey) ?? null]);
 }
 

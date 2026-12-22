@@ -5,6 +5,7 @@ export interface DrawingBomRow {
   readonly rowKey: string;
   readonly number: number;
   readonly name: string;
+  readonly displayName?: string;
   readonly configurationName?: string | null;
   readonly quantity: number;
   readonly materialName: string;
@@ -67,7 +68,7 @@ export function bomTable(input: BomTableInput): BomTableGeometry | null {
   const values = rows.map((row) => columnIds.map((id) => {
     switch (id) {
       case 'number': return String(row.number);
-      case 'name': return row.name;
+      case 'name': return row.displayName ?? row.name;
       case 'configuration': return row.configurationName ?? '';
       case 'quantity': return String(row.quantity);
       case 'material': return row.materialName;

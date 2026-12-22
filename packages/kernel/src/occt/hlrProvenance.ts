@@ -83,7 +83,7 @@ function polyCurves(curves: readonly PlaneCurve[], curvedEdge: boolean): readonl
 export function readHlrSource(
   oc: OpenCascadeInstance,
   converter: HlrConverter,
-  source: { readonly shape: TopoDS_Shape; readonly referenceShape?: TopoDS_Shape; readonly bodyId: string; readonly occurrenceId?: string | null },
+  source: { readonly shape: TopoDS_Shape; readonly referenceShape?: TopoDS_Shape; readonly threadProjection?: true; readonly bodyId: string; readonly occurrenceId?: string | null },
   plane: SketchPlaneFrame,
   mode: HiddenLineMode,
   includeHidden: boolean,
@@ -96,11 +96,14 @@ export function readHlrSource(
   oc.TopExp.MapShapes_2(source.shape, map, true, true);
   const referenceMap = source.referenceShape === undefined ? null : keep(new oc.TopTools_IndexedMapOfShape_1());
   const referenceEdges = new Map<number, number>();
+  const referenceFaces = new Map<number, number>();
   if (referenceMap !== null && source.referenceShape !== undefined) {
     oc.TopExp.MapShapes_2(source.referenceShape, referenceMap, true, true);
-    let originalIndex = 0;
+    let originalEdge = 0, originalFace = 0;
     for (let index = 1; index <= Number(referenceMap.Size()); index++) {
-      if (keep(referenceMap.FindKey(index)).ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_EDGE) referenceEdges.set(index, originalIndex++);
+      const type = keep(referenceMap.FindKey(index)).ShapeType();
+      if (type === oc.TopAbs_ShapeEnum.TopAbs_EDGE) referenceEdges.set(index, originalEdge++);
+      if (type === oc.TopAbs_ShapeEnum.TopAbs_FACE) referenceFaces.set(index, originalFace++);
     }
   }
   const generatedShapes = new Map<number, TopoDS_Shape[]>();
@@ -127,7 +130,12 @@ export function readHlrSource(
     const isFace = shapeType === oc.TopAbs_ShapeEnum.TopAbs_FACE;
     if (!isEdge && !isFace) continue;
     const edge = isEdge ? keep(oc.TopoDS.Edge_1(shape)) : null;
-    const originalEdgeIndex = referenceMap === null ? edgeIndex : referenceEdges.get(Number(referenceMap.FindIndex(shape)));
+    const originalIndex = referenceMap === null ? 0 : Number(referenceMap.FindIndex(shape));
+    const exactThreadReference = source.threadProjection !== true || (referenceMap !== null && originalIndex > 0
+      && shape.IsEqual(keep(referenceMap.FindKey(originalIndex))));
+    const originalEdgeIndex = referenceMap === null ? edgeIndex : exactThreadReference ? referenceEdges.get(originalIndex) : undefined;
+    const originalFaceIndex = source.threadProjection !== true ? faceIndex
+      : exactThreadReference ? referenceFaces.get(originalIndex) ?? null : null;
     // 球の極など、形状番号には含まれるが幾何曲線を持たない辺は投影しない。
     if (edge !== null && oc.BRep_Tool.Degenerated(edge)) { edgeIndex += 1; continue; }
     let edgeData: { original: PlaneCurve | null; curved: boolean; first: number; last: number } | undefined;
@@ -158,9 +166,11 @@ export function readHlrSource(
         const range = edgeData === undefined ? null : interval(edgeData.original, curve, edgeData.first, edgeData.last);
         const provenance: HiddenLineProvenance = isEdge
           ? { kind: 'edge', bodyId: source.bodyId, occurrenceId: source.occurrenceId ?? null,
-              edgeIndex: originalEdgeIndex ?? edgeIndex, parameterRange: range, dimensionTarget: range !== null && originalEdgeIndex !== undefined }
+              edgeIndex: originalEdgeIndex ?? edgeIndex, parameterRange: range,
+              ...(source.threadProjection === true && range !== null ? { projectionEdgeIndex: edgeIndex } : {}),
+              dimensionTarget: range !== null && originalEdgeIndex !== undefined }
           : { kind: 'silhouette', bodyId: source.bodyId, occurrenceId: source.occurrenceId ?? null,
-              faceIndex, generated: 'outline', dimensionTarget: false };
+              faceIndex: originalFaceIndex, generated: 'outline', dimensionTarget: false };
         (isVisible ? visible : hidden).push({ curve, provenance });
       }
     }

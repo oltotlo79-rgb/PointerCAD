@@ -22,13 +22,35 @@ export type ResolvedDimensionTarget =
       readonly from: Vector3; readonly to: Vector3; readonly paperCenter: Point2; readonly paperFrom: Point2; readonly paperTo: Point2 }
   | { readonly kind: 'plane'; readonly point: Vector3; readonly normal: Vector3; readonly paperPoint: Point2 }
   | { readonly kind: 'sphere'; readonly center: Vector3; readonly radius: number; readonly paperCenter: Point2 };
+type DrawingShapeTarget = Extract<DimensionTarget, { readonly kind: 'subShape' }>;
+
 export interface DrawingDimensionInstance {
   readonly sourceRef: string;
   /** Workerの投影へ渡したボディの鍵。featureIdと混同しない。 */
   readonly bodyId: string;
   readonly componentId?: string;
   readonly body: SolidBody;
+  readonly threadRepresentation?: DrawingShapeTarget['threadRepresentation'];
   readonly placement: RigidPlacement;
+}
+
+/** 採用された図面の形に、選んだ時の配置と表し方を結び付ける。 */
+export function drawingShapeTarget(instance: DrawingDimensionInstance, viewId: string, ref: DrawingShapeTarget['ref']): DrawingShapeTarget {
+  const { sourceRef, componentId, threadRepresentation } = instance;
+  return { kind: 'subShape', viewId, sourceRef, ref,
+    ...(componentId === undefined ? {} : { componentId }),
+    ...(threadRepresentation === undefined ? {} : { threadRepresentation }) };
+}
+
+/** 同じ配置と体を一意に特定してから、選んだ時の表し方だけを照らす。形の変更への追従は呼び出し側の参照の解決に任せる。 */
+export function drawingShapeInstance(target: DrawingShapeTarget, instances: readonly DrawingDimensionInstance[]): DrawingDimensionInstance | null {
+  const matches = instances.filter(item => item.sourceRef === target.sourceRef && item.componentId === target.componentId
+    && item.body.featureId === target.ref.bodyFeatureId);
+  if (matches.length !== 1) return null;
+  const instance = matches[0];
+  // 違いと数えるのは表し方どうしだけ。表し方の無い部品へ替わった時は、形の照合に任せる。
+  if (target.threadRepresentation === undefined || instance.threadRepresentation === undefined) return instance;
+  return target.threadRepresentation === instance.threadRepresentation ? instance : null;
 }
 
 /** HLRが由来を確定できた辺だけを保存参照へ変える。輪郭や曖昧な由来はnull。 */
@@ -62,8 +84,7 @@ export function drawingTargetFromProjection(
   }) : [];
   const ref = edgeRef ?? (adjacentMachiningFaces.length === 1 ? adjacentMachiningFaces[0] : null);
   if (ref === null) return null;
-  return { kind: 'subShape', viewId, sourceRef, ...(instance.componentId === undefined ? {} : { componentId: instance.componentId }),
-    ref };
+  return drawingShapeTarget(instance, viewId, ref);
 }
 export interface DimensionResolveContext {
   readonly viewFrames?: ReadonlyMap<string, ConstructedDrawingView>;
@@ -151,11 +172,8 @@ export function resolveDimensionTarget(
       : { kind: 'point', point: target.modelPoint, paperPoint: paper(target.modelPoint) };
   }
   if (target.sourceRef !== document.source.sourceRef) return null;
-  const matches = (context.viewFrames?.get(target.viewId)?.explosion?.dimensionInstances ?? context.instances)
-    .filter((item) => item.sourceRef === target.sourceRef && item.componentId === target.componentId
-    && item.body.featureId === target.ref.bodyFeatureId);
-  if (matches.length !== 1) return null;
-  const instance = matches[0];
+  const instance = drawingShapeInstance(target, context.viewFrames?.get(target.viewId)?.explosion?.dimensionInstances ?? context.instances);
+  if (instance === null) return null;
   const resolution = resolveSubShapeReference(instance.body, target.ref);
   if (resolution.status !== 'matched') return null;
   const reference = resolution.match.reference;
@@ -201,11 +219,9 @@ export function resolveDrawingAnnotationTarget(target: DimensionTarget, document
     if (view === undefined) return null;
     const basis = drawingViewBasis({ normal: view.direction, xDir: view.xDir });
     const scale = view.scale ?? document.sheet.scale;
-    const matches = (context.viewFrames?.get(target.viewId)?.explosion?.dimensionInstances ?? context.instances)
-      .filter((item) => item.sourceRef === target.sourceRef && item.componentId === target.componentId
-      && item.body.featureId === target.ref.bodyFeatureId);
-    if (basis === null || !Number.isFinite(scale) || scale <= 0 || matches.length !== 1) return null;
-    const instance = matches[0], resolution = resolveSubShapeReference(instance.body, target.ref);
+    const instance = drawingShapeInstance(target, context.viewFrames?.get(target.viewId)?.explosion?.dimensionInstances ?? context.instances);
+    if (basis === null || !Number.isFinite(scale) || scale <= 0 || instance === null) return null;
+    const resolution = resolveSubShapeReference(instance.body, target.ref);
     if (resolution.status !== 'matched') return null;
     const face = instance.body.faces.find((item) => item.index === resolution.match.reference.index);
     if (face === undefined) return null;

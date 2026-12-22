@@ -2,8 +2,8 @@
  * Q-04b（docs/次の版の作業一覧.md の Q-04 の行）の「掛けた物が部品表に呼びと長さで出る」を、今ある呼び（台形歯形の歯付きベルト
  * XL・L・H）で見る。歯付きプーリー（台形歯形）を 2 つ置き、ベルトを掛ける命令（applyDrive.ts の planDriveCommand）で 2 つ目の輪を
  * 選んだ歯数に合う中心距離へ動かして掛け、その文書の部品表を作る。
- * 期待は、呼びの行（driveCatalog.ts の表）・選んだ幅の呼びと歯数・置いたプーリーの行から決まる。ベルトの行の規格の番号は見ない
- * （行の規格の表示が 2 つの規格を並べた形で、部品表の規格の番号の欄は空になる。bomStandardDetails.ts:16-19）。
+ * 期待は、呼びの行（driveCatalog.ts の表）・選んだ幅の呼びと歯数・置いたプーリーの行から決まる。ベルトの行の規格の番号は、
+ * 行の規格の表示（2 つの規格を並べた形）がそのまま部品表の規格の番号の欄に出る。部品の名前を替えても規格の欄は変わらない。
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
 import { describe, expect, it } from 'vitest';
@@ -82,6 +82,15 @@ describe('歯付きベルトを掛けた組立の部品表（Q-04b）', () => {
       const byQuantity = new Map(rows.map(row => [row.quantity, row]));
       expect(byQuantity.get(1)?.name).toBe(`歯付きベルト ${profile.row.size} 歯数${String(teeth)} 幅${String(width)}`);
       expect(byQuantity.get(1)?.standardDetails?.confirmation).toBe(profile.row.verification);
+      expect(byQuantity.get(1)?.standardDetails).toMatchObject({
+        number: profile.row.standardLabel,
+        mechanical: { kind: 'timingBelt', designation: profileKey, teeth, widthMm: width },
+      });
+      const renamed = { ...result.document, components: result.document.components.map((component) =>
+        component.id === result.componentIds[0] ? { ...component, name: '交換用ベルト' } : component) };
+      expect(buildBom(renamed, NO_BODIES).find((row) => row.quantity === 1)).toMatchObject({
+        name: '交換用ベルト', standardDetails: byQuantity.get(1)?.standardDetails,
+      });
       expect(byQuantity.get(2)?.name).toBe(`歯付きプーリー ${pulley.row.size} 穴径4`);
       expect(byQuantity.get(2)?.standardDetails?.number).toBe(pulley.row.standardLabel);
     });

@@ -1,6 +1,6 @@
 import type { CatalogItemRow } from '../catalog/types.js';
 import type { DriveRecord } from './driveRecord.js';
-import type { DriveShapeSpec } from './driveShapeTypes.js';
+import { chainPlateLayout, type DriveShapeSpec } from './driveShapeTypes.js';
 import { curvedTimingTooth, roundedTimingTooth } from './roundedTimingTooth.js';
 
 /** 行の寸法 1 つ。無い・有限でない時は null。 */
@@ -64,9 +64,10 @@ export function driveRowSpec(kind: DriveRecord['kind'], row: CatalogItemRow, cho
       };
     }
     case 'rollerChain': {
-      const d = dimensions(row, ['rollerDiameter', 'innerWidth', 'pinDiameter', 'bushingBore', 'plateHeight',
+      const d = dimensions(row, ['rollerDiameter', 'innerWidth', 'pinDiameter', 'bushingBore',
         'innerPlateThickness', 'outerPlateThickness', 'pinLength']);
-      return d === null ? null : { kind, ...d };
+      const layout = chainPlateLayout(row.dims);
+      return d === null || layout === null ? null : { kind, ...d, ...layout };
     }
   }
 }

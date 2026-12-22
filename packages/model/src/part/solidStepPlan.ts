@@ -5,6 +5,7 @@ import type { FaceOrigin, HoleCenterAnchor, HolePlacementRole } from '../geometr
 import type { SheetSolidPlan } from '../sheetMetal/resolveSheetGeometry.js';
 import type { PointReference, ResolvedCurve } from '../sketch/types.js';
 import type { Vec3 } from '../sketch/vec3.js';
+import type { CurvePatternPlan } from './curvePatternPlan.js';
 import type { FaceRotatePlan, HoleTranslatePlan } from './directEditOperations.js';
 import type { FaceOffsetPlan } from './directFaceEdit.js';
 import type { IndependentCurveProfileOrigin, IndependentProfileOrigin } from './profileOrigins.js';
@@ -278,6 +279,7 @@ export type SolidStepPlan =
       readonly toolKey: string;
       /** パターンでは、元の加工結果に追加する工具の配置。空配列は元の結果を引き継ぐ。 */
       readonly transforms?: readonly RigidTransform[];
+      readonly curvePattern?: CurvePatternPlan;
       /** 和の形から、リブが足した材料だけを写す指定。 */
       readonly patternTool?: 'rib';
       /** 何も削れない差を断るか(`BooleanFeature.requireRemoval`)。立てたときだけ欄がある。 */
@@ -289,6 +291,7 @@ export type SolidStepPlan =
       readonly pointPlacementReferences?: readonly { readonly slotId: string; readonly reference: PointReference }[];
       readonly centerAnchors?: readonly HoleCenterAnchor[];
       readonly placementRoles?: readonly HolePlacementRole[];
+      readonly curvePattern?: CurvePatternPlan;
       /** 穴をあける対象のボディの鍵。この段が消費する。 */
       readonly targetKey: string;
       /** 穴をあける面。カーネルが指紋で選び直し、平面と法線を取り出す。 */
@@ -320,6 +323,7 @@ export type SolidStepPlan =
        */
       readonly centerAnchors?: readonly HoleCenterAnchor[];
       readonly placementRoles?: readonly HolePlacementRole[];
+      readonly curvePattern?: CurvePatternPlan;
       readonly targetKey: string;
       readonly face: SubShapeQueryPlan;
       readonly centers: readonly Vec3[];

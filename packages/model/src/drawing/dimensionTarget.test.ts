@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Dimension, DimensionTarget, DrawingDocument, DrawingView, Vector3 } from '@pointercad/drawing';
 import { createDrawingDocument } from './createDrawingDocument.js';
-import { drawingTargetFromProjection, resolveDimensionTarget, resolveDrawingAnnotationTarget, resolveDrawingDimensions, type DrawingDimensionInstance } from './dimensionTarget.js';
+import { drawingShapeTarget, drawingTargetFromProjection, resolveDimensionTarget, resolveDrawingAnnotationTarget, resolveDrawingDimensions, type DrawingDimensionInstance } from './dimensionTarget.js';
 import { IDENTITY_PLACEMENT } from '../assembly/placementMath.js';
 import * as referenceResolution from '../kernelBridge/referenceResolution.js';
 import type { SolidBody, SolidEdgeEntry } from '../kernelBridge.js';
@@ -36,6 +36,58 @@ function document(dimensions: readonly Dimension[] = [dimension()], patch: Parti
 const resolve = (doc = document(), instances = [instance()]) => resolveDrawingDimensions(doc, { instances, modelCenter: [0, 0, 0] });
 
 describe('元の3D形状から解決する寸法(P8-25)', () => {
+  it('同じ表し方なら変わった形へ追従し、表示専用の配置や形の合わない辺には置き換えない', () => {
+    const original = target();
+    if (original.kind !== 'subShape') throw new Error('Expected a shape target');
+    const occurrence = instance(body(), { componentId: 'outer/bolt', threadRepresentation: 'modeled' });
+    const selected = drawingShapeTarget(occurrence, view.id, original.ref);
+    const doc = document([dimension([selected])], { source: { ...source, sourceKind: 'assembly' } });
+    for (const difference of [1e-5, 1e-10]) {
+      const nearEdge = edge([20 + difference, 0, 0]);
+      const changed = { ...occurrence, body: body([nearEdge]) };
+      expect(resolveDimensionTarget(selected, doc, { instances: [changed], modelCenter: [0, 0, 0] })).toMatchObject({ kind: 'line', length: 20 + difference });
+    }
+    const removed = { ...occurrence, body: body([]) };
+    expect(resolveDimensionTarget(selected, doc, { instances: [removed], modelCenter: [0, 0, 0] })).toBeNull();
+    const other = { ...occurrence, componentId: 'other/bolt' };
+    expect(resolveDimensionTarget(selected, doc, { instances: [occurrence, occurrence, other], modelCenter: [0, 0, 0] })).toBeNull();
+    expect(resolveDimensionTarget(selected, doc, { instances: [occurrence, other], modelCenter: [0, 0, 0] })?.kind).toBe('line');
+  });
+  it('差し替えた部品を指す寸法は、形が合えば追従し、指す形が無ければ見つからないになる', () => {
+    const original = target();
+    if (original.kind !== 'subShape') throw new Error('Expected a shape target');
+    const doc = document([dimension([{ ...original, componentId: 'bolt' }])], { source: { ...source, sourceKind: 'assembly' } });
+    const replacement = instance(body(undefined, { volume: 2 }), { componentId: 'bolt', bodyId: 'replacement-body' });
+    expect(resolve(doc, [replacement])[0]).toMatchObject({ status: 'resolved', value: 20 });
+    for (const changed of [{ ...replacement.body, edges: [] }, { ...replacement.body, featureId: 'another-feature' }]) {
+      expect(resolve(doc, [{ ...replacement, body: changed }])[0]).toMatchObject({ status: 'unresolved', value: null });
+    }
+  });
+  it('表し方の欄を持つ参照は、欄の無い部品へ差し替わっても、形が合えば追従する', () => {
+    const original = target();
+    if (original.kind !== 'subShape') throw new Error('Expected a shape target');
+    const replacement = instance(body(), { componentId: 'bolt', bodyId: 'replacement-body' });
+    for (const threadRepresentation of ['simplified', 'modeled'] as const) {
+      const saved = drawingShapeTarget({ ...replacement, threadRepresentation }, view.id, original.ref);
+      const doc = document([dimension([saved])], { source: { ...source, sourceKind: 'assembly' } });
+      expect(resolve(doc, [replacement])[0]).toMatchObject({ status: 'resolved', value: 20 });
+    }
+  });
+  it('外ねじの表し方が違えば、指紋が同じでも選び直すまで図面の参照を解かない', () => {
+    const original = target();
+    if (original.kind !== 'subShape') throw new Error('Expected a shape target');
+    const occurrence = 'assembly/bolt';
+    const simplified = instance(body(), { componentId: occurrence, threadRepresentation: 'simplified' });
+    const modeled = { ...simplified, threadRepresentation: 'modeled' as const };
+    const saved = drawingShapeTarget(simplified, view.id, original.ref);
+    expect(saved.threadRepresentation).toBe('simplified');
+    const doc = document([dimension([saved])], { source: { ...source, sourceKind: 'assembly' } });
+    const context = { instances: [modeled], modelCenter: [0, 0, 0] as const };
+    expect(resolveDimensionTarget(saved, doc, context)).toBeNull();
+    expect(resolveDrawingAnnotationTarget(saved, doc, context)).toBeNull();
+    expect(resolveDimensionTarget({ ...original, componentId: occurrence }, doc, context)?.kind).toBe('line');
+    expect(resolveDimensionTarget(drawingShapeTarget(modeled, view.id, original.ref), doc, context)?.kind).toBe('line');
+  });
   it('理論的に正確な寸法は通常値を測り、公差・はめあい・参考括弧との混在は未解決にする', () => {
     expect(resolve(document([dimension(undefined, { basic: true })]))[0]).toMatchObject({ status: 'resolved', value: 20 });
     for (const conflict of [{ reference: true }, { tolerance: { kind: 'symmetric' as const, value: 0.1 } }, { fit: { symbol: 'H7', showDeviation: true } }]) {

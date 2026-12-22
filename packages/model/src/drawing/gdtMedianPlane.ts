@@ -2,7 +2,7 @@ import { dotVec3 as dot, subVec3 as subtract } from '../sketch/vec3.js';
 import type { DrawingDocument, GdtFeature, GdtShapeTarget, Vector3 } from '@pointercad/drawing';
 import { resolveSubShapeReference, type SolidBody, type SolidEdgeEntry, type SolidFaceEntry } from '../kernelBridge.js';
 import { createSubShapeReference } from '../kernelBridge/createSubShapeReference.js';
-import type { DimensionResolveContext } from './dimensionTarget.js';
+import { drawingShapeInstance, type DimensionResolveContext } from './dimensionTarget.js';
 import { resolveGdtFeature } from './gdt.js';
 
 const EPSILON_MM = 1e-7;
@@ -49,10 +49,9 @@ export function drawingMedianPlaneFeature(targets: readonly GdtShapeTarget[], do
   const [first, second] = targets;
   if (targets.length !== 2 || first.viewId !== second.viewId || first.sourceRef !== document.source.sourceRef
     || first.sourceRef !== second.sourceRef || first.componentId !== second.componentId || first.ref.bodyFeatureId !== second.ref.bodyFeatureId) return null;
-  const instances = context.instances.filter((instance) => instance.sourceRef === first.sourceRef && instance.componentId === first.componentId
-    && instance.body.featureId === first.ref.bodyFeatureId);
-  if (instances.length !== 1) return null;
-  const body = instances[0].body;
+  const instance = drawingShapeInstance(first, context.instances);
+  if (instance === null || drawingShapeInstance(second, context.instances) !== instance) return null;
+  const body = instance.body;
   const candidates = (target: GdtShapeTarget): readonly GdtShapeTarget[] => {
     const resolution = resolveSubShapeReference(body, target.ref);
     if (resolution.status !== 'matched') return [];

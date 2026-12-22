@@ -69,7 +69,9 @@ const cleanLength = (value: GdtToleranceValue): GdtToleranceValue => ({ unit: va
   expression: { source: value.expression.source, value: value.expression.value, display: value.expression.display } });
 function cleanFeature(value: GdtFeature, cleaners: Cleaners): GdtFeature {
   const target = (value: GdtShapeTarget): GdtShapeTarget => ({ kind: 'subShape', viewId: value.viewId, sourceRef: value.sourceRef,
-    ...(value.componentId === undefined ? {} : { componentId: value.componentId }), ref: cleaners.ref(value.ref) });
+    ...(value.componentId === undefined ? {} : { componentId: value.componentId }),
+    ...(value.threadRepresentation === undefined ? {} : { threadRepresentation: value.threadRepresentation }),
+    ref: cleaners.ref(value.ref) });
   return value.kind === 'medianPlane' ? { kind: 'medianPlane', targets: [target(value.targets[0]), target(value.targets[1])] }
     : { kind: value.kind, target: target(value.target) };
 }

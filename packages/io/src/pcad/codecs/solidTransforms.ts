@@ -4,6 +4,7 @@ import {
   type Checked,
   checkRecord,
   fieldProblem,
+  isUnknownArray,
   joinPath,
   readBoolean,
   readExpression,
@@ -37,6 +38,8 @@ import {
 } from './solidBase.js';
 import {
   allocatePatternPointSlots,
+  isCurvePatternAttachmentId,
+  type CurvePatternPlacement,
   type PatternPointSlot,
   type MirrorPlane,
   type PatternDirection,
@@ -62,7 +65,24 @@ const PATTERN_PLACEMENT_KINDS: readonly PatternPlacement['kind'][] = [
   'circular',
   // 点の集まりへ複製(FR-425)。
   'points',
+  'curve',
 ];
+
+function serializeCurvePattern(placement: CurvePatternPlacement): CurvePatternPlacement {
+  const { path, distribution, reverse, orientation } = placement;
+  const { attachmentId, unavailable } = path;
+  return {
+    kind: 'curve',
+    path: { sketchId: path.sketchId, curveIds: [path.curveIds[0]],
+      ...(unavailable === true ? { unavailable: true } : {}),
+      ...(attachmentId === undefined ? {} : { attachmentId }) },
+    distribution: distribution.kind === 'count'
+      ? { kind: 'count', count: serializeExpression(distribution.count) }
+      : { kind: 'pitch', pitch: serializeExpression(distribution.pitch) },
+    reverse,
+    orientation,
+  };
+}
 
 function serializePatternDirection(direction: PatternDirection): PatternDirection {
   switch (direction.kind) {
@@ -102,6 +122,8 @@ function serializeScaleFactor(factor: ScaleFactor): ScaleFactor {
 
 function serializePatternPlacement(placement: PatternPlacement): PatternPlacement {
   switch (placement.kind) {
+    case 'curve':
+      return serializeCurvePattern(placement);
     case 'linear':
       return {
         kind: 'linear',
@@ -198,6 +220,55 @@ function readPatternPointSlot(value: unknown, path: string): Checked<PatternPoin
   return reference.ok ? { ok: true, value: { slotId: slotId.value, reference: reference.value } } : reference;
 }
 
+function readCurvePatternDistribution(source: Record<string, unknown>, path: string): Checked<CurvePatternPlacement['distribution']> {
+  const distribution = readRecord(source, 'distribution', path);
+  if (!distribution.ok) return distribution;
+  const field = joinPath(path, 'distribution');
+  const kind = readLiteral(distribution.value, 'kind', field, ['count', 'pitch']);
+  if (!kind.ok) return kind;
+  if (kind.value === 'count') {
+    const count = readExpression(distribution.value, 'count', field);
+    return count.ok ? { ok: true, value: { kind: 'count', count: count.value } } : count;
+  }
+  const pitch = readExpression(distribution.value, 'pitch', field);
+  return pitch.ok ? { ok: true, value: { kind: 'pitch', pitch: pitch.value } } : pitch;
+}
+
+function readCurvePatternPath(source: Record<string, unknown>, path: string): Checked<CurvePatternPlacement['path']> {
+  const reference = readRecord(source, 'path', path);
+  if (!reference.ok) return reference;
+  const field = joinPath(path, 'path');
+  const sketchId = readString(reference.value, 'sketchId', field);
+  if (!sketchId.ok) return sketchId;
+  const curveIds: unknown = reference.value['curveIds'];
+  if (!isUnknownArray(curveIds) || curveIds.length !== 1 || typeof curveIds[0] !== 'string'
+    || curveIds[0].trim().length === 0 || sketchId.value.trim().length === 0) {
+    return fieldProblem(field, 'type');
+  }
+  const unavailable: unknown = reference.value['unavailable'];
+  if (Object.hasOwn(reference.value, 'unavailable') && unavailable !== true) return fieldProblem(joinPath(field, 'unavailable'), 'type');
+  const attachmentId: unknown = reference.value['attachmentId'];
+  if (Object.hasOwn(reference.value, 'attachmentId') && !isCurvePatternAttachmentId(attachmentId)) {
+    return fieldProblem(joinPath(field, 'attachmentId'), 'type');
+  }
+  return { ok: true, value: { sketchId: sketchId.value, curveIds: [curveIds[0]],
+    ...(unavailable === true ? { unavailable: true } : {}),
+    ...(isCurvePatternAttachmentId(attachmentId) ? { attachmentId } : {}) } };
+}
+
+function readCurvePattern(source: Record<string, unknown>, path: string): Checked<CurvePatternPlacement> {
+  const reference = readCurvePatternPath(source, path);
+  if (!reference.ok) return reference;
+  const distribution = readCurvePatternDistribution(source, path);
+  if (!distribution.ok) return distribution;
+  const reverse = readBoolean(source, 'reverse', path);
+  if (!reverse.ok) return reverse;
+  const orientation = readLiteral(source, 'orientation', path, ['fixed', 'tangent']);
+  if (!orientation.ok) return orientation;
+  return { ok: true, value: { kind: 'curve', path: reference.value, distribution: distribution.value,
+    reverse: reverse.value, orientation: orientation.value } };
+}
+
 function readPatternPlacement(value: unknown, path: string): Checked<PatternPlacement> {
   const record = checkRecord(value, path);
   if (!record.ok) {
@@ -208,6 +279,8 @@ function readPatternPlacement(value: unknown, path: string): Checked<PatternPlac
     return kind;
   }
   switch (kind.value) {
+    case 'curve':
+      return readCurvePattern(record.value, path);
     case 'linear': {
       const direction = readPatternDirection(record.value, 'direction', path);
       if (!direction.ok) {

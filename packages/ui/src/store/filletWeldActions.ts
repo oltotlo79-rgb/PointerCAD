@@ -7,7 +7,7 @@ import {
 } from '../assembly/childWeldDefinitionEdit.js';
 import {
   appendFilletWeldPick, commitFilletWeldDraft, createFilletWeldDraft, createFilletWeldEditDraft, filletWeldDraftContext,
-  previewFilletWeldDraft, selectedWeldId,
+  previewFilletWeldDraft, selectedWeldId, straightWeldReselectionOwner,
   type AssemblyFilletWeldDraft, type FilletWeldDraftContext, type FilletWeldDraftPatch, type FilletWeldDraftPreview,
 } from '../assembly/filletWeldDraft.js';
 import {
@@ -17,11 +17,12 @@ import {
 } from '../assembly/nestedWeldDraft.js';
 import { selectedCircularWeldId } from './circularWeldActions.js';
 import { bodyWeldOccurrenceScope, commitOccurrenceFilletWeldEdit, occurrenceEditScope,
-  previewOccurrenceFilletWeldEdit, resolveJointOccurrence, sameWeldOccurrence } from '@pointercad/model';
+  previewOccurrenceFilletWeldEdit, resolveJointOccurrence, sameWeldOccurrence,
+  straightWeldPickOwnerMatches, straightWeldReselectionOwners } from '@pointercad/model';
 import type { AppState } from './appState.js';
 
 export interface FilletWeldSlice {
-  readonly beginFilletWeld: () => boolean;
+  readonly beginFilletWeld: (selection?: readonly string[]) => boolean;
   readonly pickFilletWeldTarget: (target: MateTarget) => boolean;
   readonly updateFilletWeldDraft: (patch: FilletWeldDraftPatch) => void;
   readonly reselectFilletWeld: (expected: AssemblyFilletWeldDraft) => boolean;
@@ -207,11 +208,12 @@ function needsWeldOccurrenceRoute(state: AppState, draft: AssemblyFilletWeldDraf
   return planned !== null && planned.conflicts.length > 0;
 }
 
-function beginFilletWeldFor(state: AppState, set: (patch: Partial<AppState>) => void): boolean {
+function beginFilletWeldFor(state: AppState, set: (patch: Partial<AppState>) => void,
+  selection = state.selection): boolean {
   if (state.assembly === null || state.assemblyPlacement !== null || state.assemblyMateDraft !== null
     || state.assemblyDrag !== null || state.isComputing) return false;
-  if (selectedCircularWeldId(state.assembly, state.selection) !== null) return state.beginCircularWeld();
-  const weldId = selectedWeldId(state.assembly, state.selection);
+  if (selectedCircularWeldId(state.assembly, selection) !== null) return state.beginCircularWeld(selection);
+  const weldId = selectedWeldId(state.assembly, selection);
   const draft = weldId === null ? createFilletWeldDraft(state.activeDocumentId)
     : createFilletWeldEditDraft(state.activeDocumentId, state.assembly, weldId);
   if (draft === null) return false;
@@ -236,10 +238,13 @@ function reselectFilletWeldFor(state: AppState, expected: AssemblyFilletWeldDraf
     || state.assemblyWeldMeshGuide !== null || state.isComputing
     || (expected.reselectFrom !== undefined && expected.reselectFrom !== assembly)) return null;
   if (assemblyChildWeldEdit !== null && scopedChildWeld(state, assemblyChildWeldEdit) === null) return null;
-  const draft = { ...expected, picks: [], reselectFrom: assembly };
+  const nested = assemblyChildWeldEdit !== null || isOccurrenceWeld(assembly, expected.weldId);
+  const saved = nested && assemblyChildWeldEdit === null ? straightWeldReselectionOwners(assembly, expected.weldId) : undefined;
+  if (saved === null) return null;
+  const draft = { ...expected, picks: [], reselectFrom: assembly, ...(saved === undefined ? {} : { reselectOwners: saved }) };
   return {
     assemblyFilletWeldDraft: draft, assemblyFilletWeldPreview: { kind: 'issue', issue: { kind: 'needPicks', count: 0 } },
-    assemblyNestedWeldDraft: assemblyChildWeldEdit !== null || isOccurrenceWeld(assembly, expected.weldId)
+    assemblyNestedWeldDraft: nested
       ? createNestedWeldDraft(expected.documentId) : null,
     assemblyNestedWeldPreview: null,
   };
@@ -253,6 +258,10 @@ function pickNestedWeldFor(state: AppState, pick: OccurrenceWeldPick): Partial<A
     || flat.kind !== 'subShape' ? null : appendNestedWeldPick(draft, { path: [flat.componentId], ref: flat.ref })),
   createNestedWeldDraft(state.activeDocumentId));
   if (current === null || current.documentId !== state.activeDocumentId) return null;
+  const owner = straightWeldReselectionOwner(weld, assembly, current.picks.length);
+  if (owner === null) return null;
+  if (owner !== undefined && (view.source?.document !== assembly || view.source.library !== state.assemblyLibrary
+    || !straightWeldPickOwnerMatches(owner, pick.path, pick.ref.bodyFeatureId))) return null;
   if (child !== null) {
     const endpoints = child.occurrenceEndpoints ?? child.legacyEndpoints;
     if (endpoints === undefined || !sameWeldOccurrence(pick.path, endpoints[current.picks.length === 2 ? 1 : 0])) return null;
@@ -273,7 +282,7 @@ function pickNestedWeldFor(state: AppState, pick: OccurrenceWeldPick): Partial<A
 
 export function createFilletWeldActions(set: (patch: Partial<AppState>) => void, get: () => AppState): FilletWeldSlice {
   return {
-    beginFilletWeld: () => beginFilletWeldFor(get(), set),
+    beginFilletWeld: (selection) => beginFilletWeldFor(get(), set, selection),
     reselectFilletWeld: (expected) => {
       const next = reselectFilletWeldFor(get(), expected);
       if (next === null) return false;
@@ -361,7 +370,8 @@ export function createFilletWeldActions(set: (patch: Partial<AppState>) => void,
       const choices = nestedWeldChoices(weld, draft);
       const context = nestedJointCommandContext(state.assembly, state.assemblyLibrary, state.assemblyView, state.assemblyWeldConstraintChoice);
       const result = choices === null ? null : commitNestedWeld(context, draft, choices, preview.result);
-      if (result === null || !result.ok || !weldCommitKeepsOtherConstraints(state, result.document, result.library ?? state.assemblyLibrary)) {
+      if (result === null || !result.ok || !weldCommitKeepsOtherConstraints(state, result.document,
+        result.library ?? state.assemblyLibrary, draft.picks[0]?.path.slice(0, -1))) {
         // 予告の後に表示・文書・持ち主が変わった。文書は変えず、いまの状態で予告し直して理由を見せる。
         const again = nestedWeldPreviewFor(state.assembly, state.assemblyLibrary, state.assemblyView, weld, draft, state.assemblyWeldConstraintChoice);
         set({ assemblyNestedWeldPreview: again, assemblyFilletWeldPreview: nestedWeldDisplayPreview(again, draft, weld) });

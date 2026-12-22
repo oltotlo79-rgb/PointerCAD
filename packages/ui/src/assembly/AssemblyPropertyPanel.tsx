@@ -15,7 +15,7 @@ import { ComponentRotationForm } from './ComponentRotationForm.js';
 import { ComponentPoseForm } from './ComponentPoseForm.js';
 import { ComponentLookForm } from './ComponentLookForm.js';
 import { SeparatePartEditButton } from './SeparatePartEditButton.js';
-import { MeasuredSpringOptions } from './MeasuredSpringOptions.js';
+import { ConfirmedP11LengthOptions, MeasuredSpringOptions, MeasuredSteelStockOptions, PulleyDimensionOptions, ShaftOrCouplingOptions } from './MeasuredSpringOptions.js';
 import { ComponentRepresentationControls } from './ComponentRepresentationControls.js';
 import { SteelToPartButton } from './SteelToPartButton.js';
 import { CopyPlacePointButton } from './PlacePointButton.js';
@@ -320,6 +320,10 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
       {component.source.kind === 'standardPart' ? <>
         <SteelToPartButton componentId={component.id} source={component.source} />
         <MeasuredSpringOptions componentId={component.id} source={component.source} />
+        <MeasuredSteelStockOptions componentId={component.id} source={component.source} />
+        <ShaftOrCouplingOptions componentId={component.id} source={component.source} />
+        <ConfirmedP11LengthOptions componentId={component.id} source={component.source} />
+        <PulleyDimensionOptions componentId={component.id} source={component.source} />
         <ComponentRepresentationControls component={component} />
       </> : null}
       {component.source.kind === 'subAssembly'

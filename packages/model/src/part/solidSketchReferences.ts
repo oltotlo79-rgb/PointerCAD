@@ -189,6 +189,8 @@ function patternSketchIds(
       return axisSketchIds(placement.direction);
     case 'circular':
       return axisSketchIds(placement.axis);
+    case 'curve':
+      return placement.path.unavailable === true ? [] : [placement.path.sketchId];
     case 'points':
       // 点集合(FR-425)。`scale` の中心とまったく同じ扱いで、id から探す。
       return pointSketchIds(placement.points.map((point) => point.reference), sketches);

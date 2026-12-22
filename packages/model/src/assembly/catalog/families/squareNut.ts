@@ -60,4 +60,9 @@ export const SQUARE_NUT_FAMILY: CatalogFamily = {
     { key: 'height', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
   ],
   build, nominalVolume, partName,
+  mechanicalBomDetails(row) {
+    const { acrossFlats, height, pitch } = row.dims;
+    if (acrossFlats === undefined || height === undefined || pitch === undefined) return null;
+    return { kind: 'catalogSquareNut', designation: row.size, acrossFlatsMm: acrossFlats, heightMm: height, pitchMm: pitch };
+  },
 };

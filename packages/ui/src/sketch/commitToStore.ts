@@ -37,6 +37,8 @@ import {
 import { selectedExtrudeProfiles } from '../solid/sketchRefs.js';
 import { supportsSolidOperation } from '../solid/solidOperation.js';
 import { commitSolidInput } from '../solid/solidCommands.js';
+import { commitPattern } from '../solid/machiningCommands.js';
+import { cancelCurvePatternMenu, curvePatternStageInput } from '../shell/menus/curvePatternMenuEntry.js';
 import { parseSubShapeId, subShapeBodiesOf } from '../solid/subShapeSelection.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
 import { currentStagedSolid, type StagedConfirmation } from '../store/recomputeSlice.js';
@@ -263,7 +265,9 @@ export function applySolidCommit(commit: SolidInputCommit, advance?: () => void)
   if (commit.tool === 'cut' || stagesCreation(commit) || stagesImportedSew(commit.tool, useAppStore.getState())) {
     return confirmStagedSolidCommit(commit) === 'adopted';
   }
-  if (commit.tool === 'faceOffset' || commit.tool === 'holeTranslate' || commit.tool === 'faceRotate') return confirmStagedSolidCommit(commit) === 'adopted';
+  if (commit.tool === 'curvePattern' || commit.tool === 'faceOffset' || commit.tool === 'holeTranslate' || commit.tool === 'faceRotate') {
+    return confirmStagedSolidCommit(commit) === 'adopted';
+  }
   // 計算担当が未接続なら従来の同期確定と後始末を使う。接続済みは成功した候補だけを採用する。
   if ((commit.tool === 'hole' || commit.tool === 'threadHole')
     && useAppStore.getState().partStager !== null) return confirmStagedSolidCommit(commit) === 'adopted';
@@ -306,6 +310,7 @@ export function applySolidCommit(commit: SolidInputCommit, advance?: () => void)
 function solidStageCandidateOf(commit: SolidInputCommit): ExtrudeStageCandidate | null {
   const store = useAppStore.getState();
   const current = store.document;
+  if (commit.tool === 'curvePattern') return curvePatternCandidateOf(store, commit);
   const base = mathCommitBase(commit);
   if (base === null) return null;
   const calculated = tryMathComposition(() => commitSolidInput(
@@ -333,6 +338,27 @@ function solidStageCandidateOf(commit: SolidInputCommit): ExtrudeStageCandidate 
   if (extrusions.length < 2) return candidate;
   const resultBodyIds = added.length === extrusions.length ? extrusions.map(feature => feature.id) : [outcome.featureId];
   return { ...candidate, batchExtrude: { faceCount: extrusions.length, resultBodyIds } };
+}
+
+function curvePatternCandidateOf(store: ReturnType<typeof useAppStore.getState>, commit: SolidInputCommit): ExtrudeStageCandidate | null {
+  const input = curvePatternStageInput(store, commit);
+  if (!input.ok) {
+    store.setSolidError(input.reason === 'source' ? 'machiningError.curvePattern.source' : 'machiningError.curvePattern.curve');
+    return null;
+  }
+  const placement = { kind: 'curve' as const, path: input.path, ...input.fields };
+  const base = mathCommitBase(placement);
+  if (base === null) return null;
+  const outcome = commitPattern({ document: base, selection: [input.sourceFeatureId], bodies: subShapeBodiesOf(store.bodies) },
+    { placement });
+  if (!outcome.ok) {
+    store.setSolidError(outcome.reasonKey);
+    return null;
+  }
+  store.setSolidError(null);
+  const inputKey = JSON.stringify([input.sourceFeatureId, placement],
+    (_key: string, value: unknown): unknown => typeof value === 'bigint' ? value.toString() : value);
+  return { base: store.document, document: outcome.document, featureId: outcome.featureId, inputKey };
 }
 
 /**
@@ -396,7 +422,7 @@ export function previewExtrudeTransition(transition: NumericInputTransition): vo
   if (transition.kind !== 'solidCommitted') return;
   const tool = transition.commit.tool;
   const importedSew = stagesImportedSew(tool, store);
-  if (!supportsSolidOperation(tool) && !importedSew) return;
+  if (!supportsSolidOperation(tool) && !importedSew && tool !== 'curvePattern') return;
   if (tool === 'extrude' && selectedExtrudeProfiles(store.document, store.selection).length > 1) return;
   if (store.partStager === null) {
     store.setSolidError(importedSew ? 'solidError.notYetAvailable' : 'solidError.extrudeUnavailable');
@@ -466,7 +492,8 @@ export function applyNumericTransition(transition: NumericInputTransition): void
       store.updateNumericInput(transition.state);
       return;
     case 'cancelled':
-      store.closeNumericInput();
+      if (store.numericInput?.curvePatternSession === undefined) store.closeNumericInput();
+      else cancelCurvePatternMenu(useAppStore.getState);
       // 押し出しの確かめていた形・計算中の確定も一緒にやめる。文書には触れない。
       cancelExtrusion();
       return;
@@ -480,7 +507,7 @@ export function applyNumericTransition(transition: NumericInputTransition): void
         confirmExtrudeCommit(transition.commit);
         return;
       }
-      if (stagesCreation(transition.commit) || transition.commit.tool === 'cut' || transition.commit.tool === 'faceOffset' || transition.commit.tool === 'holeTranslate' || transition.commit.tool === 'faceRotate'
+      if (stagesCreation(transition.commit) || transition.commit.tool === 'curvePattern' || transition.commit.tool === 'cut' || transition.commit.tool === 'faceOffset' || transition.commit.tool === 'holeTranslate' || transition.commit.tool === 'faceRotate'
         || stagesImportedSew(transition.commit.tool, store)
         || ((transition.commit.tool === 'hole' || transition.commit.tool === 'threadHole') && store.partStager !== null)) {
         if (store.numericInput !== transition.state) store.updateNumericInput(transition.state);

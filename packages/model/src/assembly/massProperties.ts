@@ -13,6 +13,14 @@ import type { AssemblyComponent, AssemblyDocument } from './types.js';
 /** 将来 PartDocument に材質が加わった場合も同じ読み出し口で扱うための構造型。 */
 export type MaterialBearingPartDocument = PartDocument & { readonly materialId?: string };
 
+/** Explicit material, without assuming a density or a catalog steel grade. */
+export function specifiedMaterialOf(
+  component: Pick<AssemblyComponent, 'materialId'>,
+  partDocument?: MaterialBearingPartDocument,
+): string | undefined {
+  return partDocument?.materialId ?? component.materialId;
+}
+
 /**
  * 材質の優先順位を決める唯一の純関数。部品文書 → インスタンス → 鋼の順。
  * 現在の PartDocument には欄が無いので、通常は後ろ 2 つのどちらかになる。
@@ -21,7 +29,7 @@ export function materialOf(
   component: AssemblyComponent,
   partDocument?: MaterialBearingPartDocument,
 ): string {
-  const specifiedMaterial = partDocument?.materialId ?? component.materialId;
+  const specifiedMaterial = specifiedMaterialOf(component, partDocument);
   if (specifiedMaterial !== undefined) return specifiedMaterial;
   if (component.source.kind === 'standardPart' && component.source.catalog === 'catalogItem'
     && catalogItemRow(component.source)?.omitDefaultDensity === true) return '';

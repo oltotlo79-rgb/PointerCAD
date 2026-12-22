@@ -84,7 +84,8 @@ function commitNestedBoltedJointDraft(set: SetState, get: () => AppState): boole
     nested.assemblyWeldConstraintChoice);
   const result = context === null ? null : commitNestedBoltedJoint(context, nestedDraft, fields, preview.result);
   if (result === null || !result.ok
-    || !weldCommitKeepsOtherConstraints(nested, result.document, result.library ?? nested.assemblyLibrary)) {
+    || !weldCommitKeepsOtherConstraints(nested, result.document, result.library ?? nested.assemblyLibrary,
+      nestedDraft.picks[0]?.path.slice(0, -1))) {
     const again = previewNestedBoltedJoint(context, nestedDraft, fields);
     set({ assemblyNestedBoltPreview: again, assemblyBoltedJointPreview: nestedBoltedJointDisplayPreview(again) });
     return false;

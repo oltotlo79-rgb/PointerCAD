@@ -14,7 +14,7 @@ describe('Catalog disc springs', () => {
     await registry.ensure(['disc-spring-catalog']);
     const family = registry.loaded('disc-spring-catalog');
     expect(family).toBe(DISC_SPRING_CATALOG_FAMILY);
-    const rows = DISC_SPRING_CATALOG_FAMILY.rows;
+    const rows = DISC_SPRING_CATALOG_FAMILY.rows.filter(row => row.key !== 'disc-spring-011');
     expect(rows).toHaveLength(82);
     expect(new Set(rows.map(row => row.key)).size).toBe(82);
     expect(rows[0]).toMatchObject({
@@ -30,6 +30,19 @@ describe('Catalog disc springs', () => {
       catalog: 'catalogItem', size: 'd3.2 × D6 × t0.3 × h0.15 × Ho0.45 mm', options: { family: 'disc-spring-catalog', item: 'disc-spring-002' },
     });
     expect(rows.every(row => DIMENSION_KEYS.every(key => Number.isFinite(row.dims[key])))).toBe(true);
+  });
+
+  it('adds only the one independently matched nominal size', async () => {
+    const registry = createCatalogRegistry(P13_CATALOG_FAMILIES);
+    await registry.ensure(['disc-spring-catalog']);
+    const family = registry.loaded('disc-spring-catalog');
+    expect(family).toBe(DISC_SPRING_CATALOG_FAMILY);
+    const rows = DISC_SPRING_CATALOG_FAMILY.rows;
+    expect(rows).toHaveLength(83);
+    expect(new Set(rows.map(row => row.key)).size).toBe(83);
+    expect(rows.find(row => row.key === 'disc-spring-011')).toMatchObject({
+      dims: { innerDiameter: 5.2, outerDiameter: 12, thickness: 0.4, effectiveHeight: 0.4, freeHeight: 0.8 },
+    });
   });
 
   it('preserves the exact diameter and axial bounds without substituting effective height for plate geometry', () => {

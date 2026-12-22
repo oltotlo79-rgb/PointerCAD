@@ -575,6 +575,17 @@ export interface ChamferFeature extends SolidFeatureBase {
  */
 export type PatternDirection = AxisSpec;
 
+export interface CurvePatternPlacement {
+  readonly kind: 'curve';
+  readonly path: SketchCurveRef & { readonly curveIds: readonly [string];
+    readonly unavailable?: true; readonly attachmentId?: string };
+  readonly distribution:
+    | { readonly kind: 'count'; readonly count: ExpressionValue }
+    | { readonly kind: 'pitch'; readonly pitch: ExpressionValue };
+  readonly reverse: boolean;
+  readonly orientation: 'fixed' | 'tangent';
+}
+
 /** パターンの並べ方(FR-411 直線、FR-412 円形)。 */
 export type PatternPlacement =
   | {
@@ -607,7 +618,8 @@ export type PatternPlacement =
    * かどうかは解決が決める(直線・円形が「もとを含めた総数」なのと違い、
    * 点集合は「並べたい場所を全部書く」ものなので、点の一覧がそのまま置き場所になる)。
    */
-  | PatternPointSlots;
+  | PatternPointSlots
+  | CurvePatternPlacement;
 
 /**
  * 元の加工結果を消費し、工具の写しを一括で足すか引く。単独の立体では元と写しの和を取る。

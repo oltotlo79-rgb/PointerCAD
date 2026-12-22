@@ -28,6 +28,7 @@ import { subShapeBodiesOf } from '../../solid/subShapeSelection.js';
 import { prepareSelectedSolidTool } from '../../store/attachKernel.js';
 import { commitWorkingPartDocument } from '../../store/partEditActions.js';
 import { useAppStore } from '../../store/useAppStore.js';
+import { cancelCurvePatternMenu, curvePatternMenuTransition } from './curvePatternMenuEntry.js';
 import { viewportCenterAnchor } from './toolbarShared.js';
 
 /**
@@ -121,7 +122,37 @@ function commitBooleanAction(operation: BooleanOperation): void {
  * 点を Shift で足す → もう一度穴」の流れが成立する。あわせて理由を帯へも出す
  * (ツールチップだけでは押した瞬間に読めないため、NFR-UX-5)。
  */
+function openCurvePatternInput(): void {
+  const store = useAppStore.getState();
+  if (store.numericInput?.curvePatternSession !== undefined) {
+    cancelCurvePatternMenu(useAppStore.getState);
+    cancelExtrusion();
+    return;
+  }
+  const transition = curvePatternMenuTransition(store);
+  if (transition.kind !== 'open-input') {
+    store.setSolidError('machiningError.curvePattern.source');
+    return;
+  }
+  const anchor = solidAnchor();
+  cancelExtrusion();
+  store.setActiveTool('curvePattern');
+  store.setSelectionKind('body');
+  store.setSelection([]);
+  store.setSolidError(null);
+  store.openNumericInput(
+    { ...createNumericInput('curvePattern', 'curvePattern'), curvePatternSession: transition.session },
+    anchor,
+    null,
+  );
+  prepareSelectedSolidTool();
+}
+
 export function runSolidTool(id: SolidToolId, readiness: SolidToolReadiness): void {
+  if (id === 'curvePattern') {
+    openCurvePatternInput();
+    return;
+  }
   if (readiness.ready) {
     openSolidInput(id);
     return;

@@ -1,5 +1,6 @@
 import {
-  applyPlacementToPoint, assemblyDimensionRequiredSchema, type AssemblyDimension, type AssemblyDocument, type MateTarget,
+  applyPlacementToPoint, assemblyDimensionRequiredSchema, componentRepresentation, resolveUnchangedAssemblyDimensionReference,
+  type AssemblyDimension, type AssemblyDocument, type MateTarget,
   type resolveMateTarget, type Vec3,
 } from '@pointercad/model';
 import { nextSerialId } from '@pointercad/model/sketch-document';
@@ -61,8 +62,12 @@ export const ASSEMBLY_DIMENSION_KIND_KEYS: Readonly<Record<DimensionKind, Messag
   radius: 'measure.dimension3d.kind.radius',
 };
 
-export function resolveAssemblyDimensionTarget(document: AssemblyDocument, view: AssemblyView, target: MateTarget): DimensionTarget {
+export function resolveAssemblyDimensionTarget(document: AssemblyDocument, view: AssemblyView, target: MateTarget,
+  saved = false): DimensionTarget {
   const placement = view.resolved.placements.get(target.componentId);
+  const component = saved ? document.components.find(({ id }) => id === target.componentId) : undefined;
+  const resolveReference = component !== undefined && componentRepresentation(component) !== null
+    ? resolveUnchangedAssemblyDimensionReference : undefined;
   let id = assemblyTargetId(target);
   let edge: DimensionEdge | undefined;
   let validBody = true;
@@ -74,7 +79,7 @@ export function resolveAssemblyDimensionTarget(document: AssemblyDocument, view:
     if (current === undefined || (current.curveKind !== 'line' && current.curveKind !== 'circle')) return;
     edge = { kind: current.curveKind, length: current.length,
       ends: [applyPlacementToPoint(placement, current.start), applyPlacementToPoint(placement, current.end)] };
-  });
+  }, resolveReference);
   if (!validBody) return { ok: false, code: 'missingSubShape', message: t('measure.dimension3d.reason.missingSubShape') };
   return { ...resolved, id, ...(edge === undefined ? {} : { edge }) };
 }
@@ -158,8 +163,8 @@ export function assemblyDimensionValues(document: AssemblyDocument, view: Assemb
   const cached = byDocument.get(document);
   if (cached !== undefined) return cached;
   const values = new Map((document.assemblyDimensions ?? []).map((dimension) => [dimension.id, assemblyDimensionValue(dimension.kind,
-    resolveAssemblyDimensionTarget(document, view, dimension.a),
-    dimension.b === undefined ? undefined : resolveAssemblyDimensionTarget(document, view, dimension.b))] as const));
+    resolveAssemblyDimensionTarget(document, view, dimension.a, true),
+    dimension.b === undefined ? undefined : resolveAssemblyDimensionTarget(document, view, dimension.b, true))] as const));
   byDocument.set(document, values);
   return values;
 }

@@ -107,6 +107,7 @@ import {
 } from '@pointercad/model';
 
 import { DEFAULT_HOLE_TRANSLATION_MM, DEFAULT_FACE_ROTATION_DEGREES } from '../solid/directEditCommands.js';
+import type { CurvePatternMenuSession } from '../shell/menus/curvePatternMenuEntry.js';
 import type { ExtrudeRegionChoice } from '../solid/regionFace.js';
 import { followExtrudeSuggestion, type ExtrudeSuggestions } from '../solid/extrudeSuggestion.js';
 import { t, type MessageKey } from '../i18n/t.js';
@@ -228,6 +229,7 @@ export type NumericToggleKey =
   | 'through'
   | 'modeledThread'
   | 'patternSymmetric'
+  | 'curvePatternReverse'
   | 'fullCircle'
   /**
    * 構築線にするか(FR-320)。段を増やさず、要素を確定する最後の段へ付ける
@@ -362,7 +364,9 @@ type NumericChoiceKey =
   /** 曲面の作り方(掛ける / 回す / 平らに張る / つなぐ / 面を写す / 面を離す。FR-428)。 */
   | 'surfaceOperation'
   /** 切断面の決め方(基準の 3 面 / 選んだ面 / 3 点 / 点と辺 / 点と軸。FR-432)。 */
-  | 'cutPlaneKind';
+  | 'cutPlaneKind'
+  | 'curvePatternDistribution'
+  | 'curvePatternOrientation';
 
 export interface NumericChoiceOption {
   readonly value: string;
@@ -403,6 +407,7 @@ export function numericChoiceOptionLabel(option: NumericChoiceOption): string {
 }
 
 export interface NumericInputState {
+  readonly curvePatternSession?: CurvePatternMenuSession;
   /** A guided operation may finish once without changing the user's repeat setting. */
   readonly repeatAfterCommit?: boolean;
   /** この道具を開いた時点の既定値。次の段と選択肢変更へ持ち越す。 */
@@ -938,10 +943,22 @@ const CHAMFER_SIZE_FIELDS: readonly NumericFieldDefinition[] = [
   CHAMFER_ANGLE_FIELD,
 ];
 
-const LINEAR_PATTERN_FIELDS: readonly NumericFieldDefinition[] = [
-  { key: 'spacing', labelKey: 'numericInput.field.spacing', tooltipKey: 'numericInput.tooltip.patternSpacing', unit: 'mm', defaultSource: String(DEFAULT_PATTERN_SPACING_MM), range: POSITIVE },
-  { key: 'count', labelKey: 'numericInput.field.count', tooltipKey: 'numericInput.tooltip.patternCount', unit: 'count', defaultSource: String(DEFAULT_PATTERN_COUNT), range: PATTERN_COUNT_RANGE },
-];
+const PATTERN_SPACING_FIELD: NumericFieldDefinition = {
+  key: 'spacing', labelKey: 'numericInput.field.spacing', tooltipKey: 'numericInput.tooltip.patternSpacing',
+  unit: 'mm', defaultSource: String(DEFAULT_PATTERN_SPACING_MM), range: POSITIVE,
+};
+const PATTERN_COUNT_FIELD: NumericFieldDefinition = {
+  key: 'count', labelKey: 'numericInput.field.count', tooltipKey: 'numericInput.tooltip.patternCount',
+  unit: 'count', defaultSource: String(DEFAULT_PATTERN_COUNT), range: PATTERN_COUNT_RANGE,
+};
+const LINEAR_PATTERN_FIELDS: readonly NumericFieldDefinition[] = [PATTERN_SPACING_FIELD, PATTERN_COUNT_FIELD];
+
+/** Use the existing count and length rules in the curve-pattern entry. */
+export function curvePatternFieldDefinitions(distribution: 'count' | 'pitch'): readonly [NumericFieldDefinition] {
+  return distribution === 'count'
+    ? [{ ...PATTERN_COUNT_FIELD, key: 'curvePatternCount', labelKey: 'numericInput.curvePattern.count' }]
+    : [{ ...PATTERN_SPACING_FIELD, key: 'curvePatternPitch', labelKey: 'numericInput.curvePattern.pitch' }];
+}
 
 const CIRCULAR_PATTERN_FIELDS: readonly NumericFieldDefinition[] = [
   { key: 'angle', labelKey: 'numericInput.field.patternAngle', tooltipKey: 'numericInput.tooltip.patternAngle', unit: 'degree', defaultSource: '360', range: ANGLE_UP_TO_360 },
@@ -1678,6 +1695,8 @@ function solidFieldDefinitionsFor(
       return LINEAR_PATTERN_FIELDS;
     case 'circularPattern':
       return CIRCULAR_PATTERN_FIELDS;
+    case 'curvePattern':
+      return curvePatternFieldDefinitions(choiceValueFrom(choices, 'curvePatternDistribution') === 'pitch' ? 'pitch' : 'count');
     case 'springShape':
       return SPRING_SHAPE_FIELDS;
     case 'springLength':
@@ -1790,6 +1809,7 @@ export const STEP_TITLE_KEYS: Readonly<Record<NumericInputStep, MessageKey>> = {
   chamferSize: 'numericInput.title.chamfer',
   linearPattern: 'numericInput.title.linearPattern',
   circularPattern: 'numericInput.title.circularPattern',
+  curvePattern: 'numericInput.title.curvePattern',
   springShape: 'numericInput.title.springShape',
   springLength: 'numericInput.title.springLength',
   sphereSize: 'numericInput.title.sphere',
@@ -1887,6 +1907,7 @@ export const NUMERIC_INPUT_STEPS: readonly NumericInputStep[] = [
   'chamferSize',
   'linearPattern',
   'circularPattern',
+  'curvePattern',
   'springShape',
   'springLength',
   'sphereSize',
@@ -1952,6 +1973,7 @@ export const SOLID_TOOL_STEPS: Readonly<Record<SolidToolId, SolidNumericInputSte
   chamfer: 'chamferSize',
   linearPattern: 'linearPattern',
   circularPattern: 'circularPattern',
+  curvePattern: 'curvePattern',
   spring: 'springShape',
   // 基本形状5種(FR-429)。どれも寸法の1段だけで終わる。
   sphere: 'sphereSize',
@@ -2150,6 +2172,7 @@ const SOLID_STEP_TOOLS: Readonly<Record<SolidNumericInputStep, SolidToolId>> = {
   chamferSize: 'chamfer',
   linearPattern: 'linearPattern',
   circularPattern: 'circularPattern',
+  curvePattern: 'curvePattern',
   springShape: 'spring',
   springLength: 'spring',
   sphereSize: 'sphere',
@@ -2196,6 +2219,7 @@ const STEP_TOGGLE_KEYS: Readonly<Record<SolidNumericInputStep, readonly NumericT
   chamferSize: [],
   linearPattern: ['patternSymmetric'],
   circularPattern: ['fullCircle'],
+  curvePattern: ['curvePatternReverse'],
   springShape: [],
   springLength: [],
   // 基本形状5種はつまみを持たない(向きは選択肢の「軸」で決める)。
@@ -2317,6 +2341,7 @@ export const TOGGLE_LABEL_KEYS: Readonly<Record<NumericToggleKey, MessageKey>> =
   through: 'numericInput.toggle.through',
   modeledThread: 'numericInput.toggle.modeledThread',
   patternSymmetric: 'numericInput.toggle.patternSymmetric',
+  curvePatternReverse: 'numericInput.curvePattern.reverse',
   fullCircle: 'numericInput.toggle.fullCircle',
   construction: 'numericInput.toggle.construction',
   splitIntersections: 'numericInput.toggle.splitIntersections',
@@ -2350,6 +2375,7 @@ const TOGGLE_DEFAULT_VALUES: Readonly<Record<NumericToggleKey, boolean>> = {
   through: false,
   modeledThread: false,
   patternSymmetric: false,
+  curvePatternReverse: false,
   fullCircle: true,
   // 構築線・楕円弧・閉じたスプラインは、いずれも「ふつうはしないこと」なので既定は切
   // (FR-320 の既定オフ、楕円は全周、スプラインは開いた曲線)。
@@ -2804,6 +2830,7 @@ function reindexFocusAfterFieldCountChange(
  */
 const CHOICE_DEPENDENT_STEPS: Readonly<Partial<Record<NumericInputStep, true>>> = {
   chamferSize: true,
+  curvePattern: true,
   springLength: true,
   // 直線(角度・間隔・個数)/ 円周(半径・個数)/ 格子(行の間隔・行数)で欄が入れ替わる。
   pointArrayShape: true,
@@ -3181,6 +3208,8 @@ export type NumericInputCommit =
 
 /** ソリッドの数値。道具ごとに使う欄だけが入る。 */
 export interface SolidCommitValues {
+  readonly curvePatternCount?: ExpressionValue;
+  readonly curvePatternPitch?: ExpressionValue;
   readonly oppositeDistance?: ExpressionValue;
   readonly extrudeStartOffset?: ExpressionValue;
   /** 押し出しの長さ(mm)。 */
@@ -3338,6 +3367,7 @@ export interface SolidCommitFlags {
   readonly modeledThread?: boolean;
   /** 両側へ並べるか(直線パターン)。 */
   readonly patternSymmetric?: boolean;
+  readonly curvePatternReverse?: boolean;
   /** 全周へ等間隔で並べるか(円形パターン)。 */
   readonly fullCircle?: boolean;
   /* ---- Should / Could 群 ---- */
@@ -3375,6 +3405,7 @@ export interface SolidCommitFlags {
  * ソリッドの確定(`solidCommands.ts`・`machiningCommands.ts`)がこれを受け取る。
  */
 export interface SolidInputCommit {
+  readonly curvePatternSession?: NumericInputState['curvePatternSession'];
   readonly kind: 'solid';
   readonly tool: SolidToolId;
   /** 押し出しで、面を選ばずに選んだ閉じた領域(M-01)。確定の時に今の形の面を足してから押し出す。 */
@@ -3416,6 +3447,8 @@ export interface SolidInputCommit {
 
 /** Should / Could 群の選択肢の値。持たない段では欄ごと入らない。 */
 export interface SolidShapeChoices {
+  readonly curvePatternDistribution?: string;
+  readonly curvePatternOrientation?: string;
   /** 立体を作る道具の結果('new' / 'join' / 'cut')。 */
   readonly extrudeOperation?: string;
   /** 結合・切り抜きの相手の立体の id(明示して選んだものだけ)。 */
@@ -3719,6 +3752,8 @@ function solidValuesFor(
       return { spacing: get('spacing'), count: get('count') };
     case 'circularPattern':
       return { angle: get('angle'), count: get('count') };
+    case 'curvePattern':
+      return { curvePatternCount: get('curvePatternCount'), curvePatternPitch: get('curvePatternPitch') };
     case 'springShape':
       return { coilDiameter: get('coilDiameter'), wireDiameter: get('wireDiameter') };
     case 'springLength':
@@ -3838,6 +3873,7 @@ function solidFlagsFor(toggles: readonly NumericToggle[]): SolidCommitFlags {
     through?: boolean;
     modeledThread?: boolean;
     patternSymmetric?: boolean;
+    curvePatternReverse?: boolean;
     fullCircle?: boolean;
     tapered?: boolean;
     taperOutward?: boolean;
@@ -3871,6 +3907,9 @@ function solidFlagsFor(toggles: readonly NumericToggle[]): SolidCommitFlags {
         break;
       case 'patternSymmetric':
         flags.patternSymmetric = toggle.value;
+        break;
+      case 'curvePatternReverse':
+        flags.curvePatternReverse = toggle.value;
         break;
       case 'fullCircle':
         flags.fullCircle = toggle.value;
@@ -4123,6 +4162,7 @@ function buildSolidCommit(
     ),
     shapeChoices: shapeChoicesFrom(combinedChoices),
     ...(filled.extrudeRegion === undefined ? {} : { extrudeRegion: filled.extrudeRegion }),
+    ...(filled.curvePatternSession === undefined ? {} : { curvePatternSession: filled.curvePatternSession }),
   };
 }
 
@@ -4131,6 +4171,8 @@ function buildSolidCommit(
  * 読み替えずに文字列のまま運ぶ(`SolidShapeChoices` の注釈)。
  */
 function shapeChoicesFrom(choices: readonly NumericChoice[]): SolidShapeChoices {
+  const curvePatternDistribution = choiceValueFrom(choices, 'curvePatternDistribution');
+  const curvePatternOrientation = choiceValueFrom(choices, 'curvePatternOrientation');
   return {
     extrudeOperation: choiceValueFrom(choices, 'extrudeOperation'),
     extrudeTarget: choiceValueFrom(choices, 'extrudeTarget'),
@@ -4145,6 +4187,8 @@ function shapeChoicesFrom(choices: readonly NumericChoice[]): SolidShapeChoices 
     threadShaftEnd: choiceValueFrom(choices, 'threadShaftEnd'),
     surfaceOperation: choiceValueFrom(choices, 'surfaceOperation'),
     cutPlaneKind: choiceValueFrom(choices, 'cutPlaneKind'),
+    ...(curvePatternDistribution === undefined ? {} : { curvePatternDistribution }),
+    ...(curvePatternOrientation === undefined ? {} : { curvePatternOrientation }),
   };
 }
 
@@ -4544,6 +4588,7 @@ export function nextNumericInput(
     case 'chamferSize':
     case 'linearPattern':
     case 'circularPattern':
+    case 'curvePattern':
     case 'springLength':
     case 'sphereSize':
     case 'boxSize':

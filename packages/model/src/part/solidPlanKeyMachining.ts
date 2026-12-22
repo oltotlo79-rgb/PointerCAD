@@ -10,6 +10,7 @@ function holePlacementKeyMaterial(plan: Extract<SolidStepPlan, { readonly kind: 
   const planar = plan.planar;
   return {
     centers: plan.centers.map(toKeyVec3),
+    ...(plan.curvePattern === undefined ? {} : { curvePattern: plan.curvePattern }),
     ...(plan.cylindrical === undefined ? {} : { cylindrical: plan.cylindrical }),
     ...(planar === undefined ? {} : { planar: planar.kind === 'plane-face' ? planar
       : { kind: planar.kind, edge1: fingerprintKeyText(planar.edge1), edge2: fingerprintKeyText(planar.edge2), locations: planar.locations } }),

@@ -26,6 +26,8 @@ import type { DriveRecord } from './driveRecord.js';
 import type { DriveWheelSize } from './driveTypes.js';
 import { driveRowPitch } from './driveRowGeometry.js';
 import { DRIVE_TIMING_PROFILES } from '../catalog/families/timingBeltProfiles.js';
+import { DRIVE_CURVED_TIMING_PROFILES } from '../catalog/families/curvedTimingBeltProfiles.js';
+import type { TimingBeltLengthCallouts } from '../catalog/families/timingBeltLengthCallouts.js';
 
 export { driveRowPitch, driveRowSpec } from './driveRowGeometry.js';
 
@@ -42,6 +44,10 @@ export interface DriveProfile {
   readonly series?: readonly number[];
   /** 幅の呼び(歯付きベルトだけ。鍵は記録の designation.width、値は mm)。 */
   readonly widths?: readonly { readonly key: string; readonly width: number }[];
+  /** 掛ける窓と部品表が読む、製造元2社で一致した公称長の呼び。歯数で引く。 */
+  readonly timingLengthCallouts?: TimingBeltLengthCallouts;
+  /** H歯形では、ピッチに加えて登録済みのプーリーの歯形を確かめる。 */
+  readonly requiredTimingWheelProfile?: string;
   /** 小さい方の巻き付け角の下限(ラジアン)。下回ると知らせる。 */
   readonly minimumWrapAngleRadians?: number;
 }
@@ -52,6 +58,7 @@ interface DriveCatalogWheel {
   readonly center: Vec3;
   readonly axis: Vec3;
   readonly catalogFaceWidthMm?: number;
+  readonly catalogTimingProfile?: string;
 }
 
 export interface DriveCatalog {
@@ -80,11 +87,15 @@ function catalogPulleyWheel(source: ComponentSource): DriveCatalogWheel | null {
   const explicitWidth = host.family.id === CATALOG_FAMILY_ID.timingPulleyJisH ? evaluateExpression(host.values.faceWidth ?? '') : null;
   const faceWidth = explicitWidth === null ? host.row.dims.faceWidthMin : explicitWidth.ok ? explicitWidth.value.value : undefined;
   if (pitch === null || toothCount === null || faceWidth === undefined || !Number.isFinite(faceWidth) || faceWidth <= 0) return null;
-  return { size: { type: 'toothedPulley', toothCount, pitch }, ...TIMING_PULLEY_WHEEL_FRAME, catalogFaceWidthMm: faceWidth };
+  return { size: { type: 'toothedPulley', toothCount, pitch }, ...TIMING_PULLEY_WHEEL_FRAME, catalogFaceWidthMm: faceWidth,
+    ...(host.family.id === CATALOG_FAMILY_ID.timingPulleyJisH
+      ? { catalogTimingProfile: host.row.key.split('-')[0] } : {}) };
 }
 
 /** 製品の口。呼びは歯付きベルトの行が入るまで 0(design.md §9 の R1)。族の輪は P-07 の歯付きプーリー(R3)。 */
-export const PRODUCT_DRIVE_CATALOG: DriveCatalog = { profiles: DRIVE_TIMING_PROFILES, wheel: catalogPulleyWheel };
+export const PRODUCT_DRIVE_CATALOG: DriveCatalog = {
+  profiles: [...DRIVE_TIMING_PROFILES, ...DRIVE_CURVED_TIMING_PROFILES], wheel: catalogPulleyWheel,
+};
 
 /** 種類と行の鍵で呼びを引く。無ければ null。 */
 export function driveProfileOf(catalog: DriveCatalog, kind: DriveRecordKind, key: string): DriveProfile | null {

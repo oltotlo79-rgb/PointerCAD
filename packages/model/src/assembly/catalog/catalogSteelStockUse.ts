@@ -1,6 +1,7 @@
 import { evaluateExpression } from '@pointercad/expression';
 
 import { canonicalTextOf } from '../partLibrary.js';
+import { catalogDocumentedStandardNumber } from './catalogStandardCitation.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec, CatalogSteelStock } from './types.js';
 
 interface SteelStockParameter {
@@ -15,6 +16,9 @@ export interface CatalogSteelStockUse {
   readonly sectionKey: string;
   readonly pieceKey: string;
   readonly sectionOptions: readonly SteelStockParameter[];
+  /** Current cut length, excluded from the shared section description. */
+  readonly linearLengthMm?: number;
+  readonly documentedStandardNumber: string;
 }
 
 function parameterValue(kind: CatalogOptionSpec['kind'], source: string): SteelStockParameter['value'] {
@@ -39,7 +43,9 @@ export function steelStockUse(family: CatalogFamily, row: CatalogItemRow,
   values: Readonly<Record<string, string>>): CatalogSteelStockUse | null {
   const stock = row.steelStock;
   if (stock === undefined) return null;
-  const options = family.options.map(({ key, labelKey, kind }) => ({
+  const activeOptions = family.options.filter((spec) => spec.kind !== 'structuredText' || spec.optional !== true
+    || (values[spec.key] ?? spec.defaultValue) !== spec.defaultValue);
+  const options = activeOptions.map(({ key, labelKey, kind }) => ({
     key, labelKey, kind, value: parameterValue(kind, values[key] ?? ''),
   }));
   const sectionOptions = family.stock === 'linear' ? options.filter(({ key }) => !isPieceOption(key)) : options;
@@ -47,5 +53,9 @@ export function steelStockUse(family: CatalogFamily, row: CatalogItemRow,
   const withoutLabels = (parameters: readonly SteelStockParameter[]) => parameters.map(({ key, kind, value }) => [key, kind, value]);
   const sectionKey = JSON.stringify([...base, withoutLabels(sectionOptions)]);
   const pieceKey = family.stock === 'linear' ? JSON.stringify([...base, withoutLabels(options)]) : sectionKey;
-  return { stock, sectionKey, pieceKey, sectionOptions };
+  const geometry = family.stockGeometryFor?.(row, values);
+  const length = family.stock === 'linear' ? options.find(({ key }) => key === 'length')?.value : undefined;
+  return { stock: geometry === undefined ? stock : { ...stock, geometry }, sectionKey, pieceKey, sectionOptions,
+    documentedStandardNumber: catalogDocumentedStandardNumber(row),
+    ...(typeof length === 'number' && Number.isFinite(length) && length > 0 ? { linearLengthMm: length } : {}) };
 }

@@ -59,10 +59,20 @@ export interface FaceOffsetKeyMaterial {
   readonly offset: number;
 }
 
-const FACE_OFFSET_NOT_FACE_MESSAGE = '動かせるのはソリッドの面だけです。平らな面を選び直してください。';
-const FACE_OFFSET_OTHER_BODY_MESSAGE = '動かす面は、編集するもとのソリッドの面にしてください。';
-const FACE_OFFSET_NOT_PLANAR_MESSAGE = '動かせるのは平らな面だけです。';
-const FACE_OFFSET_DISTANCE_MESSAGE = '面を動かす距離は 0 でない数で指定してください。';
+const OFFSET_FAILURES = {
+  notFace: ['invalidValue', '動かせるのはソリッドの面だけです。平らな面を選び直してください。'],
+  otherBody: ['invalidValue', '動かす面は、編集するもとのソリッドの面にしてください。'],
+  notPlanar: ['degenerate', '動かせるのは平らな面だけです。'],
+  distance: ['invalidValue', '面を動かす距離は 0 でない数で指定してください。'],
+} as const;
+
+type OffsetFailureReason = keyof typeof OFFSET_FAILURES;
+
+function offsetFailure(reason: OffsetFailureReason) {
+  const [code, message] = OFFSET_FAILURES[reason];
+  const key = `directEditError.faceOffset.${reason}` as const;
+  return { ok: false as const, code, message, text: { key, parameters: {} } };
+}
 
 /** 解決の前に model だけで確かめられる条件の結果。code は resolvePart の PartErrorCode の部分集合。 */
 export type FaceOffsetCheck =
@@ -81,19 +91,27 @@ export function checkFaceOffset(
   feature: FaceOffsetFeature,
   subShape: (reference: SubShapeRef) => ResolvedSubShape | null,
 ): FaceOffsetCheck {
+  const result = checkFaceOffsetWithText(feature, subShape);
+  return result.ok ? result : { ok: false, code: result.code, message: result.message };
+}
+
+export function checkFaceOffsetWithText(
+  feature: FaceOffsetFeature,
+  subShape: (reference: SubShapeRef) => ResolvedSubShape | null,
+): Extract<FaceOffsetCheck, { ok: true }> | ReturnType<typeof offsetFailure> {
   if (subShapeKindOf(feature.face) !== 'face') {
-    return { ok: false, code: 'invalidValue', message: FACE_OFFSET_NOT_FACE_MESSAGE };
+    return offsetFailure('notFace');
   }
   if (feature.face.bodyFeatureId !== feature.targetFeatureId) {
-    return { ok: false, code: 'invalidValue', message: FACE_OFFSET_OTHER_BODY_MESSAGE };
+    return offsetFailure('otherBody');
   }
   const resolved = subShape(feature.face);
   if (resolved !== null && (resolved.surfaceKind !== 'plane' || resolved.axis === null)) {
-    return { ok: false, code: 'degenerate', message: FACE_OFFSET_NOT_PLANAR_MESSAGE };
+    return offsetFailure('notPlanar');
   }
   const offset = feature.offset.value;
   if (!Number.isFinite(offset) || belowMagnitude(offset, MIN_FACE_OFFSET_MM)) {
-    return { ok: false, code: 'invalidValue', message: FACE_OFFSET_DISTANCE_MESSAGE };
+    return offsetFailure('distance');
   }
   return { ok: true, offset };
 }

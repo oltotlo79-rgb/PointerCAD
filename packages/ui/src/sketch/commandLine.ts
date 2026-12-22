@@ -137,6 +137,7 @@ export const SOLID_COMMAND_WORDS: readonly SolidCommandWord[] = [
   { commandId: 'toolbar.solidMachining.chamfer', labelKey: 'toolbar.machining.chamfer', words: ['C面取り', 'solidchamfer', 'sc'] },
   { commandId: 'toolbar.solidMachining.linearPattern', labelKey: 'toolbar.machining.linearPattern', words: ['直線パターン', 'linearpattern', 'lp'] },
   { commandId: 'toolbar.solidMachining.circularPattern', labelKey: 'toolbar.machining.circularPattern', words: ['円形パターン', 'circularpattern', 'cp'] },
+  { commandId: 'toolbar.solidMachining.curvePattern', labelKey: 'toolbar.machining.curvePattern', words: ['曲線パターン', 'curvepattern'] },
   { commandId: 'toolbar.solidMachining.shell', labelKey: 'toolbar.machining.shell', words: ['くり抜き', 'shell', 'she'] },
   { commandId: 'toolbar.solidMachining.draft', labelKey: 'toolbar.machining.draft', words: ['抜き勾配', 'draft', 'dra'] },
   { commandId: 'toolbar.solidMachining.rib', labelKey: 'toolbar.machining.rib', words: ['リブ', 'rib'] },

@@ -21,6 +21,7 @@
  */
 
 import type { ExpressionValue } from '@pointercad/expression';
+import { legacyPlaneFailureMessage, planeFailure, type DetailedPlaneFailure } from './planeFailure.js';
 
 import { keyNumber } from '../part/cacheKey.js';
 import { functionPointReferenceKey } from '../functionGeometry/functionPointReference.js';
@@ -193,10 +194,6 @@ const DIRECTION_EPSILON = 1e-9;
 /** 傾き角の上限(度、含まない)。180 度以上は裏返るだけで新しい平面にならない。 */
 const MAX_TILT_DEGREES = 180;
 
-function failure(reason: PlaneErrorKey, message: string): PlaneOutcome {
-  return { ok: false, reason, message };
-}
-
 /**
  * 保存された指紋から部分形状の位置・向きを取り出す(選び直しの関数が無いときの既定)。
  *
@@ -255,22 +252,26 @@ function offsetPlane(plane: ResolvedPlane, distance: number): ResolvedPlane {
   return { ...plane, origin: addVec3(plane.origin, scaleVec3(plane.normal, distance)) };
 }
 
+type DetailedPlaneOutcome =
+  | { readonly ok: true; readonly plane: ResolvedPlane }
+  | DetailedPlaneFailure;
+
 type ValueOutcome<T> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly outcome: PlaneOutcome };
+  | { readonly ok: false; readonly outcome: DetailedPlaneFailure };
 
-function stopWith(reason: PlaneErrorKey, message: string): ValueOutcome<never> {
-  return { ok: false, outcome: failure(reason, message) };
+function stopWith(outcome: DetailedPlaneFailure): ValueOutcome<never> {
+  return { ok: false, outcome };
 }
 
 function takePoint(
   context: PlaneResolveContext,
   reference: PointReference,
-  label: string,
+  reason: 'firstPointMissing' | 'secondPointMissing' | 'thirdPointMissing' | 'pointMissing',
 ): ValueOutcome<Vec3> {
   const point = context.point(reference);
   if (point === null) {
-    return stopWith('missingPoint', `${label}が見つかりません。点を選び直してください。`);
+    return stopWith(planeFailure({ key: reason }));
   }
   return { ok: true, value: point };
 }
@@ -278,15 +279,12 @@ function takePoint(
 function takeSubShape(
   context: PlaneResolveContext,
   reference: SubShapeRef,
-  label: string,
+  reason: 'edgeMissing' | 'faceMissing',
 ): ValueOutcome<ResolvedSubShape> {
   const resolve = context.subShape ?? subShapeFromFingerprint;
   const found = resolve(reference);
   if (found === null) {
-    return stopWith(
-      'missingSubShape',
-      `${label}が見つかりません。形が大きく変わったため、選び直してください。`,
-    );
+    return stopWith(planeFailure({ key: reason }));
   }
   return { ok: true, value: found };
 }
@@ -294,10 +292,10 @@ function takeSubShape(
 function takeAxis(context: PlaneResolveContext, spec: AxisSpec): ValueOutcome<AxisFrame> {
   const frame = context.axis(spec);
   if (frame === null) {
-    return stopWith('missingAxis', '基準にする軸が見つかりません。軸を選び直してください。');
+    return stopWith(planeFailure({ key: 'axisMissing' }));
   }
   if (lengthVec3(frame.direction) <= DIRECTION_EPSILON) {
-    return stopWith('degenerate', '軸の向きが定まりません。長さのある軸を選んでください。');
+    return stopWith(planeFailure({ key: 'axisDegenerate' }));
   }
   return { ok: true, value: frame };
 }
@@ -308,14 +306,14 @@ function takeWorkPlane(
 ): ValueOutcome<ResolvedPlane> {
   const plane = context.workPlane(planeId);
   if (plane === null) {
-    return stopWith('missingPlane', `基準にする平面が見つかりません: ${planeId}`);
+    return stopWith(planeFailure({ key: 'workPlaneMissing', values: { id: planeId } }));
   }
   return { ok: true, value: plane };
 }
 
-function takeFiniteNumber(value: number, label: string): ValueOutcome<number> {
+function takeFiniteNumber(value: number, reason: 'tiltNotFinite' | 'azimuthNotFinite' | 'distanceNotFinite' | 'angleNotFinite'): ValueOutcome<number> {
   if (!Number.isFinite(value)) {
-    return stopWith('invalidValue', `${label}の値が数になっていません。`);
+    return stopWith(planeFailure({ key: reason }));
   }
   return { ok: true, value };
 }
@@ -323,7 +321,7 @@ function takeFiniteNumber(value: number, label: string): ValueOutcome<number> {
 /** 面が平らで法線を持つことを確かめ、その法線を返す。 */
 function flatFaceNormal(face: ResolvedSubShape): ValueOutcome<Vec3> {
   if (face.kind !== 'face' || face.surfaceKind !== 'plane' || face.axis === null) {
-    return stopWith('notFlatFace', '平らな面を選んでください。曲がった面では平面が決まりません。');
+    return stopWith(planeFailure({ key: 'faceNotFlat' }));
   }
   return { ok: true, value: face.axis };
 }
@@ -331,10 +329,7 @@ function flatFaceNormal(face: ResolvedSubShape): ValueOutcome<Vec3> {
 /** 辺がまっすぐで向きを持つことを確かめ、その向きを返す。 */
 function straightEdgeDirection(edge: ResolvedSubShape): ValueOutcome<Vec3> {
   if (edge.kind !== 'edge' || edge.curveKind !== 'line' || edge.axis === null) {
-    return stopWith(
-      'notStraightEdge',
-      'まっすぐな辺を選んでください。円や曲がった辺では平面が決まりません。',
-    );
+    return stopWith(planeFailure({ key: 'edgeNotStraight' }));
   }
   return { ok: true, value: edge.axis };
 }
@@ -342,43 +337,40 @@ function straightEdgeDirection(edge: ResolvedSubShape): ValueOutcome<Vec3> {
 function resolveThreePoints(
   spec: Extract<PlaneSpec, { readonly kind: 'threePoints' }>,
   context: PlaneResolveContext,
-): PlaneOutcome {
-  const p1 = takePoint(context, spec.p1, '1 点目');
+): DetailedPlaneOutcome {
+  const p1 = takePoint(context, spec.p1, 'firstPointMissing');
   if (!p1.ok) {
     return p1.outcome;
   }
-  const p2 = takePoint(context, spec.p2, '2 点目');
+  const p2 = takePoint(context, spec.p2, 'secondPointMissing');
   if (!p2.ok) {
     return p2.outcome;
   }
-  const p3 = takePoint(context, spec.p3, '3 点目');
+  const p3 = takePoint(context, spec.p3, 'thirdPointMissing');
   if (!p3.ok) {
     return p3.outcome;
   }
   const along = subVec3(p2.value, p1.value);
   const normal = crossVec3(along, subVec3(p3.value, p1.value));
   if (lengthVec3(normal) <= DIRECTION_EPSILON) {
-    return failure(
-      'collinear',
-      '3 点が一直線に並んでいるため、平面が決まりません。3 点目を線から外してください。',
-    );
+    return planeFailure({ key: 'pointsCollinear' });
   }
   // 第 1 軸は 1 点目 → 2 点目の向き(角度 0 の意味を利用者が予測できるようにする)。
   const plane = planeFromNormal(p1.value, normal, along);
   return plane === null
-    ? failure('degenerate', '平面の向きが定まりません。')
+    ? planeFailure({ key: 'normalDegenerate' })
     : { ok: true, plane };
 }
 
 function resolvePointAndEdge(
   spec: Extract<PlaneSpec, { readonly kind: 'pointAndEdge' }>,
   context: PlaneResolveContext,
-): PlaneOutcome {
-  const point = takePoint(context, spec.point, '基準の点');
+): DetailedPlaneOutcome {
+  const point = takePoint(context, spec.point, 'pointMissing');
   if (!point.ok) {
     return point.outcome;
   }
-  const edge = takeSubShape(context, spec.edge, '基準の辺');
+  const edge = takeSubShape(context, spec.edge, 'edgeMissing');
   if (!edge.ok) {
     return edge.outcome;
   }
@@ -390,28 +382,25 @@ function resolvePointAndEdge(
     // 辺に垂直な平面。法線は辺の向きそのもの。
     const plane = planeFromNormal(point.value, direction.value);
     return plane === null
-      ? failure('degenerate', '辺の向きが定まりません。')
+      ? planeFailure({ key: 'edgeDegenerate' })
       : { ok: true, plane };
   }
   // 辺を含む平面。辺の向きと「辺の中点 → 点」の外積が法線になる。
   const toPoint = subVec3(point.value, edge.value.position);
   const normal = crossVec3(direction.value, toPoint);
   if (lengthVec3(normal) <= DIRECTION_EPSILON) {
-    return failure(
-      'degenerate',
-      '点が辺の延長線の上にあるため、平面が決まりません。線から外れた点を選んでください。',
-    );
+    return planeFailure({ key: 'pointCollinearWithEdge' });
   }
   // 第 1 軸は辺の向き(平面の中で辺が角度 0 になる)。
   const plane = planeFromNormal(point.value, normal, direction.value);
-  return plane === null ? failure('degenerate', '平面の向きが定まりません。') : { ok: true, plane };
+  return plane === null ? planeFailure({ key: 'normalDegenerate' }) : { ok: true, plane };
 }
 
 function resolvePointAndAxis(
   spec: Extract<PlaneSpec, { readonly kind: 'pointAndAxis' }>,
   context: PlaneResolveContext,
-): PlaneOutcome {
-  const point = takePoint(context, spec.point, '基準の点');
+): DetailedPlaneOutcome {
+  const point = takePoint(context, spec.point, 'pointMissing');
   if (!point.ok) {
     return point.outcome;
   }
@@ -419,17 +408,14 @@ function resolvePointAndAxis(
   if (!frame.ok) {
     return frame.outcome;
   }
-  const tilt = takeFiniteNumber(spec.tilt.value, '傾き角');
+  const tilt = takeFiniteNumber(spec.tilt.value, 'tiltNotFinite');
   if (!tilt.ok) {
     return tilt.outcome;
   }
   if (tilt.value < 0 || tilt.value >= MAX_TILT_DEGREES) {
-    return failure(
-      'invalidValue',
-      `傾き角は 0 度以上 ${String(MAX_TILT_DEGREES)} 度未満にしてください。`,
-    );
+    return planeFailure({ key: 'tiltOutOfRange', values: { max: String(MAX_TILT_DEGREES) } });
   }
-  const azimuth = takeFiniteNumber(spec.azimuth.value, '方位角');
+  const azimuth = takeFiniteNumber(spec.azimuth.value, 'azimuthNotFinite');
   if (!azimuth.ok) {
     return azimuth.outcome;
   }
@@ -441,18 +427,18 @@ function resolvePointAndAxis(
     degreesToRadians(azimuth.value),
   );
   const plane = planeFromNormal(point.value, normal);
-  return plane === null ? failure('degenerate', '平面の向きが定まりません。') : { ok: true, plane };
+  return plane === null ? planeFailure({ key: 'normalDegenerate' }) : { ok: true, plane };
 }
 
 function resolvePointAndParallelFace(
   spec: Extract<PlaneSpec, { readonly kind: 'pointAndParallelFace' }>,
   context: PlaneResolveContext,
-): PlaneOutcome {
-  const point = takePoint(context, spec.point, '基準の点');
+): DetailedPlaneOutcome {
+  const point = takePoint(context, spec.point, 'pointMissing');
   if (!point.ok) {
     return point.outcome;
   }
-  const face = takeSubShape(context, spec.face, '基準の面');
+  const face = takeSubShape(context, spec.face, 'faceMissing');
   if (!face.ok) {
     return face.outcome;
   }
@@ -461,14 +447,14 @@ function resolvePointAndParallelFace(
     return normal.outcome;
   }
   const plane = planeFromNormal(point.value, normal.value);
-  return plane === null ? failure('degenerate', '面の法線が定まりません。') : { ok: true, plane };
+  return plane === null ? planeFailure({ key: 'faceNormalDegenerate' }) : { ok: true, plane };
 }
 
 function resolveFacePlane(
   spec: Extract<PlaneSpec, { readonly kind: 'face' }>,
   context: PlaneResolveContext,
-): PlaneOutcome {
-  const face = takeSubShape(context, spec.face, '基準の面');
+): DetailedPlaneOutcome {
+  const face = takeSubShape(context, spec.face, 'faceMissing');
   if (!face.ok) {
     return face.outcome;
   }
@@ -476,25 +462,25 @@ function resolveFacePlane(
   if (!normal.ok) {
     return normal.outcome;
   }
-  const offset = takeFiniteNumber(spec.offset.value, '距離');
+  const offset = takeFiniteNumber(spec.offset.value, 'distanceNotFinite');
   if (!offset.ok) {
     return offset.outcome;
   }
   const plane = planeFromNormal(face.value.position, normal.value);
   return plane === null
-    ? failure('degenerate', '面の法線が定まりません。')
+    ? planeFailure({ key: 'faceNormalDegenerate' })
     : { ok: true, plane: offsetPlane(plane, offset.value) };
 }
 
 function resolveWorkPlaneSpec(
   spec: Extract<PlaneSpec, { readonly kind: 'workPlane' }>,
   context: PlaneResolveContext,
-): PlaneOutcome {
+): DetailedPlaneOutcome {
   const base = takeWorkPlane(context, spec.planeId);
   if (!base.ok) {
     return base.outcome;
   }
-  const offset = takeFiniteNumber(spec.offset.value, '距離');
+  const offset = takeFiniteNumber(spec.offset.value, 'distanceNotFinite');
   if (!offset.ok) {
     return offset.outcome;
   }
@@ -504,7 +490,7 @@ function resolveWorkPlaneSpec(
 function resolveTiltedPlane(
   spec: Extract<PlaneSpec, { readonly kind: 'tilted' }>,
   context: PlaneResolveContext,
-): PlaneOutcome {
+): DetailedPlaneOutcome {
   const base = takeWorkPlane(context, spec.base);
   if (!base.ok) {
     return base.outcome;
@@ -513,7 +499,7 @@ function resolveTiltedPlane(
   if (!frame.ok) {
     return frame.outcome;
   }
-  const angle = takeFiniteNumber(spec.angle.value, '角度');
+  const angle = takeFiniteNumber(spec.angle.value, 'angleNotFinite');
   if (!angle.ok) {
     return angle.outcome;
   }
@@ -537,7 +523,7 @@ function resolveTiltedPlane(
  * 法線の向きは指定の種類ごとに一意に決まる(下の各関数の注釈)。平面による切断はこの向きで
  * 「残す側」の意味を決めるので、同じ指定からは必ず同じ法線が出ること(決定性)が要る。
  */
-export function resolvePlaneSpec(spec: PlaneSpec, context: PlaneResolveContext): PlaneOutcome {
+export function resolvePlaneSpecWithDetail(spec: PlaneSpec, context: PlaneResolveContext): DetailedPlaneOutcome {
   switch (spec.kind) {
     case 'threePoints':
       return resolveThreePoints(spec, context);
@@ -554,6 +540,12 @@ export function resolvePlaneSpec(spec: PlaneSpec, context: PlaneResolveContext):
     case 'tilted':
       return resolveTiltedPlane(spec, context);
   }
+}
+
+/** Keep the original result and exact message for public and older callers. */
+export function resolvePlaneSpec(spec: PlaneSpec, context: PlaneResolveContext): PlaneOutcome {
+  const result = resolvePlaneSpecWithDetail(spec, context);
+  return result.ok ? result : { ok: false, reason: result.reason, message: legacyPlaneFailureMessage(result) };
 }
 
 /**

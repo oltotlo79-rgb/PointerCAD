@@ -20,12 +20,16 @@ export interface DrawingViewFailureText {
     | 'drawing.error.partialCircleValues'
     | 'drawing.error.projectionDirection'
     | 'drawing.error.projectionScale'
+    | 'drawing.error.sectionAdjacent'
+    | 'drawing.error.sectionBounds'
     | 'drawing.error.sectionDirection'
     | 'drawing.error.sectionHatchBudget'
     | 'drawing.error.sectionHatchCoordinates'
     | 'drawing.error.sectionLabel'
     | 'drawing.error.sectionOpenOutline'
     | 'drawing.error.sectionPosition'
+    | 'drawing.error.sectionSteppedOrder'
+    | 'drawing.error.sectionSteppedWidth'
     | 'drawing.error.viewConstructionKind';
   readonly parameters: Readonly<Record<string, never>>;
 }

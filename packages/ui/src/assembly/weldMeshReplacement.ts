@@ -1,13 +1,14 @@
 import {
-  bodyWeldOccurrenceScope, embedPart, pruneContextPlaneLinks, resolveJointOccurrenceLeaf, syncAccessorySets, syncDrives,
+  applyReplacement, bodyWeldOccurrenceScope, embedPart, planReplacement, pruneContextPlaneLinks,
+  resolveJointOccurrenceLeaf, syncAccessorySets, syncDrives,
   type AssemblyDocument, type JointOccurrencePath, type PartLibrary, type SolidBody,
 } from '@pointercad/model';
 import { readDocumentBundle } from '@pointercad/io';
 import { openFileThrough } from '../file/fileGateway.js';
 import { beginDocumentRequest, type DocumentRequest } from '../store/documentRequest.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { circularWeldPickOwnerMatches } from './circularFilletWeldDraft.js';
 import { nestedJointCommandContext } from './nestedWeldDraft.js';
-import { confirmComponentReplacement, prepareComponentReplacement } from './replaceCommands.js';
 import type { AppState } from '../store/appState.js';
 
 type Draft = NonNullable<AppState['assemblyCircularWeldDraft'] | AppState['assemblyFilletWeldDraft']>;
@@ -44,7 +45,6 @@ interface ConfirmReplacement {
   readonly nextName: string;
   readonly assembly: AssemblyDocument;
   readonly library: PartLibrary;
-  readonly nestedChange: ReplacementDocumentChange | null;
 }
 
 export type WeldMeshGuide =
@@ -58,6 +58,12 @@ function currentWeldCreation(state: AppState): Draft | null {
   if (circle?.operation === 'create') return circle;
   const straight = state.assemblyFilletWeldDraft;
   return straight !== null && straight.weldId === null ? straight : null;
+}
+
+function currentWeldMeshDraft(state: AppState, hit: MeshHit): Draft | null {
+  const draft = currentWeldCreation(state);
+  return draft !== null && (!('operation' in draft)
+    || circularWeldPickOwnerMatches(draft, hit.occurrencePath, hit.bodyFeatureId)) ? draft : null;
 }
 
 export function weldMeshSelectionActive(state: AppState): boolean {
@@ -99,8 +105,9 @@ function meshAt(state: AppState, hit: MeshHit) {
 }
 
 export function showWeldMeshGuide(state: AppState, hit: MeshHit | null): boolean {
-  const draft = currentWeldCreation(state);
-  if (draft === null || hit === null || state.assembly === null) return false;
+  if (hit === null || state.assembly === null) return false;
+  const draft = currentWeldMeshDraft(state, hit);
+  if (draft === null) return false;
   const found = meshAt(state, hit);
   // A nested placement is replaced in its own copy of the nearest owning subassembly (X-07 A). The scope accepts a
   // triangle-only leaf here; only a placement that no scope can reach (shared row, suppressed branch) stays without a guide.
@@ -114,10 +121,12 @@ export function showWeldMeshGuide(state: AppState, hit: MeshHit | null): boolean
 }
 
 function currentTarget(target: Target) {
-  const state = useAppStore.getState(), draft = currentWeldCreation(state);
+  const state = useAppStore.getState();
+  const hit = { occurrencePath: target.path, partKey: target.partKey, bodyFeatureId: target.bodyFeatureId };
+  const draft = currentWeldMeshDraft(state, hit);
   if (state.activeDocumentId !== target.documentId || state.assembly !== target.assembly || state.assemblyLibrary !== target.library
     || !weldMeshSelectionActive(state) || draft !== target.draft) return null;
-  const found = meshAt(state, { occurrencePath: target.path, partKey: target.partKey, bodyFeatureId: target.bodyFeatureId });
+  const found = meshAt(state, hit);
   return found?.partRef === target.hostPartRef && found.meshOnly === target.meshOnly ? found : null;
 }
 
@@ -150,11 +159,30 @@ function preservesDocumentReferences(state: AppState, change: ReplacementDocumen
     && pruneContextPlaneLinks(updated, library) === updated;
 }
 
+function childAssembly(document: AssemblyDocument, library: PartLibrary, componentId: string): AssemblyDocument | undefined {
+  const matches = document.components.filter(component => component.id === componentId);
+  const [component] = matches;
+  const source = component?.source;
+  return matches.length === 1 && source?.kind === 'subAssembly'
+    ? library.assemblies?.get(source.assemblyRef) : undefined;
+}
+
 function replacementPreservesReferences(state: AppState, plan: ConfirmReplacement): boolean {
-  const { target, assembly: updated, library, nestedChange } = plan;
-  return state.assemblyUndoStack !== null
-    && preservesDocumentReferences(state, { previous: target.assembly, updated }, library)
-    && (nestedChange === null || preservesDocumentReferences(state, nestedChange, library));
+  if (state.assemblyUndoStack === null) return false;
+  const { target, library } = plan;
+  let previous = target.assembly;
+  let updated = plan.assembly;
+  if (!preservesDocumentReferences(state, { previous, updated }, library)) return false;
+  // An intermediate owner can gain a new assemblyRef when a shared branch is copied.
+  for (const componentId of target.path.slice(0, -1)) {
+    const previousChild = childAssembly(previous, target.library, componentId);
+    const updatedChild = childAssembly(updated, library, componentId);
+    if (previousChild === undefined || updatedChild === undefined
+      || !preservesDocumentReferences(state, { previous: previousChild, updated: updatedChild }, library)) return false;
+    previous = previousChild;
+    updated = updatedChild;
+  }
+  return true;
 }
 
 function preparesExactReplacement(target: Target, partRef: string, library: PartLibrary,
@@ -164,19 +192,17 @@ function preparesExactReplacement(target: Target, partRef: string, library: Part
   const owner = item.occurrence.leafDocument, id = item.part.id;
   // A saved generated connection does not have a general geometry-rebinding contract.
   if (existingConnectionTouchesTarget(target)) return null;
-  const prepared = prepareComponentReplacement(owner, id, { kind: 'part', partRef }, bodies, {
-    before: item.part.name, after: name,
-  });
-  if (prepared === null || prepared.requiresConfirmation) return null;
-  const local = confirmComponentReplacement(prepared);
+  const replacementPlan = planReplacement(owner, id, { kind: 'part', partRef }, { bodies, exactDimensionReferences: true },
+    { before: item.part.name, after: name });
+  if (replacementPlan === null || replacementPlan.unmatchedCount > 0 || (replacementPlan.unresolvedDimensionIds?.length ?? 0) > 0) return null;
+  const local = applyReplacement(replacementPlan);
   const scope = target.path.length === 1 ? null : bodyWeldOccurrenceScope(item.context, target.path, 'anyBody');
   if (target.path.length > 1 && scope?.context.inputs.document !== owner) return null;
   const scoped = scope?.commit(local);
   if (scope !== null && (scoped === null || scoped === undefined)) return null;
   const assembly = scoped?.document ?? local;
   const combined = scoped?.library.assemblies === undefined ? library : { ...library, assemblies: scoped.library.assemblies };
-  const plan: ConfirmReplacement = { phase: 'confirm', request, target, nextName: name, assembly, library: combined,
-    nestedChange: scope === null ? null : { previous: owner, updated: local } };
+  const plan: ConfirmReplacement = { phase: 'confirm', request, target, nextName: name, assembly, library: combined };
   return replacementPreservesReferences(useAppStore.getState(), plan) ? plan : null;
 }
 
@@ -239,10 +265,22 @@ export function confirmWeldMeshReplacement(guide: ConfirmReplacement): void {
   useAppStore.setState({ assemblyWeldMeshGuide: { phase: 'done', target: guide.target, assembly: after.assembly, library: after.assemblyLibrary } });
 }
 
+function canResumeWeldSelection(state: AppState, guide: Extract<WeldMeshGuide, { phase: 'done' }>): boolean {
+  const source = state.assemblyView?.source;
+  const prior = guide.target.draft;
+  return state.activeDocumentId === guide.target.documentId && state.assembly === guide.assembly
+    && state.assemblyLibrary === guide.library && source?.document === guide.assembly && source.library === guide.library
+    && currentWeldSurfaceAvailable(state) && state.assemblyMateDraft === null
+    && state.assemblyBoltedJointDraft === null && state.assemblyFrameSlotDraft === null
+    && state.assemblyComponentPick === null && state.assemblyReplacementPreview === null
+    && state.assemblyJointDrive === null && !state.assemblyMotionPlaying && state.assemblyMotionPlacements === null
+    && (state.assemblyCircularWeldDraft === null || state.assemblyCircularWeldDraft === prior)
+    && (state.assemblyFilletWeldDraft === null || state.assemblyFilletWeldDraft === prior);
+}
+
 export function weldMeshReturnReady(state: AppState): boolean {
-  const guide = state.assemblyWeldMeshGuide, source = state.assemblyView?.source;
-  return guide?.phase !== 'done' || (state.assembly === guide.assembly && state.assemblyLibrary === guide.library
-    && source?.document === guide.assembly && source.library === guide.library && !state.isComputing);
+  const guide = state.assemblyWeldMeshGuide;
+  return guide?.phase !== 'done' || canResumeWeldSelection(state, guide);
 }
 
 export function dismissWeldMeshGuide(guide: WeldMeshGuide): void {
@@ -255,18 +293,16 @@ export function returnFromWeldMeshGuide(guide: WeldMeshGuide): void {
   dismissWeldMeshGuide(guide);
   if (guide.phase !== 'done') return;
   const state = useAppStore.getState();
-  if (state.assemblyWeldMeshGuide !== null || state.activeDocumentId !== guide.target.documentId
-    || state.assembly !== guide.assembly || state.assemblyLibrary !== guide.library) return;
-  state.setSelection([]);
+  if (state.assemblyWeldMeshGuide !== null || !canResumeWeldSelection(state, guide)) return;
   const prior = guide.target.draft;
   if ('operation' in prior) {
-    if (!state.beginCircularWeld()) return;
+    if (!state.beginCircularWeld([])) return;
     const resumed = useAppStore.getState(), draft = resumed.assemblyCircularWeldDraft;
     if (draft?.operation !== 'create' || resumed.activeDocumentId !== guide.target.documentId
       || resumed.assembly !== guide.assembly || resumed.assemblyLibrary !== guide.library) return;
     const { mode, start, lengths, gaps, radialLeg, normalLeg, radialDirection, normalDirection, materialId } = prior;
     resumed.updateCircularWeldDraft(draft, { mode, start, lengths, gaps, radialLeg, normalLeg, radialDirection, normalDirection, materialId });
-  } else if (state.beginFilletWeld()) {
+  } else if (state.beginFilletWeld([])) {
     const { mode, startSource, lengthsSource, gapsSource, legOnFirstSource, legOnSecondSource, materialId } = prior;
     state.updateFilletWeldDraft({ mode, startSource, lengthsSource, gapsSource, legOnFirstSource, legOnSecondSource, materialId });
   }

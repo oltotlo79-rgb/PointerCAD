@@ -98,8 +98,26 @@ export interface ReorderRefusal {
   readonly blockingFeatureId: string;
 }
 
-function reorderRefusal(reason: string, blockingFeatureId: string, text: FailureText): ReorderRefusal {
-  const refusal: ReorderRefusal = { ok: false, reason, blockingFeatureId };
+type HistoryMoveFailureText =
+  | { readonly key: 'featureTree.historyRefusal.missingItem'; readonly parameters: Readonly<Record<string, never>> }
+  | { readonly key: 'featureTree.historyRefusal.outsideHistory'; readonly parameters: { readonly name: string } }
+  | { readonly key: 'featureTree.historyRefusal.dependency'; readonly parameters: { readonly dependent: string; readonly dependency: string } }
+  | { readonly key: 'featureTree.historyRefusal.referenceIntoSolids'; readonly parameters: { readonly name: string } }
+  | { readonly key: 'featureTree.historyRefusal.solidIntoReferences'; readonly parameters: { readonly name: string } };
+
+/** Legacy string field for model callers. The UI uses the typed text payload. */
+function legacyHistoryMoveReason({ key, parameters: p }: HistoryMoveFailureText): string {
+  switch (key) {
+    case 'featureTree.historyRefusal.missingItem': return '動かすものが履歴の中にありません。';
+    case 'featureTree.historyRefusal.outsideHistory': return `${p.name}を置こうとした位置が履歴の外です。`;
+    case 'featureTree.historyRefusal.dependency': return `${p.dependent}は${p.dependency}を使っているので、${p.dependency}より後ろでなければなりません。`;
+    case 'featureTree.historyRefusal.referenceIntoSolids': return `${p.name}は基準ジオメトリなので、ソリッドの間へは動かせません。`;
+    case 'featureTree.historyRefusal.solidIntoReferences': return `${p.name}はソリッドなので、基準ジオメトリの間へは動かせません。`;
+  }
+}
+
+function reorderRefusal(blockingFeatureId: string, text: HistoryMoveFailureText): ReorderRefusal {
+  const refusal: ReorderRefusal = { ok: false, reason: legacyHistoryMoveReason(text), blockingFeatureId };
   // Keep the public enumerable result used by existing model callers.
   Object.defineProperty(refusal, 'text', { value: text });
   return refusal;
@@ -426,6 +444,9 @@ function solidDependencies(
   if (context.preciseProfiles && feature.kind === 'revolve') {
     // Recompute needs only the profile; the axis closure is added below.
     found.push(...sketchDependencies(context, feature.profile.sketchId, feature.profile.faceFeatureId));
+  } else if (feature.kind === 'pattern' && feature.placement.kind === 'curve') {
+    const { sketchId, curveIds, unavailable } = feature.placement.path;
+    if (unavailable !== true) found.push(...sketchDependencies(context, sketchId, curveIds[0]));
   } else {
     for (const sketchId of referencedSketchIds(feature, context.sketches)) {
       found.push(...sketchDependencies(context, sketchId, feature.kind === 'extrude' ? feature.profile.faceFeatureId : undefined));
@@ -480,7 +501,7 @@ function solidDependencies(
         if (context.preciseProfiles) {
           for (const slot of feature.placement.points) found.push(...pointReferenceDependencies(context, slot.reference));
         }
-      } else {
+      } else if (feature.placement.kind !== 'curve') {
         found.push(
           ...axisSpecDependencies(
             context,
@@ -958,11 +979,11 @@ function planReorder(
 ): ReorderPlanOutcome {
   const entries = buildTimeline(document);
   if (!Number.isInteger(from) || from < 0 || from >= entries.length) {
-    return reorderRefusal('動かすものが履歴の中にありません。', '', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
+    return reorderRefusal('', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
   }
   const moved = entries[from];
   if (!Number.isInteger(to) || to < 0 || to >= entries.length) {
-    return reorderRefusal(`${moved.name}を置こうとした位置が履歴の外です。`, moved.featureId,
+    return reorderRefusal(moved.featureId,
       { key: 'featureTree.historyRefusal.outsideHistory', parameters: { name: moved.name } });
   }
   if (from === to) {
@@ -975,8 +996,7 @@ function planReorder(
     entries, moveInArray(entries, from, to), graph, moved.featureId,
   ) ?? firstCrossedDependency(entries, from, to, graph);
   if (violation !== null) {
-    return reorderRefusal(`${violation.dependent.name}は${violation.dependency.name}を使っているので、` +
-      `${violation.dependency.name}より後ろでなければなりません。`, violation.dependent.featureId, { key: 'featureTree.historyRefusal.dependency',
+    return reorderRefusal(violation.dependent.featureId, { key: 'featureTree.historyRefusal.dependency',
         parameters: { dependent: violation.dependent.name, dependency: violation.dependency.name } });
   }
   // 基準ジオメトリと立体は別々の配列なので、帯の上でも互いの区間へは入れない。
@@ -984,8 +1004,7 @@ function planReorder(
   const insideSection = moved.section === 'reference' ? to < referenceCount : to >= referenceCount;
   if (!insideSection) {
     const reference = moved.section === 'reference';
-    const reason = reference ? `${moved.name}は基準ジオメトリなので、ソリッドの間へは動かせません。` : `${moved.name}はソリッドなので、基準ジオメトリの間へは動かせません。`;
-    return reorderRefusal(reason, moved.featureId, {
+    return reorderRefusal(moved.featureId, {
       key: reference ? 'featureTree.historyRefusal.referenceIntoSolids' : 'featureTree.historyRefusal.solidIntoReferences',
       parameters: { name: moved.name },
     });
@@ -1043,7 +1062,7 @@ export function canMoveHistoryItem(
 ): MoveCheck {
   const from = timelineIndexOf(document, featureId);
   if (from === null) {
-    return reorderRefusal('動かすものが履歴の中にありません。', '', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
+    return reorderRefusal('', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
   }
   const outcome = planReorder(document, from, newIndex, extraDependencies);
   return outcome.ok ? { ok: true } : outcome;
@@ -1061,7 +1080,7 @@ export function moveHistoryItem(
 ): ReorderOutcome {
   const from = timelineIndexOf(document, featureId);
   if (from === null) {
-    return reorderRefusal('動かすものが履歴の中にありません。', '', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
+    return reorderRefusal('', { key: 'featureTree.historyRefusal.missingItem', parameters: {} });
   }
   return reorderTimeline(document, from, newIndex, extraDependencies);
 }

@@ -96,7 +96,8 @@ export type MachiningToolId =
   | 'fillet'
   | 'chamfer'
   | 'linearPattern'
-  | 'circularPattern';
+  | 'circularPattern'
+  | 'curvePattern';
 
 /** 加工のコマンドが必要とする文脈。 */
 export interface MachiningContext {
@@ -731,6 +732,14 @@ export function commitChamfer(
  * 二重の安全網になるだけで壊れない)。
  */
 function invalidPatternPlacementReasonKey(placement: PatternPlacement): MessageKey | null {
+  if (placement.kind === 'curve') {
+    const { distribution } = placement;
+    if (distribution.kind === 'pitch') return distribution.pitch.value > 0 && Number.isFinite(distribution.pitch.value)
+      ? null : 'machiningError.curvePattern.spacing';
+    const count = distribution.count.value;
+    return Number.isSafeInteger(count) && count >= 2 && count <= MAX_PATTERN_COUNT
+      ? null : 'machiningError.curvePattern.count';
+  }
   if (placement.kind === 'points') {
     // 点集合(FR-425)は個数の欄を持たず、置き場所は点の数そのもの。
     // 事前に断る規則はまだ無い。
@@ -767,7 +776,8 @@ export function commitPattern(
   if (invalidPlacementReasonKey !== null) {
     return { ok: false, reasonKey: invalidPlacementReasonKey };
   }
-  const labelKey = parameters.placement.kind === 'linear' ? 'linearPattern' : 'circularPattern';
+  const kind = parameters.placement.kind;
+  const labelKey = kind === 'curve' ? 'curvePattern' : kind === 'linear' ? 'linearPattern' : 'circularPattern';
   const id = nextSolidId(context.document, labelKey);
   const feature: PatternFeature = {
     id,
@@ -957,6 +967,7 @@ export function commitMachiningInput(
     case 'emboss':
     case 'threadShaft':
     case 'pointPattern':
+    case 'curvePattern':
     case 'surface':
     case 'thicken':
     case 'offsetBody':
@@ -1020,6 +1031,11 @@ export function machiningToolReadiness(
     case 'circularPattern': {
       const source = selectedPatternSource(context.document, context.selection);
       return source.ok ? READY : { ready: false, reasonKey: source.reasonKey };
+    }
+    case 'curvePattern': {
+      const sources = selectedBodyIds(context.selection, liveBodyIds(context.document));
+      return sources.length === 1 && selectedPatternSource(context.document, sources).ok
+        ? READY : { ready: false, reasonKey: 'machiningError.curvePattern.source' };
     }
   }
 }

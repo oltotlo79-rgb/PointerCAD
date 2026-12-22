@@ -194,6 +194,11 @@ function subShapePickKind(state: ReturnType<typeof useAppStore.getState>): Exclu
   return state.selectionKind === 'body' ? 'face' : state.selectionKind;
 }
 
+/** 形の計算か表示の準備の途中で捨てた 3D の押下を、状態の行へ短く知らせる(押した所を黙って捨てない)。 */
+function noteNotReadyPress(): void {
+  useAppStore.setState({ assemblyDragNotice: 'notReady' });
+}
+
 /**
  * 合致・ボルト締結・溶接の打ちかけか、フレームの辺を選ぶ途中(J-01 包み 4b)か、3D の画面で面・辺を受ける頼み(寸法で動かすの向き)の間か。
  * どれも部品ではなく面・辺を選び、何も無い所の押下で選択を空にしない。
@@ -828,6 +833,8 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
       return;
     }
     event.preventDefault(); canvas.focus({ preventScroll: true });
+    // 前の押下を捨てた知らせは、次の押下で消す(面を選ぶ押下ではドラッグが始まらず、知らせが残り続けるため)。
+    if (useAppStore.getState().assemblyDragNotice === 'notReady') useAppStore.setState({ assemblyDragNotice: null });
     const state = useAppStore.getState();
     // 一筆書きの配置(E-08)で点を打っている間は、押した所を点の列へ足し、3D の画面で置く点を受ける頼み(G1)の間は、押した所に置く。
     // どちらも、ほかの押下の流れへ渡さない。
@@ -849,6 +856,7 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
       let waiting: Promise<boolean> | null;
       try { waiting = dragInput.prepareMateInput(); } catch {
         if (observation !== undefined) { observation.deferred = 'refused'; observation.deferredReason = 'prepare-threw'; }
+        noteNotReadyPress();
         reportMateInput(observation, dragInput); return;
       }
       if (waiting !== null) {
@@ -870,6 +878,8 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
               observation.deferred = !owned || ready ? 'discarded' : 'refused';
               observation.deferredReason = !owned ? cause ?? 'superseded' : !ready ? 'not-ready' : staleField ?? 'unknown';
             }
+            // 準備さえ出来ていれば採った押下だけを知らせる(利用者の後の操作で捨てた物・古くなった物は知らせない)。
+            if (owned && !ready && stale() === null) noteNotReadyPress();
             reportMateInput(observation, dragInput); return;
           }
           if (observation !== undefined) observation.deferred = 'applied';

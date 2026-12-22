@@ -35,7 +35,7 @@ export const CALCULATION_PACE_LIMITS = Object.freeze({
   referenceMs: 10,
   /** Rounds of the reference workload in one run. */
   rounds: 800,
-  /** Runs in one measurement; the fastest counts (a pause or an unoptimized first run is only ever slower). */
+  /** Runs in one measurement; the middle of the three valid elapsed times determines the pace. */
   runs: 3,
   /** A measurement is reused by the next requests for this long. */
   reuseMs: 5_000,
@@ -54,7 +54,7 @@ export function setCalculationPace(pace: number): void {
   if (!isCalculationPace(pace)) throw new RangeError('Invalid calculation pace');
   currentCalculationPace = pace;
 }
-/** The pace for the reference workload's fastest run. An unusable time keeps the stated limits. */
+/** The pace for the reference workload measurement. An unusable time keeps the stated limits. */
 export function calculationPaceFromElapsed(elapsedMs: number): number {
   if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return 1;
   return Math.min(CALCULATION_PACE_LIMITS.maximum, Math.max(1, elapsedMs / CALCULATION_PACE_LIMITS.referenceMs));
@@ -72,17 +72,19 @@ function paceWorkload(rounds: number): number {
   }
   return sum;
 }
-/** The fastest of `runs` timed runs of the fixed reference workload (ms). */
+/** Median of three usable runs (ms). Unusable samples retain the previous minimum rule. */
 export function measureCalculationReferenceMs(now: () => number = () => performance.now()): number {
-  let fastest = Infinity;
+  const samples: number[] = [];
   for (let run = 0; run < CALCULATION_PACE_LIMITS.runs; run += 1) {
     const started = now();
     paceWorkloadSink += paceWorkload(CALCULATION_PACE_LIMITS.rounds);
-    fastest = Math.min(fastest, now() - started);
+    samples.push(now() - started);
   }
   // The sink keeps the workload observable; it never affects the time.
   if (Number.isNaN(paceWorkloadSink)) paceWorkloadSink = 0;
-  return fastest;
+  if (samples.some((elapsedMs) => !Number.isFinite(elapsedMs) || elapsedMs <= 0)) return Math.min(...samples);
+  samples.sort((left, right) => left - right);
+  return samples[1] ?? NaN;
 }
 /** Reuses one measurement for `CALCULATION_PACE_LIMITS.reuseMs`; a Worker measures again after that. */
 export function createCalculationPaceMeter(now: () => number = () => performance.now(),

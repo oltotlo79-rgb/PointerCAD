@@ -74,14 +74,19 @@ function writeFailure(diagnostic: Extract<PcadWriteDiagnostic, { code: 'internal
     parameters: { feature: t(FEATURE_KEYS[field]), required: String(requiredVersion), document } };
 }
 
-/** Report one message for either preparation or writing. The Worker can also carry the old message-only reply. */
-export function documentSaveFailure(error: unknown, kind?: 'drawing'): FileMessage {
+/** Map the common document encoder reasons to the shared save messages. */
+export function documentSaveDiagnosticFailure(error: unknown): FileMessage | undefined {
   const cause = writeCause(error);
   const diagnostic = pcadWriteDiagnosticOf(cause);
   if (diagnostic?.code === 'internal' || diagnostic?.code === 'requiresVersion') return writeFailure(diagnostic, cause);
   if (diagnostic?.code === 'invalidInput') return { key: DOCUMENT_INPUT_KEYS[diagnostic.field], failed: true };
-  const drawingInput = drawingSaveInputFailure(error);
-  if (drawingInput !== undefined) return drawingInput;
+  return undefined;
+}
+
+/** Report one message for either preparation or writing. The Worker can also carry the old message-only reply. */
+export function documentSaveFailure(error: unknown, kind?: 'drawing'): FileMessage {
+  const diagnosticFailure = documentSaveDiagnosticFailure(error) ?? drawingSaveInputFailure(error);
+  if (diagnosticFailure !== undefined) return diagnosticFailure;
   if (kind === 'drawing' && !hasSaveRecoveryCopy(error) && !(error instanceof PcadSaveWorkerError && error.internal)
     && import.meta.env.DEV) console.error('PointerCAD drawing save', error);
   if (!(error instanceof PcadSaveWorkerError)) return { key: saveFailureMessageKey(error), failed: true };

@@ -28,6 +28,7 @@ export const SOLID_KIND_LABEL_KEYS: Readonly<Record<SolidLabelKey, MessageKey>> 
   chamfer: 'toolbar.machining.chamfer',
   linearPattern: 'toolbar.machining.linearPattern',
   circularPattern: 'toolbar.machining.circularPattern',
+  curvePattern: 'toolbar.machining.curvePattern',
   spring: 'toolbar.solid.spring',
   // 基本形状5種(FR-429)。
   sphere: 'toolbar.solid.sphere',
@@ -92,6 +93,8 @@ export function solidKindOf(feature: SolidFeature): SolidLabelKey {
         return 'linearPattern';
       case 'circular':
         return 'circularPattern';
+      case 'curve':
+        return 'curvePattern';
       case 'points':
         return 'pointPattern';
     }

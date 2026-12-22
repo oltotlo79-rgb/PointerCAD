@@ -18,6 +18,11 @@ export function catalogSteelCondition(stock: SteelStock): string {
   return stock.finish === undefined ? availability : `${stock.finish} / ${availability}`;
 }
 
+export function catalogSteelPublishedLengths(stock: SteelStock): string | undefined {
+  const lengths = stock.stockLengthsMm?.map(String).join(t('inspection.listSeparator'));
+  return lengths ? t('catalog.steel.stockLengths').replace('{lengths}', lengths) : undefined;
+}
+
 export function catalogSteelGeometry(stock: SteelStock): string {
   return t(GEOMETRY[stock.geometry]);
 }
@@ -40,5 +45,6 @@ export function catalogSteelOptionText(use: SteelUse, detail: Detail = 'summary'
 }
 
 export function catalogSteelDetailText(use: SteelUse, detail: Detail = 'summary'): string {
-  return [catalogSteelCondition(use.stock), catalogSteelGeometry(use.stock), catalogSteelOptionText(use, detail)].filter(Boolean).join(' / ');
+  return [catalogSteelCondition(use.stock), catalogSteelGeometry(use.stock),
+    catalogSteelOptionText(use, detail)].filter(Boolean).join(' / ');
 }

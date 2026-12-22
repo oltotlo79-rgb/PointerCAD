@@ -54,7 +54,17 @@ export type HolePlacementRole =
   | { readonly kind: 'linear'; readonly step: number }
   | { readonly kind: 'circular'; readonly fullCircle: boolean;
       readonly numerator: number; readonly denominator: number }
-  | { readonly kind: 'point-slot'; readonly slotId: string; readonly source: PointPlacementSourceAnchor };
+  | { readonly kind: 'point-slot'; readonly slotId: string; readonly source: PointPlacementSourceAnchor }
+  | {
+      readonly kind: 'curve-station';
+      readonly sketchId: string;
+      readonly curveId: string;
+      readonly attachmentId?: string;
+      readonly reverse: boolean;
+      readonly station:
+        | { readonly kind: 'pitch'; readonly step: number }
+        | { readonly kind: 'count'; readonly numerator: number; readonly denominator: number; readonly closed: boolean };
+    };
 export interface HoleFaceOrigin {
   readonly kind: 'hole-face';
   readonly featureId: string;

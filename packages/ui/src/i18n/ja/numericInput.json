@@ -501,5 +501,18 @@
   "numericInput.edgeDistance.center": "穴の中心",
   "numericInput.edgeDistance.collapse": "入力を畳む",
   "numericInput.edgeDistance.expand": "入力を広げる",
-  "numericInput.edgeDistance.note": "3Dで面の直線の辺を押して、辺1・辺2の順に選びます。もう一度押すと外れます。穴の中心は、2本の辺を面の材料のある側へ距離だけずらした線の交点です。板の大きさを変えても、辺からの距離を保ちます。"
+  "numericInput.edgeDistance.note": "3Dで面の直線の辺を押して、辺1・辺2の順に選びます。もう一度押すと外れます。穴の中心は、2本の辺を面の材料のある側へ距離だけずらした線の交点です。板の大きさを変えても、辺からの距離を保ちます。",
+  "numericInput.title.curvePattern": "曲線に沿って並べる",
+  "numericInput.curvePattern.pickCurve": "元の加工を残したまま、作図面の曲線を1本選んでください。",
+  "numericInput.curvePattern.path": "経路の曲線",
+  "numericInput.curvePattern.pathMissing": "経路が見つかりません",
+  "numericInput.curvePattern.distribution": "並べ方",
+  "numericInput.curvePattern.countMode": "個数で等分",
+  "numericInput.curvePattern.pitchMode": "間隔を指定",
+  "numericInput.curvePattern.count": "個数（元を含む）",
+  "numericInput.curvePattern.pitch": "曲線に沿った間隔",
+  "numericInput.curvePattern.orientation": "向き",
+  "numericInput.curvePattern.fixed": "元の向きを保つ",
+  "numericInput.curvePattern.tangent": "曲線の接線に沿う",
+  "numericInput.curvePattern.reverse": "経路を反転"
 }

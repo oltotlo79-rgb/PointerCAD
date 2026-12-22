@@ -55,6 +55,44 @@ interface FunctionSurfaceLeafObserver {
   readonly leaves: (leaves: readonly SurfaceLeaf[], parameter: (index: number, axis: 0 | 1) => number,
     knownSample: FunctionSurfaceSampleLookup) => void;
 }
+
+type SampleCache = Map<number, Sample | null>;
+interface SurfaceSampleAttempt {
+  readonly previous: SampleCache | undefined;
+  readonly remember: ((cache: SampleCache) => void) | undefined;
+}
+interface SurfacePatchObservers {
+  readonly observer: FunctionSurfaceLeafObserver | undefined;
+  readonly attempt: SurfaceSampleAttempt | undefined;
+}
+
+/** 同じWorker要求の再計算へ、最初の期限停止までに確定した点・誤差だけを一度渡す。 */
+export function createFunctionSurfaceRetrySamples(evaluator: FunctionSurfaceEvaluator, options: FunctionSurfaceOptions) {
+  let previous: SampleCache | undefined;
+  let started = false;
+  return {
+    open(candidate: FunctionSurfaceEvaluator, requested: FunctionSurfaceOptions): SurfaceSampleAttempt | undefined {
+      if (candidate !== evaluator || requested !== options) return undefined;
+      const current = previous;
+      previous = undefined;
+      const remember = started ? undefined : (cache: SampleCache) => { previous = cache; };
+      started = true;
+      return { previous: current, remember };
+    },
+  };
+}
+
+/** キャッシュ間で標本を移す。現試行の標本枠とは別に、二つの実保有数の上限も守る。 */
+function takeCompletedSample(previous: SampleCache, id: number, currentCount: number, maximumSamples: number): Sample | undefined {
+  const existing = previous.get(id);
+  previous.delete(id);
+  if (existing !== null && existing !== undefined && Number.isFinite(existing.error)) return existing;
+  if (currentCount + previous.size >= maximumSamples) {
+    const oldest = previous.keys().next();
+    if (!oldest.done) previous.delete(oldest.value);
+  }
+  return undefined;
+}
 function budget(value: number, minimum: number, maximum: number): boolean {
   return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 }
@@ -104,7 +142,8 @@ function restrictSurface(evaluator: FunctionSurfaceEvaluator, domain: ScalarCond
 
 /** No partial mesh on cancellation, unresolved domains, resource exhaustion or unverifiable precision. */
 export function sampleFunctionSurface(evaluator: FunctionSurfaceEvaluator, options: FunctionSurfaceOptions,
-  observer?: FunctionSurfaceLeafObserver): FunctionSurfaceSamplingResult {
+  observer?: FunctionSurfaceLeafObserver,
+  retrySamples?: ReturnType<typeof createFunctionSurfaceRetrySamples>): FunctionSurfaceSamplingResult {
   const validity = validOptions(options);
   if (validity !== true) throw new FunctionSamplingInputError(validity, '有限のXYZ範囲・2つの媒介範囲・精度と分割上限を指定してください。');
   const stop = options.shouldStop?.();
@@ -123,7 +162,8 @@ export function sampleFunctionSurface(evaluator: FunctionSurfaceEvaluator, optio
     const plain = options.domain === undefined && initial.every(range => range.continuous)
       && (options.boundary === undefined || (!options.boundary.periodic.some(Boolean)
         && !options.boundary.poles.some(pair => pair.some(Boolean))));
-    return sampleSurfacePatch(drawn, options, initial, true, null, plain ? observer : undefined);
+    return sampleSurfacePatch(drawn, options, initial, true, null,
+      plain ? { observer, attempt: retrySamples?.open(evaluator, options) } : undefined);
   }
   const vertices: FunctionSurfaceVertex[] = [], triangles: (readonly [number, number, number])[] = [];
   let cells = 0, samples = 0, maximumInterpolationErrorBound = 0;
@@ -347,13 +387,18 @@ function coverOmittedSurfaceCells(omitted: readonly OmittedSurfaceCell[], condit
 
 function sampleSurfacePatch(evaluator: FunctionSurfaceEvaluator, options: FunctionSurfaceOptions,
   initial: FunctionPointRanges, initialStopChecked = false, conditions: FunctionConditionDomain | null = null,
-  observer?: FunctionSurfaceLeafObserver): FunctionSurfaceSamplingResult {
+  observers?: SurfacePatchObservers): FunctionSurfaceSamplingResult {
   // One extra integer bit keeps leaf centres integral at the maximum permitted depth.
-  const gridSize = 2**(options.maximumDepth+1), cache = new Map<number, Sample | null>(), leaves: SurfaceLeaf[] = [];
+  const gridSize = 2**(options.maximumDepth+1), cache: SampleCache = new Map(), leaves: SurfaceLeaf[] = [];
+  const observer = observers?.observer, attempt = observers?.attempt;
+  const previous = attempt?.previous;
   const vertices: FunctionSurfaceVertex[] = [], triangles: [number, number, number][] = [], vertexIndexes = new Map<number, number>();
   let cells = 0, failure: StopReason | undefined, maximumInterpolationErrorBound = 0;
   const stats = (): FunctionSurfaceStats => ({ samples: cache.size, cells, triangles: triangles.length });
-  const stopped = (reason: StopReason): FunctionSurfaceSamplingResult => ({ status: 'stopped', reason, stats: stats() });
+  const stopped = (reason: StopReason): FunctionSurfaceSamplingResult => {
+    if (reason === 'deadline') attempt?.remember?.(cache);
+    return { status: 'stopped', reason, stats: stats() };
+  };
   // Both grid indices are integers in [0, 2^25] at the maximum depth of 24.
   const stride = gridSize + 1;
   const key = (grid: SurfaceParameter) => grid[0] * stride + grid[1];
@@ -364,6 +409,8 @@ function sampleSurfacePatch(evaluator: FunctionSurfaceEvaluator, options: Functi
     const id = key(grid), cached = cache.get(id);
     if (cached !== undefined) return cached;
     if (cache.size >= options.maximumSamples) { failure = 'samples'; return null; }
+    const retained = previous === undefined ? undefined : takeCompletedSample(previous, id, cache.size, options.maximumSamples);
+    if (retained !== undefined) { cache.set(id, retained); return retained; }
     const input = parameters(grid), point = evaluator.point(input);
     if (point === null || point.length !== 3 || !point.every(Number.isFinite)) { cache.set(id,null); return null; }
     const vertex: FunctionSurfaceVertex = { parameters: Object.freeze(input), point: Object.freeze([point[0],point[1],point[2]]) };

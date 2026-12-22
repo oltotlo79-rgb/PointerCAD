@@ -266,7 +266,7 @@ describe('Weld mesh replacement guide focus over the open weld window', () => {
     try {
       const target = meshGuideTarget();
       const confirm: WeldMeshGuide = { phase: 'confirm', request: beginDocumentRequest('assembly.weldMeshReplacement'), target,
-        nextName: 'exact', assembly: target.assembly, library: target.library, nestedChange: null };
+        nextName: 'exact', assembly: target.assembly, library: target.library };
       // 選ぶ → 読む間(押した「選ぶ」が消える) → 差し替えの確かめ → 断られて選び直す → 状態が変わって戻るだけ。
       const steps: readonly (readonly [WeldMeshGuide, string])[] = [
         [{ phase: 'choose', target }, t('assembly.weldMesh.choose')],

@@ -17,7 +17,8 @@ export function sameRepairReference(first: SubShapeRef, second: SubShapeRef): bo
 export function repairResolution(slot: CurrentRepairSlot): SubShapeReferenceResolution {
   const bodies = slot.bodies.filter(body => body.featureId === slot.reference.bodyFeatureId && body.isValid);
   if (bodies.length !== 1) return { originalReference: slot.reference, status: bodies.length > 1 ? 'ambiguous' : 'missing', candidates: [] };
-  return resolveSubShapeReference(bodies[0], slot.reference);
+  return slot.requiresReselection === true ? { originalReference: slot.reference, status: 'missing', candidates: [] }
+    : resolveSubShapeReference(bodies[0], slot.reference);
 }
 
 function accepts(reference: SubShapeRef, requirement: RepairRequirement): boolean {
@@ -57,7 +58,8 @@ export function repairCandidates(slot: CurrentRepairSlot): readonly RepairCandid
     const ref = current ?? resolution.candidates.find(candidate => candidate.reference.index === entry.index)?.reference;
     if (ref === undefined || !accepts(ref, slot.requirement)) return [];
     const check = current === null ? null : resolveSubShapeReference(body, current);
-    return [{ body, reference: ref, selectable: check?.status === 'matched' && check.match.reference.index === entry.index }];
+    return [{ body, reference: ref, selectable: check?.status === 'matched' && check.match.reference.index === entry.index
+      && (slot.canSelect?.(ref) ?? true) }];
   }).sort((a, b) => Number(preferred.has(b.reference.index)) - Number(preferred.has(a.reference.index))
     || a.reference.index - b.reference.index);
 }

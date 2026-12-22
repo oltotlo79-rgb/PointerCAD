@@ -233,13 +233,17 @@ export function parseAssemblyTargetId(id: string): { readonly componentId: strin
 }
 
 export function resolveCurrentMateTarget(document: AssemblyDocument, view: AssemblyView, target: MateTarget,
-  onMatch?: (reference: SubShapeRef, body: SolidBody) => void): ReturnType<typeof resolveMateTarget> {
+  onMatch?: (reference: SubShapeRef, body: SolidBody) => void,
+  resolveReference?: (bodies: readonly SolidBody[], reference: SubShapeRef) => ReturnType<typeof resolveSubShapeReference>):
+  ReturnType<typeof resolveMateTarget> {
   const component = findComponent(document, target.componentId);
   if (component === undefined || component.suppressed) return { ok: false, code: 'missingComponent', message: t('assembly.mate.targetMissing') };
   return resolveMateTarget(target, view.resolved, { subShape: (partKey, reference) => {
-    const body = view.bodies.get(partKey)?.find((item) => item.featureId === reference.bodyFeatureId);
+    const bodies = view.bodies.get(partKey) ?? [];
+    const body = bodies.find((item) => item.featureId === reference.bodyFeatureId);
     if (body === undefined) return null;
-    const resolution = resolveSubShapeReference(body, reference);
+    const resolution = resolveReference === undefined ? resolveSubShapeReference(body, reference)
+      : resolveReference(bodies, reference);
     if (resolution.status !== 'matched') return null;
     onMatch?.(resolution.match.reference, body);
     return resolution.match.geometry;

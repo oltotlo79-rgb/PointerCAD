@@ -5,7 +5,8 @@
  */
 import {
   addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, createDrawingDocument, DRIVE_RECORDS_SCHEMA,
-  EMPTY_PART_LIBRARY, type AssemblyComponent, type AssemblyDocument, type DriveRecord,
+  buildBom, createCatalogItemSource, EMPTY_PART_LIBRARY, PRODUCT_CATALOG_REGISTRY, PRODUCT_DRIVE_CATALOG,
+  type AssemblyComponent, type AssemblyDocument, type DriveRecord,
 } from '@pointercad/model';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
@@ -76,6 +77,28 @@ function envelope(schema: number, body: Record<string, unknown>): string {
   return JSON.stringify({ schema, kind: 'assembly', app: 'PointerCAD', savedAt: SAVED_AT,
     document: { ...body, schemaVersion: schema }, partFiles: [] });
 }
+
+it('開き直した歯付きベルトの部品表は保存した名前と実際の呼び・歯数を保つ', async () => {
+  const profile = PRODUCT_DRIVE_CATALOG.profiles.find(({ row }) => row.key === 'XL');
+  if (profile === undefined) throw new Error('XL が登録されていません');
+  await PRODUCT_CATALOG_REGISTRY.ensure([profile.family.id]);
+  const source = createCatalogItemSource(profile.family, profile.row,
+    { pulleyTeeth0: '20', pulleyTeeth1: '20', teeth: '100', width: '7.9' });
+  const document = { ...createAssemblyDocument('伝動'), components: [
+    { ...component('belt-1'), source, name: '交換用ベルト' },
+    { ...component('belt-2'), source, name: '予備ベルト' },
+  ] };
+  const bomInputs = { partKeys: new Map(), bodies: new Map() };
+  const text = write(document);
+  const opened = reopened(text);
+  expect(write(opened)).toBe(text);
+  const rows = buildBom(opened, bomInputs);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    name: '交換用ベルト', quantity: 2,
+    standardDetails: { number: profile.row.standardLabel, mechanical: { designation: 'XL', teeth: 100, widthMm: 7.9 } },
+  });
+});
 
 function rangeOf(bytes: Uint8Array): ArchiveReadSource {
   return { size: bytes.length, read: (offset, length) => Promise.resolve(bytes.slice(offset, offset + length)) };

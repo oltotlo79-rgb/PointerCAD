@@ -32,16 +32,19 @@ import {
 export { setSolidDepthKind } from './holeThreadPropertyUpdates.js';
 import { setChamferField, setChamferMode } from './chamferPropertyUpdates.js';
 import { expressionValueFromNumber, type ExpressionValue, type EvaluateOptions } from '@pointercad/expression';
+import { MathInputProblem } from '@pointercad/expression/math/contracts';
 import { setSpringField, setSpringAxis, setSpringHandedness, setSpringDerived } from './springPropertyUpdates.js';
 import { setSweepGuide, sweepGuideDisplayCandidates, sweepGuideValue } from './sweepGuideChoices.js';
 import { setSweepShapeField, sweepShapeFieldSummaries, sweepUsesLaw } from './sweepShapePropertyUpdates.js';
 import {
   DEFAULT_EXTRUDE_THICKNESS_MM,
   DEFAULT_FILLET_RADIUS_END_MM,
+  DEFAULT_PATTERN_COUNT,
+  DEFAULT_PATTERN_SPACING_MM,
   DEFAULT_SCALE_FACTOR,
   DEFAULT_THICKNESS_SIDE,
   DEFAULT_TRANSFORM_ROTATION_DEGREES,
-  extrudeShapingOf, usesExtrudeSpan,
+  curvePatternPathWouldReferenceSelf, extrudeShapingOf, usesExtrudeSpan,
   filletRadiusOf,
   findSolid,
   holeEntryOf,
@@ -52,6 +55,7 @@ import {
   type BooleanFeature,
   type ChamferSize,
   type CutFeature,
+  type CurvePatternPlacement,
   type ExtrudeEnd,
   type ExtrudeFeature,
   type PlaneSpec,
@@ -80,7 +84,7 @@ import {
   type TransformFeature,
 } from '@pointercad/model';
 
-import type { MessageKey } from '../i18n/t.js';
+import { t, type MessageKey } from '../i18n/t.js';
 import { formatVolume } from './measureFormatting.js';
 export { formatArea, formatVolume, AREA_UNIT_KEYS, VOLUME_UNIT_KEYS } from './measureFormatting.js';
 import { fieldSummary, PLANE_TILT_RANGE } from './solidPropertyFields.js';
@@ -106,10 +110,13 @@ export { selectionKindLabelKeys, buildTreeSections, buildSketchGroups, renameSke
 export type { TreeSectionKey, TreeRow, TreeSection, SketchTreeGroup } from './treeSummary.js';
 import { setSheetField, sheetFieldValues } from '../sheetMetal/sheetFields.js';
 import {
+  curvePatternFieldDefinitions,
   POSITIVE,
   TOGGLE_LABEL_KEYS,
   type NumericToggleKey,
 } from '../sketch/numericInput.js';
+import { curvePatternChoices } from '../sketch/numericInputChoices.js';
+import { curvePatternPathCandidates, curvePatternPathValue } from './curvePatternSelection.js';
 
 export {
   REFERENCE_KIND_LABEL_KEYS, PLANE_SPEC_LABEL_KEYS, summarizeReference,
@@ -951,11 +958,33 @@ function summarizeMachinedSolid(document: PartDocument, feature: Extract<SolidFe
   }
 }
 
+function summarizeCurvePattern(document: PartDocument, feature: PatternFeature, placement: CurvePatternPlacement,
+  base: SolidSummaryBase): SolidSummary {
+  const { distribution, path, orientation, reverse } = placement;
+  const [definition] = curvePatternFieldDefinitions(distribution.kind);
+  const field = distribution.kind === 'count' ? fieldSummary('count', distribution.count)
+    : fieldSummary('spacing', distribution.pitch);
+  const selected = curvePatternPathValue(path);
+  const candidates = curvePatternPathCandidates(document);
+  const options = candidates.some(option => option.value === selected) ? candidates
+    : [{ value: selected, labelKey: 'numericInput.curvePattern.pathMissing' as const }, ...candidates];
+  return {
+    ...base,
+    fields: [{ ...field, labelKey: definition.labelKey, ...(definition.range === undefined ? {} : { range: definition.range }) }],
+    toggles: [toggleSummary('curvePatternReverse', reverse)],
+    choices: [{ key: 'curvePatternPath', presentation: 'menu', labelKey: 'numericInput.curvePattern.path',
+      value: selected, options }, ...curvePatternChoices(distribution.kind, orientation)],
+    references: [bodyReference(document, 'propertyPanel.patternSource', feature.sourceFeatureId)],
+    subShapeCounts: [],
+  };
+}
+
 function summarizePatternAndFormedSolid(document: PartDocument, feature: Extract<SolidFeature,
   { kind: 'pattern' | 'spring' | 'primitive' | 'ruled' | 'loft' | 'draft' }>, base: SolidSummaryBase): SolidSummary {
   switch (feature.kind) {
     case 'pattern': {
       const { placement } = feature;
+      if (placement.kind === 'curve') return summarizeCurvePattern(document, feature, placement, base);
       if (placement.kind === 'linear') {
         return {
           ...base,
@@ -1543,6 +1572,16 @@ function setPatternField(
   value: ExpressionValue,
 ): SolidFeature {
   const { placement } = feature;
+  if (placement.kind === 'curve') {
+    const { distribution } = placement;
+    if (distribution.kind === 'count' && key === 'count') {
+      return { ...feature, placement: { ...placement, distribution: { kind: 'count', count: value } } };
+    }
+    if (distribution.kind === 'pitch' && key === 'spacing') {
+      return { ...feature, placement: { ...placement, distribution: { kind: 'pitch', pitch: value } } };
+    }
+    return feature;
+  }
   if (placement.kind === 'linear') {
     if (key === 'spacing') {
       return { ...feature, placement: { ...placement, spacing: value } };
@@ -1580,8 +1619,40 @@ function setPatternDirection(feature: SolidFeature, axis: 'x' | 'y' | 'z'): Soli
     case 'circular':
       return { ...feature, placement: { ...feature.placement, axis: direction } };
     case 'points':
+    case 'curve':
       // 点集合(FR-425)は向きの欄を持たない(置き場所は点そのもの)。
       return feature;
+  }
+}
+
+type CurvePatternPropertyChoice = 'curvePatternPath' | 'curvePatternDistribution' | 'curvePatternOrientation';
+
+function setCurvePatternChoice(feature: SolidFeature, key: CurvePatternPropertyChoice, value: string,
+  document: PartDocument | undefined): SolidFeature {
+  if (feature.kind !== 'pattern' || feature.placement.kind !== 'curve') return feature;
+  const { placement } = feature;
+  switch (key) {
+    case 'curvePatternPath': {
+      if (document === undefined || curvePatternPathValue(placement.path) === value) return feature;
+      const candidate = curvePatternPathCandidates(document).find(option => option.value === value);
+      if (candidate === undefined) return feature;
+      if (curvePatternPathWouldReferenceSelf(document, feature.id, candidate.path)) {
+        throw new MathInputProblem('domain', t('partError.pattern.selfReference'));
+      }
+      // An explicit change of path must not revive the previous placement's face identities.
+      const path = { ...candidate.path, attachmentId: crypto.randomUUID() };
+      return { ...feature, placement: { ...placement, path } };
+    }
+    case 'curvePatternDistribution': {
+      if (placement.distribution.kind === value || (value !== 'count' && value !== 'pitch')) return feature;
+      const distribution: CurvePatternPlacement['distribution'] = value === 'count'
+        ? { kind: 'count', count: expressionValueFromNumber(DEFAULT_PATTERN_COUNT) }
+        : { kind: 'pitch', pitch: expressionValueFromNumber(DEFAULT_PATTERN_SPACING_MM) };
+      return { ...feature, placement: { ...placement, distribution } };
+    }
+    case 'curvePatternOrientation':
+      return (value === 'fixed' || value === 'tangent') && value !== placement.orientation
+        ? { ...feature, placement: { ...placement, orientation: value } } : feature;
   }
 }
 
@@ -1601,6 +1672,8 @@ export function setSolidChoice(
   document?: PartDocument,
 ): SolidFeature {
   switch (key) {
+    case 'curvePatternPath': case 'curvePatternDistribution': case 'curvePatternOrientation':
+      return setCurvePatternChoice(feature, key, value, document);
     case 'sweepGuide': return feature.kind === 'sweep' && document !== undefined ? setSweepGuide(feature, value, document) : feature;
     case 'sheetReliefShape': return feature.kind === 'sheetRelief' && (value === 'rectangle' || value === 'slot') ? { ...feature, shape: value } : feature;
     case 'sheetFixedSide': return feature.kind === 'sheetBend' && (value === 'left' || value === 'right') ? { ...feature, fixedSide: value } : feature;
@@ -1785,6 +1858,9 @@ export function setSolidToggle(
     return key === 'swapReferenceFace' ? { ...feature, swapReferenceFace: value } : feature;
   }
   if (feature.kind === 'pattern') {
+    if (key === 'curvePatternReverse' && feature.placement.kind === 'curve') {
+      return { ...feature, placement: { ...feature.placement, reverse: value } };
+    }
     if (key === 'patternSymmetric' && feature.placement.kind === 'linear') {
       return { ...feature, placement: { ...feature.placement, symmetric: value } };
     }

@@ -49,6 +49,70 @@ export function bomSelectionIds(row: BomRow): readonly string[] {
   return [...new Set(ids.length === 0 ? row.componentIds : ids)];
 }
 
+function mechanicalBomText(mechanical: NonNullable<NonNullable<BomRow['standardDetails']>['mechanical']>): string {
+  const format = (key: MessageKey, fields: Readonly<Record<string, string | number>>): string =>
+    t(key).replace(/\{(\w+)\}/gu, (token, field: string) => field === 'designation' ? mechanical.designation : String(fields[field] ?? token));
+  switch (mechanical.kind) {
+    case 'timingBelt':
+      if (mechanical.lengthCallout !== undefined && mechanical.pitchLengthMm !== undefined) {
+        const fields = { callout: mechanical.lengthCallout, length: mechanical.pitchLengthMm,
+          teeth: mechanical.teeth, width: mechanical.widthMm };
+        return mechanical.widthCallout === undefined
+          ? format('assembly.bom.drive.trapezoidalTimingBelt', fields)
+          : format('assembly.bom.drive.trapezoidalTimingBeltWithWidthCallout', { ...fields, widthCallout: mechanical.widthCallout });
+      }
+      return mechanical.pitchLengthMm === undefined
+        ? format('assembly.bom.drive.timingBelt', { teeth: mechanical.teeth, width: mechanical.widthMm })
+        : format('assembly.bom.drive.curvedTimingBelt', { teeth: mechanical.teeth, length: mechanical.pitchLengthMm, width: mechanical.widthMm });
+    case 'vBelt':
+      return format('assembly.bom.drive.vBelt', { length: mechanical.lengthMm });
+    case 'vRibbedBelt':
+      return format('assembly.bom.drive.vRibbedBelt', { ribs: mechanical.ribs, length: mechanical.lengthMm });
+    case 'rollerChain':
+      return format(mechanical.link === 'inner' ? 'assembly.bom.drive.innerLink' : 'assembly.bom.drive.outerLink', { links: mechanical.links });
+    case 'catalogGear':
+      return format(GEAR_BOM_LABELS[mechanical.form], { teeth: mechanical.teeth, width: mechanical.widthMm,
+        pressure: mechanical.pressureAngle, helix: mechanical.helixAngle ?? '' });
+    case 'catalogTimingPulley':
+      return format(mechanical.form === 'trapezoidal' ? 'assembly.bom.pulley.trapezoidal' : 'assembly.bom.pulley.curved',
+        { width: mechanical.faceWidthMm, bore: mechanical.boreMm });
+    case 'catalogVPulley':
+      return format('assembly.bom.pulley.v', { diameter: mechanical.datumDiameterMm, bore: mechanical.boreMm });
+    case 'catalogCountersunkRivet':
+      return format('assembly.bom.mechanical.countersunkRivet', {
+        length: mechanical.lengthMm, head: mechanical.headDiameterMm, angle: mechanical.includedAngle,
+      });
+    case 'catalogSquareNut':
+      return format('assembly.bom.mechanical.squareNut', {
+        acrossFlats: mechanical.acrossFlatsMm, height: mechanical.heightMm, pitch: mechanical.pitchMm,
+      });
+    case 'catalogTaperKey':
+      return format('assembly.bom.mechanical.taperKey', { length: mechanical.lengthMm });
+    case 'catalogWoodruffKey':
+      return format(mechanical.form === 'flat' ? 'assembly.bom.mechanical.woodruffFlat' : 'assembly.bom.mechanical.woodruffRound', {});
+  }
+}
+
+const GEAR_BOM_LABELS = {
+  spur: 'assembly.bom.mechanical.spur',
+  helical: 'assembly.bom.mechanical.helical',
+  rack: 'assembly.bom.mechanical.rack',
+} as const satisfies Readonly<Record<string, MessageKey>>;
+
+function bomDisplayName(row: BomRow, stockOptions: string): string {
+  const mechanical = row.standardDetails?.mechanical;
+  if (mechanical === undefined) return stockOptions ? `${row.name} / ${stockOptions}` : row.name;
+  if (row.name === mechanical.generatedName
+    && (mechanical.kind === 'catalogTimingPulley' || mechanical.kind === 'catalogVPulley')) return row.name;
+  const detail = mechanicalBomText(mechanical);
+  return row.name === mechanical.generatedName ? detail : `${row.name} / ${detail}`;
+}
+
+/** Reuse the assembly and CSV name for a mechanical part on a drawing sheet. */
+export function mechanicalBomPrintName(row: BomRow): string | undefined {
+  return row.standardDetails?.mechanical === undefined ? undefined : bomDisplayName(row, '');
+}
+
 /** model の集計行を、選択との対応と表示書式を持つ表の行へ直す純関数。 */
 export function bomTableRows(
   rows: readonly BomRow[],
@@ -60,17 +124,25 @@ export function bomTableRows(
     const componentIds = bomSelectionIds(row);
     const mass = formatBomMassDetails(row.massTotal);
     const steel = row.standardDetails?.steelStock;
-    const stockOptions = steel === undefined ? '' : catalogSteelOptionText(steel);
-    const name = stockOptions ? `${row.name} / ${stockOptions}` : row.name;
+    const section = steel === undefined ? '' : catalogSteelOptionText(steel);
+    const showCutLength = steel?.linearLengthMm !== undefined && row.name !== row.standardDetails?.generatedSteelName;
+    const stockOptions = showCutLength ? [section, `${t('catalog.mechanical.length')} ${steel.linearLengthMm} mm`]
+      .filter(Boolean).join(' / ') : section;
+    const name = bomDisplayName(row, stockOptions);
     return {
       key: row.rowKey,
       active: componentIds.some((id) => selected.has(id)),
       componentIds,
       massTitle: mass.full,
       ...(row.standardDetails === undefined ? {} : {
-        standardCells: [row.standardDetails.number, steel === undefined ? t(STANDARD_DETAIL_LABELS[row.standardDetails.confirmation])
-          : [t(STANDARD_DETAIL_LABELS[row.standardDetails.confirmation]), catalogSteelCondition(steel.stock),
-            catalogSteelGeometry(steel.stock)].join(' / ')] as const,
+        standardCells: [row.standardDetails.number, [
+          t(STANDARD_DETAIL_LABELS[row.standardDetails.confirmation]),
+          ...(row.standardDetails.mechanical?.kind === 'timingBelt' && row.standardDetails.mechanical.pitchLengthMm !== undefined
+            ? [t('assembly.drive.referenceWidthCombination')] : []),
+          ...(steel === undefined ? [] : [
+            catalogSteelCondition(steel.stock), catalogSteelGeometry(steel.stock),
+          ]),
+        ].filter(Boolean).join(' / ')] as const,
       }),
       cells: {
         number: String(row.number),

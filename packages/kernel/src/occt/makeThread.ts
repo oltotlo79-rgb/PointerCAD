@@ -44,6 +44,7 @@ import type {
 import type { CurrentOriginIndex, HolePlacementRole } from '../subShapeOrigin.js';
 import type { Allocations } from './allocations.js';
 import { createAllocations } from './allocations.js';
+import { withCurveHolePattern } from './curvePatternTransforms.js';
 import type { BooleanResult } from './booleanOp.js';
 import { booleanOp, booleanOpWithTools } from './booleanOp.js';
 import { isSolidGeometryFailure, releaseGeometryOnError } from './solidGeometryFailure.js';
@@ -479,13 +480,14 @@ function directionAt(directions: readonly Vec3Tuple[], index: number): Vec3Tuple
  */
 export function makeThreadHole(
   oc: OpenCascadeInstance,
-  spec: ThreadStepSpec,
+  input: ThreadStepSpec,
   target: TopoDS_Shape,
   faces: readonly SolidFaceInfo[],
   origins?: CurrentOriginIndex,
   featureId?: string,
 ): { readonly handle: BooleanResult; readonly marks: readonly ThreadMarkInfo[] } {
-  const frame = resolveHoleFrame(oc, target, faces, spec, origins);
+  const frame = resolveHoleFrame(oc, target, faces, input, origins);
+  const spec = withCurveHolePattern(oc, input, frame);
   const placements = transformsOrIdentity(spec.transforms);
   const thread = spec.thread;
   if (thread !== null) {

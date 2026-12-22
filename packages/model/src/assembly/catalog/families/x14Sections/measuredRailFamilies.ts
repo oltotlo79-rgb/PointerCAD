@@ -130,6 +130,10 @@ const jointRows = new Map([...references.entries()].map(([kg, designs], ordinal)
   }, designs }] as const;
 }));
 
+function jointDesignsFor(row: CatalogItemRow): readonly JointReference[] {
+  return jointRows.get(row.key)?.designs ?? [];
+}
+
 function near(actual: number, expected: number): boolean {
   return withinMagnitude(actual - expected, 0.05);
 }
@@ -150,7 +154,7 @@ function referenceMatches(joint: MeasuredJoint, reference: JointReference): bool
 }
 
 function jointFromValues(row: CatalogItemRow, values: Readonly<Record<string, string>>): MeasuredJoint | null {
-  const reference = jointRows.get(row.key)?.designs.find((design) => design.name === values.profileSelection);
+  const reference = jointDesignsFor(row).find((design) => design.name === values.profileSelection);
   const joint = readMeasuredJoint(values.measurements, reference);
   if (joint === null || (values.profileSelection !== MEASURED
     && (reference === undefined || !referenceMatches(joint, reference)))) return null;
@@ -162,19 +166,23 @@ const jointName: CatalogFamily['partName'] = (row, values) => `${row.size} ${val
 export const X14_MEASURED_JOINT_FAMILY: CatalogFamily = {
   id: 'x14-rail-joints-measured', group: 'steel', kindKey: 'catalog.x14.jointsMeasured',
   catalogRevision: 'x14-rail-joints-measured-1', generatorRevision: 'x14-rail-joints-measured-1',
-  options: [choice([...allJointDesigns, MEASURED]), measuredInput('catalog.x14.measuredJoint', 'catalog.x14.measuredJointGuide')],
+  options: [
+    { ...choice([...allJointDesigns, MEASURED]),
+      rowChoices: (row) => ['', ...jointDesignsFor(row).map(({ name }) => name), MEASURED] },
+    measuredInput('catalog.x14.measuredJoint', 'catalog.x14.measuredJointGuide'),
+  ],
   stock: 'count', diagram: null,
   rows: [...jointRows.values()].map(({ row }) => row),
   partName: jointName,
   invalidOptionFields(row, values) {
     const selected = values.profileSelection;
-    if (selected !== MEASURED && !jointRows.get(row.key)?.designs.some(({ name }) => name === selected)) return ['profileSelection'];
+    if (selected !== MEASURED && !jointDesignsFor(row).some(({ name }) => name === selected)) return ['profileSelection'];
     return jointFromValues(row, values) === null ? ['measurements'] : [];
   },
   dimensionsFor(row, values): Readonly<Record<string, number>> {
     const joint = jointFromValues(row, values);
     if (joint === null) {
-      const reference = jointRows.get(row.key)?.designs.find((design) => design.name === values.profileSelection);
+      const reference = jointDesignsFor(row).find((design) => design.name === values.profileSelection);
       if (reference === undefined) return {};
       return { length: reference.length, measuredJointPitch1: reference.pitches[0],
         measuredJointPitch2: reference.pitches[1], measuredJointPitch3: reference.pitches[2],

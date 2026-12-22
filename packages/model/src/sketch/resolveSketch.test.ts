@@ -38,7 +38,7 @@ import type {
   SketchOffsetFeature,
   SketchSplineFeature,
 } from './types.js';
-import { addVec3, crossVec3, distanceVec3, lengthVec3, type Vec3 } from './vec3.js';
+import { addVec3, crossVec3, distanceVec3, lengthVec3, normalizeVec3, subVec3, type Vec3 } from './vec3.js';
 
 function documentOf(...features: SketchFeature[]): SketchDocument {
   return { id: 'sketch-1', name: 'スケッチ1', features };
@@ -866,6 +866,28 @@ describe('スケッチ全体の解決(タスク11)', () => {
     // 許容誤差 1e-6 の内側のずれは同じ平面とみなす。
     expect(isPlanar([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 1e-9]])).toBe(true);
     expect(isPlanar([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 1e-3]])).toBe(false);
+  });
+
+  it('平面の当てはめは、全部の組の外積を比べた時と同じ組を選ぶ(歯の並んだ輪・長さの並ぶ組・逆回り・傾いた面)', () => {
+    const everyPair = (points: readonly Vec3[]): Vec3 => {
+      let best: Vec3 = [0, 0, 0];
+      for (let i = 1; i < points.length; i += 1) {
+        for (let j = i + 1; j < points.length; j += 1) {
+          const [a, b] = [points[i], points[j]].map((point) => subVec3(point, points[0]));
+          const normal = crossVec3(a, b);
+          if (lengthVec3(normal) > lengthVec3(best)) best = normal;
+        }
+      }
+      return normalizeVec3(best);
+    };
+    const onCircle = (radius: number, turn: number): Vec3 => [radius * Math.cos(2 * Math.PI * turn), radius * Math.sin(2 * Math.PI * turn), 0];
+    const regular = Array.from({ length: 48 }, (_, index) => onCircle(10, index / 48));
+    const toothed = Array.from({ length: 30 }, (_, tooth) => [[12, -0.2], [10, -0.1], [10, 0.1], [12, 0.2]]
+      .map(([radius, offset]) => onCircle(radius, (tooth + offset) / 30))).flat();
+    const tilted = toothed.map(([x, y]): Vec3 => [x * 0.6 + 100, y - 50, x * 0.8 + 7]);
+    for (const points of [regular, toothed, [...toothed].reverse(), tilted]) {
+      expect(fitPlaneNormal(points)).toEqual(everyPair(points));
+    }
   });
 
   it('円弧の上の点は角度から求まる(純関数)', () => {

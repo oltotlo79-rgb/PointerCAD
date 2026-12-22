@@ -4,7 +4,7 @@ import {
   type ThreadRepresentation,
 } from '@pointercad/model';
 import { commitCatalogItemChoice } from '../assembly/catalogFamilyChoices.js';
-import { measuredSpringPlacementMatches, requiresMeasuredSpringPlacement } from '../assembly/measuredSpringPlacement.js';
+import { verifiedCatalogPlacementMatches, requiresVerifiedCatalogPlacement } from '../assembly/measuredSpringPlacement.js';
 import { placementAtPoint } from '../assembly/placeComponent.js';
 import { slottedPlacementHosts, steelPlacementHosts } from '../assembly/slottedPlacementPriority.js';
 import { frameMembersDocument, type FrameMembersPlacement, type FrameMembersRequest } from '../assembly/frameMembersPlacement.js';
@@ -98,8 +98,8 @@ function placeCatalogItemFor(get: () => AppState, set: (partial: Pick<AppState, 
   familyId: string, itemKey: string, values: Readonly<Record<string, string>> | undefined,
   extra: CatalogPlacementOptions): boolean {
   const selected = commitCatalogItemChoice(familyId, itemKey, values);
-  if (!selected.ok || (requiresMeasuredSpringPlacement(familyId)
-    && !measuredSpringPlacementMatches(selected.value.source, extra.bodies))) return false;
+  if (!selected.ok || (requiresVerifiedCatalogPlacement(familyId)
+    && !verifiedCatalogPlacementMatches(selected.value.source, extra.bodies))) return false;
   const accessory = extra.accessory;
   return placePickedPart(get, set, selected.value, accessory === undefined ? undefined : (document, componentId) => {
     const applied = applyAccessorySet(document, componentId, accessory.setId, accessory.choices);

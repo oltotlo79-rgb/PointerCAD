@@ -40,6 +40,7 @@ import type {
 import type { CurrentOriginIndex, HoleCenterAnchor, HolePlacementRole, HoleFaceOrigin } from '../subShapeOrigin.js';
 import type { Allocations } from './allocations.js';
 import { createAllocations } from './allocations.js';
+import { withCurveHolePattern } from './curvePatternTransforms.js';
 import { HoleOriginMapError, rebindHoleToolFaces, rebindTransformedHoleFaces, rebindTransformedOrigins, type NativeHoleToolFace } from './subShapeOrigins.js';
 import { OriginHistoryLimitError } from './subShapeHistory.js';
 import { booleanOp, type BooleanResult, type BooleanSemanticContext } from './booleanOp.js';
@@ -196,6 +197,7 @@ export interface HoleFrame {
   readonly direction: Vec3Tuple;
   /** 面の平面へ投影した中心点。centers と同じ並び。円筒の側面の穴では面の上の入口の点。 */
   readonly origins: readonly Vec3Tuple[];
+  readonly curvePatternNormal?: Vec3Tuple;
   /**
    * 円筒の側面の穴だけが持つ、`origins` と同じ並びの**位置ごとの**掘る向き。
    * 平面の穴では省く(すべての穴が `direction` へ掘る。今までの作りと 1 命令も変わらない)。
@@ -621,7 +623,7 @@ export function resolveHoleFrame(
   oc: OpenCascadeInstance,
   shape: TopoDS_Shape,
   faces: readonly SolidFaceInfo[],
-  spec: Pick<HoleStepSpec, 'face' | 'centers' | 'tiltAngle' | 'tiltAzimuth' | 'cylindrical' | 'planar'>,
+  spec: Pick<HoleStepSpec, 'face' | 'centers' | 'tiltAngle' | 'tiltAzimuth' | 'cylindrical' | 'planar' | 'curvePattern'>,
   origins?: CurrentOriginIndex,
   /**
    * 辺からの距離の穴(M-02)だけが使う、`shape` から作った辺の一覧(`collectSubShapes` の `edges`)。
@@ -671,6 +673,7 @@ export function resolveHoleFrame(
   try {
     keep(face);
     const planeFrame = readPlaneFrame(oc, face, keep);
+    const curveFrame = spec.curvePattern === undefined ? {} : { curvePatternNormal: planeFrame.normal };
     const direction = drillDirection(planeFrame, spec.tiltAngle, spec.tiltAzimuth);
     if (direction === null) {
       throw internalHoleFailure(HOLE_FAILED_MESSAGE, 'No drill direction for a validated tilt');
@@ -679,11 +682,12 @@ export function resolveHoleFrame(
       // 面の縁の表は、同じ指紋の照合で面の通し番号を引き直して読む(resolvePlanarFace は面の実体だけを返す)。
       const faceMatch = spec.face.kind === 'face' ? resolveFaceReference(faces, spec.face, diagonal * 0.5, origins) : undefined;
       const faceInfo = faceMatch?.status === 'matched' ? faces.find((candidate) => candidate.index === faceMatch.match.index) : undefined;
-      return { direction, diagonal,
+      return { direction, diagonal, ...curveFrame,
         origins: edgeDistanceOrigins(oc, { face, info: faceInfo, frame: planeFrame, diagonal }, planar, edges, origins, keep) };
     }
     return {
       direction,
+      ...curveFrame,
       origins: planar === undefined ? spec.centers.map(center => {
           const point = projectOntoPlane(center, planeFrame);
           if (!isFiniteTuple(point)) throw new HoleFailure('hole-center-not-finite', CENTER_NOT_FINITE_MESSAGE);
@@ -1079,12 +1083,13 @@ interface HoleOptions {
  */
 export function makeHole(
   oc: OpenCascadeInstance,
-  spec: HoleStepSpec,
+  input: HoleStepSpec,
   target: TopoDS_Shape,
   faces: readonly SolidFaceInfo[],
   { entry = PLAIN_ENTRY, origins, featureId }: HoleOptions = {},
 ): BooleanResult {
-  const frame = resolveHoleFrame(oc, target, faces, spec, origins);
+  const frame = resolveHoleFrame(oc, target, faces, input, origins);
+  const spec = withCurveHolePattern(oc, input, frame);
   const naming = featureId !== undefined && spec.centerAnchors !== undefined && spec.placementRoles !== undefined
     ? { featureId, centerAnchors: spec.centerAnchors, placementRoles: spec.placementRoles } : undefined;
   const owned = createAllocations();

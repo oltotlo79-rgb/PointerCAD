@@ -29,6 +29,13 @@ interface RepresentationChange {
   readonly source: StandardPartSource;
 }
 
+/** Keep the standard source and every authored option apart from the registered representation choice. */
+function standardPartSourceWithoutRepresentation(source: StandardPartSource): StandardPartSource {
+  if (!Object.hasOwn(source.options, REPRESENTATION_KEY)) return source;
+  const options = Object.fromEntries(Object.entries(source.options).filter(([key]) => key !== REPRESENTATION_KEY));
+  return { ...source, options };
+}
+
 /**
  * 置いた部品の今の形の表し方(保存に欄が無ければ族の既定。旧い形式のねじの 4 種は省いた形)。欄の無い族の部品・読み込んでいない族・
  * ほかの旧い形式は null。
@@ -108,8 +115,8 @@ export function withKeptFastenerRepresentations(before: AssemblyDocument, before
  */
 function legacyChangeOf(componentId: string, source: StandardPartSource,
   representation: ThreadRepresentation): RepresentationChange | null {
-  const others = Object.entries(source.options).filter(([key]) => key !== REPRESENTATION_KEY);
-  const next: StandardPartSource = { ...source, options: { ...Object.fromEntries(others), ...modeledRepresentationField(representation) } };
+  const base = standardPartSourceWithoutRepresentation(source);
+  const next: StandardPartSource = { ...base, options: { ...base.options, ...modeledRepresentationField(representation) } };
   return buildStandardPartFromSource(next) === null ? null : { componentId, source: next };
 }
 
@@ -200,14 +207,18 @@ export function planRepresentationChange(document: AssemblyDocument, changes: re
   if (first === undefined || resolved.length !== changes.length) return null;
   let after = document;
   const unresolved = new Set<string>();
+  const unresolvedDimensions = new Set<string>();
   for (const [index, change] of changes.entries()) {
     const data = resolved[index];
-    const step = data === undefined ? null : planReplacement(after, change.componentId, change.source, data);
+    const step = data === undefined ? null : planReplacement(after, change.componentId, change.source,
+      { ...data, exactDimensionReferences: true });
     if (step === null) return null;
     after = step.after;
     for (const id of step.unresolvedIds) unresolved.add(id);
+    for (const id of step.unresolvedDimensionIds ?? []) unresolvedDimensions.add(id);
   }
   const affectedCount = touchedConstraintIds(document, new Set(changes.map(({ componentId }) => componentId))).size;
   return { before: document, after, componentId: first.componentId, nextSource: first.source,
-    matchedCount: affectedCount - unresolved.size, unmatchedCount: unresolved.size, affectedCount, unresolvedIds: [...unresolved] };
+    matchedCount: affectedCount - unresolved.size, unmatchedCount: unresolved.size, affectedCount, unresolvedIds: [...unresolved],
+    ...(unresolvedDimensions.size === 0 ? {} : { unresolvedDimensionIds: [...unresolvedDimensions] }) };
 }

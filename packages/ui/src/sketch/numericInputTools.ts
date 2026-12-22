@@ -15,6 +15,7 @@ export type SolidToolId =
   | 'chamfer'
   | 'linearPattern'
   | 'circularPattern'
+  | 'curvePattern'
   /** ばね(FR-414)。2段で聞く。 */
   | 'spring'
   /*
@@ -347,6 +348,7 @@ export type SolidNumericInputStep =
   | 'chamferSize'
   | 'linearPattern'
   | 'circularPattern'
+  | 'curvePattern'
   /** ばねの1段目(形)。確定すると springLength へ進む。 */
   | 'springShape'
   /** ばねの2段目(長さ)。確定でようやく閉じる。 */

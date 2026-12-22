@@ -1,6 +1,7 @@
 import React, { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createAssemblyDocument, createComponentFor, IDENTITY_PLACEMENT, type AssemblyDocument } from '@pointercad/model';
+import { CATALOG_FAMILY_ID, createAssemblyDocument, createCatalogItemSource, createComponentFor,
+  IDENTITY_PLACEMENT, PRODUCT_CATALOG_REGISTRY, type AssemblyDocument } from '@pointercad/model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -307,4 +308,58 @@ describe('Assembly repair entry in the actual property panel', () => {
     expect(html).toContain(t('assembly.bom.title'));
     expect(useAppStore.getState()).toBe(before);
   });
+});
+
+it('配置済みの頭なしこう配キーに長さ編集を出し、皿リベットと別族の条件を保つ', async () => {
+  const families = {
+    taperKey: CATALOG_FAMILY_ID.headlessTaperKey,
+    rivet75: CATALOG_FAMILY_ID.coldCountersunkRivet75,
+    rivet90: CATALOG_FAMILY_ID.coldCountersunkRivet90,
+    woodruff: CATALOG_FAMILY_ID.woodruffKeyRoundBottom,
+  };
+  await PRODUCT_CATALOG_REGISTRY.ensure(Object.values(families));
+  const keyTitle = t('catalog.mechanical.editHeadlessTaperKeyLength');
+  const rivetTitle = t('catalog.mechanical.editColdRivetLength');
+  const check = (kind: keyof typeof families, rowKey: string, length?: string): string => {
+    const family = PRODUCT_CATALOG_REGISTRY.loaded(families[kind]);
+    const row = family?.rows.find(({ key }) => key === rowKey);
+    if (family === undefined || row === undefined) throw new Error('Missing published catalog row');
+    const source = createCatalogItemSource(family, row, length === undefined ? {} : { length });
+    const base = createAssemblyDocument('Placed catalog parts');
+    const component = createComponentFor(base, source);
+    const document = { ...base, components: [component] };
+    useAppStore.getState().openAssembly(document);
+    useAppStore.setState({ selection: [component.id], isComputing: false, assemblyView: {
+      sourceDocument: document, resolved: { parts: new Map(), errors: [],
+        placements: new Map([[component.id, IDENTITY_PLACEMENT]]), partKeys: new Map() },
+      bodies: new Map(), appearances: new Map(), diagnosis: null, mateTargetErrors: new Map(),
+    } });
+    return render();
+  };
+  const taper = check('taperKey', '4x4', '10+5');
+  expect(taper).toContain(keyTitle);
+  expect(taper).not.toContain(rivetTitle);
+  expect(check('taperKey', '4x4', '45.001')).not.toContain(keyTitle);
+  const rivet = check('rivet75', 'd-10', '20');
+  expect(rivet).toContain(rivetTitle);
+  expect(rivet).not.toContain(keyTitle);
+  const oldRivet = check('rivet90', 'd-8', '20');
+  expect(oldRivet).toContain(rivetTitle);
+  expect(oldRivet).not.toContain(keyTitle);
+  expect(check('rivet90', 'd-8', '4')).not.toContain(rivetTitle);
+  expect(check('woodruff', '3x16')).not.toContain(keyTitle);
+
+  const keyRows = PRODUCT_CATALOG_REGISTRY.loaded(families.taperKey)?.rows;
+  const rivetRows = PRODUCT_CATALOG_REGISTRY.loaded(families.rivet90)?.rows;
+  if (keyRows === undefined || rivetRows === undefined) throw new Error('Missing published catalog families');
+  expect(keyRows).toHaveLength(16);
+  expect(rivetRows).toHaveLength(16);
+  for (const row of keyRows) {
+    const minimumLength = row.dims.lengthMin;
+    if (typeof minimumLength !== 'number' || !Number.isFinite(minimumLength)) throw new Error('Missing published minimum length');
+    expect(check('taperKey', row.key, String(minimumLength)), row.key).toContain(keyTitle);
+  }
+  for (const row of rivetRows) {
+    expect(check('rivet90', row.key, '20'), row.key).toContain(rivetTitle);
+  }
 });

@@ -869,10 +869,11 @@ interface SolidParameterSection {
   readonly apply: (next: SolidFeature) => void;
   readonly units: FieldUnits;
   readonly part: PartDocument;
+  readonly ownsCurvePatternEdit: (base: PartDocument) => boolean;
 }
 
 function renderSolidParameterSection(section: SolidParameterSection): React.JSX.Element | null {
-  const { summary, feature, location, selectLocation, renderField, renderReadOnlyField, apply, units, part } = section;
+  const { summary, feature, location, selectLocation, renderField, renderReadOnlyField, apply, units, part, ownsCurvePatternEdit } = section;
   const axis = summary.axis;
   return summary.fields.length === 0 &&
   summary.toggles.length === 0 &&
@@ -933,6 +934,7 @@ function renderSolidParameterSection(section: SolidParameterSection): React.JSX.
           key={choice.key}
           choice={choice}
           onChoose={(value) => {
+            if (choice.key === 'curvePatternPath' && !ownsCurvePatternEdit(useAppStore.getState().document)) return;
             const calculated = tryMathComposition(() => setSolidChoice(feature, choice.key, value, units.variables, units, part));
             if (!calculated.ok) { useAppStore.getState().setShapeError(calculated.message); return; }
             apply(calculated.value);
@@ -978,136 +980,15 @@ function renderSolidParameterSection(section: SolidParameterSection): React.JSX.
  * への対処は `FeatureProperties` と同じ
  * (`fieldDraft.ts` の `documentVersion` の見張り)。
  */
-function SolidProperties({ feature }: { readonly feature: SolidFeature }): React.JSX.Element {
-  const part = useAppStore((state) => state.document);
-  const bodies = useAppStore((state) => state.bodies);
-  const partErrors = useAppStore((state) => state.partErrors);
-  const documentVersion = useAppStore((state) => state.documentVersion);
-  // パラメータ表の変数表(FR-207)。押し出しの距離に `板厚 * 2` と書けるようにする。
-  // 焦点の頼み(押し引きで穴の面を押した時の径の欄。M-05 4-1b)が指す欄の鍵も、同じ行で受ける(solidFieldFocus.ts)。
-  const units = useFieldUnits(), focusedField = useSolidFieldFocus(feature.id);
-  // タイムラインのつまみ(FR-507)。つまみより後ろの段はまだ作られていないだけで、
-  // 失敗ではない。
-  const timelineIndex = useAppStore((state) => state.timelineIndex);
-  const [locationState, setLocationState] = useState(() => reconcileCylindricalPropertySelection(feature, null));
-  const location = reconcileCylindricalPropertySelection(feature, locationState);
-  if (location !== locationState) setLocationState(location);
-  const [draftState, setDraftState] = useState(() =>
-    initialDraftVersionState<SolidFieldDraft>(documentVersion),
-  );
-  const reconciled = reconcileDraftVersion(draftState, documentVersion);
-  if (reconciled !== draftState) {
-    setDraftState(reconciled);
-  }
-  const draft = reconciled.draft;
-  const restoreEditor = useCallback(() => {
-    setDraftState(initialDraftVersionState<SolidFieldDraft>(documentVersion));
-  }, [documentVersion]);
-  const spanPreview = useExtrudePropertyPreview(feature.id, restoreEditor);
-
-  const summary = summarizeSolid(part, feature, partErrors, location.locationCount === 0 ? undefined : location.index);
-  const errorMessage = partErrorMessage(partErrors, feature.id);
-  const body = bodies.find((candidate) => candidate.featureId === feature.id);
-  const isAhead = isFeatureAheadOfTimeline(part, timelineIndex, feature.id);
-  // つまみより後ろの段は、失敗(赤)と見た目を分けて「まだ作られていません」にする
-  // (rules/04-設計の規律.md「止めずに警告する」。赤は使わない)。
-  const missing = isAhead ? t('propertyPanel.notYetCreated') : t(missingValueKey(summary));
-
-  /** 履歴を差し替える。中身が変わらないときは何もしない(無駄な再計算を起こさない)。 */
-  const apply = (next: SolidFeature, coalesceKey?: string): void => {
-    if (next === feature) {
-      return;
-    }
-    const store = useAppStore.getState();
-    const candidate = replaceSolid(store.document, feature.id, next);
-    if (usesExtrudeSpan(feature) || usesExtrudeSpan(next)) {
-      const refusal = extrudePreviewRefusalMessage(spanPreview.stage(store.document, candidate), 'panel');
-      if (refusal !== null) store.setShapeError(refusal);
-    } else {
-      store.applyDocument(candidate, { coalesceKey });
-    }
-  };
-
-  /**
-   * 式の 1 欄。範囲(`SolidFieldSummary.range`)を持つ欄は、**範囲の外の値では
-   * 履歴を差し替えず**に赤と理由だけを出す(NFR-UX-5「実行してから失敗させない」)。
-   * 範囲を持たない以前からの欄のふるまいは 1 つも変わらない。
-   */
-  const renderField = (item: SolidFieldSummary): React.JSX.Element => {
-    const edit = createSolidPropertyFieldEdit(feature, item.key, location, units);
-    const replaceValue = (document: PartDocument, value: ExpressionValue): PartDocument => {
-      if (item.key === 'holePlanarX' || item.key === 'holePlanarY') {
-        const current = useAppStore.getState();
-        if (currentPlanarHoleBasis(current, feature) === null) {
-          throw new MathInputProblem('domain', t('numericInput.error.planarHoleBasis'));
-        }
-      }
-      return edit.replaceValue(document, value);
-    };
-    const drafted = draft !== null && draft.key === edit.key;
-    const source = drafted ? draft.source : item.value.source;
-    const unitError = sheetFieldUnitError(item.key, source);
-    const evaluated = evaluateFieldSource(source, item.unit, drafted, units);
-    const numericField: NumericField = {
-      key: item.key,
-      labelKey: item.labelKey,
-      tooltipKey: item.tooltipKey,
-      unit: item.unit,
-      defaultSource: item.value.source,
-      source,
-      ...(item.range === undefined ? {} : { range: item.range }),
-    };
-    const rangeError = evaluated.ok ? rangeErrorFor(numericField, evaluated.value) : null;
-    return (
-      <PropertyMathField
-        key={edit.key}
-        storedValue={item.value}
-        stageDocument={usesExtrudeSpan(feature) ? spanPreview.stage : undefined}
-        replaceValue={replaceValue}
-        field={numericField}
-        lengthUnit={units.lengthUnit}
-        result={
-          unitError !== null ? { key: item.key, value: null, error: unitError } : !evaluated.ok
-            ? { key: item.key, value: null, error: evaluated.error }
-            : rangeError !== null
-              ? { key: item.key, value: null, error: rangeError }
-              : { key: item.key, value: evaluated.value, error: null }
-        }
-        /* 焦点の正本は利用者のクリックとタブ移動。こちらから動かすのは焦点の頼みが指す欄だけ。 */
-        focused={focusedField === item.key}
-        onFocus={() => undefined}
-        onChange={(next) => {
-          spanPreview.cancel();
-          setDraftState({ draft: { key: edit.key, source: next }, seenVersion: documentVersion });
-          if (sheetFieldUnitError(item.key, next) !== null) return;
-          const parsed = evaluateExpression(committedFieldSource(next, item.unit, units), units);
-          if (!parsed.ok || rangeErrorFor({ ...numericField, source: next }, parsed.value) !== null) {
-            return;
-          }
-          const store = useAppStore.getState();
-          const calculated = tryMathComposition(() => replaceValue(store.document, parsed.value));
-          if (!calculated.ok) { useAppStore.getState().setShapeError(calculated.message); return; }
-          if (calculated.value !== store.document) {
-            if (!usesExtrudeSpan(feature)) store.applyDocument(calculated.value, { coalesceKey: edit.key });
-            else {
-              const refusal = extrudePreviewRefusalMessage(spanPreview.stage(store.document, calculated.value), 'panel');
-              if (refusal !== null) store.setShapeError(refusal);
-            }
-          }
-        }}
-      />
-    );
-  };
-
-  /**
-   * derived が指す欄。式は入れられないので `ExpressionField` を使わず、
-   * 同じ `pcad-field` の見た目で値だけを見せる(「ExpressionField を無効化」)。
-   * `readOnly` の HTML 属性と `tabIndex=-1` で、打っても効かず Tab でも止まらないようにする。
-   */
-  const renderReadOnlyField = (item: SolidFieldSummary): React.JSX.Element => {
-    const evaluated = evaluateFieldSource(item.value.source, item.unit, false, units);
-    const pending = !evaluated.ok && isPendingFieldError(evaluated.error);
-    return (
+/**
+ * derived が指す欄。式は入れられないので `ExpressionField` を使わず、
+ * 同じ `pcad-field` の見た目で値だけを見せる(「ExpressionField を無効化」)。
+ * `readOnly` の HTML 属性と `tabIndex=-1` で、打っても効かず Tab でも止まらないようにする。
+ */
+function renderSolidReadOnlyField(item: SolidFieldSummary, units: FieldUnits): React.JSX.Element {
+  const evaluated = evaluateFieldSource(item.value.source, item.unit, false, units);
+  const pending = !evaluated.ok && isPendingFieldError(evaluated.error);
+  return (
     <div className="pcad-field pcad-field--readonly" key={item.key}>
       <span className="pcad-field__label" title={t(item.tooltipKey)}>
         {t(item.labelKey)}
@@ -1134,6 +1015,145 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
           : pending ? t('mathGeometry.status.pending') : expressionErrorMessage(evaluated.error)}
       </p>
     </div>
+  );
+}
+
+function SolidProperties({ feature }: { readonly feature: SolidFeature }): React.JSX.Element {
+  const part = useAppStore((state) => state.document);
+  const bodies = useAppStore((state) => state.bodies);
+  const partErrors = useAppStore((state) => state.partErrors);
+  const documentVersion = useAppStore((state) => state.documentVersion);
+  // パラメータ表の変数表(FR-207)。押し出しの距離に `板厚 * 2` と書けるようにする。
+  // 焦点の頼み(押し引きで穴の面を押した時の径の欄。M-05 4-1b)が指す欄の鍵も、同じ行で受ける(solidFieldFocus.ts)。
+  const units = useFieldUnits(), focusedField = useSolidFieldFocus(feature.id);
+  // タイムラインのつまみ(FR-507)。つまみより後ろの段はまだ作られていないだけで、
+  // 失敗ではない。
+  const timelineIndex = useAppStore((state) => state.timelineIndex);
+  const [locationState, setLocationState] = useState(() => reconcileCylindricalPropertySelection(feature, null));
+  const location = reconcileCylindricalPropertySelection(feature, locationState);
+  if (location !== locationState) setLocationState(location);
+  const [draftState, setDraftState] = useState(() =>
+    initialDraftVersionState<SolidFieldDraft>(documentVersion),
+  );
+  const reconciled = reconcileDraftVersion(draftState, documentVersion);
+  if (reconciled !== draftState) {
+    setDraftState(reconciled);
+  }
+  const draft = reconciled.draft;
+  const restoreEditor = useCallback(() => {
+    setDraftState(initialDraftVersionState<SolidFieldDraft>(documentVersion));
+  }, [documentVersion]);
+  const curvePattern = feature.kind === 'pattern' && feature.placement.kind === 'curve';
+  const previewOperation = curvePattern ? 'curvePattern' : 'extrude';
+  const propertyPreview = useExtrudePropertyPreview(feature.id, restoreEditor, previewOperation);
+  const usesPropertyPreview = curvePattern || usesExtrudeSpan(feature);
+  const editingPart = propertyPreview.draft ?? part;
+  const editingFeature = curvePattern ? findSolid(editingPart, feature.id) ?? feature : feature;
+  const ownsCurvePatternEdit = (base: PartDocument): boolean =>
+    base === part && propertyPreview.draftFor(base) === editingPart;
+  const stageProperty = (base: PartDocument, candidate: PartDocument) => {
+    if (curvePattern && !ownsCurvePatternEdit(base)) return 'stale' as const;
+    return propertyPreview.stage(base, candidate);
+  };
+
+  const summary = summarizeSolid(editingPart, editingFeature, partErrors, location.locationCount === 0 ? undefined : location.index);
+  const errorMessage = partErrorMessage(partErrors, feature.id);
+  const body = bodies.find((candidate) => candidate.featureId === feature.id);
+  const isAhead = isFeatureAheadOfTimeline(part, timelineIndex, feature.id);
+  // つまみより後ろの段は、失敗(赤)と見た目を分けて「まだ作られていません」にする
+  // (rules/04-設計の規律.md「止めずに警告する」。赤は使わない)。
+  const missing = isAhead ? t('propertyPanel.notYetCreated') : t(missingValueKey(summary));
+
+  /** 履歴を差し替える。中身が変わらないときは何もしない(無駄な再計算を起こさない)。 */
+  const apply = (next: SolidFeature, coalesceKey?: string): void => {
+    if (next === editingFeature) {
+      return;
+    }
+    const store = useAppStore.getState();
+    const candidate = replaceSolid(curvePattern ? editingPart : store.document, feature.id, next);
+    if (usesPropertyPreview || usesExtrudeSpan(next)) {
+      const refusal = extrudePreviewRefusalMessage(stageProperty(store.document, candidate), 'panel', previewOperation);
+      if (refusal !== null) store.setShapeError(refusal);
+    } else {
+      store.applyDocument(candidate, { coalesceKey });
+    }
+  };
+
+  /**
+   * 式の 1 欄。範囲(`SolidFieldSummary.range`)を持つ欄は、**範囲の外の値では
+   * 履歴を差し替えず**に赤と理由だけを出す(NFR-UX-5「実行してから失敗させない」)。
+   * 範囲を持たない以前からの欄のふるまいは 1 つも変わらない。
+   */
+  const renderField = (item: SolidFieldSummary): React.JSX.Element => {
+    const edit = createSolidPropertyFieldEdit(editingFeature, item.key, location, units);
+    const replaceValue = (document: PartDocument, value: ExpressionValue): PartDocument => {
+      if (item.key === 'holePlanarX' || item.key === 'holePlanarY') {
+        const current = useAppStore.getState();
+        if (currentPlanarHoleBasis(current, feature) === null) {
+          throw new MathInputProblem('domain', t('numericInput.error.planarHoleBasis'));
+        }
+      }
+      // The math window prepares its own document. Carry in the curve settings
+      // already edited by this same preview. stageProperty rechecks the owner.
+      const withCurveDraft = curvePattern && editingFeature !== feature && document !== editingPart
+        ? replaceSolid(document, feature.id, editingFeature) : document;
+      return edit.replaceValue(withCurveDraft, value);
+    };
+    const drafted = draft !== null && draft.key === edit.key;
+    const source = drafted ? draft.source : item.value.source;
+    const unitError = sheetFieldUnitError(item.key, source);
+    const evaluated = evaluateFieldSource(source, item.unit, drafted, units);
+    const numericField: NumericField = {
+      key: item.key,
+      labelKey: item.labelKey,
+      tooltipKey: item.tooltipKey,
+      unit: item.unit,
+      defaultSource: item.value.source,
+      source,
+      ...(item.range === undefined ? {} : { range: item.range }),
+    };
+    const rangeError = evaluated.ok ? rangeErrorFor(numericField, evaluated.value) : null;
+    return (
+      <PropertyMathField
+        key={edit.key}
+        storedValue={item.value}
+        stageDocument={usesPropertyPreview ? stageProperty : undefined}
+        stageOperation={previewOperation}
+        replaceValue={replaceValue}
+        field={numericField}
+        lengthUnit={units.lengthUnit}
+        result={
+          unitError !== null ? { key: item.key, value: null, error: unitError } : !evaluated.ok
+            ? { key: item.key, value: null, error: evaluated.error }
+            : rangeError !== null
+              ? { key: item.key, value: null, error: rangeError }
+              : { key: item.key, value: evaluated.value, error: null }
+        }
+        /* 焦点の正本は利用者のクリックとタブ移動。こちらから動かすのは焦点の頼みが指す欄だけ。 */
+        focused={focusedField === item.key}
+        onFocus={() => undefined}
+        onChange={(next) => {
+          if (!curvePattern) propertyPreview.cancel();
+          setDraftState({ draft: { key: edit.key, source: next }, seenVersion: documentVersion });
+          if (sheetFieldUnitError(item.key, next) !== null) { propertyPreview.cancel(); return; }
+          const parsed = evaluateExpression(committedFieldSource(next, item.unit, units), units);
+          if (!parsed.ok || rangeErrorFor({ ...numericField, source: next }, parsed.value) !== null) {
+            propertyPreview.cancel();
+            return;
+          }
+          const store = useAppStore.getState();
+          const input = curvePattern ? editingPart : store.document;
+          const calculated = tryMathComposition(() => replaceValue(input, parsed.value));
+          if (!calculated.ok) { propertyPreview.cancel(); useAppStore.getState().setShapeError(calculated.message); return; }
+          if (calculated.value !== input) {
+            if (!usesPropertyPreview) store.applyDocument(calculated.value, { coalesceKey: edit.key });
+            else {
+              const refusal = extrudePreviewRefusalMessage(stageProperty(store.document, calculated.value), 'panel', previewOperation);
+              if (refusal !== null) store.setShapeError(refusal);
+            }
+          }
+        }}
+      />
     );
   };
 
@@ -1152,14 +1172,15 @@ function SolidProperties({ feature }: { readonly feature: SolidFeature }): React
         </dl>
       </div>
 
-      {renderSolidParameterSection({ summary, feature, location, renderField, renderReadOnlyField, apply, units, part,
+      {renderSolidParameterSection({ summary, feature: editingFeature, location, renderField, apply, units, part: editingPart, ownsCurvePatternEdit,
+        renderReadOnlyField: (item) => renderSolidReadOnlyField(item, units),
         selectLocation: (index) => {
           setLocationState({ ...location, index });
           setDraftState(initialDraftVersionState<SolidFieldDraft>(documentVersion));
         },
       })}
 
-      {spanPreview.controls}
+      {propertyPreview.controls}
 
       {summary.references.length === 0 && summary.subShapeCounts.length === 0 ? null : (
         <div className="pcad-section">

@@ -102,10 +102,13 @@ type Planar = readonly [number, number];
 const finite = (a: readonly number[]): boolean => a.every(Number.isFinite);
 
 /** Nonuniform three-point derivatives along one grid line. Adjacent nodes share their interval's slope. */
-function derivatives(values: readonly Vector[], knots: readonly number[]): Vector[] {
+function derivatives(values: readonly Vector[], knots: readonly number[], forwardInverse: number[]): Vector[] {
   const last = values.length - 1;
   const slope = (a: number, b: number) => scale(subtract(values[b], values[a]), 1 / (knots[b] - knots[a]));
-  const forward = values.slice(1).map((_, index) => slope(index, index + 1));
+  const forward = Array.from({ length: last }, (_, index) => {
+    const inverse = forwardInverse[index] ??= 1 / (knots[index + 1] - knots[index]);
+    return scale(subtract(values[index + 1], values[index]), inverse);
+  });
   return values.map((_, node) => {
     if (last === 1) return forward[0];
     if (node === 0 || node === last) {
@@ -491,9 +494,110 @@ export function* certifySplineAgainstMeshSteps(spline: Pick<FunctionSurfaceSplin
   return { status: 'certified', splineToMesh, coveredCells, outsideCells, curved, visitedCells, work: pairs };
 }
 
-/** Build the spline from the sampler's leaves and certify it against the sampler's mesh. */
+interface SmoothingSamples {
+  readonly values: Vector[][];
+  grid?: readonly [readonly number[], readonly number[]];
+  /** Complete finite poles of this exact sampled grid, for this invocation's deadline retry. */
+  poles?: readonly FunctionPoint[];
+}
+
+interface SmoothingRetrySamples extends SmoothingSamples {
+  readonly source: SmoothSurfaceSource;
+  readonly leaves: readonly SurfaceLeaf[];
+  readonly options: SmoothSurfaceOptions;
+  attempts: number;
+}
+
+/** A retry buffer is owned by one smoothing input tuple. */
+export function createSmoothingRetrySamples(source: SmoothSurfaceSource, leaves: readonly SurfaceLeaf[],
+  options: SmoothSurfaceOptions): SmoothingRetrySamples {
+  return { source, leaves, options, values: [], attempts: 0 };
+}
+
+function smoothingValues(samples: SmoothingSamples, u: readonly number[], v: readonly number[]): Vector[][] {
+  const same = (before: readonly number[], after: readonly number[]): boolean =>
+    before.length === after.length && before.every((value, index) => Object.is(value, after[index]));
+  if (samples.grid === undefined || !(same(samples.grid[0], u) && same(samples.grid[1], v))) {
+    samples.values.length = 0;
+    samples.poles = undefined;
+  }
+  samples.grid = [u, v];
+  return samples.values;
+}
+
+/** Build and certify a spline. A deadline retry can reuse this request's completed samples and finite poles. */
 export function smoothFunctionSurface(source: SmoothSurfaceSource, leaves: readonly SurfaceLeaf[],
-  options: SmoothSurfaceOptions): SmoothSurfaceOutcome {
+  options: SmoothSurfaceOptions, retry?: SmoothingRetrySamples): SmoothSurfaceOutcome {
+  const owned = retry?.source === source && retry.leaves === leaves && retry.options === options && retry.attempts < 2
+    ? retry : undefined;
+  if (owned === undefined) return smoothFunctionSurfaceOnce(source, leaves, options, { values: [] });
+  owned.attempts++;
+  let retain = false;
+  try {
+    const result = smoothFunctionSurfaceOnce(source, leaves, options, owned);
+    retain = owned.attempts === 1 && result.status === 'stopped';
+    return result;
+  } finally {
+    if (!retain) {
+      owned.values.length = 0;
+      owned.grid = undefined;
+      owned.poles = undefined;
+    }
+  }
+}
+
+type PreparedPoles = { readonly status: 'ready'; readonly poles: readonly FunctionPoint[] }
+  | { readonly status: 'stopped' | 'nonfinite' };
+
+function prepareSplinePoles(values: readonly (readonly Vector[])[], uKnots: readonly number[], vKnots: readonly number[],
+  stop: () => boolean): PreparedPoles {
+  const nu = uKnots.length, nv = vKnots.length;
+  // Shared derivatives: u along columns of fixed v, v along rows, twist = u-derivative of the v-derivatives.
+  const du: Vector[][] = values.map(() => []), dv: Vector[][] = values.map(() => []), duv: Vector[][] = values.map(() => []);
+  // A reciprocal belongs to this prepared knot axis only and is filled inside the existing stop-checked passes.
+  const inverseU: number[] = [], inverseV: number[] = [];
+  for (let j = 0; j < nv; j++) {
+    if (stop()) return { status: 'stopped' };
+    const column = derivatives(values.map(row => row[j]), uKnots, inverseU);
+    for (let i = 0; i < nu; i++) du[i][j] = column[i];
+  }
+  for (let i = 0; i < nu; i++) {
+    if (stop()) return { status: 'stopped' };
+    dv[i] = derivatives(values[i], vKnots, inverseV);
+  }
+  for (let j = 0; j < nv; j++) {
+    if (stop()) return { status: 'stopped' };
+    const column = derivatives(dv.map(row => row[j]), uKnots, inverseU);
+    for (let i = 0; i < nu; i++) duv[i][j] = column[i];
+  }
+  if ([du, dv, duv].some(field => field.some(row => row.some(vector => !finite(vector))))) return { status: 'nonfinite' };
+  const hermite = (i: number, j: number, offsetU: number, offsetV: number): Vector => {
+    const point = values[i][j], u = du[i][j], v = dv[i][j], uv = duv[i][j];
+    const twist = offsetU * offsetV;
+    // Match the three former component-wise adds in order without temporary vectors.
+    return [
+      ((point[0] + u[0] * offsetU) + v[0] * offsetV) + uv[0] * twist,
+      ((point[1] + u[1] * offsetU) + v[1] * offsetV) + uv[1] * twist,
+      ((point[2] + u[2] * offsetU) + v[2] * offsetV) + uv[2] * twist,
+    ];
+  };
+  const rows = 2 * nu, columns = 2 * nv, poles: FunctionPoint[] = [];
+  const vSources: ReturnType<typeof poleSource>[] = [];
+  for (let p = 0; p < rows; p++) {
+    if (stop()) return { status: 'stopped' };
+    const a = poleSource(p, uKnots);
+    for (let q = 0; q < columns; q++) {
+      const b = vSources[q] ??= poleSource(q, vKnots);
+      const pole = hermite(a.node, b.node, a.offset, b.offset);
+      if (!finite(pole)) return { status: 'nonfinite' };
+      poles.push(Object.freeze(pole));
+    }
+  }
+  return { status: 'ready', poles: Object.freeze(poles) };
+}
+
+function smoothFunctionSurfaceOnce(source: SmoothSurfaceSource, leaves: readonly SurfaceLeaf[],
+  options: SmoothSurfaceOptions, retained: SmoothingSamples): SmoothSurfaceOutcome {
   let samples = 0, cells = 0;
   const used = (): SmoothSurfaceUsage => ({ samples, cells });
   const declined = (reason: 'coverage' | 'budget' | 'samples' | 'bound' | 'affine'): SmoothSurfaceOutcome =>
@@ -513,15 +617,16 @@ export function smoothFunctionSurface(source: SmoothSurfaceSource, leaves: reado
       if (!(knots[n] - knots[n - 1] > KNOT_GAP * Math.max(1, Math.abs(knots[n]), Math.abs(knots[n - 1])))) return declined('coverage');
     }
   }
-  const values: Vector[][] = [];
+  const values = smoothingValues(retained, uKnots, vKnots);
   for (let i = 0; i < nu; i++) {
-    const row: Vector[] = [];
+    const row = values[i] ??= [];
     for (let j = 0; j < nv; j++) {
       if ((i * nv + j) % 256 === 0 && options.stop()) return stopped();
+      // Logical charging and stop cadence include each reused node.
+      samples++;
+      if (row[j] !== undefined) continue;
       const parameters: SurfaceParameter = [uKnots[i], vKnots[j]];
       const known = options.knownSample?.([uIndex[i], vIndex[j]]);
-      // Keep logical sample charging and stop cadence unchanged even when arithmetic was already certified.
-      samples++;
       if (known !== undefined && (known.vertex.parameters[0] !== parameters[0]
         || known.vertex.parameters[1] !== parameters[1])) return declined('samples');
       const point = known === undefined ? source.point(parameters) : known.vertex.point;
@@ -530,37 +635,17 @@ export function smoothFunctionSurface(source: SmoothSurfaceSource, leaves: reado
       if (!Number.isFinite(error) || error < 0) return declined('samples');
       row.push([point[0], point[1], point[2]]);
     }
-    values.push(row);
   }
-  // Shared derivatives: u along columns of fixed v, v along rows, twist = u-derivative of the v-derivatives.
-  const du: Vector[][] = values.map(() => []), dv: Vector[][] = values.map(() => []), duv: Vector[][] = values.map(() => []);
-  for (let j = 0; j < nv; j++) {
-    if (options.stop()) return stopped();
-    const column = derivatives(values.map(row => row[j]), uKnots);
-    for (let i = 0; i < nu; i++) du[i][j] = column[i];
-  }
-  for (let i = 0; i < nu; i++) {
-    if (options.stop()) return stopped();
-    dv[i] = derivatives(values[i], vKnots);
-  }
-  for (let j = 0; j < nv; j++) {
-    if (options.stop()) return stopped();
-    const column = derivatives(dv.map(row => row[j]), uKnots);
-    for (let i = 0; i < nu; i++) duv[i][j] = column[i];
-  }
-  if ([du, dv, duv].some(field => field.some(row => row.some(vector => !finite(vector))))) return declined('samples');
-  const hermite = (i: number, j: number, offsetU: number, offsetV: number): Vector =>
-    add(add(add(values[i][j], scale(du[i][j], offsetU)), scale(dv[i][j], offsetV)), scale(duv[i][j], offsetU * offsetV));
-  const rows = 2 * nu, columns = 2 * nv, poles: FunctionPoint[] = [];
-  const vSources: ReturnType<typeof poleSource>[] = [];
-  for (let p = 0; p < rows; p++) {
-    if (options.stop()) return stopped();
-    const a = poleSource(p, uKnots);
-    for (let q = 0; q < columns; q++) {
-      const b = vSources[q] ??= poleSource(q, vKnots);
-      const pole = hermite(a.node, b.node, a.offset, b.offset);
-      if (!finite(pole)) return declined('samples');
-      poles.push(Object.freeze(pole));
+  let poles = retained.poles;
+  if (poles === undefined) {
+    const prepared = prepareSplinePoles(values, uKnots, vKnots, () => options.stop());
+    if (prepared.status !== 'ready') return prepared.status === 'stopped' ? stopped() : declined('samples');
+    poles = prepared.poles;
+    retained.poles = poles;
+  } else {
+    // Preserve the original per-column, per-row and pole-row stop cadence on the same completed grid.
+    for (let index = 0; index < 2 * nv + 3 * nu; index++) {
+      if (options.stop()) return stopped();
     }
   }
   // One pass over the product cells proves coverage and the bound and decides planarity; `cells` counts each cell the

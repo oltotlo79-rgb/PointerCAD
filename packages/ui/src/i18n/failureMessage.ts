@@ -3,7 +3,7 @@
  * 文は文言の表(ja/*.json)が鍵ごとに 1 つ持ち、model は文を持たない。鍵が表に無い時(作る側の誤り)は、内部の鍵を
  * 画面に出さず、共通の 1 つの文(assembly.error.internal)にする(統括の決定 2026-11-20 18:4x の D4-1)。
  */
-import type { FailureText, SolidBodyFailure } from '@pointercad/model';
+import { failureDisplayText, type FailureText, type SolidBodyFailure } from '@pointercad/model';
 
 import { MESSAGE_KEYS, t, type MessageKey } from './t.js';
 
@@ -216,6 +216,13 @@ const GEOMETRY_KEYS: Readonly<Record<GeometryCode, MessageKey>> = {
   'geometry-profile-segmentEdge': 'partError.sketchKernel.segmentEdge',
   'geometry-profile-arcEdge': 'partError.sketchKernel.arcEdge',
   'geometry-profile-arcRadius': 'partError.sketchKernel.arcRadius',
+  'geometry-curve-pattern-plane': 'machiningError.curvePattern.plane',
+  'geometry-curve-pattern-curve': 'machiningError.curvePattern.curve',
+  'geometry-curve-pattern-spacing': 'machiningError.curvePattern.spacing',
+  'geometry-curve-pattern-count': 'machiningError.curvePattern.count',
+  'geometry-curve-pattern-tangent': 'machiningError.curvePattern.tangent',
+  'geometry-curve-pattern-anchor': 'machiningError.curvePattern.anchor',
+  'geometry-curve-pattern-duplicate': 'machiningError.curvePattern.duplicate',
   'geometry-volume-accuracy': 'measureError.volumeAccuracy',
   'geometry-internal': 'assembly.error.internal',
 };
@@ -232,7 +239,8 @@ const GEOMETRY_MESSAGE_KEYS: ReadonlyMap<string, MessageKey> = new Map(Object.en
  * 鍵の文の目印 {名前} を、差し込む値で 1 回で置き換える(0b-3h2)。差し込んだ値の中の {…}(利用者の名前・計算部の文の波かっこ)は
  * 読み直さないので、別の値に置き換わらない。値の無い目印はそのまま残す。
  */
-export function failureMessage(text: FailureText): string {
+export function failureMessage(input: FailureText): string {
+  const text = failureDisplayText(input) ?? input;
   const key = geometryMessageKey(text)
     ?? MESSAGE_KEYS.find((candidate) => candidate === text.key)
     ?? 'assembly.error.internal';

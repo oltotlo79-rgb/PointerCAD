@@ -12,6 +12,19 @@ export interface FailureText {
 /** 計算部の文をそのまま出す鍵(文言の表の文は「{text}」)。 */
 const PLAIN_TEXT_KEY = 'partError.plainText';
 
+const displayTextByFailure = new WeakMap<object, FailureText>();
+
+/** Adds a display reason without altering the legacy data returned to callers. */
+export function withFailureDisplayText<T extends object>(failure: T, text: FailureText): T {
+  displayTextByFailure.set(failure, text);
+  return failure;
+}
+
+/** The original failure text remains available after copies or serialization. */
+export function failureDisplayText(failure: object): FailureText | undefined {
+  return displayTextByFailure.get(failure);
+}
+
 /**
  * 計算部(kernel・数式・関数の計算・Worker)が返した文を、そのまま画面に出す鍵と値にする(0b-3、統括の決定 D-0b-3-3 案 2)。
  * 文言の表の文は「{text}」だけ。部品・スケッチの誤りの文を鍵へ移すまでの間は、今ある model の文もこれで運ぶ

@@ -1,4 +1,4 @@
-import { fail, failWith, partError, partErrorWith, type PartError, type PartErrorCode, type PlanOutcome } from './partPlanningResult.js';
+import { failWith, failWithDisplay, partError, partErrorWith, partErrorWithDisplay, type PartError, type PartErrorCode, type PlanOutcome } from './partPlanningResult.js';
 import { curveProfileNormal, findResolvedCurves, isPositiveFinite, MAX_REVOLVE_DEGREES,
   type ResolvedPartSketch } from './resolvedPlanGeometry.js';
 import { MIN_THRU_SECTIONS, planSurface, THRU_SECTIONS_TOO_FEW_TEXT } from './surfacePlanning.js';
@@ -47,7 +47,8 @@ import type {
   PlaneResolveContext,
   ResolvedSubShape,
 } from '../geometry/planeSpec.js';
-import { resolvePlaneSpec, subShapeFromFingerprint } from '../geometry/planeSpec.js';
+import { legacyPlaneFailureText } from '../geometry/planeFailure.js';
+import { resolvePlaneSpecWithDetail, subShapeFromFingerprint } from '../geometry/planeSpec.js';
 import { planSheetFeature } from '../sheetMetal/planSheetFeature.js';
 import { convertedReferenceLost, planSheetConvert, sheetConvertFailureText, type SheetConvertLookup,
   type SheetConvertAnswer, type SheetConvertReason } from '../sheetMetal/planSheetConvert.js';
@@ -122,7 +123,7 @@ import { dedupeSubShapeRefs, isSameSubShape, subShapeKindOf } from './subShapeRe
 import { historyDependencies, recomputeHistoryDependencies } from './timelineOrder.js';
 import { directEditPlanWithText } from './directEditOperations.js';
 import {
-  checkFaceOffset,
+  checkFaceOffsetWithText,
   faceOffsetPlan,
   type FaceOffsetFeature,
 } from './directFaceEdit.js';
@@ -173,6 +174,7 @@ import type {
 import type { FailureText } from '../failureText.js';
 import type { FunctionSurfacePlan as TypeFunctionSurfacePlan } from '../functionGeometry/functionSurfaceFeature.js';
 import type { FunctionPointResolver as TypeFunctionPointResolver } from '../functionGeometry/functionPointReference.js';
+import { type CurvePatternPlan, type CurvePatternPlanInput, planCurvePattern } from './curvePatternPlan.js';
 
 import type {
   CylindricalHolePlan,
@@ -1149,17 +1151,19 @@ const EDGE_DISTANCE_LOCATION_MESSAGE = '辺からの距離には1つ以上の有
  */
 function resolveEdgeDistanceHole(feature: HoleLikeFeature,
   placement: Extract<NonNullable<HoleLikeFeature['planar']>, { readonly kind: 'edge-distance' }>): PlanarOutcome {
-  const reject = (message: string): PlanarOutcome => ({ ok: false, error: partError(feature.id, 'invalidValue', message) });
-  if (feature.centers.length !== 0 || feature.cylindrical !== undefined) return reject(EDGE_DISTANCE_COMBINATION_MESSAGE);
-  if (feature.face.fingerprint.kind !== 'face' || feature.face.fingerprint.surfaceKind !== 'plane') return reject(EDGE_DISTANCE_FACE_MESSAGE);
+  const reject = (message: string, key: string): PlanarOutcome => ({
+    ok: false, error: partErrorWithDisplay(feature.id, 'invalidValue', message, { key, parameters: {} }),
+  });
+  if (feature.centers.length !== 0 || feature.cylindrical !== undefined) return reject(EDGE_DISTANCE_COMBINATION_MESSAGE, 'solidFailure.edgeDistance.combination');
+  if (feature.face.fingerprint.kind !== 'face' || feature.face.fingerprint.surfaceKind !== 'plane') return reject(EDGE_DISTANCE_FACE_MESSAGE, 'partError.edgeDistance.planarFace');
   for (const edge of [placement.edge1, placement.edge2]) {
-    if (edge.bodyFeatureId !== feature.targetFeatureId || edge.fingerprint.kind !== 'edge') return reject(EDGE_DISTANCE_EDGE_MESSAGE);
-    if (edge.fingerprint.curveKind !== 'line') return reject(EDGE_DISTANCE_LINE_MESSAGE);
+    if (edge.bodyFeatureId !== feature.targetFeatureId || edge.fingerprint.kind !== 'edge') return reject(EDGE_DISTANCE_EDGE_MESSAGE, 'solidFailure.edgeDistance.notOnFace');
+    if (edge.fingerprint.curveKind !== 'line') return reject(EDGE_DISTANCE_LINE_MESSAGE, 'solidFailure.edgeDistance.notLine');
   }
-  if (isSameSubShape(placement.edge1, placement.edge2)) return reject(EDGE_DISTANCE_PARALLEL_MESSAGE);
+  if (isSameSubShape(placement.edge1, placement.edge2)) return reject(EDGE_DISTANCE_PARALLEL_MESSAGE, 'solidFailure.edgeDistance.parallel');
   if (placement.locations.length === 0
     || placement.locations.some(p => !Number.isFinite(p.distance1.value) || !Number.isFinite(p.distance2.value))) {
-    return reject(EDGE_DISTANCE_LOCATION_MESSAGE);
+    return reject(EDGE_DISTANCE_LOCATION_MESSAGE, 'solidFailure.edgeDistance.distance');
   }
   return { ok: true, planar: { kind: 'edge-distance', edge1: placement.edge1, edge2: placement.edge2,
     locations: placement.locations.map(p => ({ distance1: p.distance1.value, distance2: p.distance2.value })) } };
@@ -1618,18 +1622,33 @@ interface PlacementInputFailure {
   readonly text: FailureText;
 }
 
-function placementInputFailure(key: string, message: string, parameters: FailureText['parameters'] = {}): PlacementInputFailure {
-  return { ok: false, message, text: { key, parameters } };
+const LEGACY_PLACEMENT_MESSAGES = {
+  'partError.spring.length': 'ばねの全長は 0 より大きい数にしてください。',
+  'partError.spring.pitch': 'ピッチは 0 より大きい数にしてください。',
+  'partError.spring.turns': '巻数は 0 より大きく 200 以下にしてください。',
+  'partError.pattern.pointsEmpty': '並べる点が選ばれていません。スケッチで点を作ってから選び直してください。',
+  'partError.pattern.pointMissing': '並べる点が見つかりません。スケッチで点を作ってからやり直してください。',
+  'partError.pattern.directionMissing': '並べる向きにする線分が見つかりません。スケッチで線分をかいてから選び直してください。',
+  'partError.pattern.count': '並べる個数は 2 以上 100 以下の整数にしてください。',
+  'partError.pattern.spacing': '並べる間隔は 0 より大きい数にしてください。',
+  'machiningError.patternSymmetricNeedsOdd': '両側へ並べるときは、個数を奇数にしてください。',
+  'partError.pattern.angle': '並べる角度は 0 より大きく 360 以下にしてください。',
+} as const;
+
+type PatternCountKey = 'partError.pattern.count';
+type PatternAngleKey = 'partError.pattern.angle';
+type PlacementIssue =
+  | { readonly key: Exclude<keyof typeof LEGACY_PLACEMENT_MESSAGES, PatternCountKey | PatternAngleKey> }
+  | { readonly key: PatternCountKey; readonly values: { readonly min: string; readonly max: string } }
+  | { readonly key: PatternAngleKey; readonly values: { readonly max: string } };
+
+function placementInputFailure(issue: PlacementIssue): PlacementInputFailure {
+  return { ok: false, message: LEGACY_PLACEMENT_MESSAGES[issue.key],
+    text: { key: issue.key, parameters: 'values' in issue ? issue.values : {} } };
 }
 
-const SPRING_LENGTH_MESSAGES = {
-  length: 'ばねの全長は 0 より大きい数にしてください。',
-  pitch: 'ピッチは 0 より大きい数にしてください。',
-  turns: '巻数は 0 より大きく 200 以下にしてください。',
-};
-
 function springLengthFailure(field: SpringDerived): PlacementInputFailure {
-  return placementInputFailure(`partError.spring.${field}`, SPRING_LENGTH_MESSAGES[field]);
+  return placementInputFailure({ key: `partError.spring.${field}` });
 }
 
 /**
@@ -1810,16 +1829,6 @@ function planSpring(
   };
 }
 
-/** 点集合パターン(FR-425)で点が 1 つも選ばれていない。 */
-const POINT_PATTERN_EMPTY_MESSAGE =
-  '並べる点が選ばれていません。スケッチで点を作ってから選び直してください。';
-/** 点集合パターンの点が引けない(消された・上流が失敗した・履歴の順序が合わない)。 */
-const POINT_PATTERN_MISSING_MESSAGE =
-  '並べる点が見つかりません。スケッチで点を作ってからやり直してください。';
-
-const PATTERN_DIRECTION_MISSING_MESSAGE =
-  '並べる向きにする線分が見つかりません。スケッチで線分をかいてから選び直してください。';
-
 /** パターンの並べ方の個数(FR-411、FR-412)。2 以上 MAX_PATTERN_COUNT 以下の整数。 */
 type PatternCountOutcome =
   | { readonly ok: true; readonly count: number }
@@ -1828,8 +1837,7 @@ type PatternCountOutcome =
 function resolvePatternCount(count: ExpressionValue): PatternCountOutcome {
   const value = count.value;
   if (!Number.isFinite(value) || !Number.isInteger(value) || value < 2 || value > MAX_PATTERN_COUNT) {
-    return placementInputFailure('partError.pattern.count', '並べる個数は 2 以上 100 以下の整数にしてください。',
-      { min: '2', max: String(MAX_PATTERN_COUNT) });
+    return placementInputFailure({ key: 'partError.pattern.count', values: { min: '2', max: String(MAX_PATTERN_COUNT) } });
   }
   return { ok: true, count: value };
 }
@@ -1850,16 +1858,28 @@ function linearPatternTransform(direction: Vec3, spacing: number, k: number): Ri
  * 直線の向きも円形の軸も `resolveRevolveAxis` で解決する(`PatternDirection` は `RevolveAxis` と
  * 同じ形なので、専用の解決関数を新しく作らない)。
  */
+type PatternTransformsResult =
+  | { readonly ok: true; readonly transforms: readonly RigidTransform[]; readonly placementRoles?: readonly HolePlacementRole[];
+      readonly curvePattern?: CurvePatternPlan;
+      readonly pointPlacementReferences?: readonly { readonly slotId: string; readonly reference: PointReference }[] }
+  | (PlacementInputFailure & { readonly code: PartErrorCode });
+
+function curvePatternInputFailure(code: PartErrorCode, key: string, parameters: FailureText['parameters'] = {}):
+  PlacementInputFailure & { readonly code: PartErrorCode } {
+  return { ok: false, code, message: key, text: { key, parameters } };
+}
+
 export function resolvePatternTransforms(
   placement: PatternPlacement,
   sketches: readonly ResolvedPartSketch[],
   axisFrames: ReadonlyMap<string, AxisFrame> = new Map<string, AxisFrame>(),
   point: (reference: PointReference) => Vec3 | null = () => null,
   pointWithIdentity: (reference: PointReference) => ResolvedPointWithIdentity | null = () => null,
-):
-  | { readonly ok: true; readonly transforms: readonly RigidTransform[]; readonly placementRoles?: readonly HolePlacementRole[];
-      readonly pointPlacementReferences?: readonly { readonly slotId: string; readonly reference: PointReference }[] }
-  | (PlacementInputFailure & { readonly code: PartErrorCode }) {
+): PatternTransformsResult {
+  if (placement.kind === 'curve') {
+    // Resolving an arc-length station also needs the native curve and work plane.
+    return curvePatternInputFailure('invalidValue', 'partError.pattern.curvePathNative');
+  }
   if (placement.kind === 'points') {
     /*
       点の集まりへ複製(FR-425)。
@@ -1875,7 +1895,7 @@ export function resolvePatternTransforms(
       2 か所になるためである(`SolidPlanContext` の注釈と同じ理由)。
     */
     if (placement.points.length === 0) {
-      return { ...placementInputFailure('partError.pattern.pointsEmpty', POINT_PATTERN_EMPTY_MESSAGE), code: 'missingProfile' };
+      return { ...placementInputFailure({ key: 'partError.pattern.pointsEmpty' }), code: 'missingProfile' };
     }
     const positions: Vec3[] = [];
     const placementRoles: HolePlacementRole[] = [];
@@ -1883,7 +1903,7 @@ export function resolvePatternTransforms(
       const source = pointWithIdentity(slot.reference);
       const resolved = source?.position ?? point(slot.reference);
       if (resolved === null) {
-        return { ...placementInputFailure('partError.pattern.pointMissing', POINT_PATTERN_MISSING_MESSAGE), code: 'missingProfile' };
+        return { ...placementInputFailure({ key: 'partError.pattern.pointMissing' }), code: 'missingProfile' };
       }
       positions.push(resolved);
       if (source?.state === 'identified') placementRoles.push({ kind: 'point-slot', slotId: slot.slotId, source: source.identity });
@@ -1913,21 +1933,21 @@ export function resolvePatternTransforms(
     const spacing = placement.spacing.value;
     if (!isPositiveFinite(spacing)) {
       return {
-        ...placementInputFailure('partError.pattern.spacing', '並べる間隔は 0 より大きい数にしてください。'),
+        ...placementInputFailure({ key: 'partError.pattern.spacing' }),
         code: 'invalidValue',
       };
     }
     // 両側へ並べるときに n が偶数だと、もとの穴の位置に工具が来ない(「注意」)。
     if (placement.symmetric && n % 2 === 0) {
       return {
-        ...placementInputFailure('machiningError.patternSymmetricNeedsOdd', '両側へ並べるときは、個数を奇数にしてください。'),
+        ...placementInputFailure({ key: 'machiningError.patternSymmetricNeedsOdd' }),
         code: 'invalidValue',
       };
     }
     const frame = resolveRevolveAxis(placement.direction, sketches, axisFrames);
     if (frame === null) {
       return {
-        ...placementInputFailure('partError.pattern.directionMissing', PATTERN_DIRECTION_MISSING_MESSAGE),
+        ...placementInputFailure({ key: 'partError.pattern.directionMissing' }),
         code: 'missingProfile',
       };
     }
@@ -1960,8 +1980,7 @@ export function resolvePatternTransforms(
     const angleDegrees = placement.angle.value;
     if (!Number.isFinite(angleDegrees) || angleDegrees <= 0 || angleDegrees > MAX_REVOLVE_DEGREES) {
       return {
-        ...placementInputFailure('partError.pattern.angle', '並べる角度は 0 より大きく 360 以下にしてください。',
-          { max: String(MAX_REVOLVE_DEGREES) }),
+        ...placementInputFailure({ key: 'partError.pattern.angle', values: { max: String(MAX_REVOLVE_DEGREES) } }),
         code: 'invalidValue',
       };
     }
@@ -1970,7 +1989,7 @@ export function resolvePatternTransforms(
   const frame = resolveRevolveAxis(placement.axis, sketches, axisFrames);
   if (frame === null) {
     return {
-      ...placementInputFailure('partError.pattern.directionMissing', PATTERN_DIRECTION_MISSING_MESSAGE),
+      ...placementInputFailure({ key: 'partError.pattern.directionMissing' }),
       code: 'missingProfile',
     };
   }
@@ -2006,7 +2025,34 @@ function patternRefersToSelf(id: string, graph: ReadonlyMap<string, readonly str
   return false;
 }
 
+/** Check an explicit path replacement without committing it or allocating a new attachment. */
+export function curvePatternPathWouldReferenceSelf(document: PartDocument, featureId: string,
+  path: CurvePatternPlanInput['path']): boolean {
+  const feature = document.solids.find((candidate) => candidate.id === featureId);
+  if (feature?.kind !== 'pattern' || feature.placement.kind !== 'curve') return false;
+  const replacement: PatternFeature = { ...feature, placement: { ...feature.placement, path } };
+  const proposed = { ...document, solids: document.solids.map((candidate) => candidate === feature ? replacement : candidate) };
+  return patternRefersToSelf(featureId, recomputeHistoryDependencies(proposed));
+}
+
 /** 元の結果は最初の配置を含む。残りの写しだけを同じ結果に一括で適用する。 */
+function planPatternTransforms(placement: PatternPlacement, sketches: readonly ResolvedPartSketch[],
+  context: SolidPlanContext): PatternTransformsResult {
+  if (placement.kind !== 'curve') {
+    return resolvePatternTransforms(placement, sketches, context.axisFrames, context.point, context.pointWithIdentity);
+  }
+  const resolved = planCurvePattern(placement, sketches, context);
+  if (resolved.ok) return { ok: true, curvePattern: resolved.plan, transforms: [] };
+  switch (resolved.reason) {
+    case 'path': case 'plane':
+      return curvePatternInputFailure('missingProfile', 'partError.pattern.curvePath');
+    case 'count':
+      return curvePatternInputFailure('invalidValue', 'partError.pattern.count', { min: '2', max: String(MAX_PATTERN_COUNT) });
+    case 'spacing':
+      return curvePatternInputFailure('invalidValue', 'partError.pattern.spacing');
+  }
+}
+
 function planPattern(
   feature: PatternFeature,
   solids: readonly SolidFeature[],
@@ -2026,23 +2072,18 @@ function planPattern(
   if (!sourceTarget.ok) {
     return sourceTarget;
   }
-  const transformsOutcome = resolvePatternTransforms(
-    feature.placement,
-    sketches,
-    context.axisFrames,
-    context.point,
-    context.pointWithIdentity,
-  );
+  const transformsOutcome = planPatternTransforms(feature.placement, sketches, context);
   if (!transformsOutcome.ok) {
     return failWith(feature.id, transformsOutcome.code, transformsOutcome.text);
   }
+  const curvePattern = transformsOutcome.curvePattern === undefined ? {} : { curvePattern: transformsOutcome.curvePattern };
   if (source.kind !== 'hole' && source.kind !== 'threadHole') {
     const toolKey = source.kind === 'boolean' ? bodyKeys.get(source.toolFeatureId) : sourceTarget.targetKey;
     if (toolKey === undefined) return failWith(feature.id, 'missingBody', { key: 'partError.pattern.missingTool', parameters: {} });
     const transforms = feature.placement.kind === 'points' ? transformsOutcome.transforms.slice(1) : transformsOutcome.transforms;
     return { ok: true, plan: {
       kind: 'boolean', operation: source.kind === 'boolean' ? source.operation : 'union',
-      targetKey: sourceTarget.targetKey, toolKey, transforms,
+      targetKey: sourceTarget.targetKey, toolKey, transforms, ...curvePattern,
       ...(source.kind === 'rib' ? { patternTool: 'rib' as const } : {}),
     } };
   }
@@ -2063,7 +2104,7 @@ function planPattern(
   }
   const basePlan = baseOutcome.plan;
   if (basePlan.kind === 'hole') {
-    const plan = { ...basePlan, targetKey: sourceTarget.targetKey, transforms: transformsOutcome.transforms,
+    const plan = { ...basePlan, targetKey: sourceTarget.targetKey, transforms: transformsOutcome.transforms, ...curvePattern,
       ...(transformsOutcome.pointPlacementReferences === undefined ? {} : { pointPlacementReferences: transformsOutcome.pointPlacementReferences }) };
     if (transformsOutcome.placementRoles === undefined) delete plan.placementRoles;
     else plan.placementRoles = transformsOutcome.placementRoles;
@@ -2075,7 +2116,7 @@ function planPattern(
   if (basePlan.kind === 'thread') {
     // 穴と同じく、並べ方の役割がそろわなければ欄を外す(下穴の面は名前なしのまま)。
     // 中心の生成元が無いねじ穴には役割も載せない(今までの段・鍵と 1 字も変えない)。
-    const plan = { ...basePlan, targetKey: sourceTarget.targetKey, transforms: transformsOutcome.transforms };
+    const plan = { ...basePlan, targetKey: sourceTarget.targetKey, transforms: transformsOutcome.transforms, ...curvePattern };
     if (transformsOutcome.placementRoles === undefined || plan.centerAnchors === undefined) delete plan.placementRoles;
     else plan.placementRoles = transformsOutcome.placementRoles;
     return {
@@ -2150,12 +2191,44 @@ function positiveFieldMessage(fieldName: string): string {
   return `${fieldName}は 0 より大きい数にしてください。`;
 }
 
+const PRIMITIVE_FIELD_NAMES = {
+  radius: "半径",
+  sizeX: "X の長さ",
+  sizeY: "Y の長さ",
+  sizeZ: "Z の長さ",
+  height: "高さ",
+  majorRadius: "主半径",
+  minorRadius: "管の半径",
+} as const;
+
+const PRIMITIVE_RANGE_MESSAGES = {
+  coneNonNegative: PRIMITIVE_CONE_RADIUS_NEGATIVE_MESSAGE,
+  conePositiveRadius: PRIMITIVE_CONE_RADIUS_BOTH_ZERO_MESSAGE,
+  coneDistinctRadii: PRIMITIVE_CONE_RADIUS_SAME_MESSAGE,
+  torusDistinctRadii: PRIMITIVE_TORUS_MINOR_TOO_LARGE_MESSAGE,
+} as const;
+
+interface PrimitiveInputFailure { readonly ok: false; readonly message: string; readonly text: FailureText }
+
+function primitiveFieldFailure(field: keyof typeof PRIMITIVE_FIELD_NAMES): PrimitiveInputFailure {
+  const message = positiveFieldMessage(PRIMITIVE_FIELD_NAMES[field]);
+  const text: FailureText = { key: 'partError.primitive.positiveField', parameters: {
+    field: { key: `partError.primitive.field.${field}`, parameters: {} },
+  } };
+  return { ok: false, message, text };
+}
+
+function primitiveRangeFailure(reason: keyof typeof PRIMITIVE_RANGE_MESSAGES): PrimitiveInputFailure {
+  return { ok: false, message: PRIMITIVE_RANGE_MESSAGES[reason],
+    text: { key: `partError.primitive.${reason}`, parameters: {} } };
+}
+
 /** 解決済みの基本形状の寸法(mm)。段の型からそのまま借りる(ChamferSizePlan と同じ書き方)。 */
 export type PrimitiveShapePlan = Extract<SolidStepPlan, { kind: 'primitive' }>['shape'];
 
 type PrimitiveShapeOutcome =
   | { readonly ok: true; readonly shape: PrimitiveShapePlan }
-  | { readonly ok: false; readonly message: string };
+  | PrimitiveInputFailure;
 
 /**
  * 基本形状の寸法を式から解決し、範囲を確かめる。
@@ -2169,7 +2242,7 @@ function resolvePrimitiveShape(shape: PrimitiveShape): PrimitiveShapeOutcome {
     case 'sphere': {
       const radius = shape.radius.value;
       if (!isPositiveFinite(radius)) {
-        return { ok: false, message: positiveFieldMessage('半径') };
+        return primitiveFieldFailure('radius');
       }
       return { ok: true, shape: { kind: 'sphere', radius } };
     }
@@ -2178,13 +2251,13 @@ function resolvePrimitiveShape(shape: PrimitiveShape): PrimitiveShapeOutcome {
       const sizeY = shape.sizeY.value;
       const sizeZ = shape.sizeZ.value;
       if (!isPositiveFinite(sizeX)) {
-        return { ok: false, message: positiveFieldMessage('X の長さ') };
+        return primitiveFieldFailure('sizeX');
       }
       if (!isPositiveFinite(sizeY)) {
-        return { ok: false, message: positiveFieldMessage('Y の長さ') };
+        return primitiveFieldFailure('sizeY');
       }
       if (!isPositiveFinite(sizeZ)) {
-        return { ok: false, message: positiveFieldMessage('Z の長さ') };
+        return primitiveFieldFailure('sizeZ');
       }
       return { ok: true, shape: { kind: 'box', sizeX, sizeY, sizeZ } };
     }
@@ -2192,10 +2265,10 @@ function resolvePrimitiveShape(shape: PrimitiveShape): PrimitiveShapeOutcome {
       const radius = shape.radius.value;
       const height = shape.height.value;
       if (!isPositiveFinite(radius)) {
-        return { ok: false, message: positiveFieldMessage('半径') };
+        return primitiveFieldFailure('radius');
       }
       if (!isPositiveFinite(height)) {
-        return { ok: false, message: positiveFieldMessage('高さ') };
+        return primitiveFieldFailure('height');
       }
       return { ok: true, shape: { kind: 'cylinder', radius, height } };
     }
@@ -2204,20 +2277,20 @@ function resolvePrimitiveShape(shape: PrimitiveShape): PrimitiveShapeOutcome {
       const topRadius = shape.topRadius.value;
       const height = shape.height.value;
       if (!isPositiveFinite(height)) {
-        return { ok: false, message: positiveFieldMessage('高さ') };
+        return primitiveFieldFailure('height');
       }
       // 非数は「0 以上か」を判定できないので、負と同じ理由で断る(kernel と同じ順)。
       if (!Number.isFinite(bottomRadius) || bottomRadius < 0) {
-        return { ok: false, message: PRIMITIVE_CONE_RADIUS_NEGATIVE_MESSAGE };
+        return primitiveRangeFailure('coneNonNegative');
       }
       if (!Number.isFinite(topRadius) || topRadius < 0) {
-        return { ok: false, message: PRIMITIVE_CONE_RADIUS_NEGATIVE_MESSAGE };
+        return primitiveRangeFailure('coneNonNegative');
       }
       if (bottomRadius <= 0 && topRadius <= 0) {
-        return { ok: false, message: PRIMITIVE_CONE_RADIUS_BOTH_ZERO_MESSAGE };
+        return primitiveRangeFailure('conePositiveRadius');
       }
       if (bottomRadius === topRadius) {
-        return { ok: false, message: PRIMITIVE_CONE_RADIUS_SAME_MESSAGE };
+        return primitiveRangeFailure('coneDistinctRadii');
       }
       return { ok: true, shape: { kind: 'cone', bottomRadius, topRadius, height } };
     }
@@ -2225,13 +2298,13 @@ function resolvePrimitiveShape(shape: PrimitiveShape): PrimitiveShapeOutcome {
       const majorRadius = shape.majorRadius.value;
       const minorRadius = shape.minorRadius.value;
       if (!isPositiveFinite(majorRadius)) {
-        return { ok: false, message: positiveFieldMessage('主半径') };
+        return primitiveFieldFailure('majorRadius');
       }
       if (!isPositiveFinite(minorRadius)) {
-        return { ok: false, message: positiveFieldMessage('管の半径') };
+        return primitiveFieldFailure('minorRadius');
       }
       if (minorRadius >= majorRadius) {
-        return { ok: false, message: PRIMITIVE_TORUS_MINOR_TOO_LARGE_MESSAGE };
+        return primitiveRangeFailure('torusDistinctRadii');
       }
       return { ok: true, shape: { kind: 'torus', majorRadius, minorRadius } };
     }
@@ -2338,7 +2411,7 @@ function planPrimitive(
   }
   const shape = resolvePrimitiveShape(feature.shape);
   if (!shape.ok) {
-    return fail(feature.id, 'invalidValue', shape.message);
+    return failWithDisplay(feature.id, 'invalidValue', shape.message, shape.text);
   }
   return {
     ok: true,
@@ -2416,10 +2489,8 @@ function resolveSphereSection(
   }
   const radius = sphere.shape.radius.value;
   if (!isPositiveFinite(radius)) {
-    return {
-      ok: false,
-      error: partError(featureId, 'invalidValue', positiveFieldMessage('半径')),
-    };
+    const failure = primitiveFieldFailure('radius');
+    return { ok: false, error: partErrorWithDisplay(featureId, 'invalidValue', failure.message, failure.text) };
   }
   const origin = resolveSolidOrigin(featureId, sphere.origin, sketches, bodyKeys, undefined, context.subShape);
   if (!origin.ok) {
@@ -2626,13 +2697,38 @@ function planLoft(
  * 抜き勾配・ミラー・移動/回転・拡大縮小(FR-417、FR-419、FR-424)。
  * ------------------------------------------------------------------ */
 
-/** 傾ける面・中立面に面でないもの(辺・頂点)を選んだ。穴の「面だけ」と同じ守り。 */
-const DRAFT_NOT_FACE_MESSAGE = '傾けられるのは面だけです。面を選び直してください。';
-/** 中立面が平らでない。抜き方向は中立面の法線で決まるので、平らでないと向きが定まらない。 */
-const DRAFT_NEUTRAL_NOT_FLAT_MESSAGE =
-  '基準にする面は平らな面にしてください。平らな面を選び直してください。';
-/** 別のボディの面を指した(穴の同じ守りと同じ理由。カーネルは対象の中から選び直す)。 */
-const DRAFT_OTHER_BODY_MESSAGE = '傾ける面は、加工するもとのソリッドの面にしてください。';
+const MACHINING_INPUT_REASONS = {
+  "partError.draft.notFace": { code: "invalidValue", legacy: "傾けられるのは面だけです。面を選び直してください。" },
+  "partError.draft.neutralNotFlat": { code: "degenerate", legacy: "基準にする面は平らな面にしてください。平らな面を選び直してください。" },
+  "partError.draft.otherBody": { code: "invalidValue", legacy: "傾ける面は、加工するもとのソリッドの面にしてください。" },
+  "partError.draft.angle": { code: "invalidValue", legacy: "抜き勾配の角度は 0 より大きく 60 度以下にしてください。" },
+  "partError.threadShaft.otherBody": { code: "invalidValue", legacy: "ねじを切る面は、加工するもとのソリッドの面にしてください。" },
+  "partError.threadShaft.notCylinder": { code: "invalidValue", legacy: "ねじを切れるのは円柱の面だけです。円柱の面を選び直してください。" },
+  "partError.threadShaft.diameter": { code: "invalidValue", legacy: "呼び径と軸の径が合いません。ねじの呼びか、ねじを切る面を選び直してください。" },
+  "partError.threadHole.unknownSize": { code: "invalidValue", legacy: "そのねじの呼びは使えません。一覧から選び直してください。" },
+  "partError.threadHole.pitch": { code: "invalidValue", legacy: "ねじのピッチは 0 より大きい数にしてください。" },
+  "partError.threadHole.length": { code: "invalidValue", legacy: "ねじ部の長さは 0 より大きい数にしてください。" },
+  "partError.thicken.side": { code: "invalidValue", legacy: "厚みを付ける側を選び直してください。" },
+  "partError.shell.notFace": { code: "invalidValue", legacy: "開けられるのは面だけです。面を選び直してください。" },
+  "partError.shell.otherBody": { code: "invalidValue", legacy: "開ける面は、くり抜くもとのソリッドの面にしてください。" },
+  "partError.shell.thickness": { code: "invalidValue", legacy: "壁の厚さは 0 より大きい数にしてください。" },
+  "partError.cut.missingBody": { code: "missingBody", legacy: "切るもとのソリッドが見つかりません。" },
+  "partError.body.consumedTwice": { code: "consumedTwice", legacy: "そのソリッドはすでに別のところで使われています。" },
+  "partError.cut.extrusionBlade": { code: "missingProfile", legacy: "切断する曲線と作図面が見つかりません。" },
+  "partError.cut.surfaceBlade": { code: "missingBody", legacy: "切断に使う上流の面が見つかりません。" },
+  "partError.cut.pairMismatch": { code: "invalidValue", legacy: "対の切断には同じ対象と刃、反対の残す側が必要です。" },
+  "partError.cut.referenceCycle": { code: "circularReference", legacy: "切断の参照が自分自身へ戻っています。" },
+  "partError.cut.upstream": { code: "missingBody", legacy: "切断の対象と刃は、作成済みの上流の形を参照してください。" },
+} as const satisfies Record<string, { readonly code: PartErrorCode; readonly legacy: string }>;
+
+function machiningInputError(featureId: string, key: keyof typeof MACHINING_INPUT_REASONS): PartError {
+  const { code, legacy } = MACHINING_INPUT_REASONS[key];
+  return partErrorWithDisplay(featureId, code, legacy, { key, parameters: {} });
+}
+
+function machiningInputFailure(featureId: string, key: keyof typeof MACHINING_INPUT_REASONS): PlanOutcome {
+  return { ok: false, error: machiningInputError(featureId, key) };
+}
 
 /**
  * 抜き勾配(FR-417)。対象のボディを消費して 1 つの新しいボディを作る。
@@ -2654,20 +2750,20 @@ function planDraft(
   // 重複を除いて通し番号の昇順にする(R 面取りと同じ。同じ面の組なら必ず同じ鍵になる)。
   const faces = sortedUniqueTargets(feature.faces);
   if (faces.length === 0) {
-    return fail(feature.id, 'missingSubShape', MISSING_SUB_SHAPE_MESSAGE);
+    return failWithDisplay(feature.id, 'missingSubShape', MISSING_SUB_SHAPE_MESSAGE, MISSING_SUB_SHAPE_TEXT);
   }
   for (const face of [...faces, feature.neutralFace]) {
     if (subShapeKindOf(face) !== 'face') {
-      return fail(feature.id, 'invalidValue', DRAFT_NOT_FACE_MESSAGE);
+      return machiningInputFailure(feature.id, 'partError.draft.notFace');
     }
     if (face.bodyFeatureId !== feature.targetFeatureId) {
-      return fail(feature.id, 'invalidValue', DRAFT_OTHER_BODY_MESSAGE);
+      return machiningInputFailure(feature.id, 'partError.draft.otherBody');
     }
   }
-  // 中立面だけは平らでなければならない(types.ts の `neutralFace` の注釈、実測)。
+  // 中立面は抜き方向の基準なので、法線を定められる平面を要する。
   const neutral = context.subShape(feature.neutralFace);
   if (neutral !== null && (neutral.surfaceKind !== 'plane' || neutral.axis === null)) {
-    return fail(feature.id, 'degenerate', DRAFT_NEUTRAL_NOT_FLAT_MESSAGE);
+    return machiningInputFailure(feature.id, 'partError.draft.neutralNotFlat');
   }
   const angleDegrees = feature.angle.value;
   if (
@@ -2675,7 +2771,7 @@ function planDraft(
     angleDegrees <= 0 ||
     angleDegrees > MAX_DRAFT_ANGLE_DEGREES
   ) {
-    return fail(feature.id, 'invalidValue', '抜き勾配の角度は 0 より大きく 60 度以下にしてください。');
+    return machiningInputFailure(feature.id, 'partError.draft.angle');
   }
   return {
     ok: true,
@@ -2707,9 +2803,9 @@ function planFaceOffset(
   if (!target.ok) {
     return target;
   }
-  const check = checkFaceOffset(feature, context.subShape);
+  const check = checkFaceOffsetWithText(feature, context.subShape);
   if (!check.ok) {
-    return fail(feature.id, check.code, check.message);
+    return failWithDisplay(feature.id, check.code, check.message, check.text);
   }
   return { ok: true, plan: faceOffsetPlan(feature, target.targetKey, check.offset) };
 }
@@ -2858,22 +2954,18 @@ function planTransform(
 
 /** 拡大縮小の中心にする点が引けない(基本形状の中心の言い回しに揃える)。 */
 const SCALE_MISSING_ORIGIN_TEXT: FailureText = { key: 'partError.scale.missingOrigin', parameters: {} };
-/** 倍率の断り 3 種(範囲 MIN_SCALE 〜 MAX_SCALE)。 */
-const SCALE_NOT_POSITIVE_MESSAGE = '倍率は 0 より大きい数にしてください。';
-const SCALE_TOO_SMALL_MESSAGE = '倍率は 0.001 以上にしてください。';
-const SCALE_TOO_LARGE_MESSAGE = '倍率は 1000 以下にしてください。';
+const LEGACY_SCALE_MESSAGES = {
+  "partError.scale.notPositive": "倍率は 0 より大きい数にしてください。",
+  "partError.scale.tooSmall": "倍率は 0.001 以上にしてください。",
+  "partError.scale.tooLarge": "倍率は 1000 以下にしてください。",
+} as const;
 
-/** 倍率 1 つの範囲を確かめる。理由は 3 つに分ける(何を直せばよいかが分かるようにする)。 */
-function checkScaleFactor(value: number): string | null {
-  if (!Number.isFinite(value) || value <= 0) {
-    return SCALE_NOT_POSITIVE_MESSAGE;
-  }
-  if (value < MIN_SCALE) {
-    return SCALE_TOO_SMALL_MESSAGE;
-  }
-  if (value > MAX_SCALE) {
-    return SCALE_TOO_LARGE_MESSAGE;
-  }
+type ScaleFactorFailure = keyof typeof LEGACY_SCALE_MESSAGES;
+
+function checkScaleFactor(value: number): ScaleFactorFailure | null {
+  if (!Number.isFinite(value) || value <= 0) return 'partError.scale.notPositive';
+  if (value < MIN_SCALE) return 'partError.scale.tooSmall';
+  if (value > MAX_SCALE) return 'partError.scale.tooLarge';
   return null;
 }
 
@@ -2901,9 +2993,9 @@ function planScale(
   }
   if (feature.factor.kind === 'uniform') {
     const value = feature.factor.value.value;
-    const message = checkScaleFactor(value);
-    if (message !== null) {
-      return fail(feature.id, 'invalidValue', message);
+    const reason = checkScaleFactor(value);
+    if (reason !== null) {
+      return failWithDisplay(feature.id, 'invalidValue', LEGACY_SCALE_MESSAGES[reason], { key: reason, parameters: {} });
     }
     return {
       ok: true,
@@ -2914,9 +3006,9 @@ function planScale(
   const y = feature.factor.y.value;
   const z = feature.factor.z.value;
   for (const value of [x, y, z]) {
-    const message = checkScaleFactor(value);
-    if (message !== null) {
-      return fail(feature.id, 'invalidValue', message);
+    const reason = checkScaleFactor(value);
+    if (reason !== null) {
+      return failWithDisplay(feature.id, 'invalidValue', LEGACY_SCALE_MESSAGES[reason], { key: reason, parameters: {} });
     }
   }
   // 3 つとも同じなら全体の倍率と同じ形なので、書き方を 1 つに揃える(上の注釈)。
@@ -2938,16 +3030,37 @@ function planScale(
  * (FR-409、FR-420、FR-421、FR-423、FR-428、FR-418)。
  * ------------------------------------------------------------------ */
 
-/** スイープのねじれ・先細り・中空(M-07)の断り。範囲の文は計算部(`occt/sweepLaw.ts`・`occt/sweepHollow.ts`)と同じ。 */
-const SWEEP_TWIST_MESSAGE = 'ねじれは±3600度(10回転)までにしてください。';
-const SWEEP_END_SCALE_MESSAGE = '終わりの大きさは、0より大きく10以下の倍率にしてください。';
-const SWEEP_WALL_MESSAGE = '肉厚は0より大きい長さにしてください。';
-const SWEEP_LAW_WITH_GUIDE_MESSAGE = '案内線とねじれ・先細りは同時に使えません。';
-const SWEEP_WALL_WITH_HOLES_MESSAGE = '穴つきの面を断面にする時は、肉厚を使えません。';
+const PROFILE_INPUT_REASONS = {
+  "partError.sweep.twist": { code: "invalidValue", legacy: "ねじれは±3600度(10回転)までにしてください。" },
+  "partError.sweep.endScale": { code: "invalidValue", legacy: "終わりの大きさは、0より大きく10以下の倍率にしてください。" },
+  "partError.sweep.wall": { code: "invalidValue", legacy: "肉厚は0より大きい長さにしてください。" },
+  "partError.sweep.lawWithGuide": { code: "invalidValue", legacy: "案内線とねじれ・先細りは同時に使えません。" },
+  "partError.sweep.wallWithHoles": { code: "invalidValue", legacy: "穴つきの面を断面にする時は、肉厚を使えません。" },
+  "partError.sweep.missingProfile": { code: "missingProfile", legacy: "掃くもとの面が見つかりません。スケッチで面を張ってからやり直してください。" },
+  "partError.sweep.missingPath": { code: "missingProfile", legacy: "掃く道筋が見つかりません。スケッチで線をかいてから選び直してください。" },
+  "partError.rib.missingProfile": { code: "missingProfile", legacy: "リブの輪郭が見つかりません。スケッチで線をかいてから選び直してください。" },
+  "partError.rib.notPlanar": { code: "notPlanar", legacy: "リブの輪郭が 1 つの平面に乗っていません。輪郭をかき直してください。" },
+  "partError.rib.thickness": { code: "invalidValue", legacy: "厚みは 0 より大きい数にしてください。" },
+  "partError.rib.direction": { code: "degenerate", legacy: "リブの向きが決まりません。輪郭の面と伸ばす向きを確かめてください。" },
+  "partError.emboss.otherBody": { code: "invalidValue", legacy: "彫る面は、加工するもとのソリッドの面にしてください。" },
+  "partError.emboss.notFace": { code: "invalidValue", legacy: "彫れるのは面だけです。面を選び直してください。" },
+  "partError.emboss.notFlat": { code: "degenerate", legacy: "彫れるのは平らな面だけです。平らな面を選び直してください。" },
+  "partError.emboss.missingProfile": { code: "missingProfile", legacy: "彫る輪郭が見つかりません。スケッチで面を張ってからやり直してください。" },
+  "partError.sweep.missingGuide": { code: "missingProfile", legacy: "案内線が見つかりません。案内線を選び直すか「なし」にしてください。" },
+  "partError.emboss.profileHoles": { code: "invalidValue", legacy: "穴つきの面はエンボスに対応していません。穴のない輪郭を選んでください。" },
+  "partError.emboss.depth": { code: "invalidValue", legacy: "彫る深さは 0 より大きい数にしてください。" },
+} as const;
+
+type SweepValueIssue = `partError.sweep.${'twist' | 'endScale' | 'wall' | 'lawWithGuide' | 'wallWithHoles'}`;
+
+function profileInputFailure(featureId: string, key: keyof typeof PROFILE_INPUT_REASONS): PlanOutcome {
+  const { code, legacy } = PROFILE_INPUT_REASONS[key];
+  return failWithDisplay(featureId, code, legacy, { key, parameters: {} });
+}
 
 type SweepShapeOutcome =
   | { readonly ok: true; readonly fields: Pick<Extract<SolidStepPlan, { readonly kind: 'sweep' }>, 'twist' | 'endScale' | 'wallThickness' | 'holes'> }
-  | { readonly ok: false; readonly message: string };
+  | { readonly ok: false; readonly reason: SweepValueIssue };
 
 /**
  * スイープのねじれ・先細り・中空(M-07)の値を読み、範囲と組み合わせを確かめる。使わない欄(ねじれ 0・倍率 1・肉厚 0 か省略・穴なし)は
@@ -2956,11 +3069,11 @@ type SweepShapeOutcome =
 function sweepShapeFields(feature: SweepFeature, holes: readonly (readonly ResolvedCurve[])[], hasGuide: boolean): SweepShapeOutcome {
   const twistDegrees = feature.twistDegrees?.value ?? DEFAULT_SWEEP_TWIST_DEGREES, endScale = feature.endScale?.value ?? DEFAULT_SWEEP_END_SCALE;
   const wall = feature.wallThickness?.value ?? DEFAULT_SWEEP_WALL_THICKNESS_MM;
-  if (!Number.isFinite(twistDegrees) || exceedsMagnitude(twistDegrees, MAX_SWEEP_TWIST_DEGREES)) return { ok: false, message: SWEEP_TWIST_MESSAGE };
-  if (!Number.isFinite(endScale) || !(endScale > 0) || endScale > MAX_SWEEP_END_SCALE) return { ok: false, message: SWEEP_END_SCALE_MESSAGE };
-  if (!Number.isFinite(wall) || wall < 0) return { ok: false, message: SWEEP_WALL_MESSAGE };
-  if (hasGuide && (twistDegrees !== DEFAULT_SWEEP_TWIST_DEGREES || endScale !== DEFAULT_SWEEP_END_SCALE)) return { ok: false, message: SWEEP_LAW_WITH_GUIDE_MESSAGE };
-  if (wall > 0 && holes.length > 0) return { ok: false, message: SWEEP_WALL_WITH_HOLES_MESSAGE };
+  if (!Number.isFinite(twistDegrees) || exceedsMagnitude(twistDegrees, MAX_SWEEP_TWIST_DEGREES)) return { ok: false, reason: 'partError.sweep.twist' };
+  if (!Number.isFinite(endScale) || !(endScale > 0) || endScale > MAX_SWEEP_END_SCALE) return { ok: false, reason: 'partError.sweep.endScale' };
+  if (!Number.isFinite(wall) || wall < 0) return { ok: false, reason: 'partError.sweep.wall' };
+  if (hasGuide && (twistDegrees !== DEFAULT_SWEEP_TWIST_DEGREES || endScale !== DEFAULT_SWEEP_END_SCALE)) return { ok: false, reason: 'partError.sweep.lawWithGuide' };
+  if (wall > 0 && holes.length > 0) return { ok: false, reason: 'partError.sweep.wallWithHoles' };
   return { ok: true, fields: {
     ...(twistDegrees === DEFAULT_SWEEP_TWIST_DEGREES ? {} : { twist: twistDegrees * Math.PI / 180 }),
     ...(endScale === DEFAULT_SWEEP_END_SCALE ? {} : { endScale }),
@@ -2969,12 +3082,6 @@ function sweepShapeFields(feature: SweepFeature, holes: readonly (readonly Resol
   } };
 }
 
-/** スイープの断りの文言(FR-409、FR-504)。 */
-const SWEEP_MISSING_PROFILE_MESSAGE =
-  '掃くもとの面が見つかりません。スケッチで面を張ってからやり直してください。';
-/** 経路が空・引けない。**「道筋」**の語で断面と区別する(利用者から見て別のもの)。 */
-const SWEEP_MISSING_PATH_MESSAGE =
-  '掃く道筋が見つかりません。スケッチで線をかいてから選び直してください。';
 
 /**
  * スイープ(FR-409)。断面を経路に沿って掃く。
@@ -2986,19 +3093,19 @@ const SWEEP_MISSING_PATH_MESSAGE =
 function planSweep(feature: SweepFeature, sketches: readonly ResolvedPartSketch[]): PlanOutcome {
   const face = findResolvedFace(sketches, feature.profile);
   if (face === undefined) {
-    return fail(feature.id, 'missingProfile', SWEEP_MISSING_PROFILE_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.sweep.missingProfile');
   }
   const path = findResolvedCurves(sketches, feature.path);
   if (path === null) {
-    return fail(feature.id, 'missingProfile', SWEEP_MISSING_PATH_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.sweep.missingPath');
   }
   const guide = feature.guide === undefined ? undefined : findResolvedCurves(sketches, feature.guide);
   if (guide === null) {
-    return fail(feature.id, 'missingProfile', '案内線が見つかりません。案内線を選び直すか「なし」にしてください。');
+    return profileInputFailure(feature.id, 'partError.sweep.missingGuide');
   }
   // 穴つきの面は、穴の線も同じ向きで掃いて引く(M-07)。ねじれ・先細り・肉厚は使った時だけ plan に載せる。
   const shape = sweepShapeFields(feature, face.holes ?? [], guide !== undefined);
-  if (!shape.ok) return fail(feature.id, 'invalidValue', shape.message);
+  if (!shape.ok) return profileInputFailure(feature.id, shape.reason);
   return {
     ok: true,
     plan: { kind: 'sweep', profile: face.curves, path, frenet: feature.frenet,
@@ -3006,17 +3113,6 @@ function planSweep(feature: SweepFeature, sketches: readonly ResolvedPartSketch[
   };
 }
 
-/** リブの輪郭が引けない(FR-420、FR-504)。 */
-const RIB_MISSING_PROFILE_MESSAGE =
-  'リブの輪郭が見つかりません。スケッチで線をかいてから選び直してください。';
-/** 輪郭の平面が決まらない。厚みを付ける向きが法線なので、平らでないと決まらない。 */
-const RIB_NOT_PLANAR_MESSAGE =
-  'リブの輪郭が 1 つの平面に乗っていません。輪郭をかき直してください。';
-/** 厚みが 0 以下。**カーネル(`makeRib.ts` の `THICKNESS_MESSAGE`)と同文に揃える。** */
-const RIB_THICKNESS_MESSAGE = '厚みは 0 より大きい数にしてください。';
-/** 伸ばす向きが決まらない。カーネルの `NO_DIRECTION_MESSAGE` と同文。 */
-const RIB_NO_DIRECTION_MESSAGE =
-  'リブの向きが決まりません。輪郭の面と伸ばす向きを確かめてください。';
 /**
  * リブ(FR-420)。開いた輪郭に厚みを付けた壁を立体へ足す。
  *
@@ -3042,27 +3138,27 @@ function planRib(
   }
   const profile = findResolvedCurves(sketches, feature.profile);
   if (profile === null) {
-    return fail(feature.id, 'missingProfile', RIB_MISSING_PROFILE_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.rib.missingProfile');
   }
   const thickness = feature.thickness.value;
   if (!isPositiveFinite(thickness)) {
-    return fail(feature.id, 'invalidValue', RIB_THICKNESS_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.rib.thickness');
   }
   const planeNormal = curveProfileNormal(feature.profile, profile, context);
   if (planeNormal === null) {
-    return fail(feature.id, 'notPlanar', RIB_NOT_PLANAR_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.rib.notPlanar');
   }
   const first = profile[0];
   const last = profile[profile.length - 1];
   if (first === undefined || last === undefined) {
-    return fail(feature.id, 'missingProfile', RIB_MISSING_PROFILE_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.rib.missingProfile');
   }
   const chord = subVec3(curveEnd(last), curveStart(first));
   const extend = crossVec3(planeNormal, chord);
   // 閉じた輪郭(弦が 0)・弦が法線と平行なときは外積が潰れる。どちらも壁を立てる向きが
   // 決まらないので、OCCT を呼ぶ前に断る(NFR-UX-5)。
   if (!Number.isFinite(lengthVec3(extend)) || lengthVec3(extend) === 0) {
-    return fail(feature.id, 'degenerate', RIB_NO_DIRECTION_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.rib.direction');
   }
   return {
     ok: true,
@@ -3101,13 +3197,6 @@ function ribExtendDirection(extend: Vec3): Vec3 {
 /** 世界の下向き。リブを伸ばす向きの選び方(`ribExtendDirection`)の基準。 */
 const WORLD_DOWN: Vec3 = [0, 0, -1];
 
-/** エンボスの断りの文言(FR-421、FR-504)。 */
-const EMBOSS_OTHER_BODY_MESSAGE = '彫る面は、加工するもとのソリッドの面にしてください。';
-const EMBOSS_NOT_FACE_MESSAGE = '彫れるのは面だけです。面を選び直してください。';
-/** 曲面へのラップは未対応。いまは平らな面だけ。 */
-const EMBOSS_NOT_FLAT_MESSAGE = '彫れるのは平らな面だけです。平らな面を選び直してください。';
-const EMBOSS_MISSING_PROFILE_MESSAGE =
-  '彫る輪郭が見つかりません。スケッチで面を張ってからやり直してください。';
 
 /**
  * エンボス(FR-421)。平らな面へ輪郭を彫る / 浮き出す。**対象を消費する。**
@@ -3130,25 +3219,25 @@ function planEmboss(
     return target;
   }
   if (subShapeKindOf(feature.face) !== 'face') {
-    return fail(feature.id, 'invalidValue', EMBOSS_NOT_FACE_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.emboss.notFace');
   }
   if (feature.face.bodyFeatureId !== feature.targetFeatureId) {
-    return fail(feature.id, 'invalidValue', EMBOSS_OTHER_BODY_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.emboss.otherBody');
   }
   // 面の平らさは「いまの形」で見る(抜き勾配の中立面と同じ扱い)。引けないときは
   // カーネルの選び直しに任せる(model が指紋を持っていても選び直しの結果は知らない)。
   const resolved = context.subShape(feature.face);
   if (resolved !== null && (resolved.surfaceKind !== 'plane' || resolved.axis === null)) {
-    return fail(feature.id, 'degenerate', EMBOSS_NOT_FLAT_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.emboss.notFlat');
   }
   const profile = findResolvedFace(sketches, feature.profile);
   if (profile === undefined) {
-    return fail(feature.id, 'missingProfile', EMBOSS_MISSING_PROFILE_MESSAGE);
+    return profileInputFailure(feature.id, 'partError.emboss.missingProfile');
   }
-  if ((profile.holes?.length ?? 0) > 0) return fail(feature.id, 'invalidValue', '穴つきの面はエンボスに対応していません。穴のない輪郭を選んでください。');
+  if ((profile.holes?.length ?? 0) > 0) return profileInputFailure(feature.id, 'partError.emboss.profileHoles');
   const depth = feature.height.value;
   if (!isPositiveFinite(depth)) {
-    return fail(feature.id, 'invalidValue', '彫る深さは 0 より大きい数にしてください。');
+    return profileInputFailure(feature.id, 'partError.emboss.depth');
   }
   return {
     ok: true,
@@ -3164,17 +3253,6 @@ function planEmboss(
     },
   };
 }
-
-/** 外ねじの断りの文言(FR-423、FR-504)。 */
-const THREAD_SHAFT_OTHER_BODY_MESSAGE = 'ねじを切る面は、加工するもとのソリッドの面にしてください。';
-const THREAD_SHAFT_NOT_CYLINDER_MESSAGE =
-  'ねじを切れるのは円柱の面だけです。円柱の面を選び直してください。';
-/**
- * 呼び径と軸の実寸が食い違う。
- * **カーネルでは断らず model で断る**ので、この文言が唯一の理由になる。
- */
-const THREAD_SHAFT_DIAMETER_MESSAGE =
-  '呼び径と軸の径が合いません。ねじの呼びか、ねじを切る面を選び直してください。';
 
 /**
  * 呼び径と軸の実寸の許容差(mm)。
@@ -3207,36 +3285,32 @@ function planThreadShaft(
   }
   const fingerprint = feature.face.fingerprint;
   if (fingerprint.kind !== 'face') {
-    return fail(feature.id, 'invalidValue', THREAD_SHAFT_NOT_CYLINDER_MESSAGE);
+    return machiningInputFailure(feature.id, 'partError.threadShaft.notCylinder');
   }
   if (feature.face.bodyFeatureId !== feature.targetFeatureId) {
-    return fail(feature.id, 'invalidValue', THREAD_SHAFT_OTHER_BODY_MESSAGE);
+    return machiningInputFailure(feature.id, 'partError.threadShaft.otherBody');
   }
   if (fingerprint.surfaceKind !== 'cylinder') {
-    return fail(feature.id, 'invalidValue', THREAD_SHAFT_NOT_CYLINDER_MESSAGE);
+    return machiningInputFailure(feature.id, 'partError.threadShaft.notCylinder');
   }
   const size = findMetricThread(feature.nominal);
   if (size === undefined) {
-    return fail(
-      feature.id,
-      'invalidValue',
-      'そのねじの呼びは使えません。一覧から選び直してください。',
-    );
+    return machiningInputFailure(feature.id, 'partError.threadHole.unknownSize');
   }
   const radius = fingerprint.radius;
   if (
     radius !== null &&
     exceedsMagnitude(2 * radius - size.diameter, THREAD_SHAFT_DIAMETER_TOLERANCE_MM)
   ) {
-    return fail(feature.id, 'invalidValue', THREAD_SHAFT_DIAMETER_MESSAGE);
+    return machiningInputFailure(feature.id, 'partError.threadShaft.diameter');
   }
   const pitch = feature.pitch.value;
   if (!isPositiveFinite(pitch)) {
-    return fail(feature.id, 'invalidValue', 'ねじのピッチは 0 より大きい数にしてください。');
+    return machiningInputFailure(feature.id, 'partError.threadHole.pitch');
   }
   const length = feature.length.value;
   if (!isPositiveFinite(length)) {
-    return fail(feature.id, 'invalidValue', 'ねじ部の長さは 0 より大きい数にしてください。');
+    return machiningInputFailure(feature.id, 'partError.threadHole.length');
   }
   return {
     ok: true,
@@ -3258,19 +3332,13 @@ function planThicken(feature: ThickenFeature, bodyKeys: ReadonlyMap<string, stri
   const target = resolveMachiningTarget(feature.id, feature.targetFeatureId, bodyKeys, consumed);
   if (!target.ok) return target;
   const thickness = feature.thickness.value;
-  if (!isPositiveFinite(thickness)) return fail(feature.id, 'invalidValue', SHELL_THICKNESS_MESSAGE);
+  if (!isPositiveFinite(thickness)) return machiningInputFailure(feature.id, 'partError.shell.thickness');
   const side = feature.side;
   if (side !== 'normal' && side !== 'reverse' && side !== 'both') {
-    return fail(feature.id, 'invalidValue', '厚みを付ける側を選び直してください。');
+    return machiningInputFailure(feature.id, 'partError.thicken.side');
   }
   return { ok: true, plan: { kind: 'thicken', targetKey: target.targetKey, thickness, side } };
 }
-
-/** くり抜きの断りの文言(FR-418、FR-504)。 */
-const SHELL_NOT_FACE_MESSAGE = '開けられるのは面だけです。面を選び直してください。';
-const SHELL_OTHER_BODY_MESSAGE = '開ける面は、くり抜くもとのソリッドの面にしてください。';
-/** 厚さが 0 以下。**カーネル(`makeShell.ts`)と同じ状況の断り。** */
-const SHELL_THICKNESS_MESSAGE = '壁の厚さは 0 より大きい数にしてください。';
 
 /**
  * くり抜き(シェル。FR-418)。壁の厚さを残して中身を抜く。
@@ -3292,15 +3360,15 @@ function planShell(
   const openFaces = sortedUniqueTargets(feature.openFaces);
   for (const face of openFaces) {
     if (subShapeKindOf(face) !== 'face') {
-      return fail(feature.id, 'invalidValue', SHELL_NOT_FACE_MESSAGE);
+      return machiningInputFailure(feature.id, 'partError.shell.notFace');
     }
     if (face.bodyFeatureId !== feature.targetFeatureId) {
-      return fail(feature.id, 'invalidValue', SHELL_OTHER_BODY_MESSAGE);
+      return machiningInputFailure(feature.id, 'partError.shell.otherBody');
     }
   }
   const thickness = feature.thickness.value;
   if (!isPositiveFinite(thickness)) {
-    return fail(feature.id, 'invalidValue', SHELL_THICKNESS_MESSAGE);
+    return machiningInputFailure(feature.id, 'partError.shell.thickness');
   }
   return {
     ok: true,
@@ -3318,10 +3386,6 @@ function planShell(
  * 平面による切断(FR-432)
  * ------------------------------------------------------------------ */
 
-/** 切るもとの立体が引けない(未作成・抑制中・上流が失敗・前方参照)。 */
-const CUT_MISSING_BODY_MESSAGE = '切るもとのソリッドが見つかりません。';
-/** 対でないのに、すでに使われた立体をもう一度切ろうとした。 */
-const CUT_CONSUMED_TWICE_MESSAGE = 'そのソリッドはすでに別のところで使われています。';
 
 /**
  * 対になっている切断を文書から引く。
@@ -3364,7 +3428,7 @@ function resolveCutTarget(
 ): MachiningTargetOutcome {
   const targetKey = bodyKeys.get(feature.targetFeatureId);
   if (targetKey === undefined) {
-    return { ok: false, error: partError(feature.id, 'missingBody', CUT_MISSING_BODY_MESSAGE) };
+    return { ok: false, error: machiningInputError(feature.id, 'partError.cut.missingBody') };
   }
   if (!consumed.has(feature.targetFeatureId)) {
     return { ok: true, targetKey };
@@ -3373,7 +3437,7 @@ function resolveCutTarget(
   if (partner !== null && bodyKeys.has(partner.id)) {
     return { ok: true, targetKey };
   }
-  return { ok: false, error: partError(feature.id, 'consumedTwice', CUT_CONSUMED_TWICE_MESSAGE) };
+  return { ok: false, error: machiningInputError(feature.id, 'partError.body.consumedTwice') };
 }
 
 /**
@@ -3406,10 +3470,10 @@ function resolveSurfaceCutBlade(
   const blade = feature.blade;
   switch (blade.kind) {
     case 'plane': {
-      const outcome = resolvePlaneSpec(blade.plane, cutPlaneContext(sketches, context));
+      const outcome = resolvePlaneSpecWithDetail(blade.plane, cutPlaneContext(sketches, context));
       return outcome.ok
         ? { ok: true, blade: { kind: 'plane', origin: outcome.plane.origin, normal: cleanZeroVec3(outcome.plane.normal) } }
-        : { ok: false, error: partError(feature.id, REFERENCE_ERROR_CODES[outcome.reason], outcome.message) };
+        : { ok: false, error: partErrorWith(feature.id, REFERENCE_ERROR_CODES[outcome.reason], legacyPlaneFailureText(outcome)) };
     }
     case 'extrusion': {
       const profile = findResolvedCurves(sketches, blade.profile);
@@ -3418,14 +3482,14 @@ function resolveSurfaceCutBlade(
       const planeId = features[0]?.planeId;
       const plane = planeId === undefined ? null : context.workPlane(planeId);
       if (profile === null || plane === null || features.some(entry => entry?.planeId !== planeId)) {
-        return { ok: false, error: partError(feature.id, 'missingProfile', '切断する曲線と作図面が見つかりません。') };
+        return { ok: false, error: machiningInputError(feature.id, 'partError.cut.extrusionBlade') };
       }
       return { ok: true, blade: { kind: 'extrusion', profile, planeOrigin: plane.origin, planeNormal: plane.normal } };
     }
     case 'surface': {
       const sourceKey = bodyKeys.get(blade.surfaceFeatureId);
       return sourceKey === undefined
-        ? { ok: false, error: partError(feature.id, 'missingBody', '切断に使う上流の面が見つかりません。') }
+        ? { ok: false, error: machiningInputError(feature.id, 'partError.cut.surfaceBlade') }
         : { ok: true, blade: { kind: 'surface', sourceKey } };
     }
   }
@@ -3441,7 +3505,7 @@ function planSurfaceCut(
   context: SolidPlanContext,
 ): PlanOutcome {
   const targetKey = bodyKeys.get(feature.targetFeatureId);
-  if (targetKey === undefined) return fail(feature.id, 'missingBody', CUT_MISSING_BODY_MESSAGE);
+  if (targetKey === undefined) return machiningInputFailure(feature.id, 'partError.cut.missingBody');
   const blade = resolveSurfaceCutBlade(feature, sketches, bodyKeys, context);
   if (!blade.ok) return blade;
   const linked = solids.filter(candidate => candidate.kind === 'surfaceCut'
@@ -3454,18 +3518,18 @@ function planSurfaceCut(
       || (feature.pairedWith !== null && feature.pairedWith !== partner.id)
       || solids.some(candidate => candidate.kind === 'surfaceCut' && candidate.id !== feature.id
         && candidate.id !== partner.id && candidate.pairedWith === partner.id)) {
-      return fail(feature.id, 'invalidValue', '対の切断には同じ対象と刃、反対の残す側が必要です。');
+      return machiningInputFailure(feature.id, 'partError.cut.pairMismatch');
     }
     const otherBlade = resolveSurfaceCutBlade(partner, sketches, bodyKeys, context);
     const bladeKey = (value: SurfaceCutBladePlan): string => cacheKeyFor(keyMaterialFor({
       kind: 'surfaceCut', targetKey, blade: value, keepPositive: false,
     }));
     if (!otherBlade.ok || bladeKey(otherBlade.blade) !== bladeKey(blade.blade)) {
-      return fail(feature.id, 'invalidValue', '対の切断には同じ対象と刃、反対の残す側が必要です。');
+      return machiningInputFailure(feature.id, 'partError.cut.pairMismatch');
     }
   }
   if (consumed.has(feature.targetFeatureId) && (partner === undefined || !bodyKeys.has(partner.id))) {
-    return fail(feature.id, 'consumedTwice', CUT_CONSUMED_TWICE_MESSAGE);
+    return machiningInputFailure(feature.id, 'partError.body.consumedTwice');
   }
   return { ok: true, plan: { kind: 'surfaceCut', targetKey, blade: blade.blade, keepPositive: feature.keep === 'positive' } };
 }
@@ -3480,13 +3544,13 @@ function surfaceCutDependencyError(
   const visiting = new Set<string>();
   const visited = new Set<string>();
   const visit = (id: string): PartError | null => {
-    if (visiting.has(id)) return partError(featureId, 'circularReference', '切断の参照が自分自身へ戻っています。');
+    if (visiting.has(id)) return machiningInputError(featureId, 'partError.cut.referenceCycle');
     if (visited.has(id)) return null;
     visiting.add(id);
     for (const dependency of graph.get(id) ?? []) {
-      if (visiting.has(dependency)) return partError(featureId, 'circularReference', '切断の参照が自分自身へ戻っています。');
+      if (visiting.has(dependency)) return machiningInputError(featureId, 'partError.cut.referenceCycle');
       if (solidIds.has(dependency) && !bodyKeys.has(dependency)) {
-        return partError(featureId, 'missingBody', '切断の対象と刃は、作成済みの上流の形を参照してください。');
+        return machiningInputError(featureId, 'partError.cut.upstream');
       }
       const error = visit(dependency);
       if (error !== null) return error;
@@ -3518,9 +3582,9 @@ function planCut(
   if (!target.ok) {
     return target;
   }
-  const outcome = resolvePlaneSpec(feature.plane, cutPlaneContext(sketches, context));
+  const outcome = resolvePlaneSpecWithDetail(feature.plane, cutPlaneContext(sketches, context));
   if (!outcome.ok) {
-    return fail(feature.id, REFERENCE_ERROR_CODES[outcome.reason], outcome.message);
+    return failWith(feature.id, REFERENCE_ERROR_CODES[outcome.reason], legacyPlaneFailureText(outcome));
   }
   return {
     ok: true,
@@ -3667,7 +3731,7 @@ function planSolid(
       });
     case 'functionSurface': {
       const plan = context.functionSurfaces(feature.id);
-      return plan === null ? fail(feature.id, 'invalidValue', '関数曲面の原式を再計算してください。') : { ok: true, plan };
+      return plan === null ? failWithDisplay(feature.id, 'invalidValue', '関数曲面の原式を再計算してください。', { key: 'partError.functionSurface.recompute', parameters: {} }) : { ok: true, plan };
     }
     case 'thicken':
       return planThicken(feature, bodyKeys, consumed);

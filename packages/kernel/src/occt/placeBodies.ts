@@ -115,6 +115,18 @@ export function makePlacementTransform(
   return trsf;
 }
 
+/** Apply one native Location to both shapes before checking unchanged topology. */
+export function placeDrawingShapePair(
+  oc: OpenCascadeInstance,
+  physical: TopoDS_Shape,
+  projection: TopoDS_Shape,
+  placement: PlacementSpec,
+  keep: Allocations['keep'],
+): { readonly shape: TopoDS_Shape; readonly referenceShape: TopoDS_Shape } {
+  const location = keep(new oc.TopLoc_Location_2(makePlacementTransform(oc, placement, keep)));
+  return { shape: keep(projection.Moved(location, true)), referenceShape: keep(physical.Moved(location, true)) };
+}
+
 /**
  * 形へ配置を掛けた見え方を作る。**もとの形には触れない。**
  *

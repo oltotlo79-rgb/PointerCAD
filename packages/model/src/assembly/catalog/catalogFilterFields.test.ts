@@ -47,8 +47,12 @@ const STEEL_FLAT = [range('width', 'width'), range('thickness', 'thickness')];
 const STEEL_SECTION = [range('width', 'width'), range('height', 'height')];
 const STEEL_TUBE = [...STEEL_SECTION, range('wallThickness', 'wallThickness')];
 
-/** 宣言を持つ族の全部(族の id ごと)。機械要素 60・配管 9・アルミフレームの付属 2 の 71 族と X-14 の鋼材 12 族。 */
+/** 宣言を持つ族の全部(族の id ごと)。機械要素と配管 74・アルミフレームの付属 2・X-14 の鋼材 12 の、合わせて 88 族。 */
 const EXPECTED = {
+  'sintered-bush-flanged-metric': [range('length', 'length')],
+  'spherical-thrust-roller-bearing-envelope': [range('boreDiameter', 'innerDiameter'), range('outsideDiameter', 'outerDiameter'), range('height', 'height')],
+  'tapered-roller-bearing': [range('boreDiameter', 'innerDiameter'), range('outsideDiameter', 'outerDiameter'), range('width', 'width')],
+  'linear-bush-open-metric': [range('innerDiameter', 'innerDiameter'), range('outerDiameter', 'outerDiameter'), range('length', 'length')],
   // k4a・k4b(camFollower.ts・wrappedBush.ts・parallelPin.ts・hexNutExtended.ts)。
   'cam-follower-stud-metric': [range('outsideDiameter', 'outerDiameter'), exact('studDiameter', 'nominalDiameter'),
     range('ringWidth', 'width'), range('overallLength', 'length'), exact('threadPitch', 'pitch')],
@@ -228,18 +232,28 @@ describe('寸法の欄の宣言', () => {
     expect(families.filter((family) => listedCount(family) >= 2 && family.filterFields === undefined).map((family) => family.id))
       .toEqual(['fixed-flanged-coupling-measured', 'flexible-flanged-coupling-measured']);
     expect(families.filter((family) => listedCount(family) < 2 && family.filterFields !== undefined).map((family) => family.id)).toEqual([]);
-    // 宣言しないのは 19 族。行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
+    // 宣言しないのは 20 族。行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
     // 軸用カラー(shaftCollar.ts:24)・リニアシャフト(linearShaft.ts:26)・段付き軸(keywaySteppedShaft.ts:60)・
     // 寸法指定の歯車 3 族(involuteGear.ts の ROW)と、出す行が無い(listed: false)命令だけの歯付きベルト(driveFamilies.ts:166)・
     // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)に、P-14 の寸法指定シャフトホルダーとボールねじを加えた 12 族と、
     // 行が 1 つの寸法指定の Vリブドプーリー(measuredRibbedPulley.ts:24)・スプロケット(measuredSprocket.ts:36)・引張と
     // ねじりのコイルばね(measuredSpring.ts:118)の 4 族と、行が 1 つの止め輪の溝つき軸(retainingGrooveShaft.ts:24)の 1 族と、
-    // 部位を行に持つ寸法指定の軸継手 2 族(上の名指し)。
-    expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(70);
+    // 部位を行に持つ寸法指定の軸継手 2 族(上の名指し)と、出す行が無い命令だけの曲線歯形の歯付きベルト 1 族。
+    expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(74);
     const withoutFilters = families.filter((family) => family.filterFields === undefined);
     expect(withoutFilters.find((family) => family.id === 'retaining-groove-shaft')?.rows.map((row) => row.key))
       .toEqual(['shaft-ring-groove-001']);
-    expect(withoutFilters).toHaveLength(19);
+    expect(withoutFilters).toHaveLength(20);
+    const curvedTimingBelt = withoutFilters.find((family) => family.id === 'drive-timing-belt-jis-h');
+    expect(curvedTimingBelt?.rows.filter((row) => row.listed !== false)).toEqual([]);
+    const flangedBush = families.find((family) => family.id === 'sintered-bush-flanged-metric');
+    expect(flangedBush?.rows.map((row) => [row.key, row.dims.innerDiameter, row.dims.outerDiameter,
+      row.dims.length, row.dims.flangeDiameter, row.dims.flangeThickness])).toEqual([
+      ['d8-D12-L6-F16-t2', 8, 12, 6, 16, 2],
+      ['d8-D12-L8-F16-t2', 8, 12, 8, 16, 2],
+      ['d8-D12-L10-F16-t2', 8, 12, 10, 16, 2],
+      ['d8-D12-L12-F16-t2', 8, 12, 12, 16, 2],
+    ]);
     expect(withoutFilters.find((family) => family.id === 'roller-chain-sprocket-measured')?.rows.map((row) => row.key))
       .toEqual(['specified-single-row']);
     for (const id of ['fixed-flanged-coupling-measured', 'flexible-flanged-coupling-measured']) {

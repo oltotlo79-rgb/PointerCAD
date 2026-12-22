@@ -30,7 +30,7 @@ import { functionCurvePolylines, type FunctionCurveSketchResult } from '../occt/
 import type { FunctionCurveGeometrySpec } from '../occt/makeFunctionCurve.js';
 import { makeSectionShape } from '../occt/makeSectionShape.js';
 import { discretizeEdge, makeCurveEdge } from '../occt/makeSketchEdges.js';
-import { placeShape } from '../occt/placeBodies.js';
+import { placeDrawingShapePair, placeShape } from '../occt/placeBodies.js';
 import { MISSING_SUB_SHAPE_MESSAGE, pickSubShape } from '../occt/pickSubShape.js';
 import { readCafMesh } from '../occt/readCafMesh.js';
 import { hasIgesBindings } from '../occt/igesBindings.js';
@@ -1193,7 +1193,8 @@ function createWorkerDrawingOperations(geometry: CachedWorkerGeometry): Pick<Ana
   const { cache, loadOcct, withAcquiredKeys } = geometry;
   return {
     async hiddenLineViews(request, onProgress, cancelToken): Promise<HiddenLineResult> {
-      return withAcquiredKeys(request.bodyIds, async () => {
+      const projections = new Map(request.threadProjections?.map(({ bodyId, projectionBodyId }) => [bodyId, projectionBodyId]));
+      return withAcquiredKeys([...request.bodyIds, ...projections.values()], async () => {
         const allocations = createAllocations();
         try {
         const oc = await loadOcct();
@@ -1206,8 +1207,20 @@ function createWorkerDrawingOperations(geometry: CachedWorkerGeometry): Pick<Ana
             failures.push({ viewId: null, bodyId, message: MISSING_BODY_MESSAGE });
             return [];
           }
-          if (input.placement !== undefined) {
-            const placed = allocations.keep(placeShape(oc, cached.shape, input.placement));
+          const projectionId = projections.get(bodyId);
+          const projection = projectionId === undefined ? undefined : cache.get(projectionId);
+          if (projectionId !== undefined && projection === undefined) {
+            failures.push({ viewId: null, bodyId, message: MISSING_BODY_MESSAGE });
+            return [];
+          }
+          const placement = input.placement;
+          if (projection !== undefined) {
+            const pair = placement === undefined ? { shape: projection.shape, referenceShape: cached.shape }
+              : placeDrawingShapePair(oc, cached.shape, projection.shape, placement, allocations.keep);
+            return [{ bodyId, occurrenceId: input.occurrenceId, ...pair, threadProjection: true }];
+          }
+          if (placement !== undefined) {
+            const placed = allocations.keep(placeShape(oc, cached.shape, placement));
             return [{ bodyId, occurrenceId: input.occurrenceId, shape: placed.shape }];
           }
           return [{ bodyId, shape: cached.shape }];

@@ -12,6 +12,8 @@ interface RivetRow extends CatalogItemRow {
   readonly dims: { readonly nominalDiameter: number; readonly headDiameter: number; readonly height: number; readonly countersinkAngle: number };
 }
 
+type CountersunkDimensions = readonly [diameter: number, headDiameter: number];
+
 // 規格の表の値。90° の断面は d と Dk から作る(表の K は丸めた近似値)。
 const DIAMETERS = [
   [1, 2], [1.2, 2.4], [1.4, 2.8], [1.6, 3.2], [1.7, 3.4],
@@ -19,7 +21,7 @@ const DIAMETERS = [
   [4, 8], [4.5, 9], [5, 10], [6, 12], [8, 16],
 ] as const;
 
-function countersunkRows(diameters: readonly (readonly [number, number])[], angle: 75 | 90): readonly RivetRow[] {
+function countersunkRows(diameters: readonly CountersunkDimensions[], angle: 75 | 90): readonly RivetRow[] {
   return diameters.map(([nominalDiameter, headDiameter]) => ({
   key: `d-${nominalDiameter}`,
   size: `⌀${nominalDiameter}`,
@@ -49,11 +51,11 @@ const partName: CatalogFamily<RivetRow>['partName'] = (row, values) =>
 function geometry(row: RivetRow, values: Readonly<Record<string, string>>) {
   const length = steelLength(values.length ?? '');
   if (length === null || length.value - row.dims.height <= SKETCH_TOLERANCE_MM) return null;
-  return { height: row.dims.height, shankLength: length.value - row.dims.height,
+  return { height: row.dims.height, totalLength: length.value, shankLength: length.value - row.dims.height,
     headRadius: row.dims.headDiameter / 2, shankRadius: row.dims.nominalDiameter / 2 };
 }
 
-function countersunkFamily(series: CountersunkSeries, diameters: readonly (readonly [number, number])[]): CatalogFamily<RivetRow> {
+function countersunkFamily(series: CountersunkSeries, diameters: readonly CountersunkDimensions[]): CatalogFamily<RivetRow> {
   const { angle, ...identity } = series;
   const seriesName: typeof partName = angle === 90 ? partName : (row, values) => `${partName(row, values)} (75°)`;
   return {
@@ -64,6 +66,12 @@ function countersunkFamily(series: CountersunkSeries, diameters: readonly (reado
     { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
     { key: 'headDiameter', labelKey: 'catalog.dimension.headDiameter', unit: 'mm', kind: 'range' },
   ],
+  invalidOptionFields: (row, values) => geometry(row, values) === null ? ['length'] : [],
+  mechanicalBomDetails(row, values) {
+    const section = geometry(row, values);
+    return section === null ? null : { kind: 'catalogCountersunkRivet', designation: row.size,
+      lengthMm: section.totalLength, headDiameterMm: row.dims.headDiameter, includedAngle: angle };
+  },
   build(row, values) {
     const section = geometry(row, values);
     if (section === null) return null;

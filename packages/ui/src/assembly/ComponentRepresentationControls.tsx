@@ -6,7 +6,7 @@
  * 残した数と、何が指しているか、次に何をすれば替えられるかを知らせる。
  * 族に表し方の欄が無い部品では何も出さない。ほかの操作の途中(計算・置く・合わせる・引っぱる・差し替え)は押せない。
  */
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { componentRepresentation, type AssemblyComponent, type ThreadRepresentation } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
@@ -26,6 +26,7 @@ const ALL_KEYS = {
 export function ComponentRepresentationControls({ component }: { readonly component: AssemblyComponent }): React.JSX.Element | null {
   const busy = useAppStore((state) => componentRotationBusy(state) || state.assemblyReplacementBusy
     || state.assemblyReplacementPreview !== null);
+  const drawingNoticeId = useId();
   const [notice, setNotice] = useState<string | null>(null);
   const current = componentRepresentation(component);
   if (current === null) return null;
@@ -35,10 +36,11 @@ export function ComponentRepresentationControls({ component }: { readonly compon
   };
   return (
     <div className="pcad-coupling-form" role="group" aria-label={t('catalog.representation.label')}>
+      <p id={drawingNoticeId} className="pcad-popover__hint">{t('assembly.representation.drawingReferenceNotice')}</p>
       <label className="pcad-field">
         <span className="pcad-field__label">{t('catalog.representation.label')}</span>
         <select className="pcad-field__input" data-testid="assembly-component-representation" disabled={busy}
-          title={t('assembly.representation.guide')} value={current}
+          title={t('assembly.representation.guide')} value={current} aria-describedby={drawingNoticeId}
           onChange={(event) => {
             const next = CHOICES.find((choice) => choice === event.currentTarget.value);
             if (next !== undefined) change([component.id], next);
@@ -48,7 +50,7 @@ export function ComponentRepresentationControls({ component }: { readonly compon
       </label>
       {CHOICES.map((choice) => <button key={choice} type="button" className="pcad-button"
         data-testid={`assembly-representation-all-${choice}`} disabled={busy} title={t('assembly.representation.allGuide')}
-        onClick={() => { change(null, choice); }}>{t(ALL_KEYS[choice])}</button>)}
+        aria-describedby={drawingNoticeId} onClick={() => { change(null, choice); }}>{t(ALL_KEYS[choice])}</button>)}
       {notice === null ? null : <p role="alert">{notice}</p>}
     </div>
   );

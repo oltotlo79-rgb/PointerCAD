@@ -50,7 +50,8 @@ function sizeMatches(row: CatalogItemRow, size: string): boolean {
 }
 
 /** 保存された族の部品を、族・版・行・欄・値の順に確かめる。最初に見つかった理由で断る。 */
-function resolveCatalogItem(source: StandardPartSource, registry: CatalogRegistry): CatalogItemResolution {
+export function resolveCatalogItem(source: StandardPartSource,
+  registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): CatalogItemResolution {
   const familyId = source.options[FAMILY_KEY];
   if (familyId === undefined || registry.entry(familyId) === undefined) return rejected('unknown-family');
   const family = registry.loaded(familyId);

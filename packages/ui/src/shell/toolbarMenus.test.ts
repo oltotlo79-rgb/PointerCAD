@@ -574,7 +574,7 @@ describe('ソリッド側の畳んだ一覧(P5 タスク51、§0.a-0.51)', () =>
     expect(COMBINE_MENU_ITEMS.map((item) => item.id)).toEqual(['union', 'subtract', 'intersect']);
   });
 
-  it('「加工」は既存15項目と面の移動を、抜き勾配・面の移動の順に並べる', () => {
+  it('「加工」は円形配列のすぐ後に曲線配列を置き、既存項目の順を保つ', () => {
     expect(MACHINING_MENU_ITEMS.map((item) => item.id)).toEqual([
       'hole',
       'threadHole',
@@ -582,6 +582,7 @@ describe('ソリッド側の畳んだ一覧(P5 タスク51、§0.a-0.51)', () =>
       'chamfer',
       'linearPattern',
       'circularPattern',
+      'curvePattern',
       // P5 タスク50・27e。どれも「できあがった立体へ手を入れる」道具(§2.15、§0.a-0.64)。
       'draft',
       'holeTranslate',
@@ -668,6 +669,8 @@ describe('組み替え後のツールバーの幅の予算(P5 タスク51、§0.
    */
   it('「作る」「合わせる」「加工」の 3 つで 103 画素', () => {
     expect(segmentedWidthPixels(0, SOLID_MENU_COUNT)).toBe(103);
+    const beforeCurvePattern = MACHINING_MENU_ITEMS.filter(item => item.id !== 'curvePattern');
+    const otherSolidItems = CREATE_MENU_ITEMS.length + COMBINE_MENU_ITEMS.length;
     /*
       平置きにしたときの幅。タスク51 の時点(図柄 13 個)は 368 画素、タスク18 が
       基本形状 5 種を足して図柄 18 個・508 画素、タスク27 が面をつなぐ・ロフトを足して
@@ -679,23 +682,25 @@ describe('組み替え後のツールバーの幅の予算(P5 タスク51、§0.
     */
     expect(
       segmentedWidthPixels(
-        CREATE_MENU_ITEMS.length + COMBINE_MENU_ITEMS.length
-          + MACHINING_MENU_ITEMS.filter(item => !['holeTranslate', 'faceRotate', 'thicken', 'offsetBody', 'blend', 'pushPull'].includes(item.id)).length,
+        otherSolidItems
+          + beforeCurvePattern.filter(item => !['holeTranslate', 'faceRotate', 'thicken', 'offsetBody', 'blend', 'pushPull'].includes(item.id)).length,
         0,
       ),
     ).toBe(956);
-    const priorMachining = MACHINING_MENU_ITEMS.filter(item => !['thicken', 'offsetBody', 'blend', 'pushPull'].includes(item.id));
-    expect(segmentedWidthPixels(CREATE_MENU_ITEMS.length + COMBINE_MENU_ITEMS.length + priorMachining.length, 0))
+    const priorMachining = beforeCurvePattern.filter(item => !['thicken', 'offsetBody', 'blend', 'pushPull'].includes(item.id));
+    expect(segmentedWidthPixels(otherSolidItems + priorMachining.length, 0))
       .toBe(1012);
-    const throughOffsetBody = MACHINING_MENU_ITEMS.filter(item => item.id !== 'blend' && item.id !== 'pushPull');
-    expect(segmentedWidthPixels(CREATE_MENU_ITEMS.length + COMBINE_MENU_ITEMS.length + throughOffsetBody.length, 0))
+    const throughOffsetBody = beforeCurvePattern.filter(item => item.id !== 'blend' && item.id !== 'pushPull');
+    expect(segmentedWidthPixels(otherSolidItems + throughOffsetBody.length, 0))
       .toBe(1068);
-    const throughBlend = MACHINING_MENU_ITEMS.filter(item => item.id !== 'pushPull');
-    expect(segmentedWidthPixels(CREATE_MENU_ITEMS.length + COMBINE_MENU_ITEMS.length + throughBlend.length, 0))
+    const throughBlend = beforeCurvePattern.filter(item => item.id !== 'pushPull');
+    expect(segmentedWidthPixels(otherSolidItems + throughBlend.length, 0))
       .toBe(1096);
     // M-05 4-1a の押し引きで 1 個増えて 1124 画素。畳んだ一覧のほうは 103 画素のまま(上の検査)。
-    expect(segmentedWidthPixels(CREATE_MENU_ITEMS.length + COMBINE_MENU_ITEMS.length + MACHINING_MENU_ITEMS.length, 0))
+    expect(segmentedWidthPixels(otherSolidItems + beforeCurvePattern.length, 0))
       .toBe(1124);
+    // T-07: 曲線配列の図柄1個ぶんだけ増える。畳んだ3一覧の103画素は上で固定。
+    expect(segmentedWidthPixels(otherSolidItems + MACHINING_MENU_ITEMS.length, 0)).toBe(1152);
   });
 
   it('一覧の中に道具を足してもツールバーの幅は変わらない(前倒しの理由)', () => {

@@ -4,7 +4,8 @@ import type { AssemblyDocument, MateTarget, SolidBody } from '@pointercad/model'
 import { subShapeElementId, subShapeRefOf } from '../solid/subShapeSelection.js';
 import type { AssemblyMateFaceHit, AssemblyMountDrop } from '../viewport/createAssemblyLayer.js';
 import type { AssemblyDragState } from './dragComponentActions.js';
-import { mechanicalMountContact, releasedMountProfile, remountOnContact, type ReleasedMountProfile } from './mechanicalMount.js';
+import { hasCircularMountBoundary, hasReleasedFlangedSeat, mechanicalMountContact, mountRingRadiusMatches, mountSeatRadiiMatch,
+  releasedMountProfile, remountOnContact, type ReleasedMountProfile } from './mechanicalMount.js';
 
 const TOLERANCE_MM = 1e-6;
 type Face = SolidBody['faces'][number];
@@ -17,12 +18,6 @@ export type MountResult = { readonly kind: 'notMounted' } | { readonly kind: 'fa
 const notMounted: MountResult = { kind: 'notMounted' };
 const failed: MountResult = { kind: 'failed' };
 
-function shareCircularBoundary(body: SolidBody, cylinder: Face, plane: Face): boolean {
-  return body.edges.some(edge => edge.curveKind === 'circle'
-    && cylinder.boundaryEdgeIndices?.includes(edge.index) === true
-    && plane.boundaryEdgeIndices?.includes(edge.index) === true);
-}
-
 function localSeatRadii(body: SolidBody, kind: 'ring' | 'shaft', targetExterior: boolean): number[] {
   const seats = body.faces.filter(face => face.surfaceKind === 'plane' && face.axis !== null
     && withinMagnitude(face.centroid[2], TOLERANCE_MM) && withinMagnitude(Math.abs(face.axis[2]) - 1, TOLERANCE_MM));
@@ -31,7 +26,40 @@ function localSeatRadii(body: SolidBody, kind: 'ring' | 'shaft', targetExterior:
     && withinMagnitude(face.axisOrigin[0], TOLERANCE_MM) && withinMagnitude(face.axisOrigin[1], TOLERANCE_MM)
     && withinMagnitude(Math.abs(face.axis[2]) - 1, TOLERANCE_MM)
     && (kind === 'ring' ? face.cylinderExterior === !targetExterior : face.cylinderExterior === true && !targetExterior)
-    && seats.some(seat => shareCircularBoundary(body, face, seat)) ? [face.radius] : []);
+    && seats.some(seat => hasCircularMountBoundary(body, face, seat)) ? [face.radius] : []);
+}
+
+/** Only the current sleeve with both catalog end faces can be fitted again. */
+function hasFittedSleeveEnds(body: SolidBody, profile: Extract<ReleasedMountProfile, { kind: 'shaftSleeve' }>): boolean {
+  const { innerRadius, outerRadius, length } = profile.sleeve;
+  if (body.bodyKind !== 'solid') return false;
+  const bores = body.faces.filter(face => {
+    if (face.surfaceKind !== 'cylinder' || face.cylinderExterior !== false || face.radius === null
+      || face.axisOrigin == null || face.axis === null || face.cylinderSpan == null
+      || !withinMagnitude(face.radius - innerRadius, TOLERANCE_MM)
+      || !withinMagnitude(Math.hypot(face.axisOrigin[0], face.axisOrigin[1]), TOLERANCE_MM)
+      || !withinMagnitude(Math.abs(face.axis[2]) - 1, TOLERANCE_MM)) return false;
+    const { axisOrigin, axis, cylinderSpan } = face;
+    const ends = cylinderSpan.map(offset => axisOrigin[2] + offset * axis[2]);
+    return withinMagnitude(Math.min(...ends), TOLERANCE_MM) && withinMagnitude(Math.max(...ends) - length, TOLERANCE_MM);
+  });
+  const bore = bores[0];
+  if (bores.length !== 1 || bore === undefined) return false;
+  return [0, length].every(height => {
+    const ends = body.faces.filter(face => face.surfaceKind === 'plane' && face.axis !== null
+      && withinMagnitude(face.centroid[2] - height, TOLERANCE_MM)
+      && withinMagnitude(Math.abs(face.axis[2]) - 1, TOLERANCE_MM)
+      && face.boundaryEdgeIndices?.length === 2 && hasCircularMountBoundary(body, bore, face));
+    if (ends.length !== 1) return false;
+    const boundaries = body.edges.filter(edge => ends[0]?.boundaryEdgeIndices?.includes(edge.index) === true);
+    return boundaries.length === 2 && [innerRadius, outerRadius].every(radius => boundaries.some(edge =>
+      edge.curveKind === 'circle' && edge.axisOrigin != null && edge.axis !== null && edge.radius !== null
+      && withinMagnitude(Math.hypot(edge.axisOrigin[0], edge.axisOrigin[1]), TOLERANCE_MM)
+      && withinMagnitude(edge.axisOrigin[2] - height, TOLERANCE_MM)
+      && withinMagnitude(Math.abs(edge.axis[2]) - 1, TOLERANCE_MM)
+      && withinMagnitude(edge.radius - radius, TOLERANCE_MM)
+      && withinMagnitude(edge.length - 2 * Math.PI * radius, TOLERANCE_MM)));
+  });
 }
 
 function targetAt(body: SolidBody, componentId: string, face: Face): MateTarget | null {
@@ -43,11 +71,12 @@ function nearbyContacts(drag: AssemblyDragState, hit: AssemblyMateFaceHit, body:
   return body.faces.flatMap(cylinder => {
     const radius = cylinder.radius, exterior = cylinder.cylinderExterior;
     if (cylinder.surfaceKind !== 'cylinder' || cylinder.cylinderSpan == null || radius === null || exterior === undefined) return [];
+    if (profile.kind === 'ring' && !mountRingRadiusMatches(profile, radius, exterior)) return [];
     const axis = targetAt(body, hit.componentId, cylinder);
     if (axis === null) return [];
     return body.faces.flatMap(plane => {
       if (plane.surfaceKind !== 'plane' || (hit.faceIndex !== cylinder.index && hit.faceIndex !== plane.index)
-        || !shareCircularBoundary(body, cylinder, plane)) return [];
+        || !hasCircularMountBoundary(body, cylinder, plane)) return [];
       const seat = targetAt(body, hit.componentId, plane);
       const contact = seat === null ? null : mechanicalMountContact(drag.document, drag.view, profile, axis, seat);
       if (seat === null || contact === null) return [];
@@ -74,8 +103,13 @@ export function mountReleasedComponent(drag: AssemblyDragState, hit: AssemblyMat
   if (host === undefined || host.id === id || drag.view.resolved.partKeys.get(host.id) !== hit.partKey) return notMounted;
   const body = drag.view.bodies.get(hit.partKey)?.find(candidate => candidate.featureId === hit.bodyFeatureId);
   const partKey = drag.view.resolved.partKeys.get(id);
-  const sourceBodies = partKey === undefined ? [] : drag.view.bodies.get(partKey)?.filter(candidate => candidate.isValid) ?? [];
+  const bodies = partKey === undefined ? [] : drag.view.bodies.get(partKey) ?? [];
+  const sourceBodies = bodies.filter(candidate => candidate.isValid);
   if (body?.isValid !== true || sourceBodies.length === 0) return notMounted;
+  if (profile.kind === 'shaftSleeve'
+    && (sourceBodies.length !== 1 || !sourceBodies.every(source => hasFittedSleeveEnds(source, profile)))) return notMounted;
+  if (profile.kind === 'flangedHousing'
+    && (bodies.length !== 1 || !bodies.every(source => hasReleasedFlangedSeat(source, profile)))) return notMounted;
   const drop = hit.mountDrop;
   if (drop === undefined || drop.sourceDocument !== drag.document || drop.sourceBodies !== drag.view.bodies
     || !drop.current() || !drop.worldPoint.every(Number.isFinite)) return notMounted;
@@ -83,7 +117,8 @@ export function mountReleasedComponent(drag: AssemblyDragState, hit: AssemblyMat
   const kind = profile.kind === 'shaft' ? 'shaft' : 'ring';
   if (contacts.length === 0) return notMounted;
   const [first, second] = contacts.filter(({ exterior, radius }) =>
-    sourceBodies.some(source => localSeatRadii(source, kind, exterior).some(value => withinMagnitude(value - radius, TOLERANCE_MM))))
+    profile.kind === 'flangedHousing' ? !exterior && mountSeatRadiiMatch(radius, profile.annulus.innerRadius)
+      : sourceBodies.some(source => localSeatRadii(source, kind, exterior).some(value => mountSeatRadiiMatch(value, radius))))
     .sort((a, b) => a.distance - b.distance);
   if (first === undefined) return notMounted;
   if (!drop.current() || !Number.isFinite(first.distance)

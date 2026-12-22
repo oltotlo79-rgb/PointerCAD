@@ -343,5 +343,7 @@
   "toolbar.machining.holeTranslate": "穴の移動",
   "toolbar.machining.holeTranslateTooltip": "長方形板の貫通穴を世界座標の X・Y・Z 方向へ移動します。",
   "toolbar.machining.faceRotate": "面の回転",
-  "toolbar.machining.faceRotateTooltip": "箱の平らな面を、その面の直線辺を軸に傾けます。"
+  "toolbar.machining.faceRotateTooltip": "箱の平らな面を、その面の直線辺を軸に傾けます。",
+  "toolbar.machining.curvePattern": "曲線パターン",
+  "toolbar.machining.curvePatternTooltip": "立体や加工を、平面内の曲線に沿って等間隔に並べます"
 }

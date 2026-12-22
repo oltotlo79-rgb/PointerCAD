@@ -1,4 +1,5 @@
-import type { SolidBody, SubShapeRef } from '@pointercad/model';
+import type { DrawingDocument } from '@pointercad/drawing';
+import { drawingDimensionContext, drawingShapeInstance, drawingShapeTarget, resolveDimensionTarget, resolveDrawingAnnotationTarget, type SolidBody, type SubShapeRef } from '@pointercad/model';
 import type { AppState } from '../store/appState.js';
 import { activeDocument, activePartDocument } from '../store/documentKind.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
@@ -11,6 +12,8 @@ import { drawingRepairHoverId } from '../drawing/referenceRepairProjection.js';
 export interface CurrentRepairSlot extends Omit<RepairSlot<never>, 'replace'> {
   readonly bodies: readonly SolidBody[];
   readonly available: boolean;
+  readonly requiresReselection?: boolean;
+  readonly canSelect?: (reference: SubShapeRef) => boolean;
   readonly apply: (state: AppState, reference: SubShapeRef) => void;
   readonly hoverId: (reference: SubShapeRef, sessionOwner: object) => string | null;
 }
@@ -82,9 +85,45 @@ export function currentRepairSlots(state: AppState): readonly CurrentRepairSlot[
       hoverId: ref => assemblyTargetId({ kind: 'subShape', componentId: slot.componentId ?? '', ref }),
       apply: (state, ref) => { state.applyAssembly(slot.replace(ref)); } };
   });
-  return drawingRepairSlots(active.document).map(slot => ({ ...slot, available: true,
-    bodies: (state.drawingSourceResolution?.dimensionInstances ?? []).filter(instance => instance.sourceRef === slot.sourceRef
-      && instance.componentId === slot.componentId).map(instance => instance.body),
-    hoverId: (ref, sessionOwner) => drawingRepairHoverId(state, slot, ref, sessionOwner),
-    apply: (state, ref) => { state.applyDrawing(slot.replace(ref)); } }));
+  return currentDrawingRepairSlots(state, active.document);
+}
+
+function currentDrawingRepairSlots(state: AppState, document: DrawingDocument): readonly CurrentRepairSlot[] {
+  const source = state.drawingSourceResolution, resolution = state.drawingResolution;
+  const projection = resolution?.ok === true && resolution.document === document
+    && !resolution.projection.cancelled ? resolution.projection : null;
+  const frames = projection?.viewFrames;
+  const dimensionContext = source === null ? null : drawingDimensionContext(frames === undefined ? source : { ...source, viewFrames: frames });
+  return drawingRepairSlots(document).map(({ target, replaceTarget, usesAnnotationAnchor, usesAngleDirection, replace: _replace, ...slot }) => {
+    void _replace;
+    const instances = (source?.dimensionInstances ?? []).filter(instance =>
+      instance.sourceRef === slot.sourceRef && instance.componentId === slot.componentId);
+    const candidates = instances.filter(instance => instance.body.featureId === target.ref.bodyFeatureId && instance.body.isValid);
+    const instance = candidates.length === 1 ? candidates[0] : undefined;
+    const bodies = instances.map(instance => instance.body);
+    const changed = target.threadRepresentation !== undefined
+      && instance !== undefined && drawingShapeInstance(target, [instance]) === null ? instance : undefined;
+    // 選び直しを求めるのは、選んだ時と表し方が違う参照だけ。ほかの参照の修復は形の照合に任せる。
+    if (changed === undefined) return { ...slot, available: true, bodies,
+      hoverId: (ref, sessionOwner) => drawingRepairHoverId(state, slot, ref, sessionOwner),
+      apply: (state, ref) => { state.applyDrawing(replaceTarget(instance === undefined ? { ...target, ref }
+        : drawingShapeTarget(instance, target.viewId, ref))); } };
+    const resolveTarget = usesAnnotationAnchor ? resolveDrawingAnnotationTarget : resolveDimensionTarget;
+    const selectedTarget = (reference: SubShapeRef) => {
+      if (dimensionContext === null) return null;
+      const next = drawingShapeTarget(changed, target.viewId, reference);
+      if (usesAngleDirection) {
+        const direction = resolveDimensionTarget(next, document, dimensionContext);
+        return direction?.kind === 'line' || direction?.kind === 'plane' ? next : null;
+      }
+      return resolveTarget(next, document, dimensionContext) === null ? null : next;
+    };
+    return { ...slot, available: true, bodies, requiresReselection: true,
+      canSelect: reference => selectedTarget(reference) !== null,
+      hoverId: (ref, sessionOwner) => drawingRepairHoverId(state, { ...slot, viewId: target.viewId }, ref, sessionOwner),
+      apply: (state, ref) => {
+        const next = selectedTarget(ref);
+        if (next !== null) state.applyDrawing(replaceTarget(next));
+      } };
+  });
 }

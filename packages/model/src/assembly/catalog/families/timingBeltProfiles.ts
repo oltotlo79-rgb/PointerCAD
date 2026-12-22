@@ -1,7 +1,9 @@
+import { catalogStandardFields } from '../catalogStandardCitation.js';
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
-import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
+import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec, DriveBomDetails } from '../types.js';
 import type { DriveProfile } from '../../drive/driveCatalog.js';
 import { createDriveBeltFamily } from '../../drive/driveFamilies.js';
+import { TRAPEZOIDAL_TIMING_LENGTH_CALLOUTS } from './timingBeltLengthCallouts.js';
 import { TIMING_PULLEY_FIRST_TEETH } from './timingPulleyWheel.js';
 
 const KIND = 'catalog.mechanical.kind.driveTimingBelt';
@@ -15,8 +17,9 @@ const BASE = [
 
 function beltRow([designation, pitch, toothAngle, toothBaseWidth, toothHeight, totalHeight, landOffset, toothRootRadius, toothTipRadius]:
   typeof BASE[number]): CatalogItemRow {
+  const standard = catalogStandardFields({ numbers: ['JIS B 1856:2018', 'ISO 5296:2012'] });
   return {
-    key: designation, size: designation, standardLabel: 'JIS B 1856:2018 / ISO 5296:2012',
+    key: designation, size: designation, ...standard,
     dims: { pitch, toothAngle, toothBaseWidth, toothHeight, toothRootRadius, toothTipRadius, backOffset: totalHeight - toothHeight - landOffset, landOffset },
     evidence: { title: CATALOG_EVIDENCE_TITLES.timingBeltProfiles, edition: '2018 / 2012', locator: 'JIS Table 2 and Table 8; ISO pitch length tables',
       reference: 'JIS B 1856:2018' },
@@ -44,15 +47,33 @@ const ROW_DEFAULTS: Readonly<Record<string, (row: CatalogItemRow) => string>> = 
   teeth: (row) => String(valuesOf(row)?.[10][0] ?? Number.NaN),
   width: (row) => String(valuesOf(row)?.[9][0][1] ?? Number.NaN),
 };
-export const DRIVE_TIMING_FAMILY: CatalogFamily = { ...BELT_FAMILY, options: BELT_FAMILY.options.map((spec): CatalogOptionSpec => {
-  const rowDefault = ROW_DEFAULTS[spec.key];
-  return rowDefault === undefined ? spec : { ...spec, rowDefault };
-}) };
+function beltDetails(row: CatalogItemRow, values: Readonly<Record<string, string>>): DriveBomDetails | null {
+  const details = BELT_FAMILY.mechanicalBomDetails(row, values);
+  const rowValues = valuesOf(row);
+  if (details?.kind !== 'timingBelt') return null;
+  if (rowValues === undefined) return details;
+  const callout = TRAPEZOIDAL_TIMING_LENGTH_CALLOUTS[rowValues[0]][details.teeth];
+  if (callout === undefined) return details;
+  const widthCallout = rowValues[9].find(([, width]) => width === details.widthMm)?.[0];
+  return { ...details, lengthCallout: callout.callout, pitchLengthMm: callout.pitchLengthMm,
+    ...(widthCallout === undefined ? {} : { widthCallout }) };
+}
+
+export const DRIVE_TIMING_FAMILY: CatalogFamily = {
+  ...BELT_FAMILY,
+  options: BELT_FAMILY.options.map((spec): CatalogOptionSpec => {
+    const rowDefault = ROW_DEFAULTS[spec.key];
+    return rowDefault === undefined ? spec : { ...spec, rowDefault };
+  }),
+  mechanicalBomDetails: beltDetails,
+};
 
 export const DRIVE_TIMING_PROFILES: readonly DriveProfile[] = [...groups.map(({ values, row }): DriveProfile => ({
   kind: 'timingBelt',
   family: DRIVE_TIMING_FAMILY,
   row,
-  series: values[10],
+  series: [...new Set([...values[10], ...Object.keys(TRAPEZOIDAL_TIMING_LENGTH_CALLOUTS[values[0]]).map(Number)])]
+    .sort((first, second) => first - second),
+  timingLengthCallouts: TRAPEZOIDAL_TIMING_LENGTH_CALLOUTS[values[0]],
   widths: values[9].map(([key, width]) => ({ key, width })),
 }))];

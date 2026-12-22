@@ -276,6 +276,25 @@ describe('ViewportCanvas effect の所有と破棄', () => {
     } finally { current.cleanup(); }
   });
 
+  it('keeps part-progress text without redrawing until the part display state changes', async () => {
+    const current = mount();
+    try {
+      for (let index = 0; index < 8; index++) await Promise.resolve();
+      const frame = fixture.frames.at(-1);
+      if (frame === undefined) throw new Error('Initial frame missing');
+      frame.draw(0);
+      const frameCount = fixture.frames.length;
+      const progress = { featureId: 'surface-1', label: '曲面', index: 0, total: 2 };
+      useAppStore.getState().setRecomputeProgress(progress);
+      for (let index = 0; index < 8; index++) await Promise.resolve();
+      expect(fixture.frames).toHaveLength(frameCount);
+      expect(useAppStore.getState().recomputeProgress).toBe(progress);
+      useAppStore.setState({ recomputeProgress: null, selection: ['changed-selection'] });
+      expect(fixture.frames).toHaveLength(frameCount + 1);
+      expect(current.scene.setBodyHighlight).toHaveBeenLastCalledWith(null, ['changed-selection']);
+    } finally { current.cleanup(); }
+  });
+
   it('offers no stale history meshes while awaiting a new assembly publication, then uses the exact new body map', () => {
     const assembly: ReturnType<typeof createAssemblyDocument> = { ...createAssemblyDocument('first'), components: [{
       id: 'component-1', name: 'part', source: { kind: 'part', partRef: 'part-1' },

@@ -98,6 +98,7 @@ interface PickerSearchEntry {
   readonly text: string;
   /** 揃えた後の呼び(言葉と同じ呼びの行を先に出す)。 */
   readonly size: string;
+  readonly searchCallout?: string;
   readonly target: PickerJumpTarget;
   /** 寸法の欄と行の寸法(宣言のある族の行と、今の分類の行。寸法の語で照らす。P-02・P-03)。 */
   readonly dimensions?: EntryDimensions;
@@ -175,6 +176,13 @@ function familyRowLabel(family: LoadedFamily, row: LoadedFamily['rows'][number],
   return `${t(familyKindKey(family.kindKey))} ${catalogRowLabel(family, row, registry, withPlacementRepresentation(family, kept, setting))}`;
 }
 
+function searchStockDetails(family: LoadedFamily, row: LoadedFamily['rows'][number]): readonly string[] {
+  const stock = row.steelStock;
+  if (stock === undefined) return [];
+  const geometry = family.stockGeometryFor?.(row, {}) ?? stock.geometry;
+  return [t(`catalog.steel.${stock.availability}`), t(`catalog.steel.${geometry}`)];
+}
+
 function familyEntries(registry: CatalogRegistry, setting: ThreadRepresentation): PickerSearchEntry[] {
   return registry.entries.flatMap((familyEntry) => {
     const group = familyPickerCategory(familyEntry.group);
@@ -184,14 +192,14 @@ function familyEntries(registry: CatalogRegistry, setting: ThreadRepresentation)
     const fields = family.filterFields;
     return listedRows(family).map((row) => {
       const material = withMaterial ? row.materialLabel ?? '' : '';
-      const stock = row.steelStock;
-      const stockDetails = stock === undefined ? [] : [
-        t(`catalog.steel.${stock.availability}`), t(`catalog.steel.${stock.geometry}`),
-      ];
+      const stockDetails = searchStockDetails(family, row);
+      const searchTerms = [row.size, row.materialLabel ?? ''];
       const found = entry(`${family.id}|${row.key}`, familyRowLabel(family, row, registry, {}, setting),
-        [row.standardLabel, material, ...stockDetails].filter((part) => part !== '').join(' · '), row.size, [row.size, row.materialLabel ?? ''],
+        [row.standardLabel, material, ...stockDetails].filter((part) => part !== '').join(' · '), row.size, searchTerms,
         { kind: 'family', group, start: { familyId: family.id, material, itemKey: row.key, values: {} } });
-      return fields === undefined ? found : { ...found, dimensions: { fields, values: row.dims } };
+      const callout = row.searchCallout;
+      const identified = callout === undefined ? found : { ...found, searchCallout: normalizeSearchText(callout) };
+      return fields === undefined ? identified : { ...identified, dimensions: { fields, values: row.dims } };
     });
   });
 }
@@ -265,10 +273,11 @@ function withDimensionDrafts(candidate: PickerSearchEntry, terms: readonly Dimen
 export function searchPickerEntries(entries: readonly PickerSearchEntry[], query: string, limit = 30): PickerSearchResult {
   const { words, terms } = readDimensionTerms(normalizeSearchText(query).split(' ').filter((word) => word !== ''), dimensionLabels(entries));
   if (words.length === 0 && terms.length === 0) return { entries: [], more: 0 };
-  const matched = entries.filter((candidate) => words.every((word) => candidate.text.includes(word))
+  const matched = entries.filter((candidate) => words.every((word) => word === candidate.searchCallout || candidate.text.includes(word))
     && (terms.length === 0 || (candidate.dimensions !== undefined && matchesDimensionTerms(candidate.dimensions, terms))));
-  const exact = matched.filter((candidate) => words.includes(candidate.size));
-  const ordered = [...exact, ...matched.filter((candidate) => !words.includes(candidate.size))];
+  const isExact = (candidate: PickerSearchEntry): boolean =>
+    words.includes(candidate.size) || (candidate.searchCallout !== undefined && words.includes(candidate.searchCallout));
+  const ordered = [...matched.filter(isExact), ...matched.filter((candidate) => !isExact(candidate))];
   const shown = ordered.slice(0, limit);
   return { entries: terms.length === 0 ? shown : shown.map((candidate) => withDimensionDrafts(candidate, terms)), more: Math.max(0, ordered.length - limit) };
 }

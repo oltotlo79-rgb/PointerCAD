@@ -173,7 +173,8 @@ async function runSaveAsTemplate(): Promise<void> {
     if (!stillCurrent() || (!outcome.ok && 'cancelled' in outcome)) return;
     state.setFileMessage(outcome.ok
       ? { key: 'template.saved', failed: false }
-      : { key: outcome.messageKey, failed: true });
+      : { key: outcome.messageKey, failed: true,
+        ...(outcome.parameters === undefined ? {} : { parameters: outcome.parameters }) });
   });
 }
 

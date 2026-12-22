@@ -24,9 +24,24 @@ export function featureNoteOf(document: PartDocument, target: FeatureNoteTarget)
   const key = featureNoteTargetKey(target);
   return document.featureNotes?.find(note => featureNoteTargetKey(note.target) === key)?.text ?? '';
 }
+const FEATURE_NOTE_FAILURE_MESSAGES = {
+  missingTarget: 'メモの対象が見つかりません。',
+  tooLong: 'メモの文字数が上限を超えています。',
+} as const;
+
+function featureNoteTextTooLong(text: string): boolean {
+  return text.length > FEATURE_NOTE_MAX_LENGTH;
+}
+
+function featureNoteInputIssue(document: PartDocument, target: FeatureNoteTarget, text: string):
+keyof typeof FEATURE_NOTE_FAILURE_MESSAGES | null {
+  if (!featureNoteTargetExists(document, target)) return 'missingTarget';
+  return featureNoteTextTooLong(text) ? 'tooLong' : null;
+}
+
 export function setFeatureNote(document: PartDocument, target: FeatureNoteTarget, text: string): PartDocument {
-  if (!featureNoteTargetExists(document, target)) throw new RangeError('メモの対象が見つかりません。');
-  if (text.length > FEATURE_NOTE_MAX_LENGTH) throw new RangeError('メモの文字数が上限を超えています。');
+  const issue = featureNoteInputIssue(document, target, text);
+  if (issue !== null) throw new RangeError(FEATURE_NOTE_FAILURE_MESSAGES[issue]);
   const value = text.trim() === '' ? '' : text;
   if (featureNoteOf(document, target) === value) return document;
   const key = featureNoteTargetKey(target), previous = document.featureNotes ?? [];

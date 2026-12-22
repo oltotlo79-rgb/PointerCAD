@@ -1,3 +1,4 @@
+import { catalogStandardFields } from '../catalogStandardCitation.js';
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { CATALOG_FAMILY_ID } from '../familyIds.js';
 import { buildWoodruffKey } from '../profiles/woodruffAndTaperKeys.js';
@@ -6,7 +7,7 @@ import type { CatalogFamily, CatalogItemRow } from '../types.js';
 import { WOODRUFF_KEY_ROWS } from './woodruffKeyRows.js';
 
 const title = CATALOG_EVIDENCE_TITLES.woodruffKey;
-const standardLabel = 'JIS B 1301:1996／追補1:2009';
+const standard = catalogStandardFields({ numbers: ['JIS B 1301:1996'], amendment: { sequence: 1, year: 2009 } });
 
 interface KeyForm {
   readonly id: string;
@@ -18,9 +19,10 @@ interface KeyForm {
 function woodruffFamily(identity: KeyForm): CatalogFamily {
   const flat = identity.form === 'WB';
   const rows = WOODRUFF_KEY_ROWS.map(([key, width, diameter, parentHeight, flatHeight, page, row]) => ({
-    key, size: key.replace('x', '×'), standardLabel, verified: true, verification: 'final-standard',
+    key, size: key.replace('x', '×'), ...standard, verified: true, verification: 'final-standard',
     dims: { width, diameter, height: flat ? flatHeight : parentHeight, parentHeight },
-    evidence: { title, edition: '1996＋追補1:2009', locator: `付表3 ${page} 頁 第${row}行 ${identity.form}`, reference: standardLabel },
+    evidence: { title, edition: '1996＋追補1:2009', locator: `付表3 ${page} 頁 第${row}行 ${identity.form}`,
+      reference: standard.standardLabel },
     note: '', omitDefaultDensity: true, simplified: ['呼び寸法の円弧と底面で作成します。角の面取り・丸みと公差は形に含みません。'],
   } satisfies CatalogItemRow));
   const partName = (row: CatalogItemRow): string => `半月キー ${identity.caption} ${row.size}`;
@@ -38,6 +40,7 @@ function woodruffFamily(identity: KeyForm): CatalogFamily {
         ...(flat ? { flatHeight: height ?? NaN } : {}) }, partName(row));
     },
     nominalVolume: () => null,
+    mechanicalBomDetails: (row) => ({ kind: 'catalogWoodruffKey', designation: row.size, form: flat ? 'flat' : 'round' }),
   };
 }
 

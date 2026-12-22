@@ -4,6 +4,7 @@ import { appendSolid, createEmptyPartDocument, createPrimitiveFeature, nextSolid
 import type { PartDocument, PrimitiveFeature } from '../../../../part/types.js';
 import { appendBoolean, appendExtrude, origin, regularPolygonProfile } from '../../../standard/partPrimitives.js';
 import { appendProfileSection } from '../../../standard/profileExtrusion.js';
+import { MEASURED_JOINT_HOLE_COUNT, MEASURED_JOINT_PLATE_SIDES } from './measuredJointLayout.js';
 import { measuredNumber, measuredOutline, readMeasuredJson, type MeasuredOutline } from './measuredRailOutline.js';
 
 type Hole = readonly [along: number, height: number, short: number, long: number];
@@ -61,7 +62,7 @@ export function readMeasuredJoint(raw: string | undefined, published?: JointPubl
   if (left === null || right === null || left.bounds.maxX >= right.bounds.minX
       || !measuredNumber(length) || length < 50 || length > 1200
       || (head !== 'round' && head !== 'hex') || !tuple(bolt, 8)) return null;
-  if (!Array.isArray(holes) || holes.length !== 4 || !holes.every((entry) => tuple(entry, 4))) return null;
+  if (!Array.isArray(holes) || holes.length !== MEASURED_JOINT_HOLE_COUNT || !holes.every((entry) => tuple(entry, 4))) return null;
   const [seatLeft, seatRight, shaft, underHead, headSize, headHeight, nutFlats, nutHeight] = bolt;
   const width = right.bounds.maxX - left.bounds.minX;
   if (exceedsMagnitude(seatLeft - left.bounds.minX, 0.01) || exceedsMagnitude(seatRight - right.bounds.maxX, 0.01)
@@ -133,7 +134,7 @@ function appendFastener(document: PartDocument, joint: MeasuredJoint, hole: Hole
 }
 
 export function buildMeasuredJoint(joint: MeasuredJoint): PartDocument {
-  const left = plateWithHoles(createEmptyPartDocument(), joint.left, joint);
-  const both = plateWithHoles(left, joint.right, joint);
+  const both = MEASURED_JOINT_PLATE_SIDES.reduce((document, side) => plateWithHoles(document, joint[side], joint),
+    createEmptyPartDocument());
   return joint.holes.reduce((document, hole) => appendFastener(document, joint, hole), both);
 }

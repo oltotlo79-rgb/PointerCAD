@@ -285,4 +285,61 @@ describe('public nested bolted joint: real store, real popover submit', () => {
     expect(useAppStore.getState().assembly).toBe(f.opened);
     expect(useAppStore.getState().assembly?.mates).toEqual([mate]);
   });
+
+  // 上の X-07 の試験は根の合致を止める。ここは、同じ部分組立の中の 2 部品を締結し、その部分組立の中の合致を止める。
+  it('X-07: bolts two parts of one subassembly after its own mate is checked; the mate is suppressed inside that subassembly', async () => {
+    const f = await openFixture();
+    const leaf = f.child.components[0], owner = f.opened.components[0];
+    const bodies = useAppStore.getState().assemblyView?.bodies;
+    if (leaf === undefined || owner === undefined || bodies === undefined) throw new Error('fixture');
+    // 部分組立 pair: 板 plate と、向かい合わせの板 other と、固定の板 frame。合致は plate と frame の原点(今の配置のままで満たされている)。
+    const mate: Mate = { id: 'mate-1', name: 'frame mate', kind: 'coincident', flipped: false, suppressed: false,
+      a: { kind: 'origin', componentId: 'plate', element: 'origin' }, b: { kind: 'origin', componentId: 'frame', element: 'origin' } };
+    const pair: AssemblyDocument = { ...createAssemblyDocument('pair'), mates: [mate], components: [leaf,
+      { ...leaf, id: 'other', name: 'other', placement: flipped }, { ...leaf, id: 'frame', name: 'frame', fixed: true }] };
+    const root: AssemblyDocument = { ...f.opened, components: [{ ...owner, source: { kind: 'subAssembly', assemblyRef: 'pair' } }] };
+    useAppStore.getState().openAssembly(root, { ...f.library, assemblies: new Map([['pair', pair]]) });
+    const opened = useAppStore.getState().assembly, library = useAppStore.getState().assemblyLibrary;
+    if (opened === null) throw new Error('Opened assembly missing');
+    const source = jointOccurrenceInputsOf(opened, library);
+    useAppStore.setState({ isComputing: false, assemblyView: { sourceDocument: opened, source,
+      resolved: resolveAssembly(opened, { library, subAssemblies: source.subAssemblies }), bodies,
+      appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
+    const plate: JointOccurrencePath = [A, 'plate'], other: JointOccurrencePath = [A, 'other'];
+    const picks = f.picks.map((pick, index): NestedBoltedJointPick => ({ ...pick, path: index < 2 ? plate : other }));
+    expect(useAppStore.getState().beginBoltedJoint()).toBe(true);
+    useAppStore.getState().updateBoltedJointDraft({ dimensionSeries: 'annexJA', nominal: 'M8',
+      engagementSource: '12', bottomClearanceSource: '2', protrusionSource: '2' });
+    for (const selected of picks) expect(useAppStore.getState().pickNestedBoltedJointTarget(selected)).toBe(true);
+    const refused = useAppStore.getState().assemblyNestedBoltPreview;
+    if (refused?.kind !== 'plan' || refused.result.ok) throw new Error('the mate must refuse the bolt until it is chosen');
+    expect(refused.result.reason).toBe('owner-constrained');
+    expect(refused.result.conflictPlan?.document).toBe(pair);
+    expect(refused.result.conflictPlan?.conflicts).toEqual([{ kind: 'mate', id: 'mate-1', names: ['frame mate'] }]);
+    const shown = popover();
+    expect(shown.toggles).toHaveLength(1);
+    shown.toggles[0]?.onChange({ currentTarget: { checked: true } });
+    const ready = useAppStore.getState().assemblyNestedBoltPreview;
+    if (ready?.kind !== 'plan' || !ready.result.ok) throw new Error('the checked mate must let the bolt through');
+    expect(ready.result.plan.boltLength).toBe(30);
+    popover().submit({ preventDefault: vi.fn() });
+    // pair を指すのは 1 か所だけなので、根の文書は変わらず、同じ名の部分組立の定義だけが書き換わる。
+    expect(useAppStore.getState().assembly).toBe(opened);
+    const assemblies = useAppStore.getState().assemblyLibrary.assemblies;
+    expect([...assemblies?.keys() ?? []]).toEqual(['pair']);
+    const after = assemblies?.get('pair');
+    if (after === undefined || after === pair) throw new Error('commit did not change the subassembly');
+    expect(after.mates).toEqual([{ ...mate, suppressed: true }]);
+    const added = after.components.filter((component) => !pair.components.some((old) => old.id === component.id));
+    expect(added.map((component) => component.placement.position.map((entry) => entry.value))).toEqual([[20, 10, -10], [20, 10, 10]]);
+    expect(after.boltedJoints?.map((record) => record.componentIds)).toEqual([added.map((component) => component.id)]);
+    expect(useAppStore.getState().assemblyWeldConstraintChoice).toBeNull();
+    expect(useAppStore.getState().assemblyNestedBoltDraft).toBeNull();
+    expect(useAppStore.getState().assemblyUndoStack?.past).toHaveLength(1);
+    // 元に戻す 1 回で、締結の部品と合致の抑制がいっしょに戻る。
+    useAppStore.getState().undo();
+    expect(useAppStore.getState().assembly).toBe(opened);
+    expect(useAppStore.getState().assemblyLibrary.assemblies?.get('pair')).toBe(pair);
+    expect(pair.mates).toEqual([mate]);
+  });
 });

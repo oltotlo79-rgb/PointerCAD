@@ -13,7 +13,7 @@ import {
   planFilletWeld, planFilletWeldEdit, resolveSubShapeReference, segmentsFromLengthsAndGaps, weldSegmentsOf,
   type ApplyFilletWeldResult, type AssemblyComponent, type AssemblyDocument, type FilletWeldPlan,
   type FilletWeldPlanResult, type MateTarget, type OccurrenceWeldEditPreview, type OccurrenceWeldPreview, type PartLibrary, type SolidBody, type WeldBodyLookup,
-  type WeldGeometryResolver, type WeldSegmentSpec,
+  type StraightWeldPickOwner, type WeldGeometryResolver, type WeldSegmentSpec,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -26,6 +26,8 @@ export interface AssemblyFilletWeldDraft {
   readonly weldId: string | null;
   /** 参照を選び直す操作が開始された文書。開いた画面の文書が替わると使わない。 */
   readonly reselectFrom?: AssemblyDocument;
+  /** Ownership fixed from the saved weld for this reselection only. */
+  readonly reselectOwners?: readonly StraightWeldPickOwner[];
   /** 選んだもの。順に 1 つ目の面・その部品の辺・2 つ目の面。 */
   readonly picks: readonly MateTarget[];
   /** 式の原文(mm)。脚長は 1 つ目の面の法線の向き(2 つ目の面に載る)・2 つ目の面の法線の向き。 */
@@ -43,7 +45,7 @@ export interface AssemblyFilletWeldDraft {
 }
 
 /** 欄の変更。文書・直す溶接・選んだものは変えない(選び直しは取消から)。 */
-export type FilletWeldDraftPatch = Partial<Omit<AssemblyFilletWeldDraft, 'documentId' | 'weldId' | 'picks' | 'reselectFrom'>>;
+export type FilletWeldDraftPatch = Partial<Omit<AssemblyFilletWeldDraft, 'documentId' | 'weldId' | 'picks' | 'reselectFrom' | 'reselectOwners'>>;
 
 export type FilletWeldValueField = 'legOnSecond' | 'legOnFirst' | 'start' | 'lengths' | 'gaps';
 
@@ -59,6 +61,12 @@ export type FilletWeldDraftIssue =
 /** 入れ子の部品の溶接の命令の断りの理由(`previewOccurrenceFilletWeld` の失敗の理由そのもの)。 */
 export type OccurrenceWeldRefusal = Extract<OccurrenceWeldPreview, { readonly ok: false }>['reason']
   | Extract<OccurrenceWeldEditPreview, { readonly ok: false }>['reason'];
+
+export function straightWeldReselectionOwner(draft: AssemblyFilletWeldDraft | null,
+  document: AssemblyDocument | null, picks: number): StraightWeldPickOwner | null | undefined {
+  if (draft?.reselectOwners === undefined) return undefined;
+  return draft.reselectFrom === document ? draft.reselectOwners[picks] ?? null : null;
+}
 
 export const FILLET_WELD_PICK_COUNT = 3;
 
@@ -116,10 +124,25 @@ export function createFilletWeldEditDraft(
 
 /** 選んでいる部品 1 つが溶接のビードなら、その溶接の id。 */
 export function selectedWeldId(document: AssemblyDocument, selection: readonly string[]): string | null {
-  if (selection.length !== 1) return null;
-  const component = document.components.find((candidate) => candidate.id === selection[0]);
-  if (component?.source.kind !== 'standardPart' || component.source.catalog !== 'filletWeld') return null;
-  return filletWeldSegmentOptions(component.source.options)?.weldId ?? null;
+  return selectedWeldGroupId(document, selection, source => source.catalog === 'filletWeld'
+    ? filletWeldSegmentOptions(source.options)?.weldId : undefined);
+}
+
+/** Several distinct beads can identify one group; a row ID must identify one root occurrence. */
+export function selectedWeldGroupId(document: AssemblyDocument, selection: readonly string[],
+  weldIdOf: (source: Extract<AssemblyComponent['source'], { kind: 'standardPart' }>) => string | undefined): string | null {
+  const selected = new Set(selection);
+  if (selected.size === 0 || selected.size !== selection.length) return null;
+  const components = document.components.filter(component => selected.has(component.id));
+  if (components.length !== selected.size || new Set(components.map(component => component.id)).size !== selected.size) return null;
+  let found: string | undefined;
+  for (const { source } of components) {
+    if (source.kind !== 'standardPart') return null;
+    const weldId = weldIdOf(source);
+    if (weldId === undefined || (found !== undefined && weldId !== found)) return null;
+    found = weldId;
+  }
+  return found ?? null;
 }
 
 /** 選んだものを 1 つ足す。順(面・同じ部品の辺・別の部品の面)に合わないもの、直す時の選択は足さない(`null`)。 */

@@ -34,7 +34,7 @@ export const THIN_OPEN_DEEP_GROOVE_FAMILY: CatalogFamily = {
     key, size: key,
     standardLabel: TITLE,
     evidence: { title: TITLE, edition: null,
-      locator: `冊子 2203/E ${first}／冊子 B2100E-4 ${second} 開放形 ${key} d・D・B・r最小`, reference: '' },
+      locator: first === undefined ? '' : `冊子 2203/E ${first}／冊子 B2100E-4 ${second} 開放形 ${key} d・D・B・r最小`, reference: '' },
     dims: { boreDiameter: d, outsideDiameter: D, width: B, minimumChamfer: r },
     verification: 'manufacturer-catalog',
     verified: true,

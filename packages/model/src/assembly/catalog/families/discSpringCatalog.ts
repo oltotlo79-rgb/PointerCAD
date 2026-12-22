@@ -13,7 +13,7 @@ const rows = DISC_SPRING_CATALOG_ROWS.map(([key, innerDiameter, outerDiameter, t
   materialLabel: 'ばね用鋼（鋼種未指定）',
   omitDefaultDensity: true,
   dims: { innerDiameter, outerDiameter, thickness, effectiveHeight, freeHeight },
-  evidence: { title, edition: null, locator: `公称寸法表 p.${page}、d・D・t・h・Ho`, reference: '' },
+  evidence: { title, edition: null, locator: page === undefined ? '' : `公称寸法表 p.${page}、d・D・t・h・Ho`, reference: '' },
   verification: 'manufacturer-catalog',
   verified: true,
   note: '',

@@ -322,7 +322,7 @@ interface RepresentationChangeOutcome {
 
 /**
  * 部品 `componentIds`(null なら組立の直下の全部)の形の表し方を替える(X-15c)。新しい形は同じ元ごとに 1 度だけ計算し、
- * 合致の面を新しい形の上で選び直す。選び直せない合致が在る時だけ表し方の切り替えの予告を開き、無ければ 1 回の Undo で替える。
+ * 合致・ジョイント・組立寸法を新しい形の上で選び直す。選び直せない参照が在る時は予告を開き、無ければ 1 回の Undo で替える。
  * 面・辺・点の指紋を持つ記録(ボルト締結・アセンブリの中の参照・すみ肉溶接)に指される部品は替えずに残し、残りだけを替える
  * (全部が指されている時は形を計算せずに断る)。
  */
@@ -355,7 +355,8 @@ export async function startRepresentationChange(componentIds: readonly string[] 
       changes.map(({ source }) => ({ bodies: shapes.get(partKeyOf(source)) ?? [] })));
     if (plan === null) return outcome('unavailable');
     const changedComponentIds = changes.map(({ componentId }) => componentId);
-    const prepared = { plan, requiresConfirmation: plan.unmatchedCount > 0, changedComponentIds };
+    const requiresConfirmation = plan.unmatchedCount > 0 || (plan.unresolvedDimensionIds?.length ?? 0) > 0;
+    const prepared = { plan, requiresConfirmation, changedComponentIds };
     if (prepared.requiresConfirmation) {
       useAppStore.setState({ assemblyReplacementPreview: { documentId, prepared, library } });
       return outcome('confirm');

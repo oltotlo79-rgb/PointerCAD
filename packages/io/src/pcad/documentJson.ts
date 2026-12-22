@@ -1,7 +1,8 @@
 import { PcadWriteError, pcadVersionError } from './writeDiagnostic.js';
-import { parseFailure as fail } from './codedFailure.js';
+import { partEnvelopeFailure, type Version24ReadReason } from './partEnvelopeFailure.js';
 import { readOptionalBeamAnalysisInputs, serializeBeamAnalysisInputs } from './codecs/beamAnalysis.js';
 import { readComponentSource } from './codecs/componentSource.js';
+import { curvePatternInnerSchema, packCurvePattern, PART_CURVE_PATTERN_SCHEMA, unpackCurvePattern } from './codecs/curvePatternSchema.js';
 import { findSteelProduct, PART_EXTRUDE_SPAN_SCHEMA, steelLength } from '@pointercad/model';
 import { readUnresolvedMathProblems, readPatternSlotHighWater, retainPatternSlotHighWater } from '@pointercad/model';
 import { missingHistoryTarget } from './codecs/historyTargets.js';
@@ -127,22 +128,22 @@ function readSteelStockSource(value: unknown, path: string): Checked<NonNullable
  * 古い読み手が欄を捨てて形を失わないよう、版 24 未満を名乗る文書にこれらの欄があれば、読むのも書くのも断る。
  * 欄を足す時は、下の 2 つの関数に同じ判定を 1 つずつ足す(辺からの距離の穴 M-02、スイープのねじれ・終わりの大きさ・肉厚 M-07、厚み付け・面全体のオフセット J-05a)。読む時は欄ごとの断りの文を返す。
  */
-function version24FieldMessage(document: unknown): string | null {
+function version24ReadReason(document: unknown): Version24ReadReason | null {
   if (!isRecord(document) || !isUnknownArray(document['solids'])) return null;
   const solids = document['solids'].filter(isRecord);
   if (solids.some(feature => (feature['kind'] === 'hole' || feature['kind'] === 'threadHole')
-    && isRecord(feature['planar']) && feature['planar']['kind'] === 'edge-distance')) return '辺からの距離の穴を読むには保存形式の版24が必要です。';
+    && isRecord(feature['planar']) && feature['planar']['kind'] === 'edge-distance')) return 'edgeDistanceHoleNeedsVersion24';
   if (solids.some(feature => feature['kind'] === 'sweep'
     && ('twistDegrees' in feature || 'endScale' in feature || 'wallThickness' in feature))) {
-    return 'スイープのねじれ・終わりの大きさ・肉厚を読むには保存形式の版24が必要です。';
+    return 'sweepShapeNeedsVersion24';
   }
   if (solids.some(feature => feature['kind'] === 'surface' && isRecord(feature['operation']) && feature['operation']['kind'] === 'blend')) {
-    return '滑らかなつなぎを読むには保存形式の版24が必要です。';
+    return 'surfaceBlendNeedsVersion24';
   }
-  if (solids.some(feature => feature['kind'] === 'thicken')) return '厚み付けを読むには保存形式の版24が必要です。';
-  if (solids.some(feature => feature['kind'] === 'sheetConvert')) return '板金への変換を読むには保存形式の版24が必要です。';
+  if (solids.some(feature => feature['kind'] === 'thicken')) return 'thickenNeedsVersion24';
+  if (solids.some(feature => feature['kind'] === 'sheetConvert')) return 'sheetConvertNeedsVersion24';
   if (solids.some(feature => feature['kind'] === 'surface' && isRecord(feature['operation']) && feature['operation']['kind'] === 'offsetBody')) {
-    return '面全体のオフセットを読むには保存形式の版24が必要です。';
+    return 'surfaceOffsetNeedsVersion24';
   }
   return null;
 }
@@ -320,7 +321,7 @@ export function serializeDocument(source: PartDocument, options: SerializeOption
   const document = helixSplitSavedDocument(source); // 長いらせんか選び直しの印を含む部品は版 30 以上で書く。
   assertReferenceOriginVersion(document, document.schemaVersion);
   assertSketchFaceHolesVersion(document);
-  const saved = extrudeSpanSavedDocument(document, serializePartDocument(document));
+  const saved = packCurvePattern(extrudeSpanSavedDocument(document, serializePartDocument(document)));
   const envelope: PcadEnvelope = {
     // 封筒の版は文書の版と同じ値を書く。
     schema: saved.schema,
@@ -519,7 +520,6 @@ export type ParseDocumentResult =
     }
   | { readonly ok: false; readonly error: ParseError };
 
-const NOT_PCAD_MESSAGE = 'PointerCAD の部品ファイルではないようです。';
 
 function parseJsonText(text: string): Checked<unknown> {
   try {
@@ -625,10 +625,10 @@ function readEnvelopeToolDefaults(
 }
 
 /** 版の判定が済んだ封筒を読む。 */
-function readEnvelope(raw: Record<string, unknown>, schema: number): ParseDocumentResult {
+function readEnvelope(raw: Record<string, unknown>, schema: number, innerSchema: number): ParseDocumentResult {
   const app = readString(raw, 'app', '');
   if (!app.ok || app.value !== PCAD_APP_NAME) {
-    return fail('notPcad', NOT_PCAD_MESSAGE);
+    return partEnvelopeFailure({ reason: 'notPartEnvelope' });
   }
   // 種別は封筒の欄なので、中身を読む前に見る(要件§8)。
   // 欄そのものが無い・文字列でないものは PointerCAD の封筒になっていないので notPcad、
@@ -636,13 +636,10 @@ function readEnvelope(raw: Record<string, unknown>, schema: number): ParseDocume
   // 「PointerCAD のファイルだが、この種類はまだ読めない」と分けて断る。
   const kind = readString(raw, 'kind', '');
   if (!kind.ok) {
-    return fail('notPcad', NOT_PCAD_MESSAGE);
+    return partEnvelopeFailure({ reason: 'notPartEnvelope' });
   }
   if (!isPcadDocumentKind(kind.value)) {
-    return fail(
-      'unsupportedKind',
-      `この形式の種類(${kind.value})にはまだ対応していません。`,
-    );
+    return partEnvelopeFailure({ reason: 'wrongPartKind', parameters: { kind: kind.value } });
   }
   const savedAt = readString(raw, 'savedAt', '');
   if (!savedAt.ok) {
@@ -666,44 +663,31 @@ function readEnvelope(raw: Record<string, unknown>, schema: number): ParseDocume
     return failField(decoded.problem);
   }
   if (decoded.value.schemaVersion !== schema) {
-    return fail(
-      'versionMismatch',
-      `ファイルの版の記録が食い違っています(封筒 ${String(schema)} / 文書 ${String(decoded.value.schemaVersion)})。`,
-    );
+    return partEnvelopeFailure({ reason: 'partVersionMismatch', parameters: { envelope: String(schema), document: String(decoded.value.schemaVersion) } });
   }
-  const restored = restoreExtrudeSpanDocument(document.value, decoded.value, schema);
+  const inner = unpackCurvePattern(decoded.value, schema, innerSchema);
+  if (!inner.ok) return failField(inner.problem);
+  const restored = restoreExtrudeSpanDocument(document.value, inner.value, innerSchema);
   if (restored === null) {
-    return fail('invalidField', '押し出しの開始・終端指定またはスケッチ拘束と部品の保存形式が一致しません。');
+    return partEnvelopeFailure({ reason: 'partRestorationMismatch' });
   }
   const duplicateConstraintId = findDuplicateConstraintId(decoded.value.sketches);
   if (duplicateConstraintId !== null) {
-    return fail(
-      'invalidField',
-      `拘束の id が文書の中で重なっています(${duplicateConstraintId})。ファイルが壊れている可能性があります。`,
-    );
+    return partEnvelopeFailure({ reason: 'duplicateConstraintId', parameters: { id: duplicateConstraintId } });
   }
   const duplicateAppearanceId = findDuplicateAppearanceId(decoded.value.appearance);
   if (duplicateAppearanceId !== null) {
-    return fail(
-      'invalidField',
-      `外観の割り当ての id が重なっています(${duplicateAppearanceId})。ファイルが壊れている可能性があります。`,
-    );
+    return partEnvelopeFailure({ reason: 'duplicateAppearanceId', parameters: { id: duplicateAppearanceId } });
   }
   const duplicateSelectionSetId = findDuplicateId(
     decoded.value.selectionSets.map((set) => set.id),
   );
   if (duplicateSelectionSetId !== null) {
-    return fail(
-      'invalidField',
-      `選択セットの id が重なっています(${duplicateSelectionSetId})。ファイルが壊れている可能性があります。`,
-    );
+    return partEnvelopeFailure({ reason: 'duplicateSelectionSetId', parameters: { id: duplicateSelectionSetId } });
   }
   const duplicateCanvasId = findDuplicateId(decoded.value.canvases.map((canvas) => canvas.id));
   if (duplicateCanvasId !== null) {
-    return fail(
-      'invalidField',
-      `下絵の id が重なっています(${duplicateCanvasId})。ファイルが壊れている可能性があります。`,
-    );
+    return partEnvelopeFailure({ reason: 'duplicateCanvasId', parameters: { id: duplicateCanvasId } });
   }
   return {
     ok: true,
@@ -799,10 +783,7 @@ function envelopeDocumentVersionMismatch(
   if (typeof declared !== 'number' || declared === schema) {
     return null;
   }
-  return fail(
-    'versionMismatch',
-    `ファイルの版の記録が食い違っています(封筒 ${String(schema)} / 文書 ${String(declared)})。`,
-  );
+  return partEnvelopeFailure({ reason: 'partVersionMismatch', parameters: { envelope: String(schema), document: String(declared) } });
 }
 
 /**
@@ -811,14 +792,19 @@ function envelopeDocumentVersionMismatch(
  */
 function decodeFile(raw: unknown): ParseDocumentResult {
   if (!isRecord(raw)) {
-    return fail('notPcad', NOT_PCAD_MESSAGE);
+    return partEnvelopeFailure({ reason: 'notPartEnvelope' });
   }
   const schema = readNumber(raw, 'schema', '');
   if (!schema.ok) {
-    return fail('notPcad', NOT_PCAD_MESSAGE);
+    return partEnvelopeFailure({ reason: 'notPartEnvelope' });
   }
-  // 版 32 の文書は、欄の版の門を元の版で通す(書く時の照らしと同じ版)。
-  const fieldSchema = extrudeSpanFieldSchema(raw, schema.value);
+  const future = schema.value > PCAD_MAX_SCHEMA_VERSION && schema.value !== PART_EXTRUDE_SPAN_SCHEMA
+    && schema.value !== PART_CURVE_PATTERN_SCHEMA;
+  // 版 32・34 の文書は、欄の版の門を元の版で通す(書く時の照らしと同じ版)。
+  const innerSchema = curvePatternInnerSchema(raw['document'], schema.value);
+  if (!future && !innerSchema.ok) return failField(innerSchema.problem);
+  const storageSchema = innerSchema.ok ? innerSchema.value : schema.value;
+  const fieldSchema = extrudeSpanFieldSchema(raw, storageSchema);
   if (fieldSchema < 22 && isRecord(raw['document'])) {
     const sketches = raw['document']['sketches'];
     if (Array.isArray(sketches) && sketches.some((sketch: unknown) => {
@@ -826,20 +812,17 @@ function decodeFile(raw: unknown): ParseDocumentResult {
       return sketch['constraints'].some((constraint: unknown) => isRecord(constraint)
         && (constraint['kind'] === 'horizontalDistance' || constraint['kind'] === 'verticalDistance'
           || constraint['kind'] === 'midpoint' || constraint['kind'] === 'pointOnCurve'));
-    })) return fail('notPcad', 'Extended sketch constraints require document schema22');
+    })) return partEnvelopeFailure({ reason: 'extendedSketchNeedsVersion22' });
   }
-  if (schema.value > PCAD_MAX_SCHEMA_VERSION && schema.value !== PART_EXTRUDE_SPAN_SCHEMA) {
-    return fail(
-      'unsupportedNewVersion',
-      `このファイルは新しい版の PointerCAD で保存されています(版 ${String(schema.value)})。アプリを更新してください。`,
-    );
+  if (future) {
+    return partEnvelopeFailure({ reason: 'partVersionTooNew', parameters: { version: String(schema.value) } });
   }
   if (fieldSchema < 23 && hasSketchFaceHolesField(raw['document'])) {
-    return fail('notPcad', '穴つきの面を読むには保存形式の版23が必要です。');
+    return partEnvelopeFailure({ reason: 'sketchFaceHolesNeedsVersion23' });
   }
-  const version24Message = fieldSchema < 24 ? version24FieldMessage(raw['document']) : null;
-  if (version24Message !== null) {
-    return fail('notPcad', version24Message);
+  const version24Reason = fieldSchema < 24 ? version24ReadReason(raw['document']) : null;
+  if (version24Reason !== null) {
+    return partEnvelopeFailure({ reason: version24Reason });
   }
   if (schema.value < PCAD_SCHEMA_VERSION) {
     // 移行先(`SCHEMA_MIGRATIONS[schema.value]`)が無い版(例: 版1)は、この時点では
@@ -853,11 +836,11 @@ function decodeFile(raw: unknown): ParseDocumentResult {
     }
     const lifted = migrateToCurrentSchema(raw, schema.value);
     if (lifted === null) {
-      return fail('unsupportedOldVersion', `対応していない古い版です(版 ${String(schema.value)})。`);
+      return partEnvelopeFailure({ reason: 'partVersionTooOld', parameters: { version: String(schema.value) } });
     }
-    return readHelixSplitMarked(lifted, fieldSchema, envelope => readEnvelope(envelope, PCAD_SCHEMA_VERSION));
+    return readHelixSplitMarked(lifted, fieldSchema, envelope => readEnvelope(envelope, PCAD_SCHEMA_VERSION, PCAD_SCHEMA_VERSION));
   }
-  return readHelixSplitMarked(raw, fieldSchema, envelope => readEnvelope(envelope, schema.value));
+  return readHelixSplitMarked(raw, fieldSchema, envelope => readEnvelope(envelope, schema.value, storageSchema));
 }
 
 /**
@@ -867,10 +850,7 @@ function decodeFile(raw: unknown): ParseDocumentResult {
 export function parseDocument(text: string): ParseDocumentResult {
   const parsed = parseJsonText(text);
   if (!parsed.ok) {
-    return fail(
-      'invalidJson',
-      'ファイルの中身を読み取れませんでした。PointerCAD のファイルか確かめてください。',
-    );
+    return partEnvelopeFailure({ reason: 'malformedPartJson' });
   }
   return decodeFile(parsed.value);
 }

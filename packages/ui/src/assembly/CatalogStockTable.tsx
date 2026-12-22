@@ -10,18 +10,21 @@ import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { formatBomMass } from './bomTableRows.js';
 import { familyKindKey } from './catalogFamilyChoices.js';
-import { catalogSteelDetailText } from './catalogSteelReportText.js';
+import { catalogSteelDetailText, catalogSteelPublishedLengths } from './catalogSteelReportText.js';
 import { useSteelStockCatalog } from './steelStockCatalogLoading.js';
 import { StockCuttingFields } from './StockCuttingFields.js';
-import { catalogMiterNote, catalogStockCuttingRows } from './stockCuttingView.js';
+import { catalogCutPlacementMaterial, catalogMiterNote, catalogStockCuttingRows } from './stockCuttingView.js';
 
 /**
  * 表の 1 行の文字(種類・呼び・長さ・本数・合計の長さ・合計の質量)。留めの部材は呼びに「留め 45° の端の数・長さは長い側」を添える
  * (J-01 包み 5。留めの無い行の文字は前と同じ)。
  */
 function catalogStockCells(row: SteelStockList['catalogRows'][number]): readonly string[] {
-  const detail = row.steelStock === undefined ? '' : ` / ${catalogSteelDetailText(row.steelStock)}`;
-  return [t(familyKindKey(row.kindKey)), row.size + catalogMiterNote(row) + detail, String(row.lengthMm), String(row.quantity),
+  const steelDetails = row.steelStock === undefined ? [] : [row.materialLabel, catalogSteelDetailText(row.steelStock),
+    catalogSteelPublishedLengths(row.steelStock.stock)];
+  const callout = [row.size + catalogMiterNote(row), ...steelDetails, catalogCutPlacementMaterial(row)]
+    .filter(Boolean).join(' / ');
+  return [t(familyKindKey(row.kindKey)), callout, String(row.lengthMm), String(row.quantity),
     String(row.totalLengthMm), formatBomMass(row.massTotalG)];
 }
 

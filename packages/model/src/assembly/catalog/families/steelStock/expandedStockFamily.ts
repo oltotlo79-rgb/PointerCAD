@@ -21,7 +21,8 @@ function catalogRow(record: ExpandedStockRow): CatalogItemRow {
     ...(record.finish === undefined ? { finish: arrangement } : { finish: `${arrangement}・${record.finish}` }),
     availability: record.availability,
     publishedStandard: 'JIS G 3351',
-    dims: { width: record.firstMm, length: record.secondMm, thickness: profile.strandThickness },
+    dims: { width: record.firstMm, length: record.secondMm, thickness: profile.strandThickness,
+      longPitch: profile.longPitch, shortPitch: profile.shortPitch },
   }, 'measured');
 }
 

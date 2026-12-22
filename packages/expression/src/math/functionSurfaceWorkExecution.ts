@@ -5,9 +5,10 @@ import { GEOMETRY_CALCULATION_MS, geometryCalculationClock, type MathExecutionBa
 import type { MathRequestIdentity } from './mathWorkRequest.js';
 import { decodeFunctionSurfaceWorkEnvelope } from './functionSurfaceWorkRequest.js';
 import { createFunctionSurfaceEvaluator } from './functionSurfaceEvaluation.js';
-import { sampleFunctionSurface, type FunctionSurfaceSamplingResult, type FunctionSurfaceSampleLookup } from './adaptiveFunctionSurface.js';
+import { createFunctionSurfaceRetrySamples, sampleFunctionSurface,
+  type FunctionSurfaceSamplingResult, type FunctionSurfaceSampleLookup } from './adaptiveFunctionSurface.js';
 import { proveFunctionSurfaceBoundary } from './functionSurfaceBoundary.js';
-import { smoothFunctionSurface, type FunctionSurfaceSpline } from './smoothFunctionSurface.js';
+import { createSmoothingRetrySamples, smoothFunctionSurface, type FunctionSurfaceSpline } from './smoothFunctionSurface.js';
 import type { SurfaceLeaf } from './surfaceParameterGrid.js';
 
 /** Why a certified triangle mesh did not also receive a certified smooth spline. */
@@ -51,10 +52,12 @@ export function executeFunctionSurfaceWorkRequest(value: unknown, backend: MathE
   try {
     const evaluator = createFunctionSurfaceEvaluator(request.outputs,request.independent,request.coefficients,{backend:clock.backend,shouldStop});
     const boundary = proveFunctionSurfaceBoundary(request,{backend:clock.backend,shouldStop});
+    const options = Object.freeze({ ...request, ...request.budget, shouldStop, boundary });
+    const retrySamples = createFunctionSurfaceRetrySamples(evaluator, options);
     const capture: { value?: { readonly leaves: readonly SurfaceLeaf[]; readonly parameter: (index: number, axis: 0 | 1) => number;
       readonly knownSample: FunctionSurfaceSampleLookup } } = {};
-    const sample = (): FunctionSurfaceSamplingResult => sampleFunctionSurface(evaluator,{...request,...request.budget,shouldStop,boundary},
-      { leaves: (leaves, parameter, knownSample) => { capture.value = { leaves, parameter, knownSample }; } });
+    const sample = (): FunctionSurfaceSamplingResult => sampleFunctionSurface(evaluator, options,
+      { leaves: (leaves, parameter, knownSample) => { capture.value = { leaves, parameter, knownSample }; } }, retrySamples);
     let sampled = sample();
     // Only the clock's first stop samples again; size, step, rounding, empty and degenerate results are final.
     if (sampled.status === 'stopped' && clock.recalculate(sampled.reason)) { capture.value = undefined; sampled = sample(); }
@@ -63,13 +66,14 @@ export function executeFunctionSurfaceWorkRequest(value: unknown, backend: MathE
     // Conditions, cuts, seams and poles keep the certified mesh only; they are never drawn across.
     if (captured === undefined) return reply({ ...ready, splineDeclined: 'topology' });
     // Smoothing spends what sampling left of the same request budget; nothing is reset for the second pass.
-    const smoothOnce = () => smoothFunctionSurface(evaluator, captured.leaves, { minimum: request.minimum, maximum: request.maximum,
+    const smoothOptions = { minimum: request.minimum, maximum: request.maximum,
       tolerance: request.tolerance, parameter: captured.parameter, knownSample: captured.knownSample,
       remainingSamples: request.budget.maximumSamples - ready.stats.samples, remainingCells: request.budget.maximumCells - ready.stats.cells,
       mesh: { vertices: ready.vertices, triangles: ready.triangles, bound: ready.maximumInterpolationErrorBound },
-      stop: () => shouldStop() !== undefined });
+      stop: () => shouldStop() !== undefined };
+    const smoothingRetry = createSmoothingRetrySamples(evaluator, captured.leaves, smoothOptions);
+    const smoothOnce = () => smoothFunctionSurface(evaluator, captured.leaves, smoothOptions, smoothingRetry);
     let smooth = smoothOnce();
-    // Smoothing stops only for this request's clock; its first stop smooths the same certified mesh once more.
     if (smooth.status === 'stopped' && clock.recalculate(shouldStop() ?? 'deadline')) smooth = smoothOnce();
     const stats = Object.freeze({ ...ready.stats, samples: ready.stats.samples + smooth.used.samples, cells: ready.stats.cells + smooth.used.cells });
     // A stop during smoothing is the request's own clock or cancellation: report it, never hide it behind the mesh.

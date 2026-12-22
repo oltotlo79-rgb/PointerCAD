@@ -37,6 +37,7 @@ export interface DriveWheel {
   readonly axis: Vec3;
   readonly size: DriveWheelSize;
   readonly catalogFaceWidthMm?: number;
+  readonly catalogTimingProfile?: string;
 }
 
 export interface DrivePlanInput {

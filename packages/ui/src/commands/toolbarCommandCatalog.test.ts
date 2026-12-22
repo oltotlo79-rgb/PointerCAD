@@ -71,6 +71,12 @@ describe('toolbar command catalog', () => {
       labelKey: 'toolbar.machining.pushPull', tooltipKey: 'toolbar.machining.pushPullTooltip',
       documentKinds: ['part'], helpTopic: 'shape-edit',
     }]);
+    // 曲線パターン(T-07)も「加工」の 1 項目。同じく数の区切りから外して、ここで確かめる。
+    expect(expandedGroups.filter(entry => entry.sourceId === 'curvePattern')).toEqual([{
+      id: 'toolbar.solidMachining.curvePattern', group: 'solidMachining', sourceId: 'curvePattern',
+      labelKey: 'toolbar.machining.curvePattern', tooltipKey: 'toolbar.machining.curvePatternTooltip',
+      documentKinds: ['part'], helpTopic: 'pattern',
+    }]);
     // 接合チェック(E-09)も「組む」の 1 項目。同じく数の区切りから外して、ここで確かめる。
     expect(expandedGroups.filter(entry => entry.sourceId === 'jointCheck')).toEqual([{
       id: 'toolbar.assembly.jointCheck', group: 'assembly', sourceId: 'jointCheck',
@@ -94,7 +100,7 @@ describe('toolbar command catalog', () => {
       && entry.id !== 'toolbar.assembly.frameSlotFastening' && entry.id !== 'toolbar.assembly.jointCheck'
       && entry.id !== 'toolbar.assembly.jointSwap' && entry.id !== 'toolbar.assembly.memberStretch'
       && entry.id !== 'toolbar.assembly.createPart' && entry.id !== 'toolbar.assembly.placeWorker'
-      && entry.id !== 'toolbar.solidMachining.pushPull'
+      && entry.id !== 'toolbar.solidMachining.pushPull' && entry.id !== 'toolbar.solidMachining.curvePattern'
       && entry.id !== 'toolbar.assembly.dimensionMove' && entry.id !== 'toolbar.assembly.driveBelt'
       && entry.id !== 'toolbar.fileMenu.openExample');
     // GR-30 が「見た目」へ「図形の測定値」を1行足したので 109 → 110(Q1=A4)。

@@ -98,6 +98,7 @@ const expectedSolidWords = [
   ['toolbar.solidMachining.chamfer', ['C面取り', 'solidchamfer', 'sc']],
   ['toolbar.solidMachining.linearPattern', ['直線パターン', 'linearpattern', 'lp']],
   ['toolbar.solidMachining.circularPattern', ['円形パターン', 'circularpattern', 'cp']],
+  ['toolbar.solidMachining.curvePattern', ['曲線パターン', 'curvepattern']],
   ['toolbar.solidMachining.shell', ['くり抜き', 'shell', 'she']],
   ['toolbar.solidMachining.draft', ['抜き勾配', 'draft', 'dra']],
   ['toolbar.solidMachining.rib', ['リブ', 'rib']],
@@ -105,7 +106,7 @@ const expectedSolidWords = [
 ] as const;
 
 describe('立体の道具の語', () => {
-  it('26 道具の命令・語・並びが決めた表と一致し、表示名はツールバーに従う', () => {
+  it('27 道具の命令・語・並びが決めた表と一致し、表示名はツールバーに従う', () => {
     expect(SOLID_COMMAND_WORDS.map(entry => [entry.commandId, entry.words])).toEqual(expectedSolidWords);
     for (const entry of SOLID_COMMAND_WORDS) {
       expect(toolbarCommand(entry.commandId)?.labelKey, entry.commandId).toBe(entry.labelKey);

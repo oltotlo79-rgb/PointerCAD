@@ -3,6 +3,7 @@ import { steelFinishedLength } from './steelFinishedLength.js';
 import { miterEndsOf } from './profileMiter.js';
 import type { AssemblyDocument } from '../types.js';
 import { MAX_SUB_ASSEMBLY_DEPTH } from '../resolveAssembly.js';
+import { specifiedMaterialOf } from '../massProperties.js';
 import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '../catalog/registry.js';
 import { catalogStockItem, type CatalogStockItem } from '../catalog/stockList.js';
 import { hasSteelOptions, isSteelCatalogRevision, STEEL_GENERATOR_REVISION,
@@ -99,7 +100,7 @@ export function buildSteelStockList(assembly: AssemblyDocument,
       }
       if (source.kind !== 'standardPart') continue;
       if (source.catalog === 'catalogItem') {
-        const item = catalogStockItem(source, registry);
+        const item = catalogStockItem(source, registry, specifiedMaterialOf(component, part));
         if (item !== null) addCatalogRow(item, component.id, occurrencePath);
         continue;
       }

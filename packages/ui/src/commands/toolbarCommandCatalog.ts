@@ -141,7 +141,7 @@ function toolbarHelpTopic(group: ToolbarCommandGroup, id: string): string {
     if (id === 'hole') return 'hole';
     if (id === 'threadHole') return 'thread';
     if (['fillet', 'chamfer'].includes(id)) return 'fillet-chamfer';
-    if (['linearPattern', 'circularPattern'].includes(id)) return 'pattern';
+    if (['linearPattern', 'circularPattern', 'curvePattern'].includes(id)) return 'pattern';
     if (['box', 'cylinder', 'sphere', 'cone', 'torus'].includes(id)) return 'primitive';
     if (['loft', 'ruled'].includes(id)) return 'ruled-loft';
     if (id === 'thicken' || id === 'offsetBody' || id === 'blend') return 'function-surface';

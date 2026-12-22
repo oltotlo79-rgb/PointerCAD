@@ -9,6 +9,7 @@ function booleanToolRequest(plan: Extract<SolidStepPlan, { readonly kind: 'boole
   return {
     toolKey: plan.toolKey,
     ...(plan.transforms === undefined ? {} : { transforms: plan.transforms }),
+    ...(plan.curvePattern === undefined ? {} : { curvePattern: plan.curvePattern }),
     ...(plan.patternTool === undefined ? {} : { patternTool: plan.patternTool }),
   };
 }
@@ -86,6 +87,7 @@ function machiningStepSpec(plan: Extract<SolidStepPlan, { kind: MachiningStepKin
     case 'hole':
       return {
         kind: 'hole',
+        ...(plan.curvePattern === undefined ? {} : { curvePattern: plan.curvePattern }),
         ...(plan.centerAnchors === undefined ? {} : { centerAnchors: plan.centerAnchors }),
         ...(plan.placementRoles === undefined ? {} : { placementRoles: plan.placementRoles }),
         targetKey: plan.targetKey,
@@ -106,6 +108,7 @@ function machiningStepSpec(plan: Extract<SolidStepPlan, { kind: MachiningStepKin
     case 'thread':
       return {
         kind: 'thread',
+        ...(plan.curvePattern === undefined ? {} : { curvePattern: plan.curvePattern }),
         // 下穴の面の名前の材料(穴の節と同じ)。欄が無ければ段にも載せない。
         ...(plan.centerAnchors === undefined ? {} : { centerAnchors: plan.centerAnchors }),
         ...(plan.placementRoles === undefined ? {} : { placementRoles: plan.placementRoles }),

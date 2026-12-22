@@ -35,6 +35,7 @@ export interface HiddenLineSource {
   readonly shape: TopoDS_Shape;
   /** 切断後の通し番号を元形状へ流用しないための、同じ配置の参照元。 */
   readonly referenceShape?: TopoDS_Shape;
+  readonly threadProjection?: true;
 }
 
 export interface HiddenLineBodiesSpec {

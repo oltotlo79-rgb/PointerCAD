@@ -389,6 +389,28 @@ it.each(['taper', 'slope', 'symmetricHalf', 'keyway', 'keywayDepth'] as const)(
   },
 );
 
+describe('図面の外ねじ参照の保存形式', () => {
+  it('表し方付き参照の図面だけを版33で保存し、32の機能と元の版を往復する', () => {
+    const base = populatedDrawing();
+    const first = withDrawingFeatureSchema({ ...base, source: { ...base.source, sourceKind: 'assembly' },
+      sheet: { ...base.sheet, projectionMethod: 'first' } }, base.schemaVersion);
+    const anchor: DimensionTarget = { kind: 'subShape', sourceRef: first.source.sourceRef, viewId: first.views[0].id,
+      componentId: 'nested/bolt', threadRepresentation: 'simplified',
+      ref: { bodyFeatureId: 'bolt', index: 0,
+        fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1, position: [0, 0, 0], axis: [0, 0, 1], radius: null } } };
+    const marked = { ...first, balloons: [{ ...first.balloons[0], sourceTarget: anchor }] };
+    const data = serializeDrawing(marked, { savedAt: SAVED_AT });
+    expect(data).toContain('"schema": 33');
+    expect(data).toContain('"drawingThreadBaseSchema": 32');
+    const reopened = parseDrawing(data);
+    expect(reopened).toMatchObject({ ok: true, document: marked });
+    if (!reopened.ok) throw new Error('Roundtrip failed');
+    const cleared = { ...reopened.document, balloons: first.balloons };
+    expect(serializeDrawing(cleared, { savedAt: SAVED_AT })).toBe(serializeDrawing(first, { savedAt: SAVED_AT }));
+    expect(parseDrawing(data.replace(/"threadRepresentation": "simplified"/, '"threadRepresentation": "other"')).ok).toBe(false);
+  });
+});
+
 describe('schema32 drawing feature combinations', () => {
   const base = populatedDrawing();
   const standard = base.schemaVersion;

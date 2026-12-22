@@ -1378,6 +1378,71 @@ describe('deferred component input held through the ownership refresh', () => {
         expect(f.canvas.releasePointerCapture).toHaveBeenCalledTimes(2);
       } finally { f.interaction.detach(); }
     });
+
+  it('a press dropped because the refresh found the shape or the display not ready is told, and the next press clears it',
+    async () => {
+      const f = heldDeferredDrag();
+      try {
+        useAppStore.setState({ assemblyDragNotice: null });
+        f.send('pointerdown');
+        expect(useAppStore.getState().assemblyDragNotice).toBeNull();
+        await f.refreshed(false);
+        expect(useAppStore.getState().assemblyDragNotice).toBe('notReady');
+        expect(useAppStore.getState().assemblyDrag).toBeNull();
+        f.send('pointerdown');
+        expect(useAppStore.getState().assemblyDragNotice).toBeNull();
+      } finally { f.interaction.detach(); }
+    });
+
+  it.each(['escape', 'detach', 'stale', 'adopted'] as const)(
+    'a press that was not dropped for an unready shape or display (%s) is not told as one', async kind => {
+      const f = heldDeferredDrag();
+      try {
+        useAppStore.setState({ assemblyDragNotice: null });
+        f.send('pointerdown');
+        if (kind === 'escape') f.send('keydown', { key: 'Escape' });
+        if (kind === 'detach') f.interaction.detach();
+        if (kind === 'stale') useAppStore.setState({ activeDocumentId: 'another-document' });
+        await f.refreshed(kind === 'adopted');
+        expect(useAppStore.getState().assemblyDragNotice).not.toBe('notReady');
+      } finally { f.interaction.detach(); }
+    });
+
+  it('a press refused as not ready after the canvas moved is stale and is not told', async () => {
+    const f = heldDeferredDrag();
+    try {
+      useAppStore.setState({ assemblyDragNotice: null });
+      f.send('pointerdown');
+      f.moveCanvas(41);
+      await f.refreshed(false);
+      expect(useAppStore.getState().assemblyDragNotice).toBeNull();
+      expect(useAppStore.getState().assemblyDrag).toBeNull();
+    } finally { f.interaction.detach(); }
+  });
+});
+
+describe('a 3D press whose ownership refresh could not be prepared is told on the status line', () => {
+  it('a press whose preparation throws is told, and the next press clears the notice', () => {
+    const f = interactionFixture();
+    f.interaction.detach();
+    useAppStore.setState({ selectionKind: 'body', selection: [], assemblyDragNotice: null });
+    let throws = true;
+    const interaction = attachAssemblyInteraction(f.canvas, f.scene, {
+      viewDirection: () => [0, 0, 1],
+      prepareMateInput: () => {
+        if (throws) throw new Error('prepare');
+        return new Promise<boolean>(() => undefined);
+      },
+    });
+    try {
+      f.send('pointerdown', { pointerId: 7, buttons: 1 });
+      expect(useAppStore.getState().assemblyDragNotice).toBe('notReady');
+      expect(useAppStore.getState().selection).toEqual([]);
+      throws = false;
+      f.send('pointerdown', { pointerId: 7, buttons: 1 });
+      expect(useAppStore.getState().assemblyDragNotice).toBeNull();
+    } finally { interaction.detach(); }
+  });
 });
 
 /*

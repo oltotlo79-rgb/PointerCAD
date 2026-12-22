@@ -5,7 +5,7 @@ import { activeComponentPick } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { placementShownBodies, placementSourceFor } from './placementGhost.js';
 import { issuePlacementPreview } from './placementPreviewSettlement.js';
-import { requiresMeasuredSpringPlacement, resolveMeasuredSpringPlacement } from './measuredSpringPlacement.js';
+import { requiresVerifiedCatalogPlacement, resolveVerifiedCatalogPlacement } from './measuredSpringPlacement.js';
 import type { PlacementPreviewGeometry } from './placementPreviewGeometry.js';
 
 function previewResult(bodies: readonly SolidBody[]): PlacementPreviewGeometry {
@@ -51,7 +51,7 @@ export function useCatalogPlacementShape(enabled: boolean): void {
   useEffect(() => {
     if (target === null || target.kind === 'partFile' || target.kind === 'copy'
       || runner?.resolvePlacementPreview === undefined) return;
-    const requiresSolid = target.kind === 'catalogItem' && requiresMeasuredSpringPlacement(target.familyId);
+    const requiresSolid = target.kind === 'catalogItem' && requiresVerifiedCatalogPlacement(target.familyId);
     if (!requiresSolid && visible !== undefined) return;
     let cancelled = false;
     const current = () => {
@@ -68,7 +68,7 @@ export function useCatalogPlacementShape(enabled: boolean): void {
     publish({ phase: 'loading' });
     const generate = async (): Promise<readonly SolidBody[]> => {
       if (current() === null) return [];
-      if (requiresSolid) return resolveMeasuredSpringPlacement(runner, source, () => current() !== null);
+      if (requiresSolid) return resolveVerifiedCatalogPlacement(runner, source, () => current() !== null);
       const document = buildStandardPartFromSource(source, () => undefined);
       return document === null ? [] : issuePlacementPreview(runner, document, emptyEmbeddedPartAttachments(),
         crypto.randomUUID(), () => current() === null);

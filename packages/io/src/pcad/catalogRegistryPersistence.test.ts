@@ -287,7 +287,7 @@ describe('登録の表の全部の族の部品の保存と開き直し', () => {
         expect(bom.map(({ name, quantity }) => ({ name, quantity }))).toEqual(names.map((name) => ({ name, quantity: 1 })));
       }
       if (discSpring) {
-        expect(sources).toHaveLength(82);
+        expect(sources).toHaveLength(83);
         const bom = buildBom(reopened, { partKeys: new Map(), bodies: new Map() });
         expect(bom.map(({ name, quantity, massEach }) => ({ name, quantity, massEach }))).toEqual(family.rows.map((row) => ({
           name: `皿ばね ${row.size}`, quantity: 1, massEach: null,

@@ -3,6 +3,7 @@ import { canonicalDrawingSourceText, createSubShapeReference, drawingTargetFromP
 import { resolveStyle, type DrawingRenderElement } from '@pointercad/drawing';
 import type { AppState } from '../store/appState.js';
 import { activeDocument } from '../store/documentKind.js';
+import { drawingRepairViewInstances } from './drawingRepairViewInstances.js';
 
 const PREFIX = 'reference-repair-drawing:';
 const MAX_DESCRIPTOR_LENGTH = 16_384;
@@ -29,6 +30,7 @@ interface DrawingRepairHoverDescriptor {
   readonly body: string;
   readonly session: string;
   readonly sourceRef: string;
+  readonly viewId: string | null;
   readonly componentId: string | null;
   readonly bodyId: string;
   readonly featureId: string;
@@ -40,12 +42,12 @@ const referenceKey = (reference: SubShapeRef): string => canonicalDrawingSourceT
   ? reference : { bodyFeatureId: reference.bodyFeatureId, kind: reference.fingerprint.kind, origin: reference.origin });
 
 /** Metadata only; WeakMap keys do not retain documents, bodies or repair sessions. */
-export function drawingRepairHoverId(state: AppState, slot: { readonly sourceRef?: string; readonly componentId?: string },
+export function drawingRepairHoverId(state: AppState, slot: { readonly sourceRef?: string; readonly componentId?: string; readonly viewId?: string },
   reference: SubShapeRef, sessionOwner: object): string | null {
   const active = activeDocument(state), source = state.drawingSourceResolution, resolution = state.drawingResolution;
   if (active.kind !== 'drawing' || state.drawingBusy || source === null || resolution?.ok !== true
     || resolution.document !== active.document || resolution.projection.cancelled || slot.sourceRef === undefined) return null;
-  const matches = (source.dimensionInstances ?? []).filter(instance => instance.sourceRef === slot.sourceRef
+  const matches = drawingRepairViewInstances(active.document, source, resolution.projection, slot.viewId).filter(instance => instance.sourceRef === slot.sourceRef
     && instance.componentId === slot.componentId && instance.body.featureId === reference.bodyFeatureId && instance.body.isValid);
   if (matches.length !== 1) return null;
   const instance = matches[0], resolved = resolveSubShapeReference(instance.body, reference);
@@ -57,7 +59,7 @@ export function drawingRepairHoverId(state: AppState, slot: { readonly sourceRef
   const descriptor: DrawingRepairHoverDescriptor = { version: 1, document: identity(active.document),
     documentId: state.activeDocumentId, documentVersion: state.documentVersion, resolution: identity(resolution),
     source: identity(source), body: identity(instance.body), session: identity(sessionOwner), sourceRef: slot.sourceRef,
-    componentId: slot.componentId ?? null, bodyId: instance.bodyId, featureId: instance.body.featureId,
+    componentId: slot.componentId ?? null, viewId: slot.viewId ?? null, bodyId: instance.bodyId, featureId: instance.body.featureId,
     kind: current.fingerprint.kind, index: current.index, semanticKey: referenceKey(current) };
   const id = PREFIX + JSON.stringify(descriptor);
   if (id.length > MAX_DESCRIPTOR_LENGTH) {
@@ -84,6 +86,7 @@ function isDescriptor(value: unknown): value is DrawingRepairHoverDescriptor {
     if (strings.some(key => typeof data[key] !== 'string' || data[key] === '') || data.version !== 1
       || typeof data.documentVersion !== 'number' || !Number.isSafeInteger(data.documentVersion) || data.documentVersion < 0
       || typeof data.index !== 'number' || !Number.isSafeInteger(data.index) || data.index < 0
+      || data.viewId !== null && typeof data.viewId !== 'string'
       || data.componentId !== null && typeof data.componentId !== 'string'
       || data.kind !== 'edge' && data.kind !== 'face' && data.kind !== 'vertex') return false;
     return true;
@@ -119,7 +122,7 @@ export function drawingRepairProjection(state: AppState, hoverId: string | null)
     || identities.get(source) !== descriptor.source) return unavailable('stale-owner');
   // Projection views originate from the drawing's actual source; an unrelated instance cannot reuse them.
   if (descriptor.sourceRef !== active.document.source.sourceRef) return unavailable('source-not-projected');
-  const instances = source.dimensionInstances ?? [];
+  const instances = drawingRepairViewInstances(active.document, source, resolution.projection, descriptor.viewId ?? undefined);
   const matches = instances.filter(instance => instance.sourceRef === descriptor.sourceRef
     && (instance.componentId ?? null) === descriptor.componentId && instance.bodyId === descriptor.bodyId
     && instance.body.featureId === descriptor.featureId && instance.body.isValid);
@@ -133,6 +136,7 @@ export function drawingRepairProjection(state: AppState, hoverId: string | null)
   if (descriptor.kind === 'vertex') return unavailable('vertex-provenance-unproved');
   const elements: DrawingRenderElement[] = [];
   for (const projected of resolution.projection.views) {
+    if (descriptor.viewId !== null && projected.viewId !== descriptor.viewId) continue;
     const view = active.document.views.find(item => item.id === projected.viewId);
     if (view === undefined || resolveStyle(view, active.document.layers)?.visible !== true) continue;
     const certified = [...projected.visible, ...(view.showHidden ? projected.hidden : [])].filter(item => {

@@ -189,7 +189,8 @@ export type SolidGeometryFailureCode =
   | 'geometry-profile-faceSelfIntersection'
   | 'geometry-profile-segmentEdge'
   | 'geometry-profile-arcEdge'
-  | 'geometry-profile-arcRadius';
+  | 'geometry-profile-arcRadius'
+  | `geometry-curve-pattern-${'plane' | 'curve' | 'spacing' | 'count' | 'tangent' | 'anchor' | 'duplicate'}`;
 
 export type PlacementFailureCode = Extract<SolidGeometryFailureCode,
   'geometry-placement-not-finite' | 'geometry-placement-rotation'>;

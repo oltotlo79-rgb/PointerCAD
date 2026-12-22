@@ -230,6 +230,7 @@ interface StatusBarContent {
   readonly line: ReturnType<typeof describeStatus>;
   readonly fileLabel: string;
   readonly unsaved: boolean;
+  readonly discardedPressNotice: string | null;
   readonly setCommandFailure: (failure: CommandLineFailure | null) => void;
   readonly saveOperation: StatusBarState['documentSaveOperation'];
   readonly recoveryState: StatusBarState['recoverySaveState'];
@@ -267,7 +268,7 @@ function ExternalOriginNotice(): React.JSX.Element | null {
 }
 
 function renderStatusBar(content: StatusBarContent): React.JSX.Element {
-  const { line, fileLabel, unsaved, setCommandFailure, saveOperation, recoveryState, fileMessage,
+  const { line, fileLabel, unsaved, discardedPressNotice, setCommandFailure, saveOperation, recoveryState, fileMessage,
     cancelRecompute, documentKind, workPlaneId, customPlanes, snapEnabled, displaySettings, setDisplaySettings } = content;
   const selectionFilter = displaySettings.selectionFilter;
   const className =
@@ -328,6 +329,13 @@ function renderStatusBar(content: StatusBarContent): React.JSX.Element {
           <span className="pcad-statusbar__hint">{line.hint}</span>
         ) : null}
       </span>
+      {discardedPressNotice === null ? null : (
+        <span className="pcad-statusbar__mark pcad-statusbar__discarded-press" title={discardedPressNotice}>
+          <AlertIcon size={12} />
+          <span className="pcad-statusbar__mark-text" aria-hidden="true">{discardedPressNotice}</span>
+          <span className="pcad-statusbar__spoken" role="status" aria-live="polite">{discardedPressNotice}</span>
+        </span>
+      )}
       <OpenReadStatus />
       {line.activity === null ? null : (
         <span
@@ -745,7 +753,11 @@ export function StatusBar(): React.JSX.Element {
     // 3D スケッチのときだけ案内へ一言を添える(FR-330)。
     workPlaneId,
   });
+  // 組立の案内や計算表示の隣に、捨てた押下の理由を置く。保存・失敗などの一文は従来の順に任せる。
+  const discardedPressNotice = documentKind === 'assembly' && assemblyStatusInputs.assemblyDragNotice === 'notReady'
+    && (line.kind === 'guide' || line.kind === 'computing' || line.kind === 'progress' || line.kind === 'snap')
+    ? t('assembly.drag.notReady') : null;
   return renderStatusBar({ line: assemblyNotices === '' ? line : { ...line, text: line.text + ' ' + assemblyNotices },
-    fileLabel, unsaved, setCommandFailure, saveOperation, recoveryState, fileMessage,
+    fileLabel, unsaved, discardedPressNotice, setCommandFailure, saveOperation, recoveryState, fileMessage,
     cancelRecompute, documentKind, workPlaneId, customPlanes, snapEnabled, displaySettings, setDisplaySettings });
 }

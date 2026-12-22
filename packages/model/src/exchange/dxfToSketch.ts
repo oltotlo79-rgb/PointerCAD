@@ -45,12 +45,7 @@ import { expressionValueFromNumber, type ExpressionValue } from '@pointercad/exp
 import { nextFeatureId, nextFeatureName } from '../sketch/createSketchDocument.js';
 import { planeToWorld, type WorkPlane } from '../sketch/planeMath.js';
 import {
-  MAX_SPLINE_POINTS,
-  MIN_CLOSED_SPLINE_POINTS,
-  MIN_SPLINE_POINTS,
-  SPLINE_TOO_FEW_CLOSED_MESSAGE,
-  SPLINE_TOO_FEW_OPEN_MESSAGE,
-  SPLINE_TOO_MANY_MESSAGE,
+  splinePointCountIssue,
 } from '../sketch/splineMath.js';
 import type {
   CoordinateInput,
@@ -250,24 +245,6 @@ function pushNotice(notices: string[], message: string): void {
 }
 
 /**
- * スプラインの点の数が写し先の決まり(`splineMath.ts`)に合うか。合わなければ案内の文言を返す。
- * 上限・下限の値も文言も `splineMath.ts` の 1 か所から借りる(スケッチの中で作った曲線と
- * 同じ理由・同じ言葉で断るため)。
- */
-function splinePointCountIssue(count: number, closed: boolean): string | null {
-  if (count > MAX_SPLINE_POINTS) {
-    return SPLINE_TOO_MANY_MESSAGE;
-  }
-  if (closed && count < MIN_CLOSED_SPLINE_POINTS) {
-    return SPLINE_TOO_FEW_CLOSED_MESSAGE;
-  }
-  if (!closed && count < MIN_SPLINE_POINTS) {
-    return SPLINE_TOO_FEW_OPEN_MESSAGE;
-  }
-  return null;
-}
-
-/**
  * DXF の実体をスケッチの要素へ写す。
  *
  * @param entities `io` の `readDxf` が返した実体(`INSERT` は展開済み、多角形は開き済み)。
@@ -397,7 +374,7 @@ export function dxfToSketch(
         }
         const issue = splinePointCountIssue(entity.points.length, entity.closed);
         if (issue !== null) {
-          pushNotice(notices, issue);
+          pushNotice(notices, issue.legacy);
           droppedEntityCount += 1;
           break;
         }

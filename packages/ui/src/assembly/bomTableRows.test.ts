@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { BomRow } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
+import * as messages from '../i18n/t.js';
 import { bomSelectionIds, bomTableRows, formatBomMass } from './bomTableRows.js';
 
 type StandardConfirmation = NonNullable<BomRow['standardDetails']>['confirmation'];
@@ -69,6 +70,36 @@ describe('bomSelectionIds', () => {
 });
 
 describe('bomTableRows', () => {
+  it('設定した名前を保ち、訳文を差し替えても伝動部品の規格番号と呼び・歯数・幅を表に出す', () => {
+    const generatedName = '歯付きベルト XL 歯数100 幅7.9';
+    const standardDetails = { number: 'JIS B 1856:2018 / ISO 5296:2012', confirmation: 'final-standard',
+      mechanical: { kind: 'timingBelt', designation: 'XL', teeth: 100, widthMm: 7.9, generatedName } } as const;
+    expect(bomTableRows([row({ name: generatedName, standardDetails })], [])[0]?.cells.name).toBe(generatedName);
+    const normal = messages.t;
+    const translated = vi.spyOn(messages, 't').mockImplementation((key) => key === 'assembly.bom.drive.timingBelt'
+      ? '{designation} timing belt, {teeth} teeth, {width} mm' : normal(key));
+    try {
+      const [result] = bomTableRows([row({ name: '交換用ベルト', standardDetails })], []);
+      expect(result.cells.name).toBe('交換用ベルト / XL timing belt, 100 teeth, 7.9 mm');
+      expect(result.standardCells).toEqual([standardDetails.number, normal('assembly.bom.source.standard')]);
+    } finally {
+      translated.mockRestore();
+    }
+  });
+  it('既登録歯車とこう配キーの部品名を変えても、名称欄と規格番号欄の情報を保つ', () => {
+    const [gear, key] = bomTableRows([
+      row({ name: '予備歯車', standardDetails: { number: 'JIS B 1701-1 / JIS B 1701-2', confirmation: 'unverified',
+        mechanical: { kind: 'catalogGear', form: 'spur', designation: 'm2 (I)', teeth: 24, widthMm: 12,
+          pressureAngle: 20, helixAngle: null, generatedName: '平歯車 JIS m2 (I) 歯数24 圧力角20° 歯幅12' } } }),
+      row({ name: '予備キー', standardDetails: { number: 'JIS B 1301:1996／追補1:2009', confirmation: 'final-standard',
+        mechanical: { kind: 'catalogTaperKey', designation: '2×2', lengthMm: 6, generatedName: 'こう配キー 頭なし 2×2×6' } } }),
+    ], []);
+    expect(gear.cells.name).toBe('予備歯車 / 平歯車 JIS m2 (I) 歯数24 圧力角20° 歯幅12');
+    expect(gear.standardCells).toEqual(['JIS B 1701-1 / JIS B 1701-2', t('assembly.bom.source.unverified')]);
+    expect(key.cells.name).toBe('予備キー / こう配キー 頭なし 2×2×6');
+    expect(key.standardCells).toEqual(['JIS B 1301:1996／追補1:2009', t('assembly.bom.source.standard')]);
+  });
+
   it('modelの安定したrowKeyを表のkeyに使う', () => {
     expect(bomTableRows([row()], [])[0]?.key).toBe('bom:root:part-a:steel');
   });

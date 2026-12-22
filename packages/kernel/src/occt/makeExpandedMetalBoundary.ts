@@ -93,68 +93,34 @@ async function verifyBoundary(boundary: ExpandedIndexedBoundary, isCancelled: ()
  * only by line pcurves needs the ordinary exact OCCT volume integral, without
  * searching the whole solid for periodic/spline integration alternatives.
  */
-type CertifyExpandedWire = (wire: TopoDS_Wire, edges: readonly TopoDS_Shape[], surface: BRepAdaptor_Surface) => void;
-
-function hasLinearPlanarBoundary(oc: OpenCascadeInstance, face: TopoDS_Face, certify?: CertifyExpandedWire): boolean {
-  const local = createAllocations();
+function hasLinearPlanarBoundary(oc: OpenCascadeInstance, face: TopoDS_Face): boolean {
+  const { keep, release } = createAllocations();
   try {
-    let planar: CheckedLinearFace | null;
-    try {
-      planar = checkedLinearFace(oc, local, face, certify !== undefined);
-    } catch {
-      // As before, uncertified native curves still use the original solid integral.
-      return false;
+    const surface = keep(new oc.BRepAdaptor_Surface_2(face, false));
+    if (surface.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return false;
+    const wire = keep(new oc.TopoDS_Iterator_2(face, true, true));
+    if (!wire.More()) return false;
+    const boundary = keep(wire.Value());
+    if (boundary.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_WIRE) return false;
+    wire.Next();
+    if (wire.More()) return false;
+    const edges = keep(new oc.TopoDS_Iterator_2(boundary, true, true));
+    if (!edges.More()) return false;
+    while (edges.More()) {
+      const part = keep(edges.Value());
+      if (part.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_EDGE) return false;
+      const edge = keep(oc.TopoDS.Edge_1(part));
+      const curve = keep(new oc.BRepAdaptor_Curve2d_2(edge, face));
+      if (curve.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line) return false;
+      edges.Next();
     }
-    if (planar === null) return false;
-    attestCheckedWire(oc, local, face, planar, certify);
     return true;
-  } finally {
-    local.release();
-  }
-}
-
-interface CheckedLinearFace {
-  readonly surface: BRepAdaptor_Surface;
-  readonly wire: TopoDS_Shape;
-  readonly occurrences: readonly TopoDS_Shape[];
-}
-
-function checkedLinearFace(oc: OpenCascadeInstance, local: Allocations, face: TopoDS_Face,
-  includeOccurrences: boolean): CheckedLinearFace | null {
-  const surface = local.keep(new oc.BRepAdaptor_Surface_2(face, false));
-  if (surface.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return null;
-  const wire = local.keep(new oc.TopoDS_Iterator_2(face, true, true));
-  if (!wire.More()) return null;
-  const boundary = local.keep(wire.Value());
-  if (boundary.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_WIRE) return null;
-  wire.Next();
-  if (wire.More()) return null;
-  const edges = local.keep(new oc.TopoDS_Iterator_2(boundary, true, true));
-  if (!edges.More()) return null;
-  const occurrences: TopoDS_Shape[] = [];
-  while (edges.More()) {
-    const part = local.keep(edges.Value());
-    if (part.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_EDGE) return null;
-    const edge = local.keep(oc.TopoDS.Edge_1(part));
-    const curve = local.keep(new oc.BRepAdaptor_Curve2d_2(edge, face));
-    if (curve.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line) return null;
-    if (includeOccurrences) occurrences.push(part);
-    edges.Next();
-  }
-  return { surface, wire: boundary, occurrences };
-}
-
-function attestCheckedWire(oc: OpenCascadeInstance, local: Allocations, face: TopoDS_Face,
-  planar: CheckedLinearFace, certify: CertifyExpandedWire | undefined): void {
-  if (certify === undefined) return;
-  let wire: TopoDS_Wire;
-  try {
-    if (face.Orientation_1() !== oc.TopAbs_Orientation.TopAbs_FORWARD) return;
-    wire = local.keep(oc.TopoDS.Wire_1(planar.wire));
   } catch {
-    return;
+    // Uncertified native curves still use the original solid integral.
+    return false;
+  } finally {
+    release();
   }
-  certify(wire, planar.occurrences, planar.surface);
 }
 
 interface IndexedFaceConstruction {
@@ -347,7 +313,7 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
     }
 
     let linearPlanarBoundary = true;
-    let searchedPlanes = 0;
+    let searchedPlanes = 0, provenFaces = 0;
     for (const [index, polygon] of boundary.faces.entries()) {
       if (index % 128 === 0 && await isCancelled()) {
         owner.release();
@@ -383,19 +349,16 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
           storePlanePcurves(oc, nativeFace, polygon, edge);
           clock.lap('pcurves');
         }
-        const certify = ringProof === undefined || planeProof === undefined || exactPoints === undefined ? undefined
-          : (wire: TopoDS_Wire, occurrences: readonly TopoDS_Shape[], surface: BRepAdaptor_Surface): void => {
-            const evidence = { face: nativeFace, wire, occurrences, polygon, vertices, exactPoints };
-            const code = readConstructedRing(oc, evidence);
-            if (code === 0) return;
-            const points = decodedRing(boundary.vertices, polygon, code);
-            const plane = provisionalPlane(oc, nativeFace, points, surface);
-            if (plane === undefined) return;
-            planeProof.set(plane.origin, (index - 1) * 6);
-            planeProof.set(plane.normal, (index - 1) * 6 + 3);
-            ringProof[index - 1] = code;
-          };
-        linearPlanarBoundary = linearPlanarBoundary && hasLinearPlanarBoundary(oc, nativeFace, certify);
+        const certified: CertifiedFace | undefined = !linearPlanarBoundary || ringProof === undefined || planeProof === undefined || exactPoints === undefined
+          ? undefined : certifyConstructedFace(oc, { face: nativeFace, polygon, points: boundary.vertices, vertices, edges, exactPoints });
+        if (certified !== undefined) {
+          planeProof?.set(certified.plane.origin, (index - 1) * 6);
+          planeProof?.set(certified.plane.normal, (index - 1) * 6 + 3);
+          ringProof?.fill(certified.code, index - 1, index);
+          provenFaces++;
+        }
+        // A certified face has already shown the same single wire of line pcurves on a plane.
+        linearPlanarBoundary = linearPlanarBoundary && (certified !== undefined || hasLinearPlanarBoundary(oc, nativeFace));
         clock.lap('linearCheck');
       } finally {
         local.release();
@@ -410,7 +373,11 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
     if (!maker.IsDone()) throw badBoundary();
     const raw = owner.keep(maker.Solid());
     clock.lap('solid');
-    const signedVolume = measureVolume(oc, raw, linearPlanarBoundary), volume = Math.abs(signedVolume);
+    const faceProof = linearPlanarBoundary && ringProof !== undefined && planeProof !== undefined
+      ? { rings: ringProof, planes: planeProof } : undefined;
+    const signedVolume = (faceProof === undefined ? undefined : provenSignedVolume(boundary, faceProof))
+      ?? measureVolume(oc, raw, linearPlanarBoundary);
+    const volume = Math.abs(signedVolume);
     clock.lap('volume');
     if (!Number.isFinite(volume) || volume < MIN_VOLUME_MM3 || !isValidShape(oc, raw)) throw badBoundary();
     clock.lap('validity');
@@ -424,10 +391,9 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
     const maximumFaceNodes = boundary.faces.reduce((maximum, face) => Math.max(maximum, face.length), 0);
     const prepareSurface = prepareExpandedSurface(oc, { shape, faceCount, nodes, maximumFaceNodes },
       { boundary, createdFaces: nativeFaces, release: proofOwner.release,
-        ...(shape === raw && linearPlanarBoundary && ringProof !== undefined && planeProof !== undefined
-          ? { faceProof: { rings: ringProof, planes: planeProof } } : {}) });
+        ...(shape === raw && faceProof !== undefined ? { faceProof } : {}) });
     clock.report({ faces: faceCount, edges: edges.size, vertices: vertices.size, linearPlanar: linearPlanarBoundary ? 1 : 0,
-      searchedPlanes });
+      searchedPlanes, provenFaces });
     return { shape, volume, delete: owner.release, prepareSurface,
       ...(linearPlanarBoundary ? { linearExpandedBoundary: true as const } : {}) };
   } catch (error) {
@@ -604,10 +570,16 @@ interface ExpandedPlanarGeometry {
   readonly maximumFaceNodes: number;
 }
 
+/** One ring code (0 = unproven) and six plane values (origin, outward normal) per constructed face. */
+interface ExpandedFaceProof {
+  readonly rings: Uint8Array;
+  readonly planes: Float64Array;
+}
+
 interface ExpandedConstructionProof {
   readonly boundary: ExpandedIndexedBoundary;
   readonly createdFaces: TopTools_IndexedMapOfShape;
-  readonly faceProof?: { readonly rings: Uint8Array; readonly planes: Float64Array };
+  readonly faceProof?: ExpandedFaceProof;
   readonly release: () => void;
 }
 
@@ -643,13 +615,18 @@ function verifyRing(points: readonly Vec3Tuple[], polygon: readonly number[], ve
     samePoint(points[(start + direction * index + points.length) % points.length], vertices[vertex])))) throw surfaceError();
 }
 
-interface ConstructedRingEvidence {
+interface ConstructedFaceEvidence {
   readonly face: TopoDS_Face;
-  readonly wire: TopoDS_Wire;
-  readonly occurrences: readonly TopoDS_Shape[];
   readonly polygon: readonly number[];
+  readonly points: readonly Vec3Tuple[];
   readonly vertices: ReadonlyMap<number, TopoDS_Vertex>;
+  readonly edges: ReadonlyMap<number, TopoDS_Edge>;
   readonly exactPoints: Uint8Array;
+}
+
+interface CertifiedFace {
+  readonly code: number;
+  readonly plane: FacePlane;
 }
 
 const REVERSE_RING_BIT = 16;
@@ -658,43 +635,72 @@ function ringVertex(polygon: readonly number[], start: number, direction: number
   return polygon[(start + direction * offset + polygon.length) % polygon.length];
 }
 
-/** The existing wire walk certifies its start, direction, and complete native edge consumption. */
-function readConstructedRing(oc: OpenCascadeInstance, evidence: ConstructedRingEvidence): number {
-  const { wire, face, occurrences, polygon, vertices, exactPoints } = evidence;
+/** The first native vertex and edge fix the ring's start and direction; 0 when they are not this polygon's. */
+function ringStart({ polygon, vertices, edges }: ConstructedFaceEvidence, vertex: TopoDS_Vertex, edge: TopoDS_Edge): number {
+  const start = polygon.findIndex(id => {
+    const expected = vertices.get(id);
+    return expected !== undefined && vertex.IsSame(expected);
+  });
+  if (start < 0) return 0;
+  const direction = [1, -1].find(step => {
+    const expected = edges.get(edgeKey(polygon[start], ringVertex(polygon, start, step, 1)));
+    return expected !== undefined && edge.IsSame(expected);
+  });
+  return direction === undefined ? 0 : start + 1 + (direction < 0 ? REVERSE_RING_BIT : 0);
+}
+
+/**
+ * One native walk certifies the ring (start, direction, complete edge consumption) and that
+ * every pcurve is a line. Each step must be the polygon's own next native edge, whose limits
+ * were certified when it was made; the polygon's vertices are distinct, so a walk of as many
+ * steps as the wire has children visits every one of them exactly once.
+ */
+function readConstructedRing(oc: OpenCascadeInstance, owner: Allocations, evidence: ConstructedFaceEvidence,
+  wire: TopoDS_Wire): number {
+  const { face, polygon, edges } = evidence;
   const length = polygon.length;
+  if (!wire.Closed_1() || wire.NbChildren() !== length) return 0;
+  const walk = owner.keep(new oc.BRepTools_WireExplorer_3(wire, face));
+  let code = 0, offset = 0;
+  for (; walk.More(); walk.Next()) {
+    if (offset >= length) return 0;
+    const edge = owner.keep(walk.Current());
+    if (offset === 0) {
+      const vertex = owner.keep(walk.CurrentVertex());
+      code = vertex.IsNull() ? 0 : ringStart(evidence, vertex, edge);
+      if (code === 0) return 0;
+    } else {
+      const { start, direction } = ringPlacement(code);
+      const expected = edges.get(edgeKey(ringVertex(polygon, start, direction, offset),
+        ringVertex(polygon, start, direction, offset + 1)));
+      if (expected === undefined || !edge.IsSame(expected)) return 0;
+    }
+    const curve = owner.keep(new oc.BRepAdaptor_Curve2d_2(edge, face));
+    if (curve.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line) return 0;
+    offset++;
+  }
+  return offset === length ? code : 0;
+}
+
+/**
+ * The ring and the native plane of one finished forward face, or undefined when any part is not
+ * shown; an uncertified face keeps the separate linear check and the native reads.
+ */
+function certifyConstructedFace(oc: OpenCascadeInstance, evidence: ConstructedFaceEvidence): CertifiedFace | undefined {
+  const { face, polygon, points, exactPoints } = evidence;
   const owner = createAllocations();
   try {
-    if (!wire.Closed_1() || occurrences.length !== length || polygon.some(index => exactPoints[index] !== 1)) return 0;
-    const walk = owner.keep(new oc.BRepTools_WireExplorer_3(wire, face));
-    const consumed = new Set<number>();
-    let start = -1, direction = 1, offset = 0;
-    while (walk.More()) {
-      if (offset >= length) return 0;
-      const edge = owner.keep(walk.Current());
-      const occurrence = occurrences.findIndex(candidate => candidate.IsEqual(edge));
-      if (occurrence < 0 || consumed.has(occurrence)) return 0;
-      consumed.add(occurrence);
-      const vertex = owner.keep(walk.CurrentVertex());
-      if (vertex.IsNull()) return 0;
-      if (offset === 0) start = polygon.findIndex(id => {
-        const expected = vertices.get(id);
-        return expected !== undefined && vertex.IsSame(expected);
-      });
-      if (start < 0) return 0;
-      if (offset > 0) {
-        const forward = vertices.get(ringVertex(polygon, start, direction, offset));
-        if (forward === undefined || !vertex.IsSame(forward)) {
-          const reverse = vertices.get(ringVertex(polygon, start, -1, offset));
-          if (offset !== 1 || reverse === undefined || !vertex.IsSame(reverse)) return 0;
-          direction = -1;
-        }
-      }
-      offset++;
-      walk.Next();
-    }
-    return offset === length ? start + 1 + (direction < 0 ? REVERSE_RING_BIT : 0) : 0;
+    if (face.Orientation_1() !== oc.TopAbs_Orientation.TopAbs_FORWARD || face.NbChildren() !== 1
+      || polygon.some(index => exactPoints[index] !== 1)) return undefined;
+    const surface = owner.keep(new oc.BRepAdaptor_Surface_2(face, false));
+    if (surface.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return undefined;
+    const wire = owner.keep(oc.BRepTools.OuterWire(face));
+    if (wire.IsNull()) return undefined;
+    const code = readConstructedRing(oc, owner, evidence, wire);
+    if (code === 0) return undefined;
+    return { code, plane: readNativeFacePlane(oc, owner, face, decodedRing(points, polygon, code), surface) };
   } catch {
-    return 0;
+    return undefined;
   } finally {
     owner.release();
   }
@@ -710,22 +716,39 @@ function sameNativeVertexPoint(oc: OpenCascadeInstance, owner: Allocations, vert
   }
 }
 
-function provisionalPlane(oc: OpenCascadeInstance, face: TopoDS_Face, points: readonly Vec3Tuple[],
-  surface: BRepAdaptor_Surface): FacePlane | undefined {
-  const owner = createAllocations();
-  try {
-    return readNativeFacePlane(oc, owner, face, points, surface);
-  } catch {
-    return undefined;
-  } finally {
-    owner.release();
-  }
+function ringPlacement(code: number): { readonly start: number; readonly direction: number } {
+  return { start: (code & ~REVERSE_RING_BIT) - 1, direction: (code & REVERSE_RING_BIT) === 0 ? 1 : -1 };
 }
 
 function decodedRing(vertices: readonly Vec3Tuple[], polygon: readonly number[], code: number): readonly Vec3Tuple[] {
-  const start = (code & ~REVERSE_RING_BIT) - 1;
-  const direction = (code & REVERSE_RING_BIT) === 0 ? 1 : -1;
+  const { start, direction } = ringPlacement(code);
   return polygon.map((_, offset) => vertices[ringVertex(polygon, start, direction, offset)]);
+}
+
+function provenPlane({ planes }: ExpandedFaceProof, faceIndex: number): FacePlane {
+  const at = faceIndex * 6;
+  return { origin: [planes[at], planes[at + 1], planes[at + 2]], normal: [planes[at + 3], planes[at + 4], planes[at + 5]] };
+}
+
+/**
+ * The signed volume the native integral takes over certified faces: a third of each projected
+ * polygon's area times its plane's signed distance from the origin. Undefined (the native
+ * integral is used) unless every face is certified and its native ring turns about its normal.
+ */
+function provenSignedVolume({ vertices, faces }: ExpandedIndexedBoundary, proof: ExpandedFaceProof): number | undefined {
+  let sixfold = 0;
+  for (const [index, polygon] of faces.entries()) {
+    const code = proof.rings[index];
+    if (code === 0) return undefined;
+    const points = decodedRing(vertices, polygon, code);
+    const { origin, normal } = provenPlane(proof, index);
+    const turnAt = planeTurn(normal);
+    let turn = 0;
+    for (let i = 1; i + 1 < points.length; i++) turn += turnAt(points[0], points[i], points[i + 1]);
+    if (!(turn > 0)) return undefined;
+    sixfold += turn * (origin[0] * normal[0] + origin[1] * normal[1] + origin[2] * normal[2]);
+  }
+  return sixfold / 6;
 }
 
 interface SurfaceFacePoints {
@@ -739,11 +762,7 @@ function provenRing(owner: Allocations, construction: ExpandedConstructionProof,
   const code = proof?.rings[nativeIndex - 1] ?? 0;
   if (code === 0 || proof === undefined || !entry.IsEqual(owner.keep(construction.createdFaces.FindKey(nativeIndex)))) return undefined;
   // Only a forward occurrence can acquire a proof. IsEqual also matches that occurrence's orientation and location.
-  const at = (nativeIndex - 1) * 6;
-  const values = proof.planes;
-  return { points: decodedRing(construction.boundary.vertices, polygon, code), plane: {
-    origin: [values[at], values[at + 1], values[at + 2]], normal: [values[at + 3], values[at + 4], values[at + 5]],
-  } };
+  return { points: decodedRing(construction.boundary.vertices, polygon, code), plane: provenPlane(proof, nativeIndex - 1) };
 }
 
 function faceVertices(oc: OpenCascadeInstance, face: TopoDS_Face, maximum: number,

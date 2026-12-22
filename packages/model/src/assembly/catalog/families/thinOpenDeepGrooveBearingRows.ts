@@ -1,12 +1,20 @@
 // Two published boundary-dimension tables, compared by explicit open series designation.
 export type ThinOpenBearingRow = readonly [designation: string, bore: number, outside: number,
-  width: number, minimumChamfer: number, firstPrintedPage: string, secondPrintedPage: string];
+  width: number, minimumChamfer: number, ...printedPages: [] | [firstPrintedPage: string, secondPrintedPage: string]];
 
 export const THIN_OPEN_BEARING_ROWS: readonly ThinOpenBearingRow[] = [
   ["6800", 10, 19, 5, 0.3, "B-22", "143"],
   ["6801", 12, 21, 5, 0.3, "B-22", "143"],
   ["6802", 15, 24, 5, 0.3, "B-22", "143"],
   ["6803", 17, 26, 5, 0.3, "B-22", "143"],
+  ["6804", 20, 32, 7, 0.3],
+  ["6805", 25, 37, 7, 0.3],
+  ["6806", 30, 42, 7, 0.3],
+  ["6807", 35, 47, 7, 0.3],
+  ["6808", 40, 52, 7, 0.3],
+  ["6809", 45, 58, 7, 0.3],
+  ["6810", 50, 65, 7, 0.3],
+  ["6811", 55, 72, 9, 0.3],
   ["6812", 60, 78, 10, 0.3, "B-26", "147"],
   ["6813", 65, 85, 10, 0.6, "B-28", "147"],
   ["6814", 70, 90, 10, 0.6, "B-28", "147"],

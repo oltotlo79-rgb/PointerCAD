@@ -253,6 +253,8 @@ interface HiddenLineViewRequest {
 }
 
 export interface HiddenLineRequest {
+  /** Optional drawing-only shapes. Body IDs and preserved dimension targets remain physical. */
+  readonly threadProjections?: readonly { readonly bodyId: string; readonly projectionBodyId: string }[];
   readonly partId?: string;
   /** recomputeSolids が預けた形状キャッシュの鍵。 */
   readonly bodyIds: readonly string[];
@@ -268,6 +270,8 @@ export type HiddenLineProvenance =
       readonly occurrenceId: string | null;
       readonly edgeIndex: number | null;
       readonly parameterRange: readonly [number, number] | null;
+      /** Only for proving thread glyph support on the displayed shape. */
+      readonly projectionEdgeIndex?: number;
       /** HLR後の区間を元辺へ一意に戻せないときは false。 */
       readonly dimensionTarget: boolean;
     }
@@ -588,6 +592,7 @@ export interface SewFacesStepSpec {
 
 /** 2 つの立体を組み合わせる 1 手順(FR-404)。 */
 export interface BooleanStepSpec {
+  readonly curvePattern?: CurvePatternPath;
   readonly kind: 'boolean';
   readonly operation: 'union' | 'subtract' | 'intersect';
   /** すでに作った形を指すキャッシュの鍵。 */
@@ -1201,11 +1206,26 @@ export interface RigidTransformSpec {
   readonly rotationAngle: number;
 }
 
+/** Native path and authored identity used to compute one set of preview/commit placements. */
+export interface CurvePatternPath {
+  readonly curve: CurveSpec;
+  readonly sketchId: string;
+  readonly curveId: string;
+  readonly attachmentId?: string;
+  readonly plane: { readonly origin: Vec3Tuple; readonly normal: Vec3Tuple };
+  readonly distribution:
+    | { readonly kind: 'count'; readonly count: number }
+    | { readonly kind: 'pitch'; readonly pitch: number };
+  readonly reverse: boolean;
+  readonly orientation: 'fixed' | 'tangent';
+}
+
 /**
  * 穴をあける 1 手順(FR-405)。
  * 向きと投影はカーネルが面から決める(model は面の指紋しか持たないため)。
  */
 export interface HoleStepSpec {
+  readonly curvePattern?: CurvePatternPath;
   readonly centerAnchors?: readonly HoleCenterAnchor[];
   readonly placementRoles?: readonly HolePlacementRole[];
   readonly kind: 'hole';
@@ -1306,6 +1326,7 @@ export interface ThreadMarkSpec {
 
 /** ねじ穴をあける 1 手順(FR-406)。下穴は穴と同じ手順で掘り、ねじ山だけが追加になる。 */
 export interface ThreadStepSpec {
+  readonly curvePattern?: CurvePatternPath;
   /** 下穴の面の由来の材料。穴(`HoleStepSpec`)と同じ意味。両方そろう時だけ下穴の面に名前が付く。 */
   readonly centerAnchors?: readonly HoleCenterAnchor[];
   readonly placementRoles?: readonly HolePlacementRole[];

@@ -1,6 +1,6 @@
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { CATALOG_FAMILY_ID } from '../familyIds.js';
-import { buildBushPart } from '../profiles/bush.js';
+import { buildBushPart, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 import { CLOSED_METRIC_LINEAR_BUSH_ROWS, STRAIGHT_SINTERED_BUSH_ROWS,
@@ -22,6 +22,9 @@ function envelope(identity: EnvelopeIdentity, source: readonly BushingRow[]): Ca
     verified: true, verification: 'manufacturer-catalog', simplified: [identity.simplified],
     evidence: { title: identity.evidenceTitle, edition: null, locator, reference: '' },
   } satisfies CatalogItemRow));
+  const dimensionsOf = (row: CatalogItemRow): BushDimensions => ({
+    innerDiameter: row.dims.innerDiameter ?? NaN, outerDiameter: row.dims.outerDiameter ?? NaN, length: row.dims.length ?? NaN,
+  });
   const partName = (row: CatalogItemRow): string => `${identity.label} ${row.size}`;
   return {
     id: identity.id, group: 'mechanical', kindKey: identity.kindKey,
@@ -32,10 +35,8 @@ function envelope(identity: EnvelopeIdentity, source: readonly BushingRow[]): Ca
       { key: 'outerDiameter', labelKey: 'catalog.dimension.outerDiameter', kind: 'range', unit: 'mm' },
       { key: 'length', labelKey: 'catalog.dimension.length', kind: 'range', unit: 'mm' },
     ],
-    build(row) {
-      return buildBushPart({ innerDiameter: row.dims.innerDiameter ?? NaN,
-        outerDiameter: row.dims.outerDiameter ?? NaN, length: row.dims.length ?? NaN }, partName(row));
-    },
+    shaftMountDimensions: dimensionsOf,
+    build: (row) => buildBushPart(dimensionsOf(row), partName(row)),
     nominalVolume: () => null,
   };
 }

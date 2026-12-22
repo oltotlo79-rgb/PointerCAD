@@ -57,7 +57,7 @@ export function resolveDrawingPlane(definition: DrawingPlaneDefinition, document
   if (definition.kind === 'workPlane') return resolvePlaneSpec({ kind: 'workPlane', planeId: definition.planeId,
     offset: expression.value }, contextForPoints([]));
   const resolved = resolveDimensionTarget(definition.target, document, context);
-  if (resolved?.kind !== 'plane') return fail('notFlatFace', 'drawing.error.missingFace', '参照している平らな面が見つかりません。面を選び直してください。');
+  if (resolved?.kind !== 'plane') return fail('missingSubShape', 'drawing.error.missingFace', '参照している平らな面が見つかりません。面を選び直してください。');
   // 解決済みの面を作図面として共有解決器へ渡す。部分形状参照の評価は上で一回だけ行う。
   const basis = drawingViewBasis({ normal: resolved.normal, xDir: belowMagnitude(resolved.normal[0], 0.9) ? [1, 0, 0] : [0, 1, 0] });
   if (basis === null) return fail('notFlatFace', 'drawing.error.unorientedFace', 'この面の向きを決められません。');

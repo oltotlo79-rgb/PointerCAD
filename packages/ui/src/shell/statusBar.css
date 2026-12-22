@@ -34,6 +34,12 @@
   text-overflow: ellipsis;
 }
 
+/* 幅が足りないときは断りの文章を先に縮め、図柄とツールチップは残す。 */
+.pcad-statusbar__discarded-press {
+  flex: 0 1000 auto;
+  min-width: 12px;
+}
+
 /* 復元用の保存の失敗は消さずに、危険の色で気づけるようにする。縮んでも危険の色の図柄は残る。 */
 .pcad-statusbar__mark--failed {
   color: var(--pcad-danger-text);

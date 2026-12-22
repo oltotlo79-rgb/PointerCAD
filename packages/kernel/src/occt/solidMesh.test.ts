@@ -75,6 +75,12 @@ const CUBE_FACES: readonly (readonly number[])[] = [
  */
 const LIFTED_CUBE_VERTICES: readonly Vec3Tuple[] = CUBE_VERTICES.map((vertex, index): Vec3Tuple => (
   index === 6 ? [vertex[0], vertex[1], vertex[2] + 8e-9] : vertex));
+const MOVED_CUBE_VERTICES: readonly Vec3Tuple[] = CUBE_VERTICES.map(([x, y, z]): Vec3Tuple => [x + 30, y - 20, z + 50]);
+/** 底面は直角をはさむ 2 辺が 6 と 8 の三角形、上面は底面を (3, 4, 10) だけずらした物。横の 3 面はどれも傾いている。 */
+const OBLIQUE_PRISM_VERTICES: readonly Vec3Tuple[] = [
+  [30, -20, 50], [36, -20, 50], [30, -12, 50], [33, -16, 60], [39, -16, 60], [33, -8, 60],
+];
+const OBLIQUE_PRISM_FACES: readonly (readonly number[])[] = [[0, 2, 1], [3, 4, 5], [0, 1, 4, 3], [1, 2, 5, 4], [2, 0, 3, 5]];
 
 function phaseField(line: unknown, name: string): unknown {
   return typeof line === 'object' && line !== null && name in line ? Reflect.get(line, name) : undefined;
@@ -421,6 +427,69 @@ describe('ソリッドの体積・妥当性・表示用データのまとめ取�
           solid.delete();
         }
       }
+    } finally {
+      debug.mockRestore();
+    }
+  });
+
+  // 期待の体積: 立方体は 10 の 3 乗、斜めの三角柱は底面積 24 × 高さ 10(上面を横へずらしても変わらない)。
+  it.each([
+    ['多角形の平面だけの面', CUBE_VERTICES, CUBE_FACES, 1000, [6, 12, 8]],
+    ['平面探しへ戻る面を含む', LIFTED_CUBE_VERTICES, CUBE_FACES, 1000, [6, 12, 8]],
+    ['原点から離れた立方体', MOVED_CUBE_VERTICES, CUBE_FACES, 1000, [6, 12, 8]],
+    ['斜めの面を持つ、原点から離れた三角柱', OBLIQUE_PRISM_VERTICES, OBLIQUE_PRISM_FACES, 240, [5, 9, 6]],
+  ] as const)('展開金網の面を1回の巡りで確かめても、体積・面・辺・頂点・表示の網は従来の読み方と同じ（%s）', async (_, vertices, faces, volume, counts) => {
+    const proven = await makeExpandedMetalBoundary(oc, { vertices, faces }, () => false, true);
+    const native = await makeExpandedMetalBoundary(oc, { vertices, faces }, () => false);
+    if (proven === null || native === null) throw new Error('the cube boundary was cancelled');
+    try {
+      expect(proven.volume).toBeCloseTo(volume, 5);
+      expect(proven.volume).toBeCloseTo(native.volume, 8);
+      expect(proven.linearExpandedBoundary).toBe(true);
+      expect(isValidShape(oc, proven.shape)).toBe(true);
+      expect(measureVolume(oc, proven.shape)).toBeCloseTo(proven.volume, 8);
+      const surface = proven.prepareSurface();
+      const expected = native.prepareSurface();
+      if (surface === undefined || expected === undefined) throw new Error('the cube surface was not recovered');
+      expect(surface.positions).toEqual(expected.positions);
+      expect(surface.normals).toEqual(expected.normals);
+      expect(surface.indices).toEqual(expected.indices);
+      const body = buildSolidBodyMesh(oc, 'proven', proven.shape, {}, [], true, undefined, undefined, surface);
+      expect([body.faces.length, body.edges.length, body.vertices.length]).toEqual(counts);
+    } finally {
+      proven.delete();
+      native.delete();
+    }
+  });
+
+  it('展開金網の面を確かめられない時は従来の確かめと積分へ戻り、面が欠けた境界は断る', async () => {
+    const provenCounts: unknown[] = [];
+    const debug = vi.spyOn(console, 'debug').mockImplementation((_prefix: unknown, body: unknown) => {
+      if (typeof body !== 'string') return;
+      const line: unknown = JSON.parse(body);
+      if (phaseField(line, 'phase') === 'construction') provenCounts.push(phaseField(line, 'provenFaces'));
+    });
+    const build = async (): Promise<number> => {
+      const solid = await makeExpandedMetalBoundary(oc, { vertices: CUBE_VERTICES, faces: CUBE_FACES }, () => false, true);
+      if (solid === null) throw new Error('the cube boundary was cancelled');
+      try {
+        expect(solid.linearExpandedBoundary).toBe(true);
+        return solid.volume;
+      } finally {
+        solid.delete();
+      }
+    };
+    try {
+      const volume = await build();
+      const outerWire = vi.spyOn(oc.BRepTools, 'OuterWire').mockImplementation(() => { throw new Error('unavailable'); });
+      try {
+        expect(await build()).toBeCloseTo(volume, 8);
+      } finally {
+        outerWire.mockRestore();
+      }
+      expect(provenCounts).toEqual([CUBE_FACES.length, 0]);
+      await expect(makeExpandedMetalBoundary(oc, { vertices: CUBE_VERTICES, faces: CUBE_FACES.slice(1) }, () => false, true))
+        .rejects.toThrow('エキスパンドメタルの立体境界を構成できません。');
     } finally {
       debug.mockRestore();
     }

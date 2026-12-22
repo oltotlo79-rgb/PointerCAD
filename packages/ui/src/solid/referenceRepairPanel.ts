@@ -49,10 +49,16 @@ export function ReferenceRepairSection(): React.ReactElement | null {
     h('p', null, t('propertyPanel.repair.scope')),
     ready ? null : h('p', { role: 'status' }, t('propertyPanel.repair.pending')),
     repairButton(showAll ? 'propertyPanel.repair.showUnresolved' : 'propertyPanel.repair.showAll', () => { setShowAll(!showAll); }),
-    h('ul', null, visible.map(({ slot, status }) => h('li', { key: slot.key }, h('button', {
-      type: 'button', className: 'pcad-button', disabled: !ready, title: t('propertyPanel.repair.open'),
-      onClick: () => { open(slot.key); },
-    }, `${slot.name} / ${t(slot.available ? REPAIR_STATUS_LABELS[status] : 'propertyPanel.repair.unavailable')}`)))),
+    h('ul', null, visible.map(({ slot, status }) => {
+      const detailShowsNotice = fresh && session?.slot.key === slot.key;
+      const statusKey = ready && slot.requiresReselection === true && !detailShowsNotice
+        ? 'propertyPanel.repair.threadReferenceMissing'
+        : slot.available ? REPAIR_STATUS_LABELS[status] : 'propertyPanel.repair.unavailable';
+      return h('li', { key: slot.key }, h('button', {
+        type: 'button', className: 'pcad-button', disabled: !ready, title: t('propertyPanel.repair.open'),
+        onClick: () => { open(slot.key); },
+      }, `${slot.name} / ${t(statusKey)}`));
+    })),
     session === null ? null : h(ReferenceRepairDetail, { session, selected, fresh, ready,
       onSelect: setSelected, onConfirm: confirm,
       onCancel: () => { cancelReferenceRepair(session); setSession(null); setSelected(null); setMessage(null); },

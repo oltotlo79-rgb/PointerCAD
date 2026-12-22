@@ -73,16 +73,34 @@ const independent = [
   ["6964", 320.0, 440.0, 56.0, 3.0, "B-36", "155"],
 ] as const;
 
-it('checks the 67 open thin-series rows against both printed dimension tables', () => {
+// Eight additional open products whose values agree in two mutually independent readings.
+const independentOnline = [
+  ["6804", 20, 32, 7, 0.3],
+  ["6805", 25, 37, 7, 0.3],
+  ["6806", 30, 42, 7, 0.3],
+  ["6807", 35, 47, 7, 0.3],
+  ["6808", 40, 52, 7, 0.3],
+  ["6809", 45, 58, 7, 0.3],
+  ["6810", 50, 65, 7, 0.3],
+  ["6811", 55, 72, 9, 0.3],
+] as const;
+
+it('checks the 75 open thin-series rows against the independently matched boundary dimensions', () => {
   const family = THIN_OPEN_DEEP_GROOVE_FAMILY;
-  expect(family.rows.filter(({ key }) => key.startsWith('68'))).toHaveLength(30);
+  expect(family.rows.filter(({ key }) => key.startsWith('68'))).toHaveLength(38);
   expect(family.rows.filter(({ key }) => key.startsWith('69'))).toHaveLength(37);
   const sorted = [...family.rows].sort((a, b) => a.key < b.key ? -1 : a.key === b.key ? 0 : 1);
   expect(sorted.map(({ key, dims }) =>
     [key, dims.boreDiameter, dims.outsideDiameter, dims.width, dims.minimumChamfer]))
-    .toEqual(independent.map(([key, d, D, B, r]) => [key, d, D, B, r]));
-  for (const [index, row] of sorted.entries()) {
-    const source = independent[index];
+    .toEqual([...independent, ...independentOnline].map(([key, d, D, B, r]) => [key, d, D, B, r])
+      .sort((a, b) => a[0] < b[0] ? -1 : a[0] === b[0] ? 0 : 1));
+  for (const row of sorted) {
+    if (independentOnline.some(([key]) => key === row.key)) {
+      expect(row).toMatchObject({ note: '', verified: true, verification: 'manufacturer-catalog',
+        evidence: { edition: null, reference: '', locator: '' } });
+      continue;
+    }
+    const source = independent.find(([key]) => key === row.key);
     if (source === undefined) throw new Error('Unexpected thin bearing row');
     const [key, , , , , first, second] = source;
     expect(row).toMatchObject({ key, note: '', verified: true, verification: 'manufacturer-catalog',

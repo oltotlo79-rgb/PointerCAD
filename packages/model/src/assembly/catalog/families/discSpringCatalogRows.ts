@@ -1,5 +1,5 @@
 type DiscSpringCatalogRow = readonly [key: string, innerDiameter: number, outerDiameter: number,
-  thickness: number, effectiveHeight: number, freeHeight: number, printedPage: number];
+  thickness: number, effectiveHeight: number, freeHeight: number, printedPage?: number];
 
 export const DISC_SPRING_CATALOG_ROWS: readonly DiscSpringCatalogRow[] = [
   ['disc-spring-002', 3.2, 6.0, 0.3, 0.15, 0.45, 6],
@@ -10,6 +10,7 @@ export const DISC_SPRING_CATALOG_ROWS: readonly DiscSpringCatalogRow[] = [
   ['disc-spring-008', 4.2, 10.0, 0.4, 0.3, 0.7, 6],
   ['disc-spring-009', 5.2, 10.0, 0.4, 0.3, 0.7, 6],
   ['disc-spring-010', 5.2, 10.0, 0.5, 0.25, 0.75, 6],
+  ['disc-spring-011', 5.2, 12.0, 0.4, 0.4, 0.8],
   ['disc-spring-012', 5.2, 12.0, 0.5, 0.4, 0.9, 6],
   ['disc-spring-013', 6.2, 12.5, 0.5, 0.35, 0.85, 6],
   ['disc-spring-014', 6.2, 12.5, 0.7, 0.3, 1.0, 6],

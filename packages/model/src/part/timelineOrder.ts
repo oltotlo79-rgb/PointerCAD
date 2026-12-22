@@ -1,4 +1,3 @@
-import type { FailureText } from '../failureText.js';
 /**
  * タイムライン(FR-507)の並び・依存・並べ替えの妥当性と、
  * 途中までの文書(FR-506)。
@@ -88,9 +87,8 @@ export interface TimelineEntry {
 /** 並べ替えを断った理由。`blockingFeatureId` は原因になったフィーチャー。 */
 export interface ReorderRefusal {
   readonly ok: false;
-  /** 日本語の理由。相手のフィーチャーの名前を必ず含める(FR-504、NFR-UX-5)。 */
-  readonly reason: string;
-  readonly text?: FailureText;
+  /** 断る理由の鍵と、差し込む名前。相手のフィーチャーの名前を必ず含める(FR-504、NFR-UX-5)。文は画面の側の表が持つ。 */
+  readonly text: HistoryMoveFailureText;
   /**
    * 断りの原因になったフィーチャーの id。依存が壊れるときは「壊れる側」
    * (指している方)の id。位置が履歴の外だったときだけ空文字になる。
@@ -105,22 +103,8 @@ type HistoryMoveFailureText =
   | { readonly key: 'featureTree.historyRefusal.referenceIntoSolids'; readonly parameters: { readonly name: string } }
   | { readonly key: 'featureTree.historyRefusal.solidIntoReferences'; readonly parameters: { readonly name: string } };
 
-/** Legacy string field for model callers. The UI uses the typed text payload. */
-function legacyHistoryMoveReason({ key, parameters: p }: HistoryMoveFailureText): string {
-  switch (key) {
-    case 'featureTree.historyRefusal.missingItem': return '動かすものが履歴の中にありません。';
-    case 'featureTree.historyRefusal.outsideHistory': return `${p.name}を置こうとした位置が履歴の外です。`;
-    case 'featureTree.historyRefusal.dependency': return `${p.dependent}は${p.dependency}を使っているので、${p.dependency}より後ろでなければなりません。`;
-    case 'featureTree.historyRefusal.referenceIntoSolids': return `${p.name}は基準ジオメトリなので、ソリッドの間へは動かせません。`;
-    case 'featureTree.historyRefusal.solidIntoReferences': return `${p.name}はソリッドなので、基準ジオメトリの間へは動かせません。`;
-  }
-}
-
 function reorderRefusal(blockingFeatureId: string, text: HistoryMoveFailureText): ReorderRefusal {
-  const refusal: ReorderRefusal = { ok: false, reason: legacyHistoryMoveReason(text), blockingFeatureId };
-  // Keep the public enumerable result used by existing model callers.
-  Object.defineProperty(refusal, 'text', { value: text });
-  return refusal;
+  return { ok: false, text, blockingFeatureId };
 }
 
 export type ReorderOutcome = { readonly ok: true; readonly document: PartDocument } | ReorderRefusal;

@@ -712,5 +712,9 @@
   "featureTree.historyRefusal.dependency": "{dependent}は{dependency}を使っているので、{dependency}より後ろでなければなりません。",
   "featureTree.historyRefusal.referenceIntoSolids": "{name}は基準ジオメトリなので、ソリッドの間へは動かせません。",
   "featureTree.historyRefusal.solidIntoReferences": "{name}はソリッドなので、基準ジオメトリの間へは動かせません。",
-  "measureError.volumeAccuracy": "ソリッドの体積を必要な精度で計算できませんでした。"
+  "measureError.volumeAccuracy": "ソリッドの体積を必要な精度で計算できませんでした。",
+  "canvas.error.unsupportedFormat": "対応していない画像です。",
+  "canvas.error.tooLarge": "画像が大きすぎます。{size}MB までにしてください。",
+  "canvas.error.samePoint": "2 つの点が同じ位置です。離れた 2 点を指してください。",
+  "canvas.error.invalidLength": "実寸は 0 より大きい長さを入れてください。"
 }

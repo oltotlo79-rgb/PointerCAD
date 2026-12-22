@@ -14,8 +14,8 @@ export class ScriptFileWriteError extends Error {
 
 export async function encodeScriptFile(file: ScriptFile): Promise<Uint8Array> {
   const checked = await readScriptFileValue(file);
-  if (!checked.ok) throw new ScriptFileWriteError('invalidData', '処理の名前・設定・内容を確認してください。');
+  if (!checked.ok) throw new ScriptFileWriteError('invalidData', 'script.saveRefused.invalidData');
   const bytes = new TextEncoder().encode(JSON.stringify(checked.file));
-  if (bytes.byteLength > SCRIPT_FILE_LIMITS.bytes) throw new ScriptFileWriteError('byteLimit', '処理ファイルの大きさが上限を超えています。');
+  if (bytes.byteLength > SCRIPT_FILE_LIMITS.bytes) throw new ScriptFileWriteError('byteLimit', 'script.saveRefused.byteLimit');
   return bytes;
 }

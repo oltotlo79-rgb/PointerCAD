@@ -2,6 +2,7 @@ import { queueDocumentSave } from '../file/documentSaveQueue.js';
 import { saveFileAsThrough } from '../file/fileGateway.js';
 import { hasSaveRecoveryCopy } from '../file/saveFailure.js';
 import { t } from '../i18n/t.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import type { SheetMetalPreview } from '../store/sheetMetalSlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { SheetOutputFormat } from './sheetOutputComputer.js';
@@ -30,6 +31,6 @@ export async function exportSheet(preview: SheetMetalPreview, format: SheetOutpu
     });
   } catch (error) {
     if (current() && !(error instanceof Error && error.name === 'AbortError')) useAppStore.setState({ sheetMetalError: hasSaveRecoveryCopy(error) ? t('file.saveRecoveryCopyRetained')
-      : error instanceof Error ? error.message : t('sheetMetal.exportFailed') });
+      : thrownFailureMessage(error, 'sheetMetal.exportFailed') });
   } finally { if (current()) useAppStore.setState({ sheetMetalRequestId: null }); }
 }

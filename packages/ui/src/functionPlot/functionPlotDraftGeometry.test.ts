@@ -56,7 +56,7 @@ function documentWithOrdinaryAndDerivedCoefficients(): PartDocument {
     quantity: { kind: 'length', curve: { kind: 'sketch-curve', sketchId: 'sketch-x', featureId: 'line-x' } } };
   const withGeometry = { ...base, mathGeometry: [geometryDefinition] };
   const draft = mathGeometryParameterDraft(withGeometry, DEFINITION_ID, { name: 'R', value: 20, unit: 'mm', description: '' });
-  if (!draft.ok) throw new Error(draft.message);
+  if (!draft.ok) throw new Error(draft.reason);
   const r: Parameter = { ...draft.parameter, mathId: 'coefficient:derived-r' };
   const a: Parameter = { name: 'A', value: expressionValueFromNumber(5), unit: 'mm', description: '' };
   return { ...withGeometry, parameters: [a, r] };

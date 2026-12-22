@@ -24,7 +24,7 @@ export async function sampleFunctionCurveGeometry(featureId:string,formula:Funct
       budget:{maximumSamples:100_000,maximumSegments:100_000,maximumCells:FUNCTION_SURFACE_LIMITS.maximumCells,maximumDepth:FUNCTION_SURFACE_LIMITS.maximumDepth}});
     const completion=await clients.implicitCurves.evaluate(request,5000,signal);
     if(!isCurrent() || completion.status==='cancelled') return null;
-    if(completion.status!=='result') throw functionPlotWorkerFailure('implicitCurve', completion.status);
+    if(completion.status!=='result') throw functionPlotWorkerFailure('implicitCurve', completion);
     const result=completion.result,bounds={minimum:request.minimum,maximum:request.maximum};
     if(result.status==='empty') return {featureId,components:[],bounds};
     if(result.status==='invalid') throw new FailureTextError(result.diagnostic ?? plainText(result.message));
@@ -39,7 +39,7 @@ export async function sampleFunctionCurveGeometry(featureId:string,formula:Funct
   // Only this geometry route carries the original T bounds; point requests keep the previous request fields.
   const request=functionCurveRequest(formula,ranges,context,{periodicIntent:true}),completion=await clients.curves.evaluate(request,5000,signal);
   if(!isCurrent() || completion.status==='cancelled') return null;
-  if(completion.status!=='result') throw functionPlotWorkerFailure('curve', completion.status);
+  if(completion.status!=='result') throw functionPlotWorkerFailure('curve', completion);
   const sampled=completion.result,bounds={minimum:request.minimum,maximum:request.maximum};
   if(sampled.status==='empty') return {featureId,components:[],bounds};
   if(sampled.status==='invalid') throw new FailureTextError(sampled.diagnostic ?? plainText(sampled.message));

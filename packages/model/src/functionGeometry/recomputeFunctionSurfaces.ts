@@ -51,7 +51,7 @@ export async function recomputeFunctionSurfaces(document: PartDocument, analysis
       if (cached !== undefined) { plans.set(feature.id, cached); continue; }
       const completion = await context.surfaces.evaluate(request, 5_000, math.signal);
       if (!current() || completion.status === 'cancelled') return result(true);
-      if (completion.status !== 'result') throw functionPlotWorkerFailure('surface', completion.status);
+      if (completion.status !== 'result') throw functionPlotWorkerFailure('surface', completion);
       const sampled = completion.result;
       if (sampled.status === 'invalid') throw new FailureTextError(sampled.diagnostic ?? plainText(sampled.message));
       if (sampled.status === 'empty') throw new FailureTextError({ key: 'functionPlot.emptySurface', parameters: {} });

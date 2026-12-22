@@ -3,12 +3,12 @@
  *
  * 基準ジオメトリとそれを作図面に使うスケッチは互いを呼び合うので、頼まれたときに解いて覚える
  * (遅延+記憶)。解いている途中にもう一度頼まれたら循環、自分より後に作られたものを指したら
- * 履歴順の違反として、どちらも日本語の理由で断る(FR-504。止めずに理由を出す)。
+ * 履歴順の違反として、どちらも理由の鍵と値で断る(FR-504。止めずに理由を出す)。
  * 種類ごとの解き方は外から渡す(`resolveReferences.ts` の `resolveFeature`)。
  */
 
 import type { AxisFrame, ResolvedPlane } from '../geometry/planeSpec.js';
-import { plainText, type FailureText } from '../failureText.js';
+import type { FailureText } from '../failureText.js';
 import type { Vec3 } from '../sketch/vec3.js';
 import type { ReferenceError, ReferenceErrorCode } from './resolveReferences.js';
 import type { PartDocument, ReferenceFeature } from './types.js';
@@ -29,14 +29,52 @@ type ResolvedReferenceValue =
       readonly zAxis: Vec3;
     };
 
-export function failed(featureId: string, code: ReferenceErrorCode, message: string): ReferenceOutcome {
-  return failedWith(featureId, code, plainText(message));
-}
-
 /** 別の誤りの鍵と値をそのまま写して断る(座標の誤り・値の不正な入力。0b-3)。 */
 export function failedWith(featureId: string, code: ReferenceErrorCode, text: FailureText): ReferenceOutcome {
   const error: ReferenceError = { featureId, code, text };
   return { ok: false, error };
+}
+
+const REFERENCE_REASONS = {
+  'partError.reference.axisPointsMissing': { code: 'missingPoint' },
+  'partError.reference.axisPointsCoincident': { code: 'degenerate' },
+  'partError.reference.axisEdgeMissing': { code: 'missingSubShape' },
+  'partError.reference.axisEdgeNotStraight': { code: 'notStraightEdge' },
+  'partError.reference.axisFaceMissing': { code: 'missingSubShape' },
+  'partError.reference.axisFaceNotFlat': { code: 'notFlatFace' },
+  'partError.reference.axisIntersectionFacesMissing': { code: 'missingSubShape' },
+  'partError.reference.axisIntersectionFacesNotFlat': { code: 'notFlatFace' },
+  'partError.reference.axisIntersectionFacesParallel': { code: 'degenerate' },
+  'partError.reference.axisIntersectionUndefined': { code: 'degenerate' },
+  'partError.reference.pointBaseMissing': { code: 'missingPoint' },
+  'partError.reference.pointShapeMissing': { code: 'missingSubShape' },
+  'partError.reference.systemOriginMissing': { code: 'missingPoint' },
+  'partError.reference.systemAxisMissing': { code: 'missingAxis' },
+  'partError.reference.systemAxesParallel': { code: 'degenerate' },
+  'partError.reference.featureMissing': { code: 'missingPlane' },
+  'partError.reference.laterFeature': { code: 'missingPlane' },
+  'partError.reference.cycle': { code: 'circularReference' },
+  'partError.reference.laterThanOwner': { code: null },
+} as const satisfies Readonly<Record<`partError.reference.${string}`, {
+  readonly code: ReferenceErrorCode | null;
+}>>;
+
+type ReferenceKeyWithValues =
+  | 'partError.reference.featureMissing'
+  | 'partError.reference.laterFeature'
+  | 'partError.reference.cycle';
+
+type ReferenceFailure =
+  | { readonly key: Exclude<keyof typeof REFERENCE_REASONS, ReferenceKeyWithValues | 'partError.reference.laterThanOwner'> }
+  | { readonly key: 'partError.reference.featureMissing'; readonly values: { readonly feature: string } }
+  | { readonly key: 'partError.reference.laterFeature' | 'partError.reference.cycle'; readonly values: { readonly name: string } }
+  | { readonly key: 'partError.reference.laterThanOwner'; readonly values: { readonly later: string; readonly owner: string };
+      readonly inheritedCode: ReferenceErrorCode };
+
+export function referenceFailure(featureId: string, reason: ReferenceFailure): ReferenceOutcome {
+  const code = reason.key === 'partError.reference.laterThanOwner' ? reason.inheritedCode : REFERENCE_REASONS[reason.key].code;
+  const parameters: Readonly<Record<string, string>> = 'values' in reason ? reason.values : {};
+  return failedWith(featureId, code, { key: reason.key, parameters });
 }
 
 interface ReferenceMemo {
@@ -101,22 +139,14 @@ export function createReferenceMemo(
   function resolve(featureId: string, limit: number): ReferenceOutcome {
     const feature = byId.get(featureId);
     if (feature === undefined) {
-      return failed(featureId, 'missingPlane', `基準ジオメトリが見つかりません: ${featureId}`);
+      return referenceFailure(featureId, { key: 'partError.reference.featureMissing', values: { feature: featureId } });
     }
     if (!withinHistory(featureId, limit)) {
-      return failed(
-        featureId,
-        'missingPlane',
-        `${feature.name}は後から作られたので、ここからは参照できません。先に作ってください。`,
-      );
+      return referenceFailure(featureId, { key: 'partError.reference.laterFeature', values: { name: feature.name } });
     }
     if (active.has(featureId)) {
       cycleSeen = true;
-      return failed(
-        featureId,
-        'circularReference',
-        `${feature.name}の指定が循環しています。参照をたどると自分自身に戻ってきます。`,
-      );
+      return referenceFailure(featureId, { key: 'partError.reference.cycle', values: { name: feature.name } });
     }
     const remembered = cache.get(featureId);
     if (remembered !== undefined) {
@@ -137,17 +167,9 @@ export function createReferenceMemo(
     active.delete(featureId);
     let settled: ReferenceOutcome = outcome;
     if (!outcome.ok && seen.cycle) {
-      settled = failed(
-        featureId,
-        'circularReference',
-        `${feature.name}の指定が循環しています。参照をたどると自分自身に戻ってきます。`,
-      );
+      settled = referenceFailure(featureId, { key: 'partError.reference.cycle', values: { name: feature.name } });
     } else if (!outcome.ok && seen.later !== null) {
-      settled = failed(
-        featureId,
-        outcome.error.code,
-        `${seen.later}は${feature.name}より後から作られたので、参照できません。先に作ってください。`,
-      );
+      settled = referenceFailure(featureId, { key: 'partError.reference.laterThanOwner', values: { later: seen.later, owner: feature.name }, inheritedCode: outcome.error.code });
     }
     cache.set(featureId, settled);
     return settled;

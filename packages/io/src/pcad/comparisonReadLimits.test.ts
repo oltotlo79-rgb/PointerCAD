@@ -13,7 +13,7 @@ describe('二文書の比較で使う展開前の個別上限', () => {
       { ...IO_LIMITS, archiveEntryExpandedBytes: expanded - 1 },
       { ...IO_LIMITS, archiveTotalExpandedBytes: expanded - 1 }]) {
       const result = readPcadFile(bytes, { limits });
-      expect(result.ok).toBe(false); if (!result.ok) expect(result.error.message).toContain('大きすぎる');
+      expect(result.ok).toBe(false); if (!result.ok) expect(result.error.reason).toBe('archiveTooLarge');
     }
     expect([...bytes]).toEqual(original); expect(readPcadFile(bytes).ok).toBe(true);
   });

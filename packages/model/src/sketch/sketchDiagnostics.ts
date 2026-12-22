@@ -2,11 +2,14 @@ import { plainText, type FailureText } from '../failureText.js';
 import type { SketchFaceFailure } from '../kernelBridge/sketchContracts.js';
 import type { SketchError } from './types.js';
 
+/** 頭の後ろの部分。頭の付かない鍵は落ちる。 */
+type KeyTail<Key, Head extends string> = Key extends `${Head}${infer Tail}` ? Tail : never;
+
 export function sketchConstraintText(
-  name: string,
+  name: KeyTail<FailureText['key'], 'partError.sketchConstraint.'>,
   parameters: FailureText['parameters'] = {},
 ): FailureText {
-  return { key: 'partError.sketchConstraint.' + name, parameters };
+  return { key: `partError.sketchConstraint.${name}`, parameters };
 }
 
 /** Keep rendering depth logarithmic for long partner and conflict lists. */
@@ -33,6 +36,12 @@ const SHARED_HOLE_REASON_KEYS = {
   holeNested: 'partError.sketchFaceHole.nested',
 } as const;
 
+function geometryReasonKey(code: NonNullable<SketchFaceFailure['reason']>['code']): FailureText['key'] {
+  if (code === 'internal') return INTERNAL_SKETCH_TEXT.key;
+  if (code === 'holeNotPlanar' || code === 'holeOutside' || code === 'holeNested') return SHARED_HOLE_REASON_KEYS[code];
+  return `partError.sketchKernel.${code}`;
+}
+
 export function sketchKernelFailure(operation: SketchGeometryOperation, failure: SketchFaceFailure): SketchError {
   const { featureId, code, reason } = failure;
   if (reason?.code === 'internal') return { featureId, code: 'kernelFailed', text: INTERNAL_SKETCH_TEXT };
@@ -40,17 +49,17 @@ export function sketchKernelFailure(operation: SketchGeometryOperation, failure:
   if (code === 'workerBroken') {
     text = { key: 'partError.sketchKernel.workerBroken', parameters: {} };
   } else if (reason === undefined) {
-    text = plainText(failure.message); // Compatibility for message-only Worker replies.
+    text = failure.text ?? plainText(failure.message); // Compatibility for message-only Worker replies.
   } else if (reason.code === 'holeNotPlanar' || reason.code === 'holeOutside' || reason.code === 'holeNested') {
     text = { key: SHARED_HOLE_REASON_KEYS[reason.code], parameters: {
       label: { key: 'partError.sketchKernel.holeLabel', parameters: { index: reason.index } },
     } };
   } else {
     const { code: reasonCode, ...parameters } = reason;
-    text = { key: 'partError.sketchKernel.' + reasonCode, parameters };
+    text = { key: geometryReasonKey(reasonCode), parameters };
   }
   return { featureId, code: code ?? 'kernelFailed', text: {
-    key: 'partError.sketchKernel.' + operation, parameters: { reason: text },
+    key: `partError.sketchKernel.${operation}`, parameters: { reason: text },
   } };
 }
 

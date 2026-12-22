@@ -16,7 +16,6 @@ import {
   needsWorkPlane,
   recordCurveGroup,
   recordPoints,
-  sketchError,
   sketchErrorWith,
   type SketchFeatureStep,
   type SketchResolveState,
@@ -33,6 +32,21 @@ import type {
   SketchProjectedCurveFeature,
 } from './types.js';
 import { lengthVec3, normalizeVec3, SKETCH_TOLERANCE_MM, subVec3, type Vec3 } from './vec3.js';
+
+const DERIVED_CURVE_FAILURES = {
+  functionPending: 'sketch.error.functionPending',
+  functionEmpty: 'math.error.function.emptyCurve',
+  projectionEmpty: 'sketch.error.projectionEmpty',
+  sectionEmpty: 'sketch.error.sectionEmpty',
+} as const;
+
+function derivedCurveFailure(
+  featureId: string,
+  code: 'invalidValue' | 'degenerate',
+  reason: keyof typeof DERIVED_CURVE_FAILURES,
+): SketchError {
+  return sketchErrorWith(featureId, code, { key: DERIVED_CURVE_FAILURES[reason], parameters: {} });
+}
 
 type OffsetSourceOutcome =
   | { readonly ok: true; readonly curves: readonly ResolvedCurve[] }
@@ -188,7 +202,7 @@ function recordRememberedCurves(
 export function resolveOffsetStep(feature: SketchOffsetFeature, step: SketchFeatureStep): void {
   const { plane, state } = step;
   if (plane === null) {
-    state.errors.push(needsWorkPlane(feature.id, 'オフセット'));
+    state.errors.push(needsWorkPlane(feature.id, { key: 'toolbar.tool.offset', parameters: {} }));
     return;
   }
   const source = collectOffsetSource(
@@ -282,9 +296,9 @@ export function resolveFunctionCurveStep(
   const remembered = step.lookups.functionCurves(feature.id);
   if (remembered == null || remembered.length === 0) {
     state.previous = null;
-    state.errors.push(sketchError(feature.id, 'invalidValue', remembered == null
-      ? '関数の再計算が完了していません。'
-      : '指定したXYZの範囲に曲線がありません。'));
+    state.errors.push(derivedCurveFailure(
+      feature.id, 'invalidValue', remembered == null ? 'functionPending' : 'functionEmpty',
+    ));
     return;
   }
   recordRememberedCurves(state, feature, remembered);
@@ -301,7 +315,7 @@ export function resolveProjectionStep(
   const { plane, state } = step;
   if (plane === null) {
     state.errors.push(
-      needsWorkPlane(feature.id, feature.kind === 'projectedCurve' ? '投影' : '交差'),
+      needsWorkPlane(feature.id, { key: feature.kind === 'projectedCurve' ? 'toolbar.tool.projectedCurve' : 'sketch.label.intersection', parameters: {} }),
     );
     return;
   }
@@ -322,12 +336,8 @@ export function resolveProjectionStep(
     // 交差は「交わらなければ 0 本」が正しい結果なので、ここで理由を出して断る
     // (カーネルは例外を投げない。`makeSection.ts` の決め)。
     state.errors.push(
-      sketchError(
-        feature.id,
-        'degenerate',
-        feature.kind === 'projectedCurve'
-          ? '投影しても線になりませんでした。作図面の向きを見直してください。'
-          : 'ソリッドと作図面が交わりません。作図面の位置を見直してください。',
+      derivedCurveFailure(
+        feature.id, 'degenerate', feature.kind === 'projectedCurve' ? 'projectionEmpty' : 'sectionEmpty',
       ),
     );
     return;

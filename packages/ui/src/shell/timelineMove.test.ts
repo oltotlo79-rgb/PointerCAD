@@ -26,6 +26,7 @@ import {
 } from '@pointercad/model';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { failureMessage } from '../i18n/failureMessage.js';
 import {
   beginTimelineDrag,
   dropMarkerFor,
@@ -185,6 +186,11 @@ describe('図形の測定値の依存を予告へ配線する(TL-01、GR-07)', (
     expect(drag).not.toBeNull();
     if (drag === null) return;
     expect(withDropTarget(document, drag, 0).refusal).toEqual(refusal);
+  });
+
+  it('基準ジオメトリをソリッドの間へ動かせない理由を、名前を入れた文にする', () => {
+    expect(failureMessage({ key: 'featureTree.historyRefusal.referenceIntoSolids', parameters: { name: '作業平面2' } }))
+      .toBe('作業平面2は基準ジオメトリなので、ソリッドの間へは動かせません。');
   });
 
   it('測定と無関係な形の移動は許可し、測る側を利用側より後ろへは動かせない', () => {

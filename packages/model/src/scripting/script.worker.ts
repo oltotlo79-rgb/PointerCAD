@@ -12,7 +12,7 @@ globalThis.addEventListener('message', (event: MessageEvent<unknown>) => {
   void (async (): Promise<ScriptExecutionOutcome> => {
     // URL is a bundled asset. The script cannot choose it or access this fetch function.
     const response = await fetch(new URL('../vendor/script-runtime/quickjs-pcad.wasm', import.meta.url));
-    if (!response.ok) throw new Error('実行器を読み込めません。');
+    if (!response.ok) throw new Error('runtimeLoadFailed');
     const wasm = await response.arrayBuffer();
     return executeScriptVm(input, wasm);
   })().then(send, (error: unknown) => { send({ ok: false, error: scriptInternalFailure(error), console: [] }); });

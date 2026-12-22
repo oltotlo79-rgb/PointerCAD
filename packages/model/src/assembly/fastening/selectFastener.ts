@@ -19,8 +19,11 @@ import { hexBoltMainEvidence, hexBoltMainThreadLength, HEX_BOLT_SOURCE } from '.
 import type { FastenerDimensionSeries, HexBoltRow, HexNutRow } from '../standard/types.js';
 import { findMetricThread, metricThreadPitch, type ThreadSeries } from '../../thread/metricThread.js';
 import {
+  fastenerItemKey, fasteningWasherKindOf, nutFamilyMeasures, washerFamilyMeasures, type FastenerItem,
+} from './fastenerFamilies.js';
+import {
   type BoltedJointRejection, type BoltLengthAvailability, FASTENING_LENGTH_TOLERANCE_MM,
-  type FasteningMissingFact, type FasteningWasherKind,
+  type FasteningMissingFact, type FasteningNutKind, type FasteningWasherKind, type FasteningWasherVariant,
 } from './types.js';
 
 /** JIS B 1180 の b1 が適用される呼び長さの上限(mm)。 */
@@ -43,6 +46,11 @@ export interface ThreadChoice {
   readonly diameter: number;
 }
 
+/** 締結に使うナットの行。六角ナットの表の行か、種類を選んだ時の族の行(`item` を持つ)。 */
+export interface NutChoice extends Pick<HexNutRow, 'key' | 's' | 'mMax' | 'verified'> {
+  readonly item?: FastenerItem;
+}
+
 export interface WasherChoice {
   readonly kind: FasteningWasherKind;
   readonly rowKey: string;
@@ -50,6 +58,8 @@ export interface WasherChoice {
   readonly insideDiameter: number;
   readonly outsideDiameter: number;
   readonly thickness: number;
+  /** 種類を選んだ座金の族の行。無ければ今までの平座金・ばね座金の表の行。 */
+  readonly item?: FastenerItem;
 }
 
 export interface LengthChoice {
@@ -100,12 +110,29 @@ export function boltRowFor(thread: ThreadChoice, series: FastenerDimensionSeries
   return row ?? { code: 'boltRowMissing', detail: { nominal: thread.nominal, dimensionSeries: series } };
 }
 
-export function nutRowFor(thread: ThreadChoice, series: FastenerDimensionSeries): HexNutRow | BoltedJointRejection {
+export function nutRowFor(
+  thread: ThreadChoice, series: FastenerDimensionSeries, kind?: FasteningNutKind,
+): NutChoice | BoltedJointRejection {
+  if (kind !== undefined) {
+    const found = nutFamilyMeasures(kind, thread.nominal, thread.pitch);
+    return found === null
+      ? { code: 'nutRowMissing', detail: { nominal: thread.nominal, pitch: thread.pitch, nutKind: kind, reason: 'nutKindRow' } }
+      : { key: fastenerItemKey(found.item), s: found.acrossFlats, mMax: found.height, verified: found.item.row.verified, item: found.item };
+  }
   const row = findHexNut(thread.nominal, series);
   return row ?? { code: 'nutRowMissing', detail: { nominal: thread.nominal, dimensionSeries: series } };
 }
 
-export function washerFor(kind: FasteningWasherKind, nominal: string): WasherChoice | BoltedJointRejection {
+function washerFor(
+  kind: FasteningWasherKind, nominal: string, variant?: FasteningWasherVariant,
+): WasherChoice | BoltedJointRejection {
+  if (variant !== undefined && fasteningWasherKindOf(variant) === kind) {
+    const found = washerFamilyMeasures(variant, nominal);
+    return found === null ? { code: 'washerRowMissing', detail: { kind, nominal, variant } } : {
+      kind, rowKey: fastenerItemKey(found.item), verified: found.item.row.verified, insideDiameter: found.insideDiameter,
+      outsideDiameter: found.outsideDiameter, thickness: found.thickness, item: found.item,
+    };
+  }
   if (kind === 'plainWasher') {
     const row = findPlainWasher(nominal);
     return row === undefined ? { code: 'washerRowMissing', detail: { kind, nominal } } : {
@@ -118,6 +145,19 @@ export function washerFor(kind: FasteningWasherKind, nominal: string): WasherCho
     kind, rowKey: row.key, verified: row.verified,
     insideDiameter: row.insideDiameter, outsideDiameter: row.outsideDiameter, thickness: row.thickness,
   };
+}
+
+/** 明示した座金の列の行。1 つでも行が無ければその理由を返す。 */
+export function washersFor(
+  kinds: readonly FasteningWasherKind[], nominal: string, variant?: FasteningWasherVariant,
+): WasherChoice[] | BoltedJointRejection {
+  const out: WasherChoice[] = [];
+  for (const kind of kinds) {
+    const washer = washerFor(kind, nominal, variant);
+    if (isRejection(washer)) return washer;
+    out.push(washer);
+  }
+  return out;
 }
 
 /**

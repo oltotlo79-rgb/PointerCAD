@@ -8,7 +8,7 @@
  * (docs/報告記録.md 2026-09-02 14:50 の④と同じ理由)。
  */
 
-import { encodeSaveDocument, type SaveEncodingControl,
+import { encodeSaveDocument, pcadWriteErrorFromDiagnostic, type PcadWriteDiagnostic, type SaveEncodingControl,
   AUTO_SAVE_INTERVAL_MS,
   PCAD_DOCUMENT_ENTRY,
   createAutoSaver,
@@ -59,6 +59,9 @@ import {
   startAutoSave,
   type VisibilityTarget,
 } from './attachAutoSave.js';
+import { PcadSaveWorkerError } from './pcadSaveWorker.js';
+import { autoSaveFailureDetail, autoSaveVersionAction, documentSaveFailure, saveFailureDetail } from './saveWriteFailure.js';
+import { t } from '../i18n/t.js';
 
 /** 検査で保存時刻を固定する。 */
 const SAVED_AT = '2026-09-03T09:30:00.000Z';
@@ -1243,7 +1246,7 @@ describe('E04 recovery lifecycle through the real asynchronous host', () => {
               expect(next.terminate).toHaveBeenCalledTimes(1);
             } else if (event === 'error') probe.port.onmessageerror?.(new MessageEvent('messageerror'));
             else if (event === 'failure') probe.port.onmessage?.(new MessageEvent('message', { data: {
-              id: probe.request.id, kind, result: { ok: false, error: { code: 'notZip', message: 'bad recovery ZIP' } },
+              id: probe.request.id, kind, result: { ok: false, error: { code: 'notZip', message: 'archiveUnreadable', reason: 'archiveUnreadable', parameters: {} } },
             } }));
             else {
               if (event === 'terminate') probe.terminate.mockImplementation(() => { throw new Error('termination failed'); });
@@ -1267,4 +1270,140 @@ describe('E04 recovery lifecycle through the real asynchronous host', () => {
       });
     }
   }
+});
+
+describe('保存の例外が運ぶ符号の文', () => {
+  const carried = (diagnostic: PcadWriteDiagnostic): PcadSaveWorkerError => new PcadSaveWorkerError('rejected', 'raw detail', false,
+    { cause: pcadWriteErrorFromDiagnostic(diagnostic, 'raw detail') });
+
+  it.each([
+    ['sheetMetal.flatReferencePart', '展開図の元部品が一致しません。元と同じ部品ファイルを選んでください。'],
+    ['sheetMetal.flatReferenceFeature', '展開図の元になる板金フィーチャーが見つかりません。'],
+    ['sheetMetal.flatReferencePlacement', '展開図の固定面か継ぎ目が不正です。'],
+  ] as const)('%s は、通常の保存の失敗の詳細にも日本語で出す', (key, text) => {
+    expect(documentSaveFailure(carried({ code: 'flatReference', key })))
+      .toEqual({ key: 'file.saveEncodingFailed', failed: true, detail: text });
+  });
+
+  it('大きすぎる時と版が足りない時も符号の名を出さず、符号の無い例外だけを呼ぶ側に任せる', () => {
+    expect(saveFailureDetail(carried({ code: 'archiveTooLarge' }))).toBe('ファイルが大きすぎるため開けません。');
+    const version = saveFailureDetail(carried({ code: 'requiresVersion', field: 'thicken', requiredVersion: 24, actualVersion: 23,
+      documentName: '部品1' }));
+    expect(version).toContain('24');
+    expect(version).toContain('部品1');
+    expect(version).not.toContain('raw detail');
+    expect(saveFailureDetail(carried({ code: 'invalidInput', field: 'featureNotes' }))).toBe(t('file.saveInvalid.featureNotes'));
+    expect(saveFailureDetail(new Error('disk'))).toBeUndefined();
+  });
+
+  it.each([
+    ['unresolvedMath', 15, '未解決の式を保存するには保存形式の版16が必要です。'],
+    ['mathGeometry', 16, '図形を測る定義を保存するには保存形式の版17が必要です。'],
+    ['referenceOrigin', 17, '意味起点を保存するには保存形式の版18が必要です。'],
+    ['canvasRectification', 17, '下絵の四隅補正を保存するには保存形式の版18が必要です。'],
+    ['cylindricalHole', 19, '円筒の側面の穴を保存するには保存形式の版20が必要です。'],
+    ['planarHole', 21, '面内X・Yの穴を保存するには保存形式の版22が必要です。'],
+    ['sketchFaceHoles', 22, '穴つきの面を保存するには保存形式の版23が必要です。'],
+    ['frameJoints', 22, 'フレームの接続の記録を保存するには保存形式の版23が必要です。'],
+    ['accessorySets', 22, '付属の組の記録を保存するには保存形式の版23が必要です。'],
+    ['edgeDistanceHole', 23, '辺からの距離の穴を保存するには保存形式の版24が必要です。'],
+    ['sweepShape', 23, 'スイープのねじれ・終わりの大きさ・肉厚を保存するには保存形式の版24が必要です。'],
+    ['surfaceBlend', 23, '滑らかなつなぎを保存するには保存形式の版24が必要です。'],
+    ['thicken', 23, '厚み付けを保存するには保存形式の版24が必要です。'],
+    ['sheetConvert', 23, '板金への変換を保存するには保存形式の版24が必要です。'],
+    ['surfaceOffset', 23, '面全体のオフセットを保存するには保存形式の版24が必要です。'],
+    ['drives', 29, 'ベルト・チェーンの記録を保存するには保存形式の版30が必要です。'],
+    ['edgeDistanceHole', 21, '面内X・Yの穴を保存するには保存形式の版22が必要です。'],
+  ] as const)('自動保存の詳細: %s(版 %i)', (field, actualVersion, text) => {
+    const error = pcadWriteErrorFromDiagnostic({ code: 'requiresVersion', field, requiredVersion: actualVersion + 1, actualVersion,
+      documentName: '部品1' }, field);
+    expect(autoSaveFailureDetail(error)).toBe(text);
+    expect(autoSaveFailureDetail(new PcadSaveWorkerError('rejected', field, false, { cause: error }))).toBe(text);
+  });
+
+  it('自動保存の詳細: 版が足りない時は、例外の文が欄の名でなくても欄の文を出す', () => {
+    const message = 'Point-slot issuance requires document schema 18';
+    const text = '点配置の番号の記録を保存するには保存形式の版18が必要です。';
+    const error = pcadWriteErrorFromDiagnostic({ code: 'requiresVersion', field: 'patternSlots', requiredVersion: 18, actualVersion: 17,
+      documentName: '部品1' }, message);
+    expect(autoSaveFailureDetail(error)).toBe(text);
+    expect(autoSaveFailureDetail(new PcadSaveWorkerError('rejected', message, false, { cause: error }))).toBe(text);
+  });
+
+  it.each([
+    'unresolvedMath', 'mathGeometry', 'referenceOrigin', 'canvasRectification', 'steelStock', 'beamInputs',
+    'cylindricalHole', 'jointOccurrence', 'steelBend', 'extendedConstraints', 'planarHole', 'sketchFaceHoles', 'frameJoints',
+    'accessorySets', 'edgeDistanceHole', 'sweepShape', 'surfaceBlend', 'thicken', 'sheetConvert', 'surfaceOffset', 'orientedMate',
+    'orientedPlaneMate', 'manualOrthogonalJoints', 'assemblyDimensions', 'assemblyAngleRadius', 'drives',
+  ] as const)('自動保存の版が足りない時は、次にできる事を続ける: %s', (field) => {
+    const error = pcadWriteErrorFromDiagnostic({ code: 'requiresVersion', field, requiredVersion: 30, actualVersion: 22,
+      documentName: '部品1' }, field);
+    const action = autoSaveVersionAction(error);
+    expect(action).toContain(`「${t('toolbar.history.undo')}」`);
+    expect(action.endsWith('「保存」を押してください。')).toBe(true);
+    expect(autoSaveVersionAction(new PcadSaveWorkerError('rejected', field, false, { cause: error }))).toBe(action);
+  });
+
+  it('点の並びの番号は元に戻しても残るので、ファイルを開き直す操作を案内する', () => {
+    const action = autoSaveVersionAction(pcadWriteErrorFromDiagnostic({ code: 'requiresVersion', field: 'patternSlots',
+      requiredVersion: 18, actualVersion: 17, documentName: '部品1' }, 'patternSlots'));
+    expect(action).toContain(`「${t('toolbar.file.open')}」`);
+    expect(action).not.toContain(t('toolbar.history.undo'));
+    expect(action.endsWith('「保存」を押してください。')).toBe(true);
+  });
+
+  it('図面では、部品・組立の操作でなく、元を取り込み直す操作を案内する', () => {
+    const versionError = (field: 'thicken' | 'referenceOrigin'): Error => pcadWriteErrorFromDiagnostic({ code: 'requiresVersion', field,
+      requiredVersion: 24, actualVersion: 17, documentName: '部品1' }, field);
+    for (const field of ['thicken', 'referenceOrigin'] as const) {
+      expect(autoSaveVersionAction(versionError(field), 'drawing')).toContain(`「${t('drawing.sourceRefresh.title')}」`);
+    }
+    expect(autoSaveVersionAction(versionError('thicken'), 'drawing')).not.toContain(t('toolbar.history.undo'));
+    expect(autoSaveVersionAction(versionError('referenceOrigin'), 'drawing')).toContain(`「${t('toolbar.history.undo')}」`);
+    expect(autoSaveVersionAction(new Error('disk'), 'drawing')).toBe('');
+  });
+
+  it('版が足りない時のほかは、次にできる事を足さない', () => {
+    expect(autoSaveVersionAction(new Error('disk'))).toBe('');
+    expect(autoSaveVersionAction(pcadWriteErrorFromDiagnostic({ code: 'internal', field: 'historyTarget' }, 'historyTarget'))).toBe('');
+  });
+
+  it.each([
+    ['historyTarget', '設計メモまたはフォルダの対象が見つからないため保存できません。'],
+    ['mathParameterSerial', '係数の参照番号が不正です。'],
+  ])('自動保存の詳細: 内部の断り %s', (field, text) => {
+    expect(autoSaveFailureDetail(pcadWriteErrorFromDiagnostic({ code: 'internal', field }, field))).toBe(text);
+  });
+
+  it.each([
+    ['featureFolders', '履歴フォルダの内容を保存できません。'],
+    ['featureNotes', '設計メモの内容を保存できません。'],
+    ['mathValue', '数学入力の計算値を有限の数で保存できません。'],
+    ['functionPoint', '関数上の点の参照と選択条件を保存できません。'],
+    ['mathGeometry', '図形を測る定義の参照先・単位・許容差を確認してください。'],
+  ] as const)('自動保存の詳細: 書けない内容 %s', (field, text) => {
+    expect(autoSaveFailureDetail(pcadWriteErrorFromDiagnostic({ code: 'invalidInput', field }, field))).toBe(text);
+  });
+
+  it.each([
+    [{ code: 'writeBoundary', reason: 'meshChunkLength' }, '三角形の区切りの長さが合いません。'],
+    [{ code: 'writeBoundary', reason: 'storedPrefix' }, 'ZIP の非圧縮先頭ブロックの指定が正しくありません。'],
+    [{ code: 'writeBoundary', reason: 'entryNameLength' }, 'ZIP の項目名が長すぎます。'],
+    [{ code: 'writeBoundary', reason: 'drawingParameterTableVersion' }, '係数の表を保存するには保存形式の版24が必要です。'],
+    [{ code: 'functionDefinition', reason: 'nonFiniteScalar' }, '有限な実数を入力してください。'],
+    [{ code: 'functionDefinition', reason: 'invalidRange' }, '範囲は有限の最小値 < 最大値にしてください。'],
+    [{ code: 'functionDefinition', reason: 'invalidTolerance' }, '精度は0より大きい長さで指定してください。'],
+    [{ code: 'functionDefinition', reason: 'invalidSurfaceFormula' }, '面を描く関数の形式を選んでください。'],
+  ] as const)('保存の境界の断り %o は、通常の保存と自動保存の詳細に同じ文で出す', (diagnostic, text) => {
+    const error = new PcadSaveWorkerError('rejected', diagnostic.reason, false,
+      { cause: pcadWriteErrorFromDiagnostic(diagnostic, diagnostic.reason) });
+    expect(documentSaveFailure(error)).toEqual({ key: 'file.saveEncodingFailed', failed: true, detail: text });
+    expect(autoSaveFailureDetail(error)).toBe(text);
+  });
+
+  it('自動保存の詳細: 大きすぎる時は文にし、符号を運ばない例外の文は変えない', () => {
+    expect(autoSaveFailureDetail(carried({ code: 'archiveTooLarge' }))).toBe('ファイルが大きすぎるため開けません。');
+    expect(autoSaveFailureDetail(carried({ code: 'invalidInput', field: 'featureNotes' }))).toBe('raw detail');
+    expect(autoSaveFailureDetail(new Error('disk'))).toBe('disk');
+  });
 });

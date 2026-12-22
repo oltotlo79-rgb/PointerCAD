@@ -1,5 +1,6 @@
 import type { InterferenceResult, KernelApi, RuntimePhaseJournalSnapshot } from '@pointercad/kernel';
 import type { AnalysisBoundarySource } from '../geometry/analysisMesh.js';
+import type { FailureText } from '../failureText.js';
 
 /** bridge data exchanged through the model's kernel bridge. Types only; no Worker lifetime. */
 import type {
@@ -141,7 +142,7 @@ export interface KernelBridge {
    * 文書が変わったときだけ呼ぶ。ホバー・選択・視点操作では呼ばない。
    *
    * Worker が壊れて応答しなくなったときは例外を投げず、進行中の依頼を
-   * `KERNEL_BROKEN_MESSAGE` の失敗として解決する(NFR-RE-1「止めずに警告する」)。
+   * 符号 `workerBroken` の失敗として解決する(NFR-RE-1「止めずに警告する」)。
    * 次にこの関数を呼んだときは Worker を作り直してから依頼を出す。作り直すと
    * 形状キャッシュが空になるので、次の再計算は全段作り直しになる(遅くなるが落ちない)。
    */
@@ -301,7 +302,9 @@ export interface AssemblyInterferencePairFailure {
   readonly code: 'unresolvedPart' | 'missingBody' | 'unsupportedBody' | 'invalidPlacement' | 'boundsFailed'
     | 'unionFailed' | 'meshFailed' | 'invalidInput' | 'buildFailed' | 'invalidResult' | 'measurementFailed'
     | 'occtException' | 'cleanupFailed';
+  /** 橋が入力を断った時は理由の名(画面の側が文を持つ)、ほかは kernel の文。 */
   readonly message: string;
+  readonly text?: FailureText;
   readonly diagnostic?: InterferenceResult['failures'][number]['diagnostic'];
   readonly missingKeys?: readonly string[];
   readonly cleanupMessages?: readonly string[];
@@ -321,6 +324,7 @@ export interface AssemblyInterferenceRootFailure {
   readonly code: 'invalidRequest' | 'noComponents' | 'kernelUnavailable' | 'callbackFailed'
     | 'cleanupFailed' | 'unexpectedFailure' | 'workerBroken' | 'rpcFailed';
   readonly message: string;
+  readonly text?: FailureText;
   readonly cleanupMessages?: readonly string[];
 }
 export type AssemblyInterferenceResult = AssemblyInterferenceReport & (

@@ -184,7 +184,7 @@ export function canvasPixelPointOf(
   return [(ratioU + 0.5) * pixelSize.width, (ratioV + 0.5) * pixelSize.height];
 }
 
-/** 2 点の寸法合わせの結果。断りの理由と日本語は modelのものをそのまま通す。 */
+/** 2 点の寸法合わせの結果。断りの理由は model のものをそのまま通す。 */
 export type CanvasResizeResult =
   | {
       readonly ok: true;
@@ -213,7 +213,7 @@ export type CanvasResizeResult =
  *
  * 2 点は**作図面の上の点**(押した場所を作図面へ落としたもの)で受け取り、ここで画素へ
  * 写し戻してから model の `scaleFromTwoPoints`へ渡す。式の正本は model 側 1 か所で、
- * 断りの文言(同じ位置・実寸が 0 以下)もそちらのものをそのまま返す。
+ * 断りの理由(同じ位置・実寸が 0 以下)もそちらのものをそのまま返す。
  */
 export function canvasSizeForTwoPoints(
   placement: CanvasPlacement,

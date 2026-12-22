@@ -1,5 +1,6 @@
 import { checkCanvasImage, type CanvasImageFormat, type SketchCanvas } from '@pointercad/model';
 import { decodeCanvasImage, type DecodedCanvasImage } from '../file/canvasFile.js';
+import { canvasFailureMessage } from '../sketch/canvasFailureMessage.js';
 import type { CanvasImageLoad, CanvasImageOwner } from '../sketch/canvasActionState.js';
 import { createViewportLifetime, type ViewportLifetime } from './viewportLifetime.js';
 
@@ -122,7 +123,7 @@ export function createCanvasImageCache(options: CanvasImageCacheOptions) {
         failed.set(imageId, request);
         const load: CanvasImageLoad = { ...request, status: 'failed' };
         options.setLoad(imageId, load, load);
-        options.reportInvalid(checked.message);
+        options.reportInvalid(canvasFailureMessage(checked.reason));
         continue;
       }
       pending.set(imageId, request);

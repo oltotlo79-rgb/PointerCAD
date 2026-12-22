@@ -10,6 +10,7 @@ import { beginDocumentRequest } from '../store/documentRequest.js';
 import { currentPcadAttachments } from '../store/attachKernel.js';
 import { captureSaveSnapshot } from '../file/pcadSaveSnapshot.js';
 import { loadedPartAttachments } from '../file/loadedPartAttachments.js';
+import { showPlaneLinkNotice } from '../file/planeLinkNotice.js';
 import { createPcadSavePointClient, type PcadSavePointClient } from '../file/pcadSaveWorker.js';
 import type { PcadCloneAndListResult } from '../file/pcadSaveProtocol.js';
 import { t } from '../i18n/t.js';
@@ -150,6 +151,7 @@ export function createNamedSavePointActions(repository: Repository = createPcadS
           // No await after this check: the document and its library return together in one Undo step.
           operation.finish();
           state.applyAssembly(opened.bundle.document, partLibraryOfBundle(opened.bundle));
+          showPlaneLinkNotice(opened.droppedPlaneLinks);
           return saved.point;
         }
         if (saved.point.kind === 'drawing') {
@@ -160,6 +162,7 @@ export function createNamedSavePointActions(repository: Repository = createPcadS
           if (state.drawing === null) throw wrongKind();
           operation.finish();
           state.applyDrawing(opened.document, { sources: [{ metadata: opened.document.source, ...opened.source }] });
+          showPlaneLinkNotice(opened.droppedPlaneLinks);
           return saved.point;
         }
         const opened = readPcadFile(saved.bytes);

@@ -34,7 +34,7 @@ export function withName(document: PartDocument, name: string): PartDocument {
 
 export function activeSketch(document: PartDocument): SketchDocument {
   const sketch = document.sketches.find((candidate) => candidate.id === document.activeSketchId);
-  if (sketch === undefined) throw new StandardPartGeometryError('規格部品の作図面が見つかりません。');
+  if (sketch === undefined) throw new StandardPartGeometryError('missingStandardPartSketchPlane');
   return sketch;
 }
 
@@ -204,7 +204,7 @@ export function appendExternalThread(
   shaft: PrimitiveFeature,
   spec: ExternalThreadSpec,
 ): { readonly document: PartDocument; readonly feature: ThreadShaftFeature } {
-  if (shaft.shape.kind !== 'cylinder') throw new StandardPartGeometryError('外ねじの対象が円柱ではありません。');
+  if (shaft.shape.kind !== 'cylinder') throw new StandardPartGeometryError('externalThreadTargetNotCylinder');
   const radius = shaft.shape.radius.value;
   const feature: ThreadShaftFeature = {
     id: nextSolidId(document, 'threadShaft'),

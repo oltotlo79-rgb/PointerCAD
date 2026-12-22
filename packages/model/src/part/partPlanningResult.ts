@@ -1,4 +1,4 @@
-import { plainText, withFailureDisplayText, type FailureText } from '../failureText.js';
+import { plainText, type FailureText } from '../failureText.js';
 import type { SolidFailureReason } from './surfaceBodyPlan.js';
 import type { SolidStepPlan } from './solidStepPlan.js';
 
@@ -46,14 +46,6 @@ export interface PartError {
 export type PlanOutcome =
   | { readonly ok: true; readonly plan: SolidStepPlan }
   | { readonly ok: false; readonly error: PartError };
-
-export function partErrorWithDisplay(featureId: string, code: PartErrorCode, message: string, text: FailureText): PartError {
-  return withFailureDisplayText(partError(featureId, code, message), text);
-}
-
-export function failWithDisplay(featureId: string, code: PartErrorCode, message: string, text: FailureText): PlanOutcome {
-  return { ok: false, error: partErrorWithDisplay(featureId, code, message, text) };
-}
 
 export function partError(featureId: string, code: PartErrorCode, message: string): PartError {
   return { featureId, code, text: plainText(message) };

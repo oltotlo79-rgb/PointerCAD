@@ -1,4 +1,4 @@
-import { applyPlacementToPoint, boltedJointRecordForComponent, modeledThreadGroupPickAt, readCircularFilletWeldSource, resolveJointOccurrence, type AssemblyDocument, type MateTarget, type SolidBody, type Vec3 } from '@pointercad/model';
+import { applyPlacementToPoint, boltedJointRecordForComponent, mateTargetForOccurrence, modeledThreadGroupPickAt, readCircularFilletWeldSource, resolveJointOccurrence, type AssemblyDocument, type JointOccurrencePath, type MateTarget, type RigidPlacement, type SolidBody, type Vec3 } from '@pointercad/model';
 import { boltedJointHoleSlotActive, type BoltedJointPickTarget, type BoltedJointThreadGroupTarget } from '../assembly/boltedJointDraft.js';
 import { beginComponentDrag, cancelComponentDrag, currentComponentDrag, finishComponentDrag, moveComponentDrag } from '../assembly/dragComponentActions.js';
 import { filletWeldPickKind } from '../assembly/filletWeldDraft.js';
@@ -26,6 +26,7 @@ import type { AssemblyView } from '../store/assemblySlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { showWeldMeshGuide, weldSurfaceSelectionActive } from '../assembly/weldMeshReplacement.js';
 import { cancelWorkerPoseOnCanvasKey } from '../assembly/workerPoseActions.js';
+import { shownOccurrencePlacements } from '../store/assemblyOccurrenceDriveSlice.js';
 import { flattenAssemblyGeometry } from './createAssemblyLayer.js';
 import type { AssemblyComponentPickObservation, AssemblyFacePickObservation, ViewportScene } from './createViewportScene.js';
 import { componentDragPlane } from './dragComponent.js';
@@ -139,17 +140,70 @@ export function threadGroupHoverId(target: BoltedJointThreadGroupTarget): string
   return `assembly-target:${encodeURIComponent(target.componentId)}/${encodeURIComponent(element)}`;
 }
 
-/** 辺/頂点は既存の画面距離判定。投影時だけ局所点をworldへ一度変換する。 */
+type AssemblyFaceHit = ReturnType<ViewportScene['pickAssemblyFace']>;
+
+/** 面の当たりを 1 回だけ取る(押下の観測が在る時は、場面の観測と当たりを書く)。 */
+function assemblyFaceHitAt(scene: AssemblyPickScene, pointer: readonly [number, number],
+  observation: AssemblyMateInputObservation | undefined): AssemblyFaceHit {
+  const sceneObservation = observation === undefined ? undefined : (observation.scene = {});
+  const hit = sceneObservation === undefined ? scene.pickAssemblyFace(pointer[0], pointer[1])
+    : scene.pickAssemblyFace(pointer[0], pointer[1], sceneObservation);
+  if (observation !== undefined) observation.hit = hit === null ? null : { ...hit };
+  return hit;
+}
+
+/** 辺・点を拾う部品 1 つ(根からの道・表示の配置・形)。 */
+interface SubShapeCandidate {
+  readonly path: JointOccurrencePath;
+  readonly placement: RigidPlacement;
+  readonly bodies: readonly SolidBody[];
+}
+
+function rootSubShapeCandidates(document: AssemblyDocument, view: AssemblyView): readonly SubShapeCandidate[] {
+  return document.components.flatMap((component): readonly SubShapeCandidate[] => {
+    if (component.suppressed || !component.visible) return [];
+    const placement = view.resolved.placements.get(component.id);
+    const partKey = view.resolved.partKeys.get(component.id);
+    const bodies = partKey === undefined ? undefined : view.bodies.get(partKey);
+    return placement === undefined || bodies === undefined ? [] : [{ path: [component.id], placement, bodies }];
+  });
+}
+
+/** 部分組立の中の、見えている葉の部品。行 ID が別の配置と重なる物は、どちらか決まらないので外す。 */
+function nestedSubShapeCandidates(view: AssemblyView, geometry: ReturnType<typeof flattenAssemblyGeometry>): readonly SubShapeCandidate[] {
+  return geometry.components.flatMap((component): readonly SubShapeCandidate[] => {
+    const path = geometry.occurrencePaths?.get(component.id);
+    if (!component.visible || path === undefined || path === null || path.length < 2) return [];
+    const placement = geometry.placements.get(component.id);
+    const partKey = geometry.partKeys.get(component.id);
+    const bodies = partKey === undefined ? undefined : view.bodies.get(partKey);
+    return placement === undefined || bodies === undefined ? [] : [{ path, placement, bodies }];
+  });
+}
+
+/** 辺/頂点は既存の画面距離判定。投影時だけ局所点をworldへ一度変換する。頂点を優先し、同じ種類は近い方(同じ距離なら先の部品)。 */
+function nearestSubShapeTarget(candidates: readonly SubShapeCandidate[], scene: AssemblyPickScene,
+  pointer: readonly [number, number], kind: Exclude<SelectionKind, 'body'>): MateTarget | null {
+  let nearest: { readonly target: MateTarget; readonly distance: number; readonly kind: 'vertex' | 'edge' | 'face' } | null = null;
+  for (const { path, placement, bodies } of candidates) {
+    const hit = pickSolidSubShape(bodies, (local) => scene.worldToScreen(applyPlacementToPoint(placement, local)), pointer, kind);
+    if (hit === null) continue;
+    if (nearest !== null && ((nearest.kind === 'vertex' && hit.kind !== 'vertex')
+      || (nearest.kind === hit.kind && nearest.distance <= hit.distance))) continue;
+    const ref = subShapeRefOf(bodies, hit.elementId);
+    if (ref !== null) nearest = { target: mateTargetForOccurrence(path, ref), distance: hit.distance, kind: hit.kind };
+  }
+  return nearest?.target ?? null;
+}
+
+/** 根の部品の面・辺・頂点を拾う。部分組立の中の部品は拾わない(合致・寸法の下書きは pickNestedMateTarget)。 */
 export function pickAssemblyMateTarget(
   document: AssemblyDocument, view: AssemblyView, scene: AssemblyPickScene,
   pointer: readonly [number, number], kind: Exclude<SelectionKind, 'body'>,
   observation?: AssemblyMateInputObservation, threadHoleSlot = false,
 ): BoltedJointPickTarget | null {
   if (kind === 'face') {
-    const sceneObservation = observation === undefined ? undefined : (observation.scene = {});
-    const hit = sceneObservation === undefined ? scene.pickAssemblyFace(pointer[0], pointer[1])
-      : scene.pickAssemblyFace(pointer[0], pointer[1], sceneObservation);
-    if (observation !== undefined) observation.hit = hit === null ? null : { ...hit };
+    const hit = assemblyFaceHitAt(scene, pointer, observation);
     const component = hit === null ? undefined : document.components.find((item) => item.id === hit.componentId);
     const componentAccepted = component !== undefined && !component.suppressed && component.visible;
     if (observation !== undefined) observation.componentAccepted = componentAccepted;
@@ -159,21 +213,55 @@ export function pickAssemblyMateTarget(
     if (observation !== undefined) observation.refAccepted = target !== null;
     return target;
   }
-  let nearest: { readonly target: MateTarget; readonly distance: number; readonly kind: 'vertex' | 'edge' | 'face' } | null = null;
-  for (const component of document.components) {
-    if (component.suppressed || !component.visible) continue;
-    const placement = view.resolved.placements.get(component.id);
-    const partKey = view.resolved.partKeys.get(component.id);
-    const bodies = partKey === undefined ? undefined : view.bodies.get(partKey);
-    if (placement === undefined || bodies === undefined) continue;
-    const hit = pickSolidSubShape(bodies, (local) => scene.worldToScreen(applyPlacementToPoint(placement, local)), pointer, kind);
-    if (hit === null) continue;
-    if (nearest !== null && ((nearest.kind === 'vertex' && hit.kind !== 'vertex')
-      || (nearest.kind === hit.kind && nearest.distance <= hit.distance))) continue;
-    const ref = subShapeRefOf(bodies, hit.elementId);
-    if (ref !== null) nearest = { target: { kind: 'subShape', componentId: component.id, ref }, distance: hit.distance, kind: hit.kind };
+  return nearestSubShapeTarget(rootSubShapeCandidates(document, view), scene, pointer, kind);
+}
+
+/** 当たった面の部品の、根からの道。当たりの道・表示の行・形の鍵が揃い、見えている時だけ(根の部品は文書の行だけで決める)。 */
+function hitOccurrencePath(document: AssemblyDocument, geometry: ReturnType<typeof flattenAssemblyGeometry>,
+  hit: NonNullable<AssemblyFaceHit>): JointOccurrencePath | null {
+  const picked = hit.occurrencePath;
+  if (picked === undefined || picked.length < 2) {
+    const component = document.components.find((item) => item.id === hit.componentId);
+    return component !== undefined && !component.suppressed && component.visible ? [component.id] : null;
   }
-  return nearest?.target ?? null;
+  const path = geometry.occurrencePaths?.get(hit.componentId);
+  if (path === undefined || path === null || path.length !== picked.length || !path.every((id, index) => id === picked[index])) return null;
+  const visible = geometry.components.some((component) => component.id === hit.componentId && component.visible);
+  return visible && geometry.partKeys.get(hit.componentId) === hit.partKey ? path : null;
+}
+
+/**
+ * 合致・寸法の下書きの面・辺・頂点を、部分組立の中の部品からも拾う(X-07)。`view` は根の部品の表示の配置を持つ表示で、
+ * 中の部品は画面に出ている配置(中のジョイントを仮に動かした分を含む)で見る。
+ */
+function pickNestedMateTarget(state: AppState, view: AssemblyView, scene: AssemblyPickScene,
+  pointer: readonly [number, number], kind: Exclude<SelectionKind, 'body'>, observation?: AssemblyMateInputObservation): MateTarget | null {
+  const { assembly: document, assemblyView } = state;
+  if (document === null || assemblyView === null) return null;
+  const geometry = flattenAssemblyGeometry(document, assemblyView.resolved, view.resolved.placements, shownOccurrencePlacements(state));
+  if (kind !== 'face') {
+    return nearestSubShapeTarget([...rootSubShapeCandidates(document, view), ...nestedSubShapeCandidates(view, geometry)], scene, pointer, kind);
+  }
+  const hit = assemblyFaceHitAt(scene, pointer, observation);
+  const path = hit === null ? null : hitOccurrencePath(document, geometry, hit);
+  if (observation !== undefined) observation.componentAccepted = path !== null;
+  if (hit === null || path === null) return null;
+  const ref = subShapeRefOf(view.bodies.get(hit.partKey) ?? [], subShapeElementId(hit.bodyFeatureId, 'face', hit.faceIndex));
+  if (observation !== undefined) observation.refAccepted = ref !== null;
+  return ref === null ? null : mateTargetForOccurrence(path, ref);
+}
+
+/**
+ * 部分組立の中の部品も拾う時: 合致か組立の寸法の下書きだけが開いている間。ジョイント・締結・溶接・フレームの選び・据え付けの
+ * 頼みの間は、今までどおり根の部品だけ。
+ */
+function picksNestedMateTargets(state: AppState): boolean {
+  const draft = state.assemblyMateDraft;
+  return draft !== null && (draft.mode === 'dimension' || draft.jointKind === undefined)
+    && (state.assemblyView?.resolved.subAssemblies?.size ?? 0) > 0
+    && state.assemblyBoltedJointDraft === null && state.assemblyNestedBoltDraft === null && state.assemblyFilletWeldDraft === null
+    && state.assemblyNestedWeldDraft === null && state.assemblyCircularWeldDraft === null && state.frameEdgePick === null
+    && state.assemblyFrameSlotDraft === null && activeComponentPick(state) === null;
 }
 
 /**
@@ -558,8 +646,11 @@ function createAssemblyPicking(scene: AssemblyPickScene, pointer: AssemblyPointe
     }
     if (state.assemblyMateDraft?.mode === 'dimension') {
       const view = assemblyDimensionViewOf(state);
-      return view === null ? null : pickAssemblyMateTarget(state.assembly, view, scene, at, kind, observation);
+      if (view === null) return null;
+      return picksNestedMateTargets(state) ? pickNestedMateTarget(state, view, scene, at, kind, observation)
+        : pickAssemblyMateTarget(state.assembly, view, scene, at, kind, observation);
     }
+    if (picksNestedMateTargets(state)) return pickNestedMateTarget(state, state.assemblyView, pickScene, at, kind, observation);
     // 入れ子の葉を選んだ締結は選んだものが入れ子の下書きにある(平らな picks は空)ので、穴の枠かどうかはその数で決める。
     const holeSlot = state.assemblyNestedBoltDraft !== null ? nestedBoltedJointHoleSlotActive(state.assemblyNestedBoltDraft)
       : state.assemblyBoltedJointDraft !== null && boltedJointHoleSlotActive(state.assemblyBoltedJointDraft);
@@ -788,7 +879,7 @@ function createAssemblyPointerDown(canvas: AssemblyInputCanvas, scene: AssemblyP
         if (issue !== undefined) observation.jointOccurrenceIssue = issue;
       }
       reportMateInput(observation, dragInput);
-    } else if (target !== null && 'path' in target) {
+    } else if (target?.kind === 'modeledThreadGroup' && 'path' in target) {
       // 入れ子の葉の実らせんの壁の組(締結の穴の枠だけ)。入れ子の締結の下書きへ足し、合致・溶接へは渡さない。
       const accepted = state.assemblyBoltedJointDraft !== null && state.pickNestedBoltedJointTarget(target);
       if (observation !== undefined) observation.addAccepted = accepted;

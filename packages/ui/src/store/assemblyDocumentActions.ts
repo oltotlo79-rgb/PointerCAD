@@ -1,4 +1,4 @@
-import { createUndoStack, EMPTY_PART_LIBRARY, pruneContextPlaneLinks, pushUndo, redo, syncAccessorySets, syncDrives, undo,
+import { createUndoStack, EMPTY_PART_LIBRARY, pruneContextPlaneLinks, pruneLibraryContextLinks, pushUndo, redo, syncAccessorySets, syncDrives, undo,
   type AssemblyDocument, type UndoStack } from '@pointercad/model';
 import type { StoreApi } from 'zustand';
 import { openedAnalysisResults } from '../beam/savedBeamResults.js';
@@ -129,8 +129,10 @@ export function createAssemblyDocumentActions(
         set({ assemblyCrossLevelGearRepairs: repaired.repairs });
         return;
       }
-      assembly = pruneContextPlaneLinks(assembly, library);
       const state = get();
+      // 部分組立の中の結び付けも同じ確定で整える(差し替え・取り込み直しで指し先を失った物が残ると、保存したファイルが開けなくなる)。
+      if (library !== state.assemblyLibrary) library = pruneLibraryContextLinks(library);
+      assembly = pruneContextPlaneLinks(assembly, library);
       if (state.assembly === null || state.assemblyUndoStack === null) {
         return;
       }

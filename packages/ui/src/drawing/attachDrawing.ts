@@ -4,6 +4,7 @@ import { createDrawingResolveKernel, drawingSourceInputOf, IDENTITY_PLACEMENT, r
   type ResolvedDrawing, type EmbeddedDrawingSource, type HoleScheduleResult, type ImportedShapeBytes, type PartDocument, type PartRecomputeOptions, type PartRecomputeResult, type ResolvedPart,
 } from '@pointercad/model';
 
+import { failureMessage } from '../i18n/failureMessage.js';
 import { t } from '../i18n/t.js';
 import { isDrawingOutputCancelled } from './drawingOutputFailure.js';
 import { DrawingCreationError } from './drawingCreationError.js';
@@ -224,7 +225,7 @@ export function attachDrawing(
       if (obsolete(request)) throw cancelledDrawingRefresh();
       if (!result.ok && result.reason === 'cancelled') throw cancelledDrawingRefresh();
       if (!result.ok && result.reason === 'kernelFailed') {
-        holeTableErrors.set(table.id, result.message ?? t('drawing.error.viewFailed'));
+        holeTableErrors.set(table.id, result.text === undefined ? result.message ?? t('drawing.error.viewFailed') : failureMessage(result.text));
         continue;
       }
       // 一つの表の失敗で、同じ文書の別の表や投影の結果を失わない。

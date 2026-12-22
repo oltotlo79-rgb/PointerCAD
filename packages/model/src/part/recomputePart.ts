@@ -67,7 +67,7 @@ import {
 import { applyParameters } from './reevaluatePart.js';
 import { evaluateDocumentMath, hasDocumentMath, type DocumentMathContext } from './evaluateDocumentMath.js';
 import type { ParameterAnalysis } from '../parameters/types.js';
-import { plainText, type FailureText } from '../failureText.js';
+import { FailureTextError, plainText, type FailureText } from '../failureText.js';
 import { createSubShapeCache, type SubShapeCache } from './subShapeCache.js';
 import { createSheetRecognitionPass, type SheetRecognitionPass } from './sheetRecognitionPass.js';
 import { readReferenceBodies, ReferenceMeshScope, type ReferenceBodyReads } from './readReferenceBodies.js';
@@ -216,7 +216,7 @@ export interface PartRecomputeOptions {
   readonly importedMeshes?: ReadonlyMap<string, EmbeddedPartMesh>;
 }
 
-const STRUCTURED_SOLID_FAILURE_KEYS: Readonly<Record<EdgeTreatmentFailureCode | SolidSweepFailureCode, string>> = {
+const STRUCTURED_SOLID_FAILURE_KEYS: Readonly<Record<EdgeTreatmentFailureCode | SolidSweepFailureCode, FailureText['key']>> = {
   'fillet-radius': 'partError.fillet.radius',
   'variable-fillet-no-target': 'solidFailure.fillet.noTarget',
   'fillet-faulty-contours': 'solidFailure.fillet.faultyContours',
@@ -257,25 +257,20 @@ function isStructuredSolidFailureCode(code: SolidBodyFailure['code']): code is E
  * Worker が壊れた時の橋の符号 'workerBroken' は、そのまま PartError の code にする(0b-1b)。
  * 面による切断・面だけのボディの機能の詳細な理由の符号は reason に保持する。立体が残らない 'nothingLeft' は
  * カーネルの中の言い回しの選び分けに使う符号で、画面の側には渡さない(文はカーネルが選んだ物をそのまま見せる)。
+ * 橋が自分で断った時は、その鍵と値(refusal)を使う。
  */
 function solidKernelFailed(featureId: string, message: string, code?: SolidBodyFailure['code'],
-  parameters?: SolidBodyFailure['parameters']): PartError {
+  parameters?: SolidBodyFailure['parameters'], refusal?: FailureText): PartError {
   if (isStructuredSolidFailureCode(code)) {
     return { featureId, code: 'kernelFailed',
       text: { key: STRUCTURED_SOLID_FAILURE_KEYS[code], parameters: parameters ?? {} } };
   }
   const partCode: PartErrorCode = code === 'missingSubShape' || code === 'workerBroken' ? code : 'kernelFailed';
   const reason = code === undefined || code === 'missingSubShape' || code === 'nothingLeft' || code === 'workerBroken' ? undefined : code;
-  const fallback = plainText(message);
+  const fallback = refusal ?? plainText(message);
   const text = parameters === undefined ? fallback : { ...fallback, parameters: { ...parameters, ...fallback.parameters } };
   return { featureId, code: partCode, text, ...(reason === undefined ? {} : { reason }) };
 }
-
-/**
- * 呼び出しごと失敗したときの前置き。この場合の理由は Worker の内部事情
- * (通信の切断など)で利用者向けの文になっていないため、何ができなかったかを添える。
- */
-const SOLID_CALL_FAILED_PREFIX = 'ソリッドを作れませんでした: ';
 
 /**
  * カーネル(OCCT)の読み込み(取得・検証・compile)に失敗したとき、同じ世代を頼み直す回数(FR-504、NFR-RE-1)。
@@ -283,9 +278,6 @@ const SOLID_CALL_FAILED_PREFIX = 'ソリッドを作れませんでした: ';
  * (どちらも shouldCancel が真)・Worker の破損(橋が理由つきの失敗として解決し、拒否しない)は頼み直さない。
  */
 const OCCT_LOAD_RETRIES = 1;
-
-/** 頼み直した後に失敗したとき、失敗の文の末尾へ添える(頼み直した事実を残す)。 */
-const OCCT_LOAD_RETRIED_NOTE = '(読み込みを1回やり直しました)';
 
 function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -337,11 +329,11 @@ async function tessellateSketch(
 
 /** 投影・交差を作れなかったとき。面・オフセットとは別の言い回しで、どの操作かを分かるようにする。 */
 function projectionFailed(featureId: string, message: string, code?: SketchProjectionFailure['code'],
-  reason?: SketchProjectionFailure['reason']): SketchError {
+  reason?: SketchProjectionFailure['reason'], refusal?: FailureText): SketchError {
   const translated = projectionFailureText(reason);
   // missingSubShape と workerBroken は kernel・橋の符号で決める(0b-1・0b-1b。文では見分けない)。
   return { featureId, code: code === 'missingSubShape' || code === 'workerBroken' ? code : 'kernelFailed',
-    text: { key: 'partError.projectionFailedWithReason', parameters: { reason: translated ?? message } } };
+    text: { key: 'partError.projectionFailedWithReason', parameters: { reason: translated ?? refusal ?? message } } };
 }
 
 /** 段が 1 つも無いときの結果(カーネルを呼ばない、NFR-PF-1)。 */
@@ -374,16 +366,17 @@ function toAppearanceRequests(document: PartDocument): readonly AppearanceFaceRe
 
 type SolidCallOutcome =
   | { readonly ok: true; readonly outcome: SolidRecomputeOutcome }
-  | { readonly ok: false; readonly message: string; readonly text?: FailureText };
+  | { readonly ok: false; readonly text: FailureText };
 
 function solidInvocationFailure(featureId: string, failure: Extract<SolidCallOutcome, { ok: false }>): PartError {
-  return failure.text === undefined ? solidKernelFailed(featureId, failure.message)
-    : { featureId, code: 'kernelFailed', text: failure.text };
+  return { featureId, code: 'kernelFailed', text: failure.text };
 }
 
 /**
  * 立体の再計算をカーネルへ頼む。段が無ければ呼ばない(NFR-PF-1)。
- * 呼び出しごと失敗したときは例外にせず理由を持ち帰る(FR-504、NFR-RE-1)。
+ * 呼び出しごと失敗したときは例外にせず理由を持ち帰る(FR-504、NFR-RE-1)。この場合の理由は Worker の内部事情
+ * (通信の切断など)で利用者向けの文になっていないため、画面の文は何ができなかったかを前に添える。
+ * 頼み直した後に失敗したときは、頼み直した事実も文の末尾に残す。
  */
 async function callSolids(
   bridge: KernelBridge,
@@ -413,11 +406,8 @@ async function callSolids(
     } catch (error) {
       // 同じ世代・同じ段で頼み直す(世代は増やさない)。橋は依頼ごとに新しい dispatch を台帳へ載せる。
       if (isOcctLoadFailure(error) && attempt < OCCT_LOAD_RETRIES && options.shouldCancel?.() !== true) continue;
-      const retried = attempt === 0 ? '' : OCCT_LOAD_RETRIED_NOTE;
-      const reason = callFailureText(error);
-      const message = `${SOLID_CALL_FAILED_PREFIX}${reason}${retried}`;
-      if (!isOcctLoadFailure(error)) return { ok: false, message };
-      return { ok: false, message, text: { key: 'partError.solidInvocation.occtLoad', parameters: { reason,
+      const reason = error instanceof FailureTextError ? error.text : callFailureText(error);
+      return { ok: false, text: { key: 'partError.solidInvocation.occtLoad', parameters: { reason,
         retried: attempt === 0 ? '' : { key: 'partError.solidInvocation.occtRetried', parameters: {} },
       } } };
     }
@@ -530,7 +520,7 @@ async function fillProjections(
     }
     try {
       for (const failure of outcome.failures) {
-        errors.set(failure.featureId, projectionFailed(failure.featureId, failure.message, failure.code, failure.reason));
+        errors.set(failure.featureId, projectionFailed(failure.featureId, failure.message, failure.code, failure.reason, failure.text));
       }
       for (const entry of outcome.results) {
         const request = byFeature.get(entry.featureId);
@@ -1033,7 +1023,7 @@ async function measureStages(
         return build.cancelled ? null : giveUp(STAGE_MATH_FAILED_TEXT);
       }
       if (!build.solid.ok) {
-        return giveUp(build.solid.text ?? plainText(build.solid.message));
+        return giveUp(build.solid.text);
       }
       shapes = { build, bodies: build.referenceBodies };
       valueSinceBuild = false;
@@ -1338,7 +1328,7 @@ async function finishRecompute(
   }
 
   for (const failure of solid.outcome.failures) {
-    errors.push(solidKernelFailed(failure.featureId, failure.message, failure.code, failure.parameters));
+    errors.push(solidKernelFailed(failure.featureId, failure.message, failure.code, failure.parameters, failure.text));
   }
   const geometryRequests = document.mathGeometry === undefined ? options.mathGeometry
     : [...document.mathGeometry, ...(options.mathGeometry ?? [])];

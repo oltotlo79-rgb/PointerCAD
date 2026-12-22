@@ -97,7 +97,7 @@ export const createTimelineSlice: StateCreator<
       // 断りは文書を変えずに理由だけ置く(FR-504、NFR-RE-1)。壊れる側の行に印が出る。
       set({
         timelineRefusal: {
-          message: outcome.text === undefined ? outcome.reason : failureMessage(outcome.text),
+          message: failureMessage(outcome.text),
           blockingFeatureId: outcome.blockingFeatureId,
         },
       });

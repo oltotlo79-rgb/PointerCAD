@@ -14,6 +14,6 @@ describe('関数曲線の節点数の断りの返信(符号 knotLimit)', () => {
 
   it('表に無い符号の返信は読めない返信として、内部の誤りの符号にする', () => {
     expect(readFunctionCurveGeometry({ status: 'failed', message: '関数曲線の節点数が上限を超えています。', diagnostic: 'knotCount' }, input))
-      .toEqual({ status: 'failed', message: '関数曲線の計算結果を確認できませんでした。', diagnostic: 'internal' });
+      .toEqual({ status: 'failed', message: 'invalidCurveReply', diagnostic: 'internal' });
   });
 });

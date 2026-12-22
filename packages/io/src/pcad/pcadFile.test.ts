@@ -61,7 +61,8 @@ import {
   type ReadPcadFileError,
   type ReadPcadFileResult,
 } from './pcadFile.js';
-import { ARCHIVE_TOO_LARGE_MESSAGE, readArchive } from './readArchive.js';
+import { readArchive } from './readArchive.js';
+import { isPcadWriteDiagnostic, pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 import {
   PCAD_APP_NAME,
   PCAD_DOCUMENT_KIND,
@@ -270,6 +271,29 @@ describe('図面の .pcadd', () => {
     expect(result.source.document).toEqual(sourceDocument);
   });
 
+  it('展開図の元が合わない図面は、文の表の鍵を運ぶ例外で保存を断る', () => {
+    const document = createEmptyPartDocument();
+    const reference = { partId: document.id, sourceFeatureId: 'missing', fixedPanelId: 'panel-1', seamConnectionIds: [] };
+    for (const [flatSheet, key] of [
+      [{ ...reference, partId: 'other' }, 'sheetMetal.flatReferencePart'],
+      [reference, 'sheetMetal.flatReferenceFeature'],
+    ] as const) {
+      let caught: unknown;
+      try {
+        writePcaddFile(createDrawingDocument('展開図', { ...drawingSource, flatSheet }), {
+          source: { sourceKind: 'part', document, flatSheet }, savedAt: SAVED_AT,
+        });
+      } catch (error) { caught = error; }
+      const diagnostic = pcadWriteDiagnosticOf(caught);
+      expect(diagnostic).toEqual({ code: 'flatReference', key });
+      expect(isPcadWriteDiagnostic(structuredClone(diagnostic))).toBe(true);
+    }
+    for (const value of [{ code: 'flatReference' }, { code: 'flatReference', key: 'sheetMetal.other' },
+      { code: 'flatReference', key: 'sheetMetal.flatReferencePart', extra: 1 }]) {
+      expect(isPcadWriteDiagnostic(value)).toBe(false);
+    }
+  });
+
   it('参照元エントリが無ければ場所を添えて断る', () => {
     const bytes = writePcaddFile(createDrawingDocument('部品図', drawingSource), {
       source: { sourceKind: 'part', document: createEmptyPartDocument() }, savedAt: SAVED_AT,
@@ -311,7 +335,7 @@ describe('図面の .pcadd', () => {
     expect(readPcaddFile(writePcadFile(createEmptyPartDocument(), { savedAt: SAVED_AT })))
       .toEqual({
         ok: false,
-        error: { code: 'unsupportedKind', message: 'この形式の図面ではありません。' },
+        error: { code: 'unsupportedKind', message: 'wrongDrawingKind', reason: 'wrongDrawingKind', parameters: {} },
       });
   });
 });
@@ -685,13 +709,13 @@ describe('.pcad の断り方(FR-504、NFR-UX-5)', () => {
   it('空のバイト列は例外にせず理由を返す', () => {
     const error = expectError(readPcadFile(new Uint8Array(0)));
     expect(error.code).toBe('notZip');
-    expect(error.message).toContain('開けませんでした');
+    expect(error.reason).toBe('archiveUnreadable');
   });
 
   it('ZIP でないバイト列も例外にせず理由を返す', () => {
     const error = expectError(readPcadFile(strToU8('これはただの文章です')));
     expect(error.code).toBe('notZip');
-    expect(error.message).toContain('開けませんでした');
+    expect(error.reason).toBe('archiveUnreadable');
   });
 
   it('先頭だけ PK の壊れたバイト列も理由を返す', () => {
@@ -703,21 +727,21 @@ describe('.pcad の断り方(FR-504、NFR-UX-5)', () => {
     const zip = makeZip({ [PCAD_THUMBNAIL_ENTRY]: fakePng() }, 0);
     const error = expectError(readPcadFile(zip));
     expect(error.code).toBe('missingDocument');
-    expect(error.message).toContain('document.json が入っていません');
+    expect(error.reason).toBe('documentEntryMissing');
   });
 
   it('中身が JSON として読めなければ、そのままの理由を返す(タスク14 の文言)', () => {
     const zip = makeZip({ [PCAD_DOCUMENT_ENTRY]: strToU8('{') }, 0);
     const error = expectError(readPcadFile(zip));
     expect(error.code).toBe('invalidJson');
-    expect(error.message).toContain('読み取れませんでした');
+    expect(error.reason).toBe('malformedPartJson');
   });
 
   it('版 1 のファイルは「対応していない古い版です」と断る', () => {
     const zip = makeZip({ [PCAD_DOCUMENT_ENTRY]: strToU8(envelopeText({ schema: 1 })) }, 0);
     const error = expectError(readPcadFile(zip));
     expect(error.code).toBe('unsupportedOldVersion');
-    expect(error.message).toContain('対応していない古い版です');
+    expect(error.reason).toBe('partVersionTooOld');
   });
 
   it('種別が assembly のファイルは、その種別を添えてまだ対応していないと断る', () => {
@@ -725,7 +749,7 @@ describe('.pcad の断り方(FR-504、NFR-UX-5)', () => {
     const error = expectError(readPcadFile(zip));
     expect(error.code).toBe('unsupportedKind');
     expect(error.message).toContain('assembly');
-    expect(error.message).toContain('まだ対応していません');
+    expect(error.reason).toBe('wrongPartKind');
   });
 
   it('文書の欄が壊れていれば、その場所を添えて断る', () => {
@@ -1563,7 +1587,7 @@ describe('.pcada の読み書き(P7 タスク3、FR-601、FR-801、要件§8)', 
     entries[shapeEntry] = fakeBrep(13);
     const error = expectPcadaError(await readPcadaFile(makeZip(entries, 1)));
     expect(error.code).toBe('missingField');
-    expect(error.message).toContain('添付ダイジェストが一致しません');
+    expect(error.reason).toBe('partAttachmentDigestMismatch');
   });
 
   it('部品添付を含む同じ入力を 2 回書くとバイト列が完全に一致する', async () => {
@@ -1673,14 +1697,14 @@ describe('.pcada の読み書き(P7 タスク3、FR-601、FR-801、要件§8)', 
       }),
     );
     expect(error.code).toBe('notZip');
-    expect(error.message).toBe(ARCHIVE_TOO_LARGE_MESSAGE);
+    expect(error.reason).toBe('archiveTooLarge');
   });
 
   it('parts/ が空でインスタンスが partRef を指していれば「部品が見つかりません」で断る', async () => {
     const bytes = await writePcadaFile(assembly(), { savedAt: SAVED_AT });
     const error = expectPcadaError(await readPcadaFile(bytes));
     expect(error.code).toBe('missingField');
-    expect(error.message).toContain('部品が見つかりません');
+    expect(error.reason).toBe('embeddedPartMissing');
     expect(error.message).toContain(`${PCAD_PART_ENTRY_PREFIX}part-1${PCAD_PART_ENTRY_SUFFIX}`);
   });
 
@@ -1697,6 +1721,7 @@ describe('.pcada の読み書き(P7 タスク3、FR-601、FR-801、要件§8)', 
     expect(error.code).toBe('missingField');
     expect(error.message).toContain(`${PCAD_PART_ENTRY_PREFIX}part-1${PCAD_PART_ENTRY_SUFFIX}`);
     expect(error.message).toContain('document.sketches');
+    expect(error.cause).toEqual({ reason: 'missingField', parameters: { path: 'document.sketches' } });
   });
 
   it('知らないエントリは読み飛ばす(parts/ の入れ子は部品として扱わない)', async () => {
@@ -1719,7 +1744,7 @@ describe('.pcada の読み書き(P7 タスク3、FR-601、FR-801、要件§8)', 
       await readPcadaFile(writePcadFile(createEmptyPartDocument(), { savedAt: SAVED_AT })),
     );
     expect(error.code).toBe('unsupportedKind');
-    expect(error.message).toContain('アセンブリではありません');
+    expect(error.reason).toBe('wrongAssemblyKind');
   });
 
   it('アセンブリの .pcada を .pcad として読むと種別で断る(取り違えない)', async () => {
@@ -1756,7 +1781,11 @@ describe('円筒の側面の穴の .pcad と組立への埋め込み(EX05、版2
   });
 
   it('版19と名乗る部品の .pcad には書かない', () => {
-    expect(() => writePcadFile(cylindricalHoleDocument(19), { savedAt: SAVED_AT })).toThrow('版20');
+    const write = () => writePcadFile(cylindricalHoleDocument(19), { savedAt: SAVED_AT });
+    expect(write).toThrow('cylindricalHole');
+    let refusal: unknown;
+    try { write(); } catch (error) { refusal = pcadWriteDiagnosticOf(error); }
+    expect(refusal).toMatchObject({ code: 'requiresVersion', field: 'cylindricalHole', requiredVersion: 20, actualVersion: 19 });
   });
 
   it('組立に埋め込んだ部品も円筒の穴を保って往復し、版19と名乗る埋め込みは保存で断る', async () => {
@@ -1773,10 +1802,13 @@ describe('円筒の側面の穴の .pcad と組立への埋め込み(EX05、版2
     expect(hole?.kind === 'hole' ? hole.cylindrical : undefined).toEqual(
       { kind: 'cylinder-face', locations: [{ height: expression('h', 12), angle: expression('90', 90) }] });
     expect(await writeDocumentBundle(read.bundle, { savedAt: SAVED_AT })).toEqual(bytes);
-    await expect((async () => {
+    const writeOld = async () => {
       const old = await embedPart(EMPTY_PART_LIBRARY, cylindricalHoleDocument(19), 'old.pcad', './old.pcad', { importedAt: SAVED_AT });
       return writeDocumentBundle(createAssemblyDocumentBundle(createAssemblyDocument('組立1'), old.library), { savedAt: SAVED_AT });
-    })()).rejects.toThrow('版20');
+    };
+    await expect(writeOld()).rejects.toThrow('cylindricalHole');
+    const refusal: unknown = await writeOld().then(() => undefined, pcadWriteDiagnosticOf);
+    expect(refusal).toMatchObject({ code: 'requiresVersion', field: 'cylindricalHole', requiredVersion: 20, actualVersion: 19 });
   });
 });
 
@@ -2124,5 +2156,35 @@ describe('10 巻を超えるらせんの選び直しの印(組立。版 34)', ()
     const opened = await open(await writeNested(upper, helixAssembly(springFace), 24));
     expect([opened.document.schemaVersion, opened.assemblies.get('sub-1')?.schemaVersion]).toEqual([22, 34]);
     expect(countHelixSplitMarks(opened.assemblies.get('sub-1'))).toBe(0);
+  });
+
+  it('上の組立の合致が副組立の中の 24 巻のばねを道で指すと、上は版 35 で書き、開いても相手がそのままで印は付かない', async () => {
+    const sub: AssemblyDocument = { ...createAssemblyDocument('副組立'),
+      components: [component('component-1', { kind: 'part', partRef: 'part-1' })] };
+    const plain = helixAssembly(springFace, { kind: 'subAssembly', assemblyRef: 'sub-1' });
+    const upper: AssemblyDocument = { ...plain, mates: plain.mates.map((mate): AssemblyDocument['mates'][number] => ({ ...mate,
+      a: { kind: 'subShape', componentId: 'component-1', path: ['component-1'], ref: springFace } })) };
+    const opened = await open(await writeNested(upper, sub, 24));
+    expect([opened.document.schemaVersion, opened.assemblies.get('sub-1')?.schemaVersion]).toEqual([35, 22]);
+    expect(opened.document.mates).toEqual(upper.mates);
+    expect(countHelixSplitMarks(opened.document)).toBe(0);
+  });
+
+  it('溶接の組立が副組立の中の部品も合致で指せば版 35 で書き、溶接の記録を残す。指す合致を外して書くと版 33 へ下がる', async () => {
+    const welded = weldedAssembly();
+    const document: AssemblyDocument = { ...welded,
+      components: [...welded.components, component('component-4', { kind: 'subAssembly', assemblyRef: 'sub-1' })],
+      mates: [{ id: 'mate-2', name: '合致2', kind: 'coincident',
+        a: { kind: 'subShape', componentId: 'component-4', path: ['component-1'], ref: { ...springFace, bodyFeatureId: 'body-1' } },
+        b: { kind: 'origin', componentId: 'component-2', element: 'xy' }, flipped: false, suppressed: false }] };
+    const sub: AssemblyDocument = { ...createAssemblyDocument('副組立'),
+      components: [component('component-1', { kind: 'part', partRef: 'part-2' })] };
+    const opened = await open(await writeNested(document, sub, 8));
+    expect(opened.document.schemaVersion).toBe(35);
+    expect(opened.document.mates).toEqual(document.mates);
+    expect(opened.document.jointOccurrenceConnections).toEqual(welded.jointOccurrenceConnections);
+    const dropped = await open(await writePcadaFile({ ...opened.document, mates: [] },
+      { savedAt: SAVED_AT, parts: opened.parts, assemblies: opened.assemblies }));
+    expect(dropped.document.schemaVersion).toBe(33);
   });
 });

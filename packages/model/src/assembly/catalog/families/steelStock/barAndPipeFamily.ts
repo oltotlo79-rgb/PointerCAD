@@ -5,11 +5,13 @@ import { buildStandardPartFromSource, createStandardPartSource, standardPartNomi
 import { withName } from '../../../standard/partPrimitives.js';
 import { buildProfileSection, type ProfileLoops } from '../../../standard/profileExtrusion.js';
 import { ALL_STEEL_PRODUCTS, steelLength, steelProductOptions } from '../../../standard/steelCatalog.js';
-import { lengthOptionSpec, lengthText } from '../../lengthOption.js';
+import { steelCatalogProfile } from '../../../standard/steelProfiles/steelCatalogProfile.js';
+import { isDefaultOptionValue, lengthOptionSpec, lengthText, RECT_TUBE_STOCK_FAMILY_ID, TUBE_CORNER_MEASUREMENTS_KEY } from '../../lengthOption.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec, CatalogSteelStock } from '../../types.js';
-import { rectSection, rectTubeSection, roundSection, singleBevelSection } from './barAndPipeProfile.js';
+import { measuredRectTubeSection, rectSection, rectTubeSection, roundSection, singleBevelSection } from './barAndPipeProfile.js';
 import { BEVEL_BARS, FLAT_BARS, RECT_TUBES, ROUND_BARS, ROUND_TUBES, SMALL_TUBES, SQUARE_BARS } from './barAndPipeRows.js';
 import type { SteelStockRecord } from './barAndPipeTypes.js';
+import { CONFIRMED_STOCK_KEYS, MANUFACTURER_CONFIRMED_STOCK_KEYS } from './confirmedStockKeys.js';
 
 type Values = Readonly<Record<string, string>>;
 type Section = ProfileLoops & { readonly areaMm2: number };
@@ -22,6 +24,8 @@ export const STEEL_STOCK_CATALOG_REVISION = 'jp-steel-stock-2026-12-r1';
 export function stockCatalogRow(record: SteelStockRecord, geometry: CatalogSteelStock['geometry']): CatalogItemRow {
   const standard = standardRows.get(record.standardKey ?? '');
   const exactStandard = standard?.materialGrade === record.grade ? standard : undefined;
+  const verification = CONFIRMED_STOCK_KEYS.has(record.key) ? 'draft'
+    : MANUFACTURER_CONFIRMED_STOCK_KEYS.has(record.key) ? 'manufacturer-catalog' : 'unverified';
   const notices = [record.grade === undefined ? '鋼種は公表表に記載がありません。' : '',
     record.availability === 'unconfirmed' ? '在庫は未確認です。' : '',
     geometry === 'referenceDesign' ? '規格断面の参考形状です。実物の角部を照合してください。' : '',
@@ -35,8 +39,8 @@ export function stockCatalogRow(record: SteelStockRecord, geometry: CatalogSteel
       : { materialLabel: record.grade, densityMaterialId: 'steel' }),
     dims: record.dims,
     evidence: { title: CATALOG_EVIDENCE_TITLES.steelBarsAndPipes, edition: null, locator: `${record.section} ${record.cell}`, reference: '公表寸法表' },
-    verification: 'unverified',
-    verified: false,
+    verification,
+    verified: verification !== 'unverified',
     note: notices.filter(Boolean).join(' ') || '寸法は公表表の公称値です。',
     steelStock: { section: record.section, availability: record.availability, geometry,
       ...(record.finish === undefined ? {} : { finish: record.finish }) },
@@ -137,8 +141,81 @@ export const SQUARE_BAR_STOCK_FAMILY = linearFamily({ id: 'steel-stock-square-ba
   diagram: null, filterFields: [range('width')] }, SQUARE_BARS, (record) => nominalSection('rectBar', record));
 export const FLAT_BAR_STOCK_FAMILY = linearFamily({ id: 'steel-stock-flat-bars', kindKey: 'catalog.steelStock.flatBars',
   diagram: 'flatBar', filterFields: [range('width'), range('thickness')] }, FLAT_BARS, (record) => nominalSection('flatBar', record));
-export const RECT_TUBE_STOCK_FAMILY = linearFamily({ id: 'steel-stock-rect-tubes', kindKey: 'catalog.steelStock.rectTubes',
+const rectTubeReferenceFamily = linearFamily({ id: RECT_TUBE_STOCK_FAMILY_ID, kindKey: 'catalog.steelStock.rectTubes',
   diagram: 'rectTube', filterFields: widthAndWall }, RECT_TUBES, (record) => nominalSection('rectTube', record));
+
+const rectTubeRecords = new Map(RECT_TUBES.map((record) => [record.key, record]));
+type CornerRadii = readonly [outside: number, inside: number];
+const rectTubeMeasurements = {
+  key: TUBE_CORNER_MEASUREMENTS_KEY, kind: 'structuredText', defaultValue: '[]', optional: true, shownInPicker: true,
+  labelKey: 'catalog.steelStock.rectTubeCorners', guideKey: 'catalog.steelStock.rectTubeCornersGuide',
+} as const satisfies CatalogOptionSpec;
+
+/** 角の実測値。入れていなければ undefined(今までの断面)、外側・内側の 2 つの数でなければ null。 */
+function enteredTubeRadii(values: Values): CornerRadii | undefined | null {
+  const source = values[TUBE_CORNER_MEASUREMENTS_KEY] ?? rectTubeMeasurements.defaultValue;
+  if (isDefaultOptionValue(rectTubeMeasurements, source)) return undefined;
+  try {
+    const data: unknown = JSON.parse(source);
+    if (!Array.isArray(data) || data.length !== 2) return null;
+    const list: readonly unknown[] = data;
+    const [outside, inside] = list;
+    return typeof outside === 'number' && typeof inside === 'number' ? [outside, inside] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 実測した角の断面。作れない値は null。断面の原点は、同じ行の実測なしの断面(規格の断面は左下、ほかは中央)に合わせる。 */
+function measuredTubeSection(row: CatalogItemRow, radii: CornerRadii | null): Section | null {
+  const record = rectTubeRecords.get(row.key);
+  if (record === undefined || radii === null) return null;
+  const { width, height, wallThickness } = record.dims;
+  const standard = recordSource(record, '1');
+  const fromCorner = standard !== null && steelCatalogProfile(standard.catalog, standard.size) !== undefined;
+  return measuredRectTubeSection(width, height, wallThickness, radii, fromCorner ? [width / 2, height / 2] : [0, 0]);
+}
+
+/** 角の実測値を任意で受ける角鋼管。入れない時の形・保存の形・根拠の表示は、行のまま変えない。 */
+export const RECT_TUBE_STOCK_FAMILY: CatalogFamily = {
+  ...rectTubeReferenceFamily,
+  options: [...rectTubeReferenceFamily.options, rectTubeMeasurements],
+  stockGeometryFor(row, values) {
+    const radii = enteredTubeRadii(values);
+    return radii !== undefined && measuredTubeSection(row, radii) !== null ? 'measured' : row.steelStock?.geometry ?? 'referenceDesign';
+  },
+  dimensionsFor(row, values): Readonly<Record<string, number>> {
+    const radii = enteredTubeRadii(values);
+    if (radii === undefined || radii === null || measuredTubeSection(row, radii) === null) return {};
+    return { outerCornerRadius: radii[0], innerCornerRadius: radii[1] };
+  },
+  measuredCornerNote(row, values) {
+    const record = rectTubeRecords.get(row.key);
+    const radii = enteredTubeRadii(values);
+    if (record === undefined || radii === undefined || measuredTubeSection(row, radii) === null) return undefined;
+    return stockCatalogRow(record, 'publishedNominal').note;
+  },
+  invalidOptionFields(row, values) {
+    const invalid = rectTubeReferenceFamily.invalidOptionFields?.(row, values) ?? [];
+    const radii = enteredTubeRadii(values);
+    return radii !== undefined && measuredTubeSection(row, radii) === null ? [...invalid, rectTubeMeasurements.key] : invalid;
+  },
+  build(row, values) {
+    const radii = enteredTubeRadii(values);
+    if (radii === undefined) return rectTubeReferenceFamily.build(row, values);
+    const length = steelLength(values.length ?? '');
+    const section = measuredTubeSection(row, radii);
+    return length === null || section === null ? null
+      : withName(buildProfileSection(section, length), rectTubeReferenceFamily.partName(row, values));
+  },
+  nominalVolume(row, values) {
+    const radii = enteredTubeRadii(values);
+    if (radii === undefined) return rectTubeReferenceFamily.nominalVolume(row, values);
+    const length = steelLength(values.length ?? '');
+    const section = measuredTubeSection(row, radii);
+    return length === null || section === null ? null : section.areaMm2 * length.value;
+  },
+};
 export const ROUND_TUBE_STOCK_FAMILY = linearFamily({ id: 'steel-stock-round-tubes', kindKey: 'catalog.steelStock.roundTubes',
   diagram: 'pipe', filterFields: [range('outsideDiameter', 'outerDiameter'), range('wallThickness')] }, ROUND_TUBES,
   (record) => nominalSection('roundTube', record));

@@ -26,9 +26,6 @@ export const HELIX_SPLIT_SCHEMA = DRIVE_RECORDS_SCHEMA;
 /** 長いらせんの立体を指す名前の無い参照か印を含む組立が名乗る、組立の拡張の版(34)。 */
 export const ASSEMBLY_HELIX_SPLIT_SCHEMA: number = ASSEMBLY_EXTENSION_SCHEMAS.helixSplit;
 
-export const MARKS_NEED_SCHEMA_MESSAGE = '面・辺・頂点の選び直しの印を読むには保存形式の版30が必要です。';
-const ASSEMBLY_MARKS_NEED_SCHEMA_MESSAGE = `面・辺・頂点の選び直しの印を読むには保存形式の版${String(ASSEMBLY_HELIX_SPLIT_SCHEMA)}が必要です。`;
-
 /**
  * 部品の鍵('part:<partRef>' か 'standard:<規格部品の保存の元の JSON>')ごとの、長いらせんの立体の id。
  * 族の表を読めない規格部品は 'unverified'(形が決まらないので、その部品を指す名前の無い参照に全部印を付ける)。
@@ -228,7 +225,7 @@ export function readHelixSplitMarked(
   raw: Record<string, unknown>, fieldSchema: number, read: (envelope: Record<string, unknown>) => ParseDocumentResult,
 ): ParseDocumentResult {
   if (fieldSchema >= HELIX_SPLIT_SCHEMA) return read(raw);
-  if (countHelixSplitMarks(raw['document']) > 0) return fail('notPcad', MARKS_NEED_SCHEMA_MESSAGE);
+  if (countHelixSplitMarks(raw['document']) > 0) return fail('notPcad', 'selectionMarksNeedVersion30');
   const first = read(raw);
   if (!first.ok) return first;
   const index = partHelixSplitIndex(first.document);
@@ -375,7 +372,7 @@ export async function readAssembliesHelixSplitMarked(main: SavedAssembly, subs: 
   for (const [ref, saved] of subs) original.set(ref, saved.document);
   const unmarked: AssemblyMarkResult = { ok: true, document: main.document, assemblies: original };
   if (documents.some((document) => document.schemaVersion < ASSEMBLY_HELIX_SPLIT_SCHEMA && countHelixSplitMarks(document) > 0)) {
-    return { ok: false, error: { code: 'notPcad', message: ASSEMBLY_MARKS_NEED_SCHEMA_MESSAGE } };
+    return fail('notPcad', 'assemblySelectionMarksVersion', { version: String(ASSEMBLY_HELIX_SPLIT_SCHEMA) });
   }
   const loading = loadHelixSplitFamilies(documents);
   if (loading !== null) await loading;

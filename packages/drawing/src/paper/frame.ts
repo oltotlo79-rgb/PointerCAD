@@ -34,7 +34,7 @@ function resolvePaper(paper: PaperSize | PaperSizeId): PaperSize {
   }
   const found = paperSizeOf(paper);
   if (found === undefined) {
-    throw new UnknownDrawingPaperError(paper, `知らない用紙です: ${paper}`);
+    throw new UnknownDrawingPaperError(paper);
   }
   return found;
 }

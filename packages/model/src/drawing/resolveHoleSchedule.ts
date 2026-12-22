@@ -2,6 +2,7 @@ import { belowMagnitude } from '../numericTolerance.js';
 import { edgeDistanceCenters } from '@pointercad/kernel';
 import { createSubShapeReferenceResolver, type KernelBridge, type SolidRecomputeOptions } from '../kernelBridge.js';
 import type { SolidBody, SolidFaceEntry } from '../kernelBridge/solidContracts.js';
+import type { FailureText } from '../failureText.js';
 import type { SubShapeRef } from '../geometry/subShapeRef.js';
 import type { PartDocument } from '../part/types.js';
 import type { ResolvedPart } from '../part/resolvePart.js';
@@ -10,7 +11,8 @@ import { crossVec3, dotVec3, lengthVec3, scaleVec3, subVec3, type Vec3 } from '.
 
 export type ResolvedHoleScheduleResult = HoleScheduleResult
   | { readonly ok: false; readonly reason: 'cancelled' }
-  | { readonly ok: false; readonly reason: 'kernelFailed'; readonly message?: string };
+  /** text は橋が自分で断った時だけ(画面の文の鍵と値)。無ければ kernel の文 message を見せる。 */
+  | { readonly ok: false; readonly reason: 'kernelFailed'; readonly message?: string; readonly text?: FailureText };
 
 type EdgeDistancePlacement = Parameters<NonNullable<HoleScheduleContext['resolveEdgeDistance']>>[2];
 
@@ -103,7 +105,10 @@ export async function resolveHoleSchedule(
   const steps = resolved.steps.map((step) => ({ ...step, visible: targets.has(step.featureId) }));
   const result = await kernel.recomputeSolids(steps, options);
   if (result.cancelled || options.shouldCancel?.() === true) return { ok: false, reason: 'cancelled' };
-  if (result.failures.length > 0) return { ok: false, reason: 'kernelFailed', message: result.failures[0].message };
+  if (result.failures.length > 0) {
+    const { message, text } = result.failures[0];
+    return { ok: false, reason: 'kernelFailed', message, ...(text === undefined ? {} : { text }) };
+  }
   const bodies = new Map(result.bodies.map((body) => [body.featureId, body]));
   const resolveReference = createSubShapeReferenceResolver();
   return buildHoleSchedule(document, { sketches: resolved.sketches, frame, resolvePlane: (targetId, face) => {

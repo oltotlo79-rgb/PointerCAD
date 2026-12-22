@@ -49,10 +49,36 @@ export function sameInterferenceInputs(previous: AppState, next: AppState): bool
 export function interferenceGeometry(document: AssemblyDocument, resolved: AssemblyView['resolved'], state?: AppState) {
   const placements = (state === undefined ? undefined : displayedAssemblyPlacements(state)) ?? resolved.placements;
   if (resolved.subAssemblies === undefined || resolved.subAssemblies.size === 0) {
-    return { components: document.components, placements, partKeys: resolved.partKeys, occurrencePaths: undefined, displayIds: undefined };
+    return { components: document.components, placements, partKeys: resolved.partKeys, occurrencePaths: undefined, displayIds: undefined,
+      exactOccurrencePaths: undefined };
   }
   return flattenAssemblyGeometry(document, resolved, placements,
     state === undefined ? undefined : shownOccurrencePlacements(state), true);
+}
+
+/**
+ * 掛けたベルト・チェーンと、掛けた輪の組。規格の寸法どおりでも溝や歯と重なるので、干渉の検査から外す。
+ * 外すのは、1 つの記録(`drives`)が作った部品と、その記録の輪の組だけ。部分組立の中の記録も、置いた場所ごとに同じに扱う。
+ * `components` に両方が在る組だけを返す(計算の側は、知らない配置 ID の組が在る頼みを断る)。
+ */
+export function drivenInterferencePairs(
+  document: AssemblyDocument, resolved: AssemblyView['resolved'], components: readonly AssemblyComponent[],
+  occurrencePaths: ReadonlyMap<string, readonly string[]> | undefined,
+): readonly OccurrencePair[] {
+  const idOfPath = new Map(components.map(({ id }) => [JSON.stringify(occurrencePaths?.get(id) ?? [id]), id] as const));
+  const pairs: OccurrencePair[] = [];
+  function visit(assembly: AssemblyDocument, current: AssemblyView['resolved'], parents: readonly string[]): void {
+    const idOf = (componentId: string): string | undefined => idOfPath.get(JSON.stringify([...parents, componentId]));
+    for (const { componentIds, members } of assembly.drives ?? []) {
+      const wheels = members.flatMap(({ componentId }) => idOf(componentId) ?? []);
+      for (const driven of componentIds.flatMap((componentId) => idOf(componentId) ?? [])) {
+        for (const wheel of wheels) pairs.push([driven, wheel]);
+      }
+    }
+    for (const [componentId, nested] of current.subAssemblies ?? []) visit(nested.assembly, nested.resolved, [...parents, componentId]);
+  }
+  visit(document, resolved, []);
+  return pairs;
 }
 
 export function interferenceSelection(

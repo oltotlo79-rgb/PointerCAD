@@ -2,6 +2,7 @@ import { dxfFlattenedCurveMessage, DXF_WRITE_ACAD_VERSION } from '@pointercad/io
 import {
   appearanceOf,
   createEmptyPartDocument,
+  FailureTextError,
   createEmptySketchDocument,
   createExportRequest,
   dxfToSketch,
@@ -1051,6 +1052,14 @@ describe('立体の読み込みの流れ(FR-802、FR-811)', () => {
       ok: false,
       message: 'このファイルを読めませんでした。ファイルが壊れているか、対応していない形式です。',
     });
+  });
+
+  it('鍵と値を運ぶ断りは、文言の表の文にして返す', async () => {
+    const fake = createFakeGateway({ picked: typedFile('box.step', 'step') });
+    const kernel = createFakeKernel(oneFileOutcome('x'),
+      new FailureTextError({ key: 'partError.sketchKernel.workerBroken', parameters: {} }));
+    const result = await runImportBody(createDeps(fake, kernel.kernel), createEmptyPartDocument());
+    expect(result).toEqual({ ok: false, message: 'カーネルが止まりました。値を元に戻してから、もう一度お試しください。' });
   });
 
   it('DXF を立体の経路へ流したら断る(取り違えを黙って通さない)', async () => {

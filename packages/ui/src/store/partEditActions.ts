@@ -1,7 +1,7 @@
 import { canPersistAssemblyPartEdit, canPersistPartAttachments } from '@pointercad/io';
 import {
   createAssemblyDocumentBundle, createEmptyPartDocument, createUndoStack, DEFAULT_WORK_PLANE_ID, findComponent, replacePartDocument, resolveSketch,
-  pruneContextPlaneLinks, withContextPlaneLink,
+  pruneContextPlaneLinks, pruneLibraryContextLinks, withContextPlaneLink,
   type AssemblyComponent, type AssemblyDocument, type ContextReferenceLink, type EmbeddedPartAttachments, type EmbeddedPartFile,
   type JointOccurrencePath, type PartDocument, type PartLibrary, type UndoStack,
 } from '@pointercad/model';
@@ -374,6 +374,7 @@ export function createAssemblyPartEditActions(set: StoreApi<AppState>['setState'
           }
           parent = linked;
         }
+        updated = pruneLibraryContextLinks(updated);
         parent = pruneContextPlaneLinks(parent, updated);
         if (!await canPersistAssemblyPartEdit(createAssemblyDocumentBundle(parent, updated))) {
           return isCurrent(get()) ? 'failed' : 'stale';

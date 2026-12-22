@@ -1,7 +1,11 @@
 import { FailureTextError, type FailureText } from '../failureText.js';
 
 type PlotKind = 'curve' | 'surface' | 'implicitCurve' | 'implicitSurface';
-type WorkerFailure = 'deadline' | 'worker-error' | 'queue-full' | 'disposed';
+interface WorkerFailure {
+  readonly status: 'deadline' | 'worker-error' | 'queue-full' | 'disposed';
+  /** Only with 'deadline': the calculation never started. */
+  readonly unstarted?: true;
+}
 type StopReason = 'deadline' | 'samples' | 'cells' | 'triangles' | 'vertices' | 'segments' | 'subdivision' | 'roundoff'
   | 'singular' | 'unresolved' | 'domain';
 
@@ -35,9 +39,10 @@ export function functionPlotStopped(kind: PlotKind, reason: StopReason): Failure
   } });
 }
 
-export function functionPlotWorkerFailure(kind: PlotKind, status: WorkerFailure): FailureTextError {
+export function functionPlotWorkerFailure(kind: PlotKind, { status, unstarted }: WorkerFailure): FailureTextError {
   switch (status) {
-    case 'deadline': return functionPlotStopped(kind, status);
+    case 'deadline': return unstarted === true ? new FailureTextError({ key: 'math.notStarted', parameters: {} })
+      : functionPlotStopped(kind, status);
     case 'queue-full': return new FailureTextError({ key: 'functionPlot.failure.queueFull', parameters: {} });
     case 'disposed': return new FailureTextError({ key: 'math.error.function.engineUnavailable', parameters: {} });
     case 'worker-error': return new FailureTextError(internalFunctionPlotFailure(kind, status));

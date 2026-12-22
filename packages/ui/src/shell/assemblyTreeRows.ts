@@ -27,7 +27,7 @@ import type {
   MateKind,
   MateTarget,
 } from '@pointercad/model';
-import { fixedDatumJointFrames, rigidGroupsOf } from '@pointercad/model';
+import { fixedDatumJointFrames, mateTargetOccurrencePath, rigidGroupsOf } from '@pointercad/model';
 
 import { failureMessage } from '../i18n/failureMessage.js';
 import type { MessageKey } from '../i18n/t.js';
@@ -190,6 +190,7 @@ export function assemblyRowKey(sectionKey: AssemblyTreeSectionKey, id: string): 
  *
  * 指している部品が**文書に無い**(消えた)か、**中身が引けていない**(部品が見つからない・
  * 抑制中)なら未解決。診断を渡さないときは文書だけで分かる前者だけを見る。
+ * 部分組立の中の部品を指す相手は、解いた木を道の先まで辿って見る。
  */
 function targetResolved(
   target: MateTarget,
@@ -199,7 +200,20 @@ function targetResolved(
   if (!componentIds.has(target.componentId)) {
     return false;
   }
-  return diagnosis === undefined || diagnosis.partKeys.has(target.componentId);
+  if (diagnosis === undefined) {
+    return true;
+  }
+  let owner = diagnosis;
+  let componentId = target.componentId;
+  for (const id of mateTargetOccurrencePath(target).slice(1)) {
+    const nested = owner.subAssemblies?.get(componentId);
+    if (nested === undefined) {
+      return false;
+    }
+    owner = nested.resolved;
+    componentId = id;
+  }
+  return owner.partKeys.has(componentId);
 }
 
 /** 未解決・矛盾の印を、順序を決めて並べる(印の並びは全部の行で同じにする)。 */

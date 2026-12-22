@@ -2,8 +2,6 @@ import { strToU8, Zip, ZipPassThrough, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import {
-  ARCHIVE_BROKEN_MESSAGE,
-  ARCHIVE_TOO_LARGE_MESSAGE,
   readArchive,
   type ArchiveReadLimits,
 } from './readArchive.js';
@@ -103,7 +101,7 @@ describe('readArchive', () => {
       ok: false,
       error: {
         kind: 'entryExpanded',
-        reason: ARCHIVE_TOO_LARGE_MESSAGE,
+        reason: 'archiveTooLarge',
         entryName: 'large.txt',
       },
     });
@@ -116,7 +114,7 @@ describe('readArchive', () => {
     });
     expect(result).toEqual({
       ok: false,
-      error: { kind: 'compressedInput', reason: ARCHIVE_TOO_LARGE_MESSAGE },
+      error: { kind: 'compressedInput', reason: 'archiveTooLarge' },
     });
   });
 
@@ -128,7 +126,7 @@ describe('readArchive', () => {
       return;
     }
     expect(result.error.kind).toBe('entryCount');
-    expect(result.error.reason).toBe(ARCHIVE_TOO_LARGE_MESSAGE);
+    expect(result.error.reason).toBe('archiveTooLarge');
   });
 
   it('複数エントリの実出力の累積が上限を超えれば断る', () => {
@@ -155,7 +153,7 @@ describe('readArchive', () => {
       ok: false,
       error: {
         kind: 'duplicateName',
-        reason: ARCHIVE_BROKEN_MESSAGE,
+        reason: 'archiveBroken',
         entryName: 'same.txt',
       },
     });
@@ -170,7 +168,7 @@ describe('readArchive', () => {
         return;
       }
       expect(result.error.kind).toBe('invalidName');
-      expect(result.error.reason).toBe(ARCHIVE_BROKEN_MESSAGE);
+      expect(result.error.reason).toBe('archiveBroken');
     },
   );
 
@@ -178,7 +176,7 @@ describe('readArchive', () => {
     const result = readAll(new Uint8Array([1, 2, 3, 4]));
     expect(result).toEqual({
       ok: false,
-      error: { kind: 'invalidZip', reason: ARCHIVE_BROKEN_MESSAGE },
+      error: { kind: 'invalidZip', reason: 'archiveBroken' },
     });
   });
 

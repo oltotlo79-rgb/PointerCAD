@@ -1,7 +1,8 @@
 import { sha256Hex } from '../sha256.js';
 import { isRecord } from '../valueGuards.js';
 import type { DrawingSource, DrawingSheetFlatReference } from '@pointercad/drawing';
-import { sheetFlatReferenceIssue } from '../sheetMetal/flatSheetReference.js';
+import { FailureTextError } from '../failureText.js';
+import { sheetFlatReferenceDiagnostic, sheetFlatReferenceIssue } from '../sheetMetal/flatSheetReference.js';
 
 import type { AssemblyDocument } from '../assembly/types.js';
 import { attachmentsDigestOf, type EmbeddedPartAttachments, type PartLibrary } from '../assembly/partLibrary.js';
@@ -78,7 +79,7 @@ export async function drawingSourceContentHash(document: DrawingSourceDocument):
 export async function drawingSourceInputHash(input: DrawingSourceInput): Promise<string> {
   const flat = input.sourceKind === 'part' ? input.flatSheet : undefined;
   if (input.sourceKind === 'part' && flat !== undefined) {
-    const issue = sheetFlatReferenceIssue(input.document, flat); if (issue !== null) throw new Error(issue);
+    const issue = sheetFlatReferenceDiagnostic(input.document, flat); if (issue !== null) throw new FailureTextError(issue.text);
   }
   if (input.sourceKind === 'part' && input.attachments === undefined && flat === undefined
     || input.sourceKind === 'assembly' && input.library === undefined) return drawingSourceContentHash(input.document);

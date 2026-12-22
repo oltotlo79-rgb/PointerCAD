@@ -15,7 +15,7 @@ import { guidedMateStatus, mateDraftCheck } from '../assembly/mateActions.js';
 import { usesGuidedMateSelection } from '../assembly/mateCommands.js';
 import { documentLabel } from '../file/partFile.js';
 import { failureMessage } from '../i18n/failureMessage.js';
-import { messageText } from '../i18n/failureMessage.js';
+import { messageText, messageWithDetail } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { mathGeometryToolGuide, mathGeometryToolGuideText } from '../math/mathGeometryToolGuide.js';
 import { LENGTH_UNIT_LABEL_KEYS, nextLengthUnit } from '../settings/settings.js';
@@ -281,6 +281,7 @@ function renderStatusBar(content: StatusBarContent): React.JSX.Element {
   const recoveryText = recoveryState === null || (recoveryState.stage === 'pending' && !unsaved) ? null
     : `${t(`file.recovery.${recoveryState.stage}`)}${recoveryState.detail === undefined ? '' : ` ${recoveryState.detail}`}`;
 
+  const messageLine = messageWithDetail(line.text, fileMessage);
   return (
     <footer data-guide-id="statusBar" className={className}>
       {/* 開いているファイルの名前。区画は増やさず、状況の1文の左へ小さく置く。未保存は * とツールチップで伝える(点検の指摘 1)。 */}
@@ -317,9 +318,7 @@ function renderStatusBar(content: StatusBarContent): React.JSX.Element {
       )}
       <span className="pcad-statusbar__message" aria-live="polite" style={statusBarSlotStyle('message')}>
         {statusIcon(line.kind)}
-        <span className="pcad-statusbar__text" title={line.text}>
-          {line.text}{fileMessage?.detail === undefined ? '' : ` ${fileMessage.detail}`}
-        </span>
+        <span className="pcad-statusbar__text" title={messageLine}>{messageLine}</span>
         <ExternalOriginNotice />
         {/*
           案内に添える一言(3D スケッチで頂点を押せること、FR-330 / NFR-UX-7)。

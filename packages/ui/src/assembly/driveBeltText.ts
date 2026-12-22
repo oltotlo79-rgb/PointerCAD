@@ -9,7 +9,7 @@ import { t, type MessageKey } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import type { DriveBeltIssue, DriveBeltPreview } from './driveBeltDraft.js';
 
-/** 断る理由の符号 → 文の鍵(命令 17・計算 12・形 8)。 */
+/** 断る理由の符号 → 文の鍵(命令・計算・形の順)。 */
 const FAILURE_KEYS: Readonly<Record<DriveCommandFailureCode, MessageKey>> = {
   unknownProfile: 'assembly.drive.failure.unknownProfile', invalidProfile: 'assembly.drive.failure.invalidProfile',
   invalidWidth: 'assembly.drive.failure.invalidWidth', invalidRibCount: 'assembly.drive.failure.invalidRibCount',
@@ -17,6 +17,7 @@ const FAILURE_KEYS: Readonly<Record<DriveCommandFailureCode, MessageKey>> = {
   suppressedComponent: 'assembly.drive.failure.suppressedComponent', noPlacement: 'assembly.drive.failure.noPlacement',
   notCatalogWheel: 'assembly.drive.failure.notCatalogWheel', noWheelSize: 'assembly.drive.failure.noWheelSize',
   axisNotSupported: 'assembly.drive.failure.axisNotSupported', profilePitchMismatch: 'assembly.drive.failure.profilePitchMismatch',
+  beltSectionMismatch: 'assembly.drive.failure.beltSectionMismatch',
   timingWheelProfileMismatch: 'assembly.drive.failure.timingWheelProfileMismatch',
   timingBeltLengthNotListed: 'assembly.drive.failure.timingBeltLengthNotListed',
   beltWiderThanPulley: 'assembly.drive.failure.beltWiderThanPulley',

@@ -34,7 +34,7 @@ describe('viewDirection', () => {
   });
   it('法線と元のvが平行なら理由を返す', () => {
     expect(auxiliaryDirectionFromPlane(tilted, tilted.normal)).toEqual({
-      ok: false, message: 'この面からは向きが決まりません。',
+      ok: false, message: 'drawing.error.auxiliaryDirection', text: { key: 'drawing.error.auxiliaryDirection', parameters: {} },
     });
   });
   it('法線(0,-1,0)を正面図と同じ向きにする', () => {
@@ -58,7 +58,9 @@ describe('viewDirection', () => {
   });
   it('無い基準面を明確な文言で断る', () => {
     expect(resolveAuxiliaryDirection({ kind: 'workPlane', planeId: 'missing', offset: expressionValueFromNumber(0) },
-      { point: () => null, axis: () => null, workPlane: baseWorkPlane }, [0, 0, 1])).toEqual({ ok: false, message: 'この面からは向きが決まりません。' });
+      { point: () => null, axis: () => null, workPlane: baseWorkPlane }, [0, 0, 1])).toEqual({
+        ok: false, message: 'drawing.error.auxiliaryDirection', text: { key: 'drawing.error.auxiliaryDirection', parameters: {} },
+      });
   });
   it('部分投影の円弧も半径を保って切れる', () => {
     const curves = createPartialProjection([{ kind: 'arc', center: [0, 0], radius: 10, startAngle: 0, endAngle: 2 * Math.PI }],

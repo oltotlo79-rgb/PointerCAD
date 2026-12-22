@@ -4,8 +4,6 @@ import type { Dimension, DrawingSource, DrawingView } from '@pointercad/drawing'
 
 import { createDrawingDocument } from './createDrawingDocument.js';
 import {
-  DUPLICATE_DRAWING_LAYER_NAME_MESSAGE,
-  INVALID_DRAWING_LAYER_COLOR_MESSAGE,
   addDrawingLayer,
   removeDrawingLayer,
   reorderDrawingLayer,
@@ -45,13 +43,13 @@ describe('図面レイヤーの編集', () => {
   it('色が#RRGGBBでなければ理由を返す', () => {
     expect(addDrawingLayer(createDrawingDocument('図面', source), {
       name: '補助', color: 'red',
-    })).toEqual({ ok: false, message: INVALID_DRAWING_LAYER_COLOR_MESSAGE });
+    })).toEqual({ ok: false, reason: 'invalidColor' });
   });
 
   it('同じ名前を断る', () => {
     expect(addDrawingLayer(createDrawingDocument('図面', source), {
       name: '外形線',
-    })).toEqual({ ok: false, message: DUPLICATE_DRAWING_LAYER_NAME_MESSAGE });
+    })).toEqual({ ok: false, reason: 'duplicateName' });
   });
 
   it('レイヤーを不変に差し替える', () => {
@@ -140,6 +138,6 @@ describe('図面レイヤーの編集', () => {
     const result = removeDrawingLayer(document, 'layer-1');
     expect(result.document).toBe(document);
     expect(result.removedElementCount).toBe(0);
-    expect(result.message).toBeDefined();
+    expect(result.reason).toBe('last');
   });
 });

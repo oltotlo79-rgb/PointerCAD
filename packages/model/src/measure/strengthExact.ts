@@ -59,7 +59,7 @@ export function calculateExactStrength(calculation: StrengthCalculation, canonic
     const result = evaluateExpressionExact(source, { exactVariables });
     if (!result.ok) return { ok: false, field: name, message: result.error.message, text: plainText(result.error.message) };
     if (!Number.isFinite(result.value.value) || result.value.value <= 0) {
-      return strengthInputFailure(name, '入力の範囲を確認してください。正の有限値を計算できません。', 'strength.error.calculatedRange');
+      return strengthInputFailure(name, 'strength.error.calculatedRange');
     }
     exactVariables.set(name, result.value.exact);
     values.set(name, result.value);

@@ -24,8 +24,6 @@ import type { Parameter, ParameterUnit } from '../parameters/types.js';
 type MathGeometryParameterDraftInput = Parameters<typeof mathGeometryParameterDraft>[2];
 
 const DOCUMENT_ID = createEmptyPartDocument().id;
-const NOT_FOUND_MESSAGE = '指定した図形の測定値が見つかりません。';
-const NO_VALUE_MESSAGE = '値が決まっていないため、係数を作れません。';
 
 function definition(id: string, name: string): MathGeometryDefinition {
   return { id, documentId: DOCUMENT_ID, name, quantity: { kind: 'volume', body: { kind: 'body', featureId: 'box-1' } },
@@ -39,7 +37,7 @@ function input(overrides: Partial<MathGeometryParameterDraftInput> = {}): MathGe
 }
 function draft(document: PartDocument, definitionId: string, overrides: Partial<MathGeometryParameterDraftInput> = {}): Parameter {
   const result = mathGeometryParameterDraft(document, definitionId, input(overrides));
-  if (!result.ok) throw new Error(result.message);
+  if (!result.ok) throw new Error(result.reason);
   return result.parameter;
 }
 
@@ -95,14 +93,14 @@ describe('mathGeometryParameterDraft(Q2=U3、GR-03b)', () => {
   it.each([
     ['別の識別番号の定義しか無い文書', part([definition('def-1', '体積1')])],
     ['図形の測定値の欄が無い文書', createEmptyPartDocument()],
-  ] as const)('定義が見つからなければ notFound で断る(%s。GR-03 と同じ文)', (_label, document) => {
+  ] as const)('定義が見つからなければ notFound で断る(%s)', (_label, document) => {
     expect(mathGeometryParameterDraft(document, 'no-such-id', input()))
-      .toEqual({ ok: false, reason: 'notFound', message: NOT_FOUND_MESSAGE });
+      .toEqual({ ok: false, reason: 'notFound' });
   });
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])('値が %s なら noValue で断る', (value) => {
     expect(mathGeometryParameterDraft(part([definition('def-1', '体積1')]), 'def-1', input({ value })))
-      .toEqual({ ok: false, reason: 'noValue', message: NO_VALUE_MESSAGE });
+      .toEqual({ ok: false, reason: 'noValue' });
   });
 
   it('定義が無く値も無いときは notFound を先に返す', () => {

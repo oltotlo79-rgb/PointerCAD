@@ -58,6 +58,8 @@ export function createMathWorkerGroup(createWorker: () => MathWorkerPort): {
     if (ports.size >= 16) throw new RangeError('Too many recomputation Worker clients');
     const port: MathWorkerPort = { onmessage: null, onerror: null, onmessageerror: null,
       get startupTimeoutMs() { return worker?.startupTimeoutMs ?? 0; },
+      // Only the client whose request occupies the Worker replaces it; a waiting one would leave it running.
+      get restartable() { return active?.port === port && worker?.restartable === true; },
       get retireAfterReply() { return worker?.retireAfterReply === true; },
       postMessage(value) {
         if (!ports.has(port)) throw new Error('Calculation Worker client is closed');

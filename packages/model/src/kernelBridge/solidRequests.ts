@@ -1,5 +1,6 @@
 /** Map resolved construction plans into geometry requests; this module owns no Worker or shape. */
 import type { BlendSurfaceStepSpec, HoleStepSpec, SolidStepRequest, SolidStepSpec, SurfaceInput, SurfaceStepSpec, SweepStepSpec, ThruSectionSpec } from '@pointercad/kernel';
+import { FailureTextError } from '../failureText.js';
 import type { ResolvedSolidStep, SolidStepPlan, SurfaceShapePlan, ThruSectionPlan } from '../part/resolvePart.js';
 import { toCurveSpec } from './curveConversions.js';
 import { toSubShapeQuery } from './subShapeQuery.js';
@@ -17,7 +18,9 @@ function booleanToolRequest(plan: Extract<SolidStepPlan, { readonly kind: 'boole
 function surfaceStepSpec(plan: Extract<SolidStepPlan, { kind: 'surface' | 'blend' }>): SurfaceStepSpec | BlendSurfaceStepSpec {
   if (plan.kind === 'blend') {
     const a = toSubShapeQuery(plan.a.query), b = toSubShapeQuery(plan.b.query);
-    if (a.kind !== 'edge' || b.kind !== 'edge') throw new Error('つなぎには境界辺が必要です。');
+    if (a.kind !== 'edge' || b.kind !== 'edge') {
+      throw new FailureTextError({ key: 'partError.solidKernel.blendEdges', parameters: {} });
+    }
     return { kind: 'blend', a: { sourceKey: plan.a.sourceKey, query: a }, b: { sourceKey: plan.b.sourceKey, query: b },
       weightA: plan.weightA, weightB: plan.weightB, flipB: plan.flipB };
   }

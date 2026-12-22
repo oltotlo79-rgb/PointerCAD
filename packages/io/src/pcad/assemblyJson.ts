@@ -1,3 +1,4 @@
+import { assemblyDrawingReadFailure, type AssemblyIdList } from './assemblyDrawingReadFailure.js';
 import { ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION } from '@pointercad/model';
 import { pcadVersionError } from './writeDiagnostic.js';
 import { parseFailure as fail } from './codedFailure.js';
@@ -10,8 +11,9 @@ import { readManualOrthogonalJoints } from './codecs/manualOrthogonalJoints.js';
 import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, serializeFrameJointRecords } from './codecs/frameJointRecords.js';
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
 import {
-  ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_FEATURE_SCHEMA, assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA,
-  fixedDatumJointFrames, hasRepresentationSource, WORKER_POSES_SCHEMA, type AssemblyJointDatum,
+  ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_EXTENSION_SCHEMAS, ASSEMBLY_FEATURE_SCHEMA, assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA,
+  documentUsesFastenerKinds, fixedDatumJointFrames, hasRepresentationSource, jointOccurrencePath, sameMateTargetOccurrence, usesNestedMateTarget,
+  WORKER_POSES_SCHEMA, type AssemblyJointDatum,
 } from '@pointercad/model';
 import { readWorkerPoses, writeWorkerPoses } from './codecs/workerPoses.js';
 import { assertDriveRecordsVersion, hasDriveRecordsField, readDriveRecords, serializeDriveRecords } from './codecs/driveRecords.js';
@@ -142,6 +144,10 @@ const MATE_TARGET_KINDS: readonly MateTarget['kind'][] = ['subShape', 'origin'];
 const ORIGIN_ELEMENTS: readonly OriginElement[] = ['origin', 'x', 'y', 'z', 'xy', 'xz', 'yz'];
 /** 分解・アニメーションのステップの中身 2 種(FR-617、FR-618)。 */
 const PRESENTATION_BODY_KINDS: readonly PresentationStep['body']['kind'][] = ['explode', 'joint'];
+/** 部分組立の中の部品を指す合致・寸法の相手を持つ組立だけが名乗る版。 */
+const NESTED_MATE_TARGET_SCHEMA: number = ASSEMBLY_EXTENSION_SCHEMAS.nestedMateTarget;
+/** 溶接を持つ組立が名乗れる版。長いらせんの立体も指す時は 34(helixSplitReselect.ts)、部分組立の中の部品も指す時は 35。 */
+const BODY_WELD_SCHEMAS: readonly number[] = [ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_HELIX_SPLIT_SCHEMA, NESTED_MATE_TARGET_SCHEMA];
 
 // ---------------------------------------------------------------------------
 // 書き出し
@@ -207,18 +213,27 @@ function serializePlacement(placement: Placement): Placement {
   };
 }
 
-/** 合致・ジョイントの対象。部分形状は部品の指紋つきの参照をそのまま使う。 */
+/** 合致・寸法の対象。部分形状は部品の指紋つきの参照をそのまま使う。path は持つ時だけ書く(持たないファイルのバイトを変えない)。 */
 function serializeMateTarget(target: MateTarget): MateTarget {
   switch (target.kind) {
     case 'subShape':
       return {
         kind: 'subShape',
         componentId: target.componentId,
+        ...(target.path === undefined ? {} : { path: target.path }),
         ref: serializeSubShapeRef(target.ref),
       };
     case 'origin':
       return { kind: 'origin', componentId: target.componentId, element: target.element };
   }
+}
+
+/** ジョイントと駆動の軸の対象。部分組立の中の部品は指せない(readRootMateTarget と対)。 */
+function serializeRootMateTarget(target: MateTarget): MateTarget {
+  if (target.kind === 'subShape' && target.path !== undefined) {
+    throw new RangeError('A joint or drive target must be a component of the assembly itself');
+  }
+  return serializeMateTarget(target);
 }
 
 /**
@@ -336,8 +351,8 @@ function serializeJoint(joint: Joint): Joint {
     id: joint.id,
     name: joint.name,
     kind: joint.kind,
-    a: serializeMateTarget(joint.a),
-    b: serializeMateTarget(joint.b),
+    a: serializeRootMateTarget(joint.a),
+    b: serializeRootMateTarget(joint.b),
     ...(joint.fixedDatumId === undefined ? {} : { fixedDatumId: joint.fixedDatumId }),
     minValue: joint.minValue === null ? null : serializeExpression(joint.minValue),
     maxValue: joint.maxValue === null ? null : serializeExpression(joint.maxValue),
@@ -468,7 +483,7 @@ function serializeAssemblyDocumentBody(document: AssemblyDocument): AssemblyDocu
     }),
     // ベルト・チェーンの記録(Q-02)。空の時は書かない(記録を使わないファイルの形とバイトを変えない)。
     ...(document.drives === undefined || document.drives.length === 0 ? {} : {
-      drives: serializeDriveRecords(document.drives, readMateTarget, serializeMateTarget),
+      drives: serializeDriveRecords(document.drives, readRootMateTarget, serializeRootMateTarget),
     }),
     // 3D の寸法記入(N-30)。空の時は書かない(記入を使わないファイルの形とバイトを変えない)。
     ...(document.assemblyDimensions === undefined || document.assemblyDimensions.length === 0 ? {} : {
@@ -542,13 +557,16 @@ export function writeAssemblyDocument(
   const bodyWeld = document.jointOccurrenceConnections?.some(connection => connection.bodyWeld !== undefined);
   const derivedSchema = feature || extendedMate || extendedMechanism || bodyWeld || records.length > 0
     || document.schemaVersion === ASSEMBLY_FEATURE_SCHEMA || document.schemaVersion === ASSEMBLY_BODY_WELD_SCHEMA
-    || document.schemaVersion === ASSEMBLY_HELIX_SPLIT_SCHEMA
+    || document.schemaVersion === ASSEMBLY_HELIX_SPLIT_SCHEMA || document.schemaVersion === NESTED_MATE_TARGET_SCHEMA
+    || usesNestedMateTarget(document)
     ? assemblySchemaWithoutWorkerPoses(document) : document.schemaVersion;
   // 形の表し方の欄を保存する規格部品が在る文書だけを版 30 以降で書く(X-15。2026-12-19 の利用者の回答「使ったファイルだけ新形式」)。
   // 置く道が多いので文書の版を置く時に上げず、書く時に中身から決める。ほかの機能の版は下げない(Math.max)。
+  // ナット・座金の種類を選んだ締結が在る文書も同じ版 30 以降(P-11。2026-12-22 の利用者の回答「使ったファイルだけ新形式」)。
   // 10 巻を超えるらせんの立体を指す参照・選び直しの印を含む組立だけ版 34 で書く(使ったファイルだけ新形式。指さなくなれば下がる)。
-  const representationSchema = hasRepresentationSource(document) ? Math.max(derivedSchema, DRIVE_RECORDS_SCHEMA) : derivedSchema;
-  const baseSchema = helixSplitAssemblySchema(document, representationSchema, options.helixSplitBodies);
+  const optionalFieldSchema = hasRepresentationSource(document) || documentUsesFastenerKinds(document)
+    ? Math.max(derivedSchema, DRIVE_RECORDS_SCHEMA) : derivedSchema;
+  const baseSchema = helixSplitAssemblySchema(document, optionalFieldSchema, options.helixSplitBodies);
   if (feature && (baseSchema < ASSEMBLY_FEATURE_SCHEMA || invalidJointDatumReference(document) !== null)) {
     throw new Error('Invalid assembly joint datum');
   }
@@ -651,6 +669,27 @@ function readPlacement(
   return { ok: true, value: { position: position.value, rotation: rotation.value } };
 }
 
+/** 部分組立の中の部品までの部品の id の列(1 つ以上。どれも空でない)。 */
+function readMateTargetPath(source: Record<string, unknown>, parentPath: string): Checked<readonly [string, ...string[]]> {
+  const list = readArray(source, 'path', parentPath);
+  if (!list.ok) return list;
+  const path = joinPath(parentPath, 'path');
+  const ids: string[] = [];
+  for (const [index, id] of list.value.entries()) {
+    if (typeof id !== 'string' || id === '') return fieldProblem(indexPath(path, index), 'type');
+    ids.push(id);
+  }
+  const nested = jointOccurrencePath(ids);
+  return nested === null ? fieldProblem(path, 'type') : { ok: true, value: nested };
+}
+
+/** ジョイントと駆動の軸の対象を読む。部分組立の中の部品を指す物は断る。 */
+function readRootMateTarget(source: Record<string, unknown>, key: string, parentPath: string): Checked<MateTarget> {
+  const target = readMateTarget(source, key, parentPath);
+  return target.ok && target.value.kind === 'subShape' && target.value.path !== undefined
+    ? fieldProblem(joinPath(joinPath(parentPath, key), 'path'), 'type') : target;
+}
+
 function readMateTarget(
   source: Record<string, unknown>,
   key: string,
@@ -670,6 +709,7 @@ function readMateTarget(
     return componentId;
   }
   if (kind.value === 'origin') {
+    if (Object.hasOwn(record.value, 'path')) return fieldProblem(joinPath(path, 'path'), 'type');
     const element = readLiteral(record.value, 'element', path, ORIGIN_ELEMENTS);
     if (!element.ok) {
       return element;
@@ -679,6 +719,8 @@ function readMateTarget(
       value: { kind: 'origin', componentId: componentId.value, element: element.value },
     };
   }
+  const nested = Object.hasOwn(record.value, 'path') ? readMateTargetPath(record.value, path) : undefined;
+  if (nested !== undefined && !nested.ok) return nested;
   const found = readValue(record.value, 'ref', path);
   if (!found.ok) {
     return found;
@@ -689,7 +731,7 @@ function readMateTarget(
   }
   return {
     ok: true,
-    value: { kind: 'subShape', componentId: componentId.value, ref: ref.value },
+    value: { kind: 'subShape', componentId: componentId.value, ...(nested === undefined ? {} : { path: nested.value }), ref: ref.value },
   };
 }
 
@@ -842,9 +884,9 @@ function readMate(value: unknown, path: string): Checked<Mate> {
   if (oppositeA?.ok === false) return oppositeA;
   const oppositeB = Object.hasOwn(record.value, 'oppositeB') ? readMateTarget(record.value, 'oppositeB', path) : undefined;
   if (oppositeB?.ok === false) return oppositeB;
-  if ((kind.value === 'width' ? oppositeA?.value.componentId !== a.value.componentId : oppositeA !== undefined)
+  if ((kind.value === 'width' ? !sameMateTargetOccurrence(oppositeA?.value, a.value) : oppositeA !== undefined)
     || (kind.value === 'width' || kind.value === 'symmetric'
-      ? oppositeB?.value.componentId !== b.value.componentId : oppositeB !== undefined))
+      ? !sameMateTargetOccurrence(oppositeB?.value, b.value) : oppositeB !== undefined))
     return fieldProblem(joinPath(path, 'oppositeB'), 'type');
   const mateValue = readOptionalExpression(record.value, 'value', path);
   if (!mateValue.ok) {
@@ -1050,11 +1092,11 @@ function readJoint(value: unknown, path: string): Checked<Joint> {
   if (!kind.ok) {
     return kind;
   }
-  const a = readMateTarget(record.value, 'a', path);
+  const a = readRootMateTarget(record.value, 'a', path);
   if (!a.ok) {
     return a;
   }
-  const b = readMateTarget(record.value, 'b', path);
+  const b = readRootMateTarget(record.value, 'b', path);
   if (!b.ok) {
     return b;
   }
@@ -1259,13 +1301,58 @@ function readBomSettings(
   };
 }
 
+/** 読む時に外した平面の結び付け。先の配置と作図面を、画面が名で知らせるための値。 */
+export interface DetachedPlaneLink {
+  readonly componentName: string;
+  readonly targetReferenceId: string;
+  readonly targetPartId: string;
+  /** 名を引く部品の参照。先の配置の今の部品と、結び付けに残っていた部品の順。 */
+  readonly partRefs: readonly [string, string];
+}
+
 /** 結び付けの先の鍵(部品の ref と基準点 id)。先が抱き込んだ部品でなければ null。 */
 function contextTargetKeys(document: AssemblyDocument, link: ContextReferenceLink): readonly string[] | null {
   const component = document.components.find(candidate => candidate.id === link.targetComponentId);
   if (component?.source.kind !== 'part') return null;
   const partRef = component.source.partRef;
-  if (link.plane !== undefined && link.plane.targetPartRef !== partRef) return null;
   return contextReferenceTargetIds(link).map(id => JSON.stringify([partRef, id]));
+}
+
+/** 先の配置は部品のまま、平面の結び付けに残る先の部品の参照だけが今の部品と違う時に、外す結び付けを返す。ほかは null。 */
+function detachedPlaneLink(document: AssemblyDocument, link: ContextReferenceLink): DetachedPlaneLink | null {
+  const component = document.components.find(candidate => candidate.id === link.targetComponentId);
+  if (link.plane === undefined || component?.source.kind !== 'part'
+    || link.plane.targetPartRef === component.source.partRef) return null;
+  return { componentName: component.name, targetReferenceId: link.targetReferenceId, targetPartId: link.plane.targetPartId,
+    partRefs: [component.source.partRef, link.plane.targetPartRef] };
+}
+
+/**
+ * 文脈の参照を確かめる。壊れていれば null(ファイルを断る)。先の部品の参照だけが違う平面の結び付けは、前の版が部品の
+ * 差し替えと部分組立の配置で残した物なので、それだけを外す(作図面は部品の中の 3 点で決まり、位置は残る)。
+ */
+function checkContextReferences(document: AssemblyDocument):
+  { readonly document: AssemblyDocument; readonly detached: readonly DetachedPlaneLink[] } | null {
+  const ids = new Set<string>(), usedTargets = new Set<string>();
+  const detached: DetachedPlaneLink[] = [], kept: ContextReferenceLink[] = [];
+  for (const link of document.contextReferences ?? []) {
+    const stale = detachedPlaneLink(document, link);
+    const targets = stale === null ? contextTargetKeys(document, link) : contextReferenceTargetIds(link);
+    if (link.id.length === 0 || ids.has(link.id) || targets === null
+        || new Set(targets).size !== targets.length || targets.some(target => usedTargets.has(target))
+        || link.targetComponentId === link.sourceComponentId
+        || !document.components.some((component) => component.id === link.sourceComponentId)) return null;
+    ids.add(link.id);
+    if (stale !== null) {
+      detached.push(stale);
+      continue;
+    }
+    for (const target of targets) usedTargets.add(target);
+    kept.push(link);
+  }
+  // 部品の単位の循環(同じ部品の別の配置を通るものも)は、確定の時と同じ判定で開かずに断る。形は計算しない。
+  if (contextReferencesHaveCycle(document, kept)) return null;
+  return { document: detached.length === 0 ? document : { ...document, contextReferences: kept }, detached };
 }
 
 function readContextPlane(value: unknown, path: string): Checked<ContextPlaneBinding> {
@@ -1361,7 +1448,18 @@ function readAssemblyDimensions(source: Record<string, unknown>, path: string): 
   return findDuplicateId(list.value.map(({ id }) => id)) === null ? list : fieldProblem(fieldPath, 'type');
 }
 
-function readAssemblyDocumentBody(value: unknown, path: string): Checked<AssemblyDocument> {
+/** 版 35 に満たない文書で、部分組立の中の部品を指す相手を持つ欄(無ければ null)。 */
+function unversionedNestedTargetField(schemaVersion: number, mates: readonly Mate[],
+  assemblyDimensions: readonly AssemblyDimension[] | undefined): 'mates' | 'assemblyDimensions' | null {
+  if (schemaVersion >= NESTED_MATE_TARGET_SCHEMA || !usesNestedMateTarget({ mates, assemblyDimensions })) return null;
+  return usesNestedMateTarget({ mates }) ? 'mates' : 'assemblyDimensions';
+}
+
+type AssemblyBodyResult =
+  | { readonly ok: true; readonly value: AssemblyDocument; readonly detachedPlaneLinks: readonly DetachedPlaneLink[] }
+  | Extract<Checked<AssemblyDocument>, { readonly ok: false }>;
+
+function readAssemblyDocumentBody(value: unknown, path: string): AssemblyBodyResult {
   const record = checkRecord(value, path);
   if (!record.ok) {
     return record;
@@ -1406,8 +1504,8 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
     : { ok: true, value: undefined };
   if (!occurrenceConnections.ok) return occurrenceConnections;
   const bodyWeld = occurrenceConnections.value?.some(connection => connection.bodyWeld !== undefined) ?? false;
-  // 溶接の組立は版 33。長いらせんの立体も指す時は版 34(helixSplitReselect.ts)。溶接の無い組立は版 33 を名乗らない。
-  if (bodyWeld !== (schemaVersion.value === ASSEMBLY_BODY_WELD_SCHEMA || (bodyWeld && schemaVersion.value === ASSEMBLY_HELIX_SPLIT_SCHEMA))) {
+  // 溶接の無い組立は版 33 を名乗らない。
+  if (bodyWeld ? !BODY_WELD_SCHEMAS.includes(schemaVersion.value) : schemaVersion.value === ASSEMBLY_BODY_WELD_SCHEMA) {
     return fieldProblem(joinPath(path, 'jointOccurrenceConnections'), 'type');
   }
   const boltedJoints: Checked<readonly TypeBoltedJointRecord[] | undefined> =
@@ -1427,11 +1525,13 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
     ? readAccessorySetRecords(record.value['accessorySets'], joinPath(path, 'accessorySets')) : undefined;
   if (accessorySets !== undefined && !accessorySets.ok) return accessorySets;
   const drives = Object.hasOwn(record.value, 'drives')
-    ? readDriveRecords(record.value['drives'], joinPath(path, 'drives'), readMateTarget) : undefined;
+    ? readDriveRecords(record.value['drives'], joinPath(path, 'drives'), readRootMateTarget) : undefined;
   if (drives !== undefined && !drives.ok) return drives;
   if (drives !== undefined && schemaVersion.value < DRIVE_RECORDS_SCHEMA) return fieldProblem(joinPath(path, 'drives'), 'type');
   const assemblyDimensions = readAssemblyDimensions(record.value, path);
   if (assemblyDimensions !== undefined && !assemblyDimensions.ok) return assemblyDimensions;
+  const nestedField = unversionedNestedTargetField(schemaVersion.value, mates.value, assemblyDimensions?.value);
+  if (nestedField !== null) return fieldProblem(joinPath(path, nestedField), 'type');
   const mechanismCouplings: Checked<readonly MechanismCoupling[] | undefined> =
     record.value['mechanismCouplings'] === undefined ? { ok: true, value: undefined }
       : readList(record.value, 'mechanismCouplings', path, readMechanismCoupling);
@@ -1545,22 +1645,9 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
   if (crossLevelGearDocumentFailure(document) !== null) return fieldProblem(joinPath(path, 'crossLevelGearCouplings'), 'type');
   // Cross-level cams likewise (together with the gears: one relation per placement and per parent joint).
   if (crossLevelCamDocumentFailure(document) !== null) return fieldProblem(joinPath(path, 'crossLevelCamCouplings'), 'type');
-  const contextIds = new Set<string>(), contextTargets = new Set<string>();
-  for (const link of document.contextReferences ?? []) {
-    const targets = contextTargetKeys(document, link);
-    if (link.id.length === 0 || contextIds.has(link.id) || targets === null
-        || new Set(targets).size !== targets.length || targets.some(target => contextTargets.has(target))
-        || link.targetComponentId === link.sourceComponentId
-        || !document.components.some((component) => component.id === link.sourceComponentId))
-      return fieldProblem(joinPath(path, 'contextReferences'), 'type');
-    contextIds.add(link.id);
-    for (const target of targets) contextTargets.add(target);
-  }
-  // 部品の単位の循環(同じ部品の別の配置を通るものも)は、確定の時と同じ判定で開かずに断る。形は計算しない。
-  if (contextReferencesHaveCycle(document, document.contextReferences ?? [])) {
-    return fieldProblem(joinPath(path, 'contextReferences'), 'type');
-  }
-  return { ok: true, value: document };
+  const context = checkContextReferences(document);
+  if (context === null) return fieldProblem(joinPath(path, 'contextReferences'), 'type');
+  return { ok: true, value: context.document, detachedPlaneLinks: context.detached };
 }
 
 /** 抱き込んだ部品 1 つの素性。5 欄すべてを厳密に検査する。 */
@@ -1614,16 +1701,10 @@ export type ReadAssemblyDocumentResult =
       readonly kind: PcadAssemblyKind;
       /** 抱き込んだ部品の素性(要件§8)。無ければ空の一覧。 */
       readonly partFiles: readonly PcadPartFile[];
+      /** 読む時に外した平面の結び付け。外した物が在る時だけ付く。 */
+      readonly detachedPlaneLinks?: readonly DetachedPlaneLink[];
     }
   | { readonly ok: false; readonly error: ParseError };
-
-/**
- * 断りの文言は**部品の読み手(`documentJson.ts`)とそろえてある。**
- * 「PointerCAD のファイルではあるが、この種類ではない」だけは中身が違うので書き分ける
- * (部品の読み手は「まだ対応していません」と言うが、アセンブリは実装済みで、
- * 断る理由は「これはアセンブリではない」であるため)。
- */
-const NOT_ASSEMBLY_MESSAGE = 'PointerCAD のアセンブリファイルではないようです。';
 
 function parseJsonText(text: string): Checked<unknown> {
   try {
@@ -1651,11 +1732,8 @@ function findDuplicateId(ids: readonly string[]): string | null {
 }
 
 /** 重なった id を見つけたら、どの一覧かを添えて断る。 */
-function failDuplicateId(label: string, id: string): ReadAssemblyDocumentResult {
-  return fail(
-    'invalidField',
-    `${label}の id が重なっています(${id})。ファイルが壊れている可能性があります。`,
-  );
+function failDuplicateId(list: AssemblyIdList, id: string): ReadAssemblyDocumentResult {
+  return assemblyDrawingReadFailure({ reason: 'assemblyDuplicateId', list, id });
 }
 
 /** 文書の軸(jointDatums)の id の形・重複・使われている事と、固定の軸のジョイントの枠が作れる事を確かめ、最初の壊れた欄を返す。 */
@@ -1681,8 +1759,8 @@ function brokenReferencePath(document: AssemblyDocument): string | null {
   const componentIds = new Set(document.components.map((component) => component.id));
   for (const [index, mate] of document.mates.entries()) {
     if (!componentIds.has(mate.a.componentId)) return `document.mates[${String(index)}].a.componentId`;
-    if (mate.oppositeA !== undefined && mate.oppositeA.componentId !== mate.a.componentId) return `document.mates[${String(index)}].oppositeA`;
-    if (mate.oppositeB !== undefined && mate.oppositeB.componentId !== mate.b.componentId) return `document.mates[${String(index)}].oppositeB`;
+    if (mate.oppositeA !== undefined && !sameMateTargetOccurrence(mate.oppositeA, mate.a)) return `document.mates[${String(index)}].oppositeA`;
+    if (mate.oppositeB !== undefined && !sameMateTargetOccurrence(mate.oppositeB, mate.b)) return `document.mates[${String(index)}].oppositeB`;
     if (!componentIds.has(mate.b.componentId)) return `document.mates[${String(index)}].b.componentId`;
   }
   const jointIds = new Set(document.joints.map((joint) => joint.id));
@@ -1714,15 +1792,15 @@ function readEnvelope(
 ): ReadAssemblyDocumentResult {
   const app = readString(raw, 'app', '');
   if (!app.ok || app.value !== PCAD_APP_NAME) {
-    return fail('notPcad', NOT_ASSEMBLY_MESSAGE);
+    return assemblyDrawingReadFailure({ reason: 'notAssembly' });
   }
   // 種別は封筒の欄なので、中身を読む前に見る(部品の読み手と同じ順)。
   const kind = readString(raw, 'kind', '');
   if (!kind.ok) {
-    return fail('notPcad', NOT_ASSEMBLY_MESSAGE);
+    return assemblyDrawingReadFailure({ reason: 'notAssembly' });
   }
   if (!isAssemblyKind(kind.value)) {
-    return fail('unsupportedKind', `このファイルはアセンブリではありません(種類 ${kind.value})。`);
+    return assemblyDrawingReadFailure({ reason: 'wrongAssemblyKind', kind: kind.value });
   }
   const savedAt = readString(raw, 'savedAt', '');
   if (!savedAt.ok) {
@@ -1740,17 +1818,14 @@ function readEnvelope(
   if (dimensions !== undefined) {
     const required = requiredAssemblyDimensionsSchema(dimensions);
     if (Math.min(schema, decoded.value.schemaVersion) < required) {
-      return fail('invalidField', assemblyDimensionsVersionMessage(required));
+      return fail('invalidField', 'assemblyDimensionsVersion', { version: String(required) });
     }
   }
   if (decoded.value.schemaVersion !== schema) {
-    return fail(
-      'versionMismatch',
-      `ファイルの版の記録が食い違っています(封筒 ${String(schema)} / 文書 ${String(decoded.value.schemaVersion)})。`,
-    );
+    return assemblyDrawingReadFailure({ reason: 'versionMismatch', envelope: schema, document: decoded.value.schemaVersion });
   }
   if (decoded.value.mates.some((mate) => mate.alignmentSign !== undefined && schema < orientedMateVersion(mate))) {
-    return fail('notPcad', '同心拘束の向きの記録を読むには保存形式の版25が必要です。');
+    return assemblyDrawingReadFailure({ reason: 'mateOrientationVersion' });
   }
   const partFiles = readList(raw, 'partFiles', '', readPartFile);
   if (!partFiles.ok) {
@@ -1760,27 +1835,27 @@ function readEnvelope(
     decoded.value.components.map((component) => component.id),
   );
   if (duplicateComponentId !== null) {
-    return failDuplicateId('部品', duplicateComponentId);
+    return failDuplicateId('component', duplicateComponentId);
   }
   const duplicateMateId = findDuplicateId(decoded.value.mates.map((mate) => mate.id));
   if (duplicateMateId !== null) {
-    return failDuplicateId('合致', duplicateMateId);
+    return failDuplicateId('mate', duplicateMateId);
   }
   const duplicateJointId = findDuplicateId(decoded.value.joints.map((joint) => joint.id));
   if (duplicateJointId !== null) {
-    return failDuplicateId('ジョイント', duplicateJointId);
+    return failDuplicateId('joint', duplicateJointId);
   }
   const duplicateStepId = findDuplicateId(decoded.value.presentation.map((step) => step.id));
   if (duplicateStepId !== null) {
-    return failDuplicateId('分解のステップ', duplicateStepId);
+    return failDuplicateId('presentationStep', duplicateStepId);
   }
   const duplicatePartRef = findDuplicateId(partFiles.value.map((partFile) => partFile.ref));
   if (duplicatePartRef !== null) {
-    return failDuplicateId('抱き込んだ部品', duplicatePartRef);
+    return failDuplicateId('partFile', duplicatePartRef);
   }
   const brokenReference = brokenReferencePath(decoded.value);
   if (brokenReference !== null) {
-    return fail('invalidField', `ファイルの中身が壊れています(${brokenReference} の参照先が見つかりません)。`);
+    return assemblyDrawingReadFailure({ reason: 'assemblyReferenceMissing', path: brokenReference });
   }
   return {
     ok: true,
@@ -1788,6 +1863,7 @@ function readEnvelope(
     savedAt: savedAt.value,
     kind: kind.value,
     partFiles: partFiles.value,
+    ...(decoded.detachedPlaneLinks.length === 0 ? {} : { detachedPlaneLinks: decoded.detachedPlaneLinks }),
   };
 }
 
@@ -1821,55 +1897,45 @@ function envelopeDocumentVersionMismatch(
   if (typeof declared !== 'number' || declared === schema) {
     return null;
   }
-  return fail(
-    'versionMismatch',
-    `ファイルの版の記録が食い違っています(封筒 ${String(schema)} / 文書 ${String(declared)})。`,
-  );
-}
-
-function assemblyDimensionsVersionMessage(required: number): string {
-  return `3D の寸法記入を読むには保存形式の版${String(required)}が必要です。`;
+  return assemblyDrawingReadFailure({ reason: 'versionMismatch', envelope: schema, document: declared });
 }
 
 /** 封筒の `schema` を先に検査してから中身を読む(部品の `decodeFile` と同じ段取り)。 */
 function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
   if (!isRecord(raw)) {
-    return fail('notPcad', NOT_ASSEMBLY_MESSAGE);
+    return assemblyDrawingReadFailure({ reason: 'notAssembly' });
   }
   const schema = readNumber(raw, 'schema', '');
   if (!schema.ok) {
-    return fail('notPcad', NOT_ASSEMBLY_MESSAGE);
+    return assemblyDrawingReadFailure({ reason: 'notAssembly' });
   }
   if (schema.value > PCAD_MAX_ASSEMBLY_SCHEMA_VERSION) {
-    return fail(
-      'unsupportedNewVersion',
-      `このファイルは新しい版の PointerCAD で保存されています(版 ${String(schema.value)})。アプリを更新してください。`,
-    );
+    return assemblyDrawingReadFailure({ reason: 'newAssemblyVersion', version: schema.value });
   }
   const body = raw['document'];
   if (schema.value === WORKER_POSES_SCHEMA) return decodeWorkerAssembly(raw, schema.value);
-  // 版 31 より上の拡張(32・33・34)で作業員を持つ組立は、作業員を除いた版が封筒の版と同じ(decodeWorkerAssembly)。
+  // 版 31 より上の拡張(32〜35)で作業員を持つ組立は、作業員を除いた版が封筒の版と同じ(decodeWorkerAssembly)。
   if ((schema.value === ASSEMBLY_FEATURE_SCHEMA || schema.value === ASSEMBLY_BODY_WELD_SCHEMA
-    || schema.value === ASSEMBLY_HELIX_SPLIT_SCHEMA) && Object.hasOwn(raw, 'workerBaseSchemaVersion')) {
+    || schema.value === ASSEMBLY_HELIX_SPLIT_SCHEMA || schema.value === NESTED_MATE_TARGET_SCHEMA) && Object.hasOwn(raw, 'workerBaseSchemaVersion')) {
     return decodeWorkerAssembly(raw, schema.value);
   }
   if (Object.hasOwn(raw, 'workerBaseSchemaVersion') || (isRecord(body) && Object.hasOwn(body, 'workerPoses'))) {
-    return fail('notPcad', `作業員を読むには保存形式の版${String(WORKER_POSES_SCHEMA)}が必要です。`);
+    return assemblyDrawingReadFailure({ reason: 'assemblyWorkersVersion', version: WORKER_POSES_SCHEMA });
   }
   if (schema.value < MANUAL_ORTHOGONAL_JOINT_SCHEMA && isRecord(body) && Object.hasOwn(body, 'manualOrthogonalJoints')) {
-    return fail('notPcad', 'Manual orthogonal joints require schema version 27');
+    return assemblyDrawingReadFailure({ reason: 'orthogonalJointVersion' });
   }
   if (schema.value < ASSEMBLY_DIMENSIONS_SCHEMA && isRecord(body) && Object.hasOwn(body, 'assemblyDimensions')) {
-    return fail('notPcad', assemblyDimensionsVersionMessage(ASSEMBLY_DIMENSIONS_SCHEMA));
+    return fail('notPcad', 'assemblyDimensionsVersion', { version: String(ASSEMBLY_DIMENSIONS_SCHEMA) });
   }
   if (schema.value < 23 && hasFrameJointsField(raw['document'])) {
-    return fail('notPcad', 'フレームの接続の記録を読むには保存形式の版23が必要です。');
+    return assemblyDrawingReadFailure({ reason: 'frameConnectionsVersion' });
   }
   if (schema.value < 23 && hasAccessorySetsField(raw['document'])) {
-    return fail('notPcad', '付属の組の記録を読むには保存形式の版23が必要です。');
+    return assemblyDrawingReadFailure({ reason: 'accessorySetsVersion' });
   }
   if (schema.value < DRIVE_RECORDS_SCHEMA && hasDriveRecordsField(body)) {
-    return fail('notPcad', `ベルト・チェーンの記録を読むには保存形式の版${String(DRIVE_RECORDS_SCHEMA)}が必要です。`);
+    return assemblyDrawingReadFailure({ reason: 'assemblyDriveVersion', version: DRIVE_RECORDS_SCHEMA });
   }
   if (schema.value < PCAD_SCHEMA_VERSION) {
     // 移行先(`SCHEMA_MIGRATIONS[schema.value]`)が無い版(例: 版 1)は、この時点では
@@ -1884,10 +1950,7 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
     }
     const lifted = migrateToCurrentSchema(raw, schema.value);
     if (lifted === null) {
-      return fail(
-        'unsupportedOldVersion',
-        `対応していない古い版です(版 ${String(schema.value)})。`,
-      );
+      return assemblyDrawingReadFailure({ reason: 'unsupportedOldVersion', version: schema.value });
     }
     return readEnvelope(lifted, PCAD_SCHEMA_VERSION);
   }
@@ -1901,10 +1964,7 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
 export function readAssemblyDocument(text: string): ReadAssemblyDocumentResult {
   const parsed = parseJsonText(text);
   if (!parsed.ok) {
-    return fail(
-      'invalidJson',
-      'ファイルの中身を読み取れませんでした。PointerCAD のファイルか確かめてください。',
-    );
+    return assemblyDrawingReadFailure({ reason: 'invalidAssemblyJson' });
   }
   return decodeFile(parsed.value);
 }

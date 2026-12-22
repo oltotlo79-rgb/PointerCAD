@@ -36,6 +36,6 @@ export function readFeatureFolders(value: unknown, path: string): Checked<readon
 
 export function serializeFeatureFolders(folders: readonly FeatureFolder[]): readonly FeatureFolder[] {
   const checked = readFeatureFolders(folders, 'featureFolders');
-  if (!checked.ok) throw pcadWriteInputError('featureFolders', new RangeError('履歴フォルダの内容を保存できません。'));
+  if (!checked.ok) throw pcadWriteInputError('featureFolders', new RangeError('featureFolders'));
   return checked.value;
 }

@@ -12,7 +12,8 @@ import type { AssemblyView } from '../store/assemblySlice.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
-  appendBoltedJointPick, boltedJointHoleCounts, commitBoltedJointDraft, commitBoltedJointSetDraft, createBoltedJointDraft,
+  appendBoltedJointPick, boltedJointHoleCounts, boltedJointReasonKey, commitBoltedJointDraft, commitBoltedJointSetDraft,
+  createBoltedJointDraft,
   previewBoltedJointDraft, toggleBoltedJointExtraHole, type AssemblyBoltedJointDraft, type BoltedJointDraftPreview,
   type BoltedJointThreadGroupTarget,
 } from './boltedJointDraft.js';
@@ -387,5 +388,13 @@ describe('Shift で 2 組目からの穴を足し、全部の組をまとめて�
     expect(useAppStore.getState().assembly).not.toBe(opened);
     useAppStore.getState().undoAssembly();
     expect(useAppStore.getState().assembly).toEqual(opened);
+  });
+});
+
+describe('部品を動かせない断りの文(X-07)', () => {
+  it('入れ子が理由の印が在る時だけ専用の文にし、両方の部品が固定の時は今の文のまま', () => {
+    expect(boltedJointReasonKey({ code: 'alignmentBlocked', detail: {}, alignmentBlockedBy: 'nestedComponent' }))
+      .toBe('assembly.boltedJoint.detail.nestedAlignmentBlocked');
+    expect(boltedJointReasonKey({ code: 'alignmentBlocked', detail: {} })).toBe('assembly.boltedJoint.reason.alignmentBlocked');
   });
 });

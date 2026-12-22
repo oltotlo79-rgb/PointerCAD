@@ -37,16 +37,20 @@
  */
 
 import { belowMagnitude, withinMagnitude } from '../../numericTolerance.js';
+import type { FailureText } from '../../failureText.js';
 import type { SubShapeRef } from '../../geometry/subShapeRef.js';
 import type { MateSubShapeGeometry } from '../../kernelBridge.js';
 import { WORK_PLANES, WORLD_AXIS_DIRECTIONS } from '../../sketch/planeMath.js';
 import { addVec3, dotVec3, lengthVec3, normalizeVec3, ORIGIN, scaleVec3, subVec3, type Vec3 } from '../../sketch/vec3.js';
+import { sameMateTargetOccurrence } from '../nestedMateTargets.js';
 import {
   applyPlacementToDirection,
   applyPlacementToPoint,
+  composePlacement,
   type RigidPlacement,
 } from '../placementMath.js';
-import { MISSING_PART_MESSAGE, type ResolvedAssembly } from '../resolveAssembly.js';
+import type { ResolvedAssembly } from '../resolveAssembly.js';
+import { relativePlacement } from '../rigidGroups.js';
 import type { Mate, MateTarget, OriginElement } from '../types.js';
 
 /**
@@ -74,7 +78,7 @@ export interface ResolvedMateTarget {
   readonly radius: number | null;
 }
 
-/** 対象を解決できなかった理由の区別(FR-504)。**利用者へは `message` をそのまま見せる。** */
+/** 対象を解決できなかった理由の区別(FR-504)。画面の文は ui の文言の表が理由ごとに持つ。 */
 export type MateTargetErrorCode =
   /** 指しているインスタンスが無い(消された・抑制された・部品の中身が引けない)。 */
   | 'missingComponent'
@@ -88,7 +92,26 @@ export type MateTargetErrorCode =
 /** 解決の結果。**投げずに戻り値で断る**(FR-504)。 */
 export type MateTargetOutcome =
   | { readonly ok: true; readonly target: ResolvedMateTarget }
-  | { readonly ok: false; readonly code: MateTargetErrorCode; readonly message: string };
+  | {
+    readonly ok: false;
+    readonly code: MateTargetErrorCode;
+    /** 理由の名(画面に出さない)。 */
+    readonly message: string;
+    /** 画面の側が理由の表と違う文を出したい時だけ付ける鍵と値。解決の側は付けない。 */
+    readonly text?: FailureText;
+  };
+
+const FAILURE_TEXTS = {
+  missingComponent: { key: 'assembly.error.missingPart', parameters: {} },
+  missingSubShape: { key: 'assembly.failure.missingMateTarget', parameters: {} },
+  unusableFace: { key: 'assemblyError.curvedFace', parameters: {} },
+  missingAxis: { key: 'assemblyError.noAxis', parameters: {} },
+} as const satisfies Record<MateTargetErrorCode, FailureText>;
+
+/** 対象を解決できなかった理由の、画面の文の鍵と値。 */
+export function mateTargetFailureText(code: MateTargetErrorCode): FailureText {
+  return FAILURE_TEXTS[code];
+}
 
 /** 解決に添える設定。 */
 export interface ResolveMateTargetOptions {
@@ -105,21 +128,6 @@ export interface ResolveMateTargetOptions {
    */
   readonly subShape?: (partKey: string, reference: SubShapeRef) => MateSubShapeGeometry | null;
 }
-
-/** 曲面(球面など)を合致の対象にした(断りの文言)。 */
-export const UNUSABLE_FACE_MESSAGE =
-  'この面は合致に使えません。平らな面か円筒の面を選んでください。';
-
-/** 軸の取れない形を対象にした(断りの文言)。 */
-export const MISSING_AXIS_MESSAGE = 'この形からは軸が決まりません。';
-
-/**
- * 部分形状が選び直せない(FR-504)。**断りの表に無い場面**なので、同じ意味を既に持っている
- * `geometry/planeSpec.ts` の `missingSubShape`(「…が見つかりません。形が大きく変わったため、
- * 選び直してください。」)と同じ言い回しにそろえた(同じ状況を 2 通りの文で説明しない)。
- */
-export const MISSING_MATE_TARGET_MESSAGE =
-  '合致の対象が見つかりません。形が大きく変わったため、選び直してください。';
 
 /**
  * 向きが定まったとみなす最小の長さ(mm)。`geometry/planeSpec.ts` の `DIRECTION_EPSILON` と
@@ -138,8 +146,8 @@ const DIRECTION_EPSILON = 1e-9;
  */
 const CIRCLE_LENGTH_TOLERANCE_RATIO = 1e-6;
 
-function refuse(code: MateTargetErrorCode, message: string): MateTargetOutcome {
-  return { ok: false, code, message };
+function refuse(code: MateTargetErrorCode): MateTargetOutcome {
+  return { ok: false, code, message: code };
 }
 
 function accept(
@@ -190,20 +198,20 @@ function faceTarget(fingerprint: Extract<MateSubShapeGeometry, { kind: 'face' }>
   switch (fingerprint.surfaceKind) {
     case 'plane':
       return direction === null
-        ? refuse('unusableFace', UNUSABLE_FACE_MESSAGE)
+        ? refuse('unusableFace')
         : accept('plane', fingerprint.position, direction, null);
     case 'cylinder':
       return direction === null || !usableRadius(fingerprint.radius)
-        ? refuse('unusableFace', UNUSABLE_FACE_MESSAGE)
+        ? refuse('unusableFace')
         : accept('cylinder', fingerprint.position, direction, fingerprint.radius, fingerprint.axisOrigin);
     case 'cone':
       return direction === null
-        ? refuse('unusableFace', UNUSABLE_FACE_MESSAGE)
+        ? refuse('unusableFace')
         : accept('axis', fingerprint.position, direction, null, fingerprint.axisOrigin);
     case 'sphere':
     case 'torus':
     case 'other':
-      return refuse('unusableFace', UNUSABLE_FACE_MESSAGE);
+      return refuse('unusableFace');
   }
 }
 
@@ -218,18 +226,18 @@ function edgeTarget(fingerprint: Extract<MateSubShapeGeometry, { kind: 'edge' }>
   switch (fingerprint.curveKind) {
     case 'line':
       return direction === null
-        ? refuse('missingAxis', MISSING_AXIS_MESSAGE)
+        ? refuse('missingAxis')
         : accept('axis', fingerprint.position, direction, null, fingerprint.position);
     case 'circle':
       if (direction === null || !usableRadius(fingerprint.radius)) {
-        return refuse('missingAxis', MISSING_AXIS_MESSAGE);
+        return refuse('missingAxis');
       }
       return fingerprint.axisOrigin !== undefined || isFullCircle(fingerprint.length, fingerprint.radius)
         ? accept('axis', fingerprint.position, direction, fingerprint.radius, fingerprint.axisOrigin)
-        : refuse('missingAxis', MISSING_AXIS_MESSAGE);
+        : refuse('missingAxis');
     case 'ellipse':
     case 'other':
-      return refuse('missingAxis', MISSING_AXIS_MESSAGE);
+      return refuse('missingAxis');
   }
 }
 
@@ -237,10 +245,10 @@ function edgeTarget(fingerprint: Extract<MateSubShapeGeometry, { kind: 'edge' }>
 function subShapeTarget(fingerprint: MateSubShapeGeometry): MateTargetOutcome {
   if (!isFinitePoint(fingerprint.position)) {
     // 壊れた指紋(NaN・∞)。ここで断らないと NaN がそのままソルバの残差へ流れる。
-    return refuse('missingSubShape', MISSING_MATE_TARGET_MESSAGE);
+    return refuse('missingSubShape');
   }
   if (fingerprint.axisOrigin !== undefined && !isFinitePoint(fingerprint.axisOrigin)) {
-    return refuse('missingAxis', MISSING_AXIS_MESSAGE);
+    return refuse('missingAxis');
   }
   switch (fingerprint.kind) {
     case 'face':
@@ -297,7 +305,7 @@ function centeredTarget(first: MateTargetOutcome, opposite: MateTargetOutcome): 
   if (a.kind !== 'plane' || b.kind !== 'plane' || a.direction === null || b.direction === null
     || !belowMagnitude(1 - Math.abs(dotVec3(a.direction, b.direction)), 1e-8)
     || belowMagnitude(dotVec3(subVec3(a.point, b.point), a.direction), 1e-8)) {
-    return { ok: false, code: 'unusableFace', message: UNUSABLE_FACE_MESSAGE };
+    return refuse('unusableFace');
   }
   return { ok: true, target: { ...a, point: scaleVec3(addVec3(a.point, b.point), 0.5) } };
 }
@@ -307,11 +315,11 @@ export function resolveMatePair(mate: Mate, resolve: (target: MateTarget) => Mat
   { readonly a: MateTargetOutcome; readonly b: MateTargetOutcome } {
   const a = resolve(mate.a), b = resolve(mate.b);
   if (mate.kind !== 'width' && mate.kind !== 'symmetric') return { a, b };
-  const invalid: MateTargetOutcome = { ok: false, code: 'unusableFace', message: UNUSABLE_FACE_MESSAGE };
-  if (mate.oppositeB?.componentId !== mate.b.componentId) return { a, b: invalid };
+  const invalid: MateTargetOutcome = refuse('unusableFace');
+  if (mate.oppositeB === undefined || !sameMateTargetOccurrence(mate.oppositeB, mate.b)) return { a, b: invalid };
   const midB = centeredTarget(b, resolve(mate.oppositeB));
   if (mate.kind === 'symmetric') return { a, b: midB };
-  if (mate.oppositeA?.componentId !== mate.a.componentId) return { a: invalid, b: midB };
+  if (mate.oppositeA === undefined || !sameMateTargetOccurrence(mate.oppositeA, mate.a)) return { a: invalid, b: midB };
   const midA = centeredTarget(a, resolve(mate.oppositeA));
   if (midA.ok && midB.ok && a.ok && b.ok && a.target.direction !== null && b.target.direction !== null) {
     const tab = Math.abs(dotVec3(subVec3(midA.target.point, a.target.point), a.target.direction));
@@ -319,6 +327,35 @@ export function resolveMatePair(mate: Mate, resolve: (target: MateTarget) => Mat
     if (tab - slot > 1e-8) return { a: invalid, b: midB };
   }
   return { a: midA, b: midB };
+}
+
+/** 相手の部品と、それを直接持つ組立の解決結果。 */
+interface PlacedTargetComponent {
+  readonly owner: ResolvedAssembly;
+  readonly componentId: string;
+  readonly placement: RigidPlacement;
+}
+
+/**
+ * 相手の部品と世界座標での配置。部分組立の中の部品は、解いた木を `path` で下へたどる。どこかの階に無い・抑制された時は null。
+ *
+ * 呼び出し側が根の配置だけを差し替えた解決結果を渡す事がある(保存の配置での照らしなど)。その時、下の木の配置は前の親で
+ * 合成されたままなので、親から見た姿勢を取り出して、今の親へ合成し直す。親が同じなら、合成済みの配置をそのまま使う。
+ */
+function placedTargetComponent(target: MateTarget, resolved: ResolvedAssembly): PlacedTargetComponent | null {
+  let owner = resolved;
+  let componentId = target.componentId;
+  let placement = resolved.placements.get(componentId);
+  if (placement === undefined) return null;
+  for (const id of (target.kind === 'subShape' ? target.path : undefined) ?? []) {
+    const nested = owner.subAssemblies?.get(componentId);
+    const child = nested?.resolved.placements.get(id);
+    if (nested === undefined || child === undefined) return null;
+    placement = nested.placement === placement ? child : composePlacement(placement, relativePlacement(nested.placement, child));
+    owner = nested.resolved;
+    componentId = id;
+  }
+  return { owner, componentId, placement };
 }
 
 /**
@@ -331,17 +368,18 @@ export function resolveMatePair(mate: Mate, resolve: (target: MateTarget) => Mat
  * 別々の解決結果を取り違えて渡せてしまうので、1 つの `ResolvedAssembly` を受け取る形にした。
  *
  * **抑制された部品・消された部品は `placements` に入らない**ので、そのまま「部品が
- * 見つかりません。」になる(投げない。FR-504)。
+ * 見つかりません。」になる(投げない。FR-504)。部分組立の中の部品(`path`)も同じ。
  */
 export function resolveMateTarget(
   target: MateTarget,
   resolved: ResolvedAssembly,
   options: ResolveMateTargetOptions = {},
 ): MateTargetOutcome {
-  const placement = resolved.placements.get(target.componentId);
-  if (placement === undefined) {
-    return refuse('missingComponent', MISSING_PART_MESSAGE);
+  const placed = placedTargetComponent(target, resolved);
+  if (placed === null) {
+    return refuse('missingComponent');
   }
+  const { owner, componentId, placement } = placed;
   if (target.kind === 'origin') {
     // 基準ジオメトリは部品の中身を見ない(原点と 3 軸は文書が無くても決まる)。
     // 部品文書が引けなかったインスタンスでも、置いた場所は分かっているので合致を付けられる。
@@ -349,23 +387,23 @@ export function resolveMateTarget(
     return local.ok ? { ok: true, target: inWorld(placement, local.target) } : local;
   }
 
-  const partKey = resolved.partKeys.get(target.componentId);
-  const part = partKey === undefined ? undefined : resolved.parts.get(partKey);
+  const partKey = owner.partKeys.get(componentId);
+  const part = partKey === undefined ? undefined : owner.parts.get(partKey);
   if (partKey === undefined || part === undefined) {
     // 置いてはあるが中身が引けない(`partKeys` に入らないのはこの場合だけ)。
-    return refuse('missingComponent', MISSING_PART_MESSAGE);
+    return refuse('missingComponent');
   }
   if (!part.liveBodyIds.includes(target.ref.bodyFeatureId)) {
     // 指しているボディが画面に無い(消された・ブーリアンに食われた・上流が失敗した)。
     // ここで断らないと、古い指紋の位置がそのまま世界座標として残差へ流れる。
-    return refuse('missingSubShape', MISSING_MATE_TARGET_MESSAGE);
+    return refuse('missingSubShape');
   }
   const fingerprint =
     options.subShape === undefined
       ? target.ref.fingerprint
       : options.subShape(partKey, target.ref);
   if (fingerprint === null) {
-    return refuse('missingSubShape', MISSING_MATE_TARGET_MESSAGE);
+    return refuse('missingSubShape');
   }
   const local = subShapeTarget(fingerprint);
   return local.ok ? { ok: true, target: inWorld(placement, local.target) } : local;

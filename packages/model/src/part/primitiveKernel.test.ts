@@ -419,7 +419,7 @@ describe('基本形状を部品文書の経路で作る(FR-429、タスク16)', 
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0].code).toBe('invalidValue');
       // カーネルの断り(kernelFailed)ではなく、model の断り(invalidValue)が 1 つだけ出る。
-      expect(plainTextValue(result.errors[0].text)).toBe('半径は 0 より大きい数にしてください。');
+      expect(result.errors[0].text).toEqual({ key: 'partError.primitive.positiveField', parameters: { field: { key: 'partError.primitive.field.radius', parameters: {} } } });
     },
     OCCT_TIMEOUT_MS,
   );

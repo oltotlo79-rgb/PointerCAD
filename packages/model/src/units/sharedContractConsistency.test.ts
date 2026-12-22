@@ -149,7 +149,8 @@ describe('shared concepts at material, unit, error and identity boundaries', () 
   it('refuses an unsafe retired reference serial before publishing an identity migration', () => {
     const document = documentReferencing('sketch', 'coefficient:9007199254740992');
     const before = structuredClone(document);
-    expect(() => prepareDocumentMathIdentity(document)).toThrow('係数の参照番号が上限を超えています。');
+    expect(() => prepareDocumentMathIdentity(document)).toThrow(
+      expect.objectContaining({ text: { key: 'parameter.identity.serialRange', parameters: {} } }));
     expect(document).toEqual(before);
   });
 });

@@ -9,7 +9,6 @@ import {
   analyzeParameters,
   checkNewParameterName,
   isLengthUnitName,
-  LENGTH_UNIT_NAME_MESSAGE,
   nextParameterName,
   parameterDependencies,
   parameterEvaluationOrder,
@@ -361,10 +360,13 @@ describe('checkNewParameterName(新しく付ける名前。P6 §0.a-0.1)', () =>
     expect(checkNewParameterName('Mm')).toBe('lengthUnitName');
   });
 
-  it('断りの文言は「in と mm は単位の名前なので、パラメータの名前には使えません。」', () => {
-    expect(LENGTH_UNIT_NAME_MESSAGE).toBe(
-      'in と mm は単位の名前なので、パラメータの名前には使えません。',
-    );
+  it('lengthUnitName で断るのは、単位の綴りと判定した名だけ', () => {
+    const names = ['in', 'mm', '"', 'IN', 'Mm', '板厚', 'inch', 'mm2'];
+    expect(names.map(name => [name, isLengthUnitName(name), checkNewParameterName(name)])).toEqual([
+      ['in', true, 'lengthUnitName'], ['mm', true, 'lengthUnitName'], ['"', true, 'lengthUnitName'],
+      ['IN', true, 'lengthUnitName'], ['Mm', true, 'lengthUnitName'],
+      ['板厚', false, null], ['inch', false, null], ['mm2', false, null],
+    ]);
   });
 
   it('単位でない名前はこれまでどおり通る', () => {

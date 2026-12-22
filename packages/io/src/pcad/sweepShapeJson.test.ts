@@ -1,6 +1,7 @@
 import { appendSolid, createEmptyPartDocument, type PartDocument, type SweepFeature } from '@pointercad/model';
 import { describe, expect, it } from 'vitest';
 import { parseDocument, serializeDocument } from './documentJson.js';
+import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 const savedAt = '2026-09-03T01:23:45.678Z';
 const expression = (source: string, value: number) => ({ source, value, display: source });
@@ -12,6 +13,12 @@ function sweep(shape: Partial<Pick<SweepFeature, 'twistDegrees' | 'endScale' | '
     path: { sketchId: base.activeSketchId, curveIds: ['path'] }, ...shape };
 }
 const SHAPED = sweep({ twistDegrees: expression('90', 90), endScale: expression('0.5', 0.5), wallThickness: expression('1', 1) });
+
+/** 書く時の断りの理由。投げなければ undefined。 */
+function writeRefusal(write: () => unknown) {
+  try { write(); } catch (error) { return pcadWriteDiagnosticOf(error); }
+  return undefined;
+}
 
 /** スイープのねじれ・終わりの大きさ・肉厚(M-07)の保存。使った文書だけ版 24 で、版 24 未満を名乗る文書のこの欄は読むのも書くのも断る。 */
 describe('スイープのねじれ・終わりの大きさ・肉厚の保存形式 24(M-07)', () => {
@@ -42,14 +49,16 @@ describe('スイープのねじれ・終わりの大きさ・肉厚の保存形�
   it('版 24 未満を名乗る文書にこの欄があれば、書くのも読むのも断る(欄を捨てて形を変えない)', () => {
     for (const schemaVersion of [22, 23]) {
       const document: PartDocument = { ...createEmptyPartDocument(), schemaVersion, solids: [SHAPED] };
-      expect(() => serializeDocument(document, { savedAt })).toThrow('スイープのねじれ・終わりの大きさ・肉厚を保存するには保存形式の版24が必要です。');
+      expect(() => serializeDocument(document, { savedAt })).toThrow('sweepShape');
+      expect(writeRefusal(() => serializeDocument(document, { savedAt })))
+        .toMatchObject({ code: 'requiresVersion', field: 'sweepShape', requiredVersion: 24, actualVersion: schemaVersion });
     }
     const encoded = serializeDocument(appendSolid(createEmptyPartDocument(), SHAPED), { savedAt });
     const forged = encoded.replace('"schema": 24', '"schema": 23').replace('"schemaVersion": 24', '"schemaVersion": 23');
     const result = parseDocument(forged);
     expect(result).toMatchObject({ ok: false, error: { code: 'notPcad' } });
     if (result.ok) throw new Error('欄が黙って捨てられました');
-    expect(result.error.message).toBe('スイープのねじれ・終わりの大きさ・肉厚を読むには保存形式の版24が必要です。');
+    expect(result.error.reason).toBe('sweepShapeNeedsVersion24');
   });
 
   it.each(['null', 'true', '"90"'])('不正なねじれの欄 %s は断る', (value) => {

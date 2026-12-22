@@ -5,7 +5,7 @@ const keys = {
   samplePrecision: 'partError.sketchKernel.projection.samplePrecision',
   sampleLimit: 'partError.sketchKernel.projection.sampleLimit',
   sectionPrecision: 'partError.sketchKernel.projection.sectionPrecision',
-} satisfies Record<NonNullable<SketchProjectionFailure['reason']>, string>;
+} satisfies Record<NonNullable<SketchProjectionFailure['reason']>, FailureText['key']>;
 
 export function projectionFailureText(reason: SketchProjectionFailure['reason']): FailureText | undefined {
   return reason === undefined || !Object.hasOwn(keys, reason) ? undefined : { key: keys[reason], parameters: {} };

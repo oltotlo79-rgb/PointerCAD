@@ -19,7 +19,7 @@ export interface FunctionSurfacePlan {
 export function createFunctionSurface(document: PartDocument, definition: FunctionDefinition): FunctionSurfaceFeature {
   const kind = definition.formula.kind;
   if (kind !== 'coordinate-surface' && kind !== 'parametric-surface' && kind !== 'implicit-surface') {
-    throw new FailureTextError({ key: 'functionPlot.failure.input.surfaceKind', parameters: {} }, '面を描く関数の形式を選んでください。');
+    throw new FailureTextError({ key: 'functionPlot.failure.input.surfaceKind', parameters: {} });
   }
   return { id: nextSolidId(document, 'functionSurface'), name: nextSolidName(document, 'functionSurface'),
     kind: 'functionSurface', suppressed: false, definition };

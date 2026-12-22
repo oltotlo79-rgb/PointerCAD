@@ -63,6 +63,14 @@ export interface FasteningHoleSelection {
 /** 座金は利用者が明示した時だけ入れる。 */
 export type FasteningWasherKind = 'plainWasher' | 'springWasher';
 
+/** 六角ナットの代わりに選べるナットの種類(族との対応は `fastenerFamilies.ts`)。 */
+export const FASTENING_NUT_KINDS = ['square', 'flange', 'style2', 'thin'] as const;
+export type FasteningNutKind = typeof FASTENING_NUT_KINDS[number];
+
+/** 平座金・ばね座金の代わりに選べる座金の種類(族との対応は `fastenerFamilies.ts`)。 */
+export const FASTENING_WASHER_VARIANTS = ['plainSmall', 'plainLarge', 'springNumber3'] as const;
+export type FasteningWasherVariant = typeof FASTENING_WASHER_VARIANTS[number];
+
 export interface BoltedJointRequest {
   readonly first: FasteningHoleSelection;
   readonly second: FasteningHoleSelection;
@@ -82,6 +90,11 @@ export interface BoltedJointRequest {
   readonly minimumProtrusion?: number;
   readonly headWashers: readonly FasteningWasherKind[];
   readonly nutWashers: readonly FasteningWasherKind[];
+  /** 通し穴どうしで使うナットの種類。無ければ六角ナット。ねじ穴の締結ではナットを置かないので使わない。 */
+  readonly nutKind?: FasteningNutKind;
+  /** 頭の側・ナットの側の座金の種類。列の同じ種類(平座金・ばね座金)の座金に使う。無ければ今までの平座金・ばね座金。 */
+  readonly headWasherVariant?: FasteningWasherVariant;
+  readonly nutWasherVariant?: FasteningWasherVariant;
   /** ボルトの呼び長さの候補。行の鍵ごとの根拠を持つ。 */
   readonly lengthAvailability: readonly BoltLengthAvailability[];
   /**
@@ -132,6 +145,11 @@ export interface BoltedJointRejection {
   readonly code: BoltedJointRejectionCode;
   /** 調べた値(穴・部品の id、寸法)。画面の説明に使う。 */
   readonly detail: Readonly<Record<string, string | number>>;
+  /**
+   * alignmentBlocked の理由が、利用者の固定でなく、部分組立の中の部品をこの組立から動かせない事である時だけの印。
+   * 省略は今までどおり、両方の部品が固定(または同じ組)。
+   */
+  readonly alignmentBlockedBy?: 'nestedComponent';
 }
 
 /** 確かめられない規格の事実。黙って値を作らず、計画に残す。 */
@@ -144,10 +162,10 @@ export type FasteningMissingFact =
 
 export type BoltedJointConfiguration = 'throughBoltWithNut' | 'tappedThrough' | 'tappedBlind';
 
-/** 足す規格部品1つ。`createStandardPartSource` へそのまま渡す入力と、置く配置。 */
+/** 足す規格部品1つ。`createStandardPartSource`(種類を選んだナット・座金は `buildFastenerItem`)へそのまま渡す入力と、置く配置。 */
 export interface FastenerOperation {
   readonly role: 'bolt' | 'nut' | 'headWasher' | 'nutWasher';
-  readonly catalog: 'hexBolt' | 'hexNut' | FasteningWasherKind;
+  readonly catalog: 'hexBolt' | 'hexNut' | FasteningWasherKind | 'catalogItem';
   readonly size: string;
   readonly options: Readonly<Record<string, string>>;
   readonly rowKey: string;
@@ -163,6 +181,8 @@ export interface BoltedJointPlan {
   readonly nominal: string;
   readonly pitch: number;
   readonly threadSeries: ThreadSeries;
+  /** 置くナットの種類。六角ナットとナットの無い締結では無い。 */
+  readonly nutKind?: FasteningNutKind;
   /** 締め付ける厚さ(板＋明示した座金。mm)。 */
   readonly gripLength: number;
   readonly boltLength: number;

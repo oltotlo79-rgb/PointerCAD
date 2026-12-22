@@ -97,7 +97,7 @@ describe('直列・並列・座標・累進の寸法(P8-29)', () => {
   });
   it('文字測定に失敗したときに推測幅で代替しない', () => expect(dimensionSeries({ ...input, textWidth: () => null })).toMatchObject({ ok: false, reason: 'text' }));
   it('1点は2点以上を選ぶ案内になる', () => expect(dimensionSeries({ ...input, points: points.slice(0, 1) })).toEqual({
-    ok: false, reason: 'points', message: '2 点以上を選んでください。',
+    ok: false, reason: 'points',
   }));
   it('投影上同じ座標の両端を断る', () => expect(dimensionSeries({ ...input, points: [points[0], { ...points[1], paperPoint: [0, 1] }] })).toMatchObject({ ok: false, reason: 'projection' }));
   it('不正な基準・重複ID・非有限座標を断る', () => {

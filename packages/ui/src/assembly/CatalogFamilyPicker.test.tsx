@@ -15,7 +15,7 @@ import { t } from '../i18n/t.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { CatalogDimensionFields } from './CatalogDimensionFields.js';
-import { CatalogFamilyPicker, type CatalogFamilyPickerProps } from './CatalogFamilyPicker.js';
+import { CatalogFamilyPicker, SteelStockDetails, type CatalogFamilyPickerProps } from './CatalogFamilyPicker.js';
 import {
   ALUMINUM_FRAME_PICKER_CATEGORY, catalogFamilyEntries, catalogRowLabel, commitCatalogItemChoice, familyKindKey,
   MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, type FamilyPickerCategory,
@@ -237,6 +237,51 @@ beforeEach(() => {
   (one(render(), (element) => element.type === PartGallery).props.onFields as () => void)();
 });
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
+
+it('角鋼管の角の実測値は呼びごとに覚え、入れると形の根拠と角の寸法が替わり、その値で置く', async () => {
+  const family = 'steel-stock-rect-tubes';
+  const first = 'd-ff49790053f16b56', second = 'd-5f19ca7c2a0482f7';
+  await PRODUCT_CATALOG_REGISTRY.ensure([family]);
+  let nodes = change(select(render(), 'assembly.guide.standardCategory'), 'steel');
+  nodes = change(select(nodes, 'catalog.steel.kindGuide'), family);
+  nodes = change(select(nodes, 'catalog.mechanical.sizeGuide'), first);
+  const corners = (tree: Element[]) => one(tree, (element) => element.type === 'textarea'
+    && element.props.title === t('catalog.steelStock.rectTubeCornersGuide'));
+  const length = (tree: Element[]) => one(tree, (element) => element.type === 'input'
+    && element.props.title === t('catalog.mechanical.optionGuide'));
+  const geometry = (tree: Element[]) => one(tree, (element) => element.type === SteelStockDetails).props.geometry;
+  const shownCorners = (tree: Element[]) => {
+    const part = one(tree, (element) => element.type === DimensionFigure).props.part as ReturnType<typeof familyFigurePart>;
+    return part.rows.filter(({ key }) => key.endsWith('CornerRadius')).map(({ key, label, value, unit }) => [key, t(label), value, unit]);
+  };
+  const reference = PRODUCT_CATALOG_REGISTRY.loaded(family)?.rows.find(({ key }) => key === first)?.steelStock?.geometry;
+  expect(corners(nodes).props.value).toBe('[]');
+  expect(geometry(nodes)).toBe(reference);
+  expect(shownCorners(nodes)).toEqual([]);
+
+  nodes = change(length(nodes), '1200');
+  nodes = change(corners(nodes), '[4,2]');
+  expect(geometry(nodes)).toBe('measured');
+  expect(shownCorners(nodes)).toEqual([
+    ['outerCornerRadius', '外側の角半径', 4, 'mm'], ['innerCornerRadius', '内側の角半径', 2, 'mm'],
+  ]);
+  nodes = change(select(nodes, 'catalog.mechanical.sizeGuide'), second);
+  expect(corners(nodes).props.value).toBe('[]');
+  nodes = change(select(nodes, 'catalog.mechanical.sizeGuide'), first);
+  expect(corners(nodes).props.value).toBe('[4,2]');
+  expect(length(nodes).props.value).toBe('1200');
+  expect(submit(nodes)?.options).toEqual({ family, item: first, length: '1200', measurements: '[4,2]' });
+
+  nodes = change(corners(render()), '[16,2]');
+  expect(geometry(nodes)).toBe(reference);
+  expect(submit(nodes)).toBeNull();
+  // 空の並びは、空白が入っていても実測なし。
+  for (const empty of ['[]', ' [ ] ']) {
+    nodes = change(corners(render()), empty);
+    expect(geometry(nodes)).toBe(reference);
+    expect(submit(nodes)?.options).toEqual({ family, item: first, length: '1200' });
+  }
+});
 
 it('注文寸法の板だけ枠への配置を表示し、材質の変更に追従する', async () => {
   await PRODUCT_CATALOG_REGISTRY.ensure(['panel-board-order', 'panel-board-fixed']);

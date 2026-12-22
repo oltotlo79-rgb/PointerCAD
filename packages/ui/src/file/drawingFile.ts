@@ -12,6 +12,7 @@ import { captureSaveSnapshot } from './pcadSaveSnapshot.js';
 import { savePcadThrough, withPcaddExtension, type PickedNativeFile } from './fileGateway.js';
 import type { PartFileDeps } from './partFile.js';
 import { openErrorMessage } from './documentReadError.js';
+import { showPlaneLinkNotice } from './planeLinkNotice.js';
 import { recordRecentFile } from './recentFiles.js';
 import { activeHasUnsavedChanges } from './assemblyFile.js';
 import { saveTutorialCheckpoint } from '../tutorial/tutorialCheckpoint.js';
@@ -60,7 +61,8 @@ export async function applyPickedDrawing(
   // 規格部品の族の表を読めずに図面の参照へ印を付けた時は、形を確かめていないと分かる文にする。
   const unverified = countHelixSplitMarks(result.document) > 0 && helixSplitFamiliesUnread(sourceAssemblies, 'source');
   const key = unverified ? 'file.helixSplitReselectUnverified' : 'file.helixSplitReselect';
-  if (reselect > 0) opened.setFileMessage({ key, failed: false, parameters: { count: String(reselect) } });
+  showPlaneLinkNotice(result.droppedPlaneLinks,
+    reselect > 0 ? { key, failed: false, parameters: { count: String(reselect) } } : null);
   opened.setTutorialDrawingProof(null);
   opened.setTutorialExports({});
   opened.setTutorialDraft(checkpoint?.ok ? checkpoint.checkpoint.draft ?? null : null);

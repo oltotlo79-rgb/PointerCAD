@@ -12,7 +12,7 @@ const KEYS = {
   massUnavailable: 'measureError.massUnavailable',
   volumeAccuracy: 'measureError.volumeAccuracy',
   internal: 'assembly.error.internal',
-} satisfies Record<NonNullable<MeasureFailure['diagnostic']>, string>;
+} satisfies Record<NonNullable<MeasureFailure['diagnostic']>, FailureText['key']>;
 
 /** The older replies have no diagnostic. Their readers still decide the fallback. */
 export function measurementFailureText(failure: MeasureFailure): FailureText | undefined {

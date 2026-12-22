@@ -278,8 +278,11 @@ function accountingReceipt(
   return Object.freeze({ partId: context.partId, generation: context.generation, reading, final });
 }
 
-/** 立体が消えたとき(画面に出すはずの段の結果も理由も返らなかったとき)に付ける理由。 */
-const MISSING_BODY_MESSAGE = 'カーネルからソリッドが返りませんでした。';
+/** 立体が消えたとき(画面に出すはずの段の結果も理由も返らなかったとき)に付ける理由の名と画面の文の鍵。 */
+const MISSING_BODY = {
+  message: 'missingBodyResult',
+  text: { key: 'partError.solidKernel.missingBody', parameters: {} },
+} as const;
 
 /**
  * カーネルの結果を model のボディへ詰め替える。妥当性の判定は SolidBody.isValid の注釈のとおり。
@@ -379,7 +382,7 @@ export function toSolidOutcome(
   for (const step of steps) {
     // 途中で打ち切られた段は「まだ計算していない」だけなので、失敗にしない(NFR-PF-4)。
     if (step.visible && !reported.has(step.featureId) && !result.cancelled) {
-      collected.push({ featureId: step.featureId, message: MISSING_BODY_MESSAGE });
+      collected.push({ featureId: step.featureId, ...MISSING_BODY });
     }
   }
 

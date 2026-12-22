@@ -3,8 +3,8 @@ export type PaperOrientation = 'landscape' | 'portrait';
 export type PaperSizeId = `${PaperSeries}-${PaperOrientation}`;
 
 export class UnknownDrawingPaperError extends Error {
-  constructor(readonly paperSizeId: string, message = '知らない用紙です。') {
-    super(message);
+  constructor(readonly paperSizeId: string) {
+    super('unknownDrawingPaper');
   }
 }
 

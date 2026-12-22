@@ -134,7 +134,7 @@ describe('保存の完了を開始した文書へ結び付ける（レビュー 
   });
 
   it('参照先の無い設計メモでは内部の原文と場所を1回だけ記録する', async () => {
-    const raw = '設計メモまたはフォルダの対象が見つからないため保存できません。';
+    const raw = 'historyTarget';
     const discard = vi.fn(() => Promise.resolve()), write = vi.fn(() => Promise.resolve('retry.pcad'));
     const document = { ...useAppStore.getState().document,
       featureNotes: [{ target: { kind: 'sketch' as const, id: 'missing' }, text: '設計メモ' }] };

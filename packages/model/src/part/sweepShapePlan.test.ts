@@ -1,4 +1,3 @@
-import { plainTextValue } from '../failureText.js';
 import { describe, expect, it } from 'vitest';
 import { expressionValueFromNumber as num, type ExpressionValue } from '@pointercad/expression';
 import { absoluteCoordinate } from '../sketch/createSketchDocument.js';
@@ -30,10 +29,10 @@ function stepOf(sweep: SweepFeature) {
   if (step?.plan.kind !== 'sweep') throw new Error('スイープの計画がありません');
   return { step, plan: step.plan };
 }
-function refusal(sweep: SweepFeature): string | undefined {
+function refusal(sweep: SweepFeature): ReturnType<typeof resolvePart>['errors'][number]['text'] | undefined {
   const result = resolvePart(documentWith(sweep));
   expect(result.steps).toEqual([]);
-  return plainTextValue(result.errors.find(error => error.featureId === sweep.id)?.text) ?? undefined;
+  return result.errors.find(error => error.featureId === sweep.id)?.text;
 }
 
 /** スイープのねじれ・終わりの大きさ・肉厚(M-07)の解決。使わない欄は plan・段・鍵に載せず、今のスイープは 1 字も変わらない。 */
@@ -59,12 +58,12 @@ describe('スイープのねじれ・終わりの大きさ・肉厚の計画(M-0
   });
 
   it('範囲の外と組み合わせは、理由をつけて断る', () => {
-    expect(refusal({ ...plain, twistDegrees: formula('3601', 3601) })).toBe('ねじれは±3600度(10回転)までにしてください。');
-    expect(refusal({ ...plain, endScale: formula('0', 0) })).toBe('終わりの大きさは、0より大きく10以下の倍率にしてください。');
-    expect(refusal({ ...plain, endScale: formula('11', 11) })).toBe('終わりの大きさは、0より大きく10以下の倍率にしてください。');
-    expect(refusal({ ...plain, wallThickness: formula('-1', -1) })).toBe('肉厚は0より大きい長さにしてください。');
+    expect(refusal({ ...plain, twistDegrees: formula('3601', 3601) })).toEqual({ key: 'partError.sweep.twist', parameters: {} });
+    expect(refusal({ ...plain, endScale: formula('0', 0) })).toEqual({ key: 'partError.sweep.endScale', parameters: {} });
+    expect(refusal({ ...plain, endScale: formula('11', 11) })).toEqual({ key: 'partError.sweep.endScale', parameters: {} });
+    expect(refusal({ ...plain, wallThickness: formula('-1', -1) })).toEqual({ key: 'partError.sweep.wall', parameters: {} });
     expect(refusal({ ...plain, guide: { sketchId: 'sketch-1', curveIds: ['line'] }, twistDegrees: formula('90', 90) }))
-      .toBe('案内線とねじれ・先細りは同時に使えません。');
+      .toEqual({ key: 'partError.sweep.lawWithGuide', parameters: {} });
   });
 
   it('3 つのどれかを持つスイープを足すと文書は版 24、無ければ版 22 のまま。式は依存の集めにも出る', () => {

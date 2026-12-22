@@ -2,6 +2,8 @@ import type { Page, TestInfo } from '@playwright/test';
 
 /** Observe transport only: never replace an envelope, result, deadline or cancellation. */
 function install(): void {
+  // The product client reports a request it sends again to a new Worker ([pcad:math-restart]) only with this marker.
+  Reflect.set(globalThis, Symbol.for('pcad.math.restart-observer'), true);
   const post = Worker.prototype.postMessage, terminate = Worker.prototype.terminate;
   const workers = new WeakMap<Worker, { id: number; pending: Map<number, { kind: string; at: number }> }>();
   let serial = 0;

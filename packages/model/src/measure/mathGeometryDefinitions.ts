@@ -7,8 +7,7 @@
  * `mathGeometryIdentity.ts` に集約し、ここで規則を作り直さない。
  *
  * `validateMathGeometryTolerance` は画面の長さ・角度の各欄に対応した検査と理由を返す。
- * 比較幅の拒否は `invalidTolerance` と、UIで欄ごとの理由を表示するための鍵を返す。
- * ほかの定義編集の拒否は既存の理由と文を返す。
+ * 拒否はどれも、理由の符号と、画面の文の鍵・差し込む値を返す。比較幅の拒否の鍵は欄ごとに分かれる。
  */
 import type { FailureText } from '../failureText.js';
 import type { PartDocument } from '../part/types.js';
@@ -37,45 +36,39 @@ interface MathGeometryDefinitionInput {
  * - `unitMismatch`: a re-select kept the `kind` but changed an angle's `unit` (`replaceMathGeometryQuantity`).
  * - `notAngle`: an angle-unit edit on a definition whose quantity carries no unit (`setMathGeometryAngleUnit`).
  * - `inUse`: a delete on a definition some coefficient/configuration/unresolved problem still references
- *   (`removeMathGeometryDefinition`); `mathGeometryUsage` names them in the message.
+ *   (`removeMathGeometryDefinition`); `mathGeometryUsage` names them in the text's `names`.
  * - `invalidTolerance`: outside the range shared with `measure/mathGeometry.ts`'s request validation and
  *   io's `readMathGeometry` (`addMathGeometryDefinition` with an explicit `tolerance`, `setMathGeometryTolerance`).
- *   The message names the offending field (`validateMathGeometryTolerance`); the code is the same for both.
+ *   The text's key names the offending field (`validateMathGeometryTolerance`); the code is the same for both.
  */
 export type MathGeometryDefinitionReason = MathGeometryNameIssue
   | 'duplicateId' | 'notFound' | 'kindMismatch' | 'unitMismatch' | 'notAngle' | 'inUse' | 'invalidTolerance';
 
-type OtherDefinitionReason = Exclude<MathGeometryDefinitionReason, 'invalidTolerance'>;
-type DefinitionEditResult =
+export type MathGeometryDefinitionResult =
   | { readonly ok: true; readonly document: PartDocument }
-  | { readonly ok: false; readonly reason: OtherDefinitionReason; readonly message: string };
-interface InvalidTolerance {
-  readonly ok: false;
-  readonly reason: 'invalidTolerance';
-  readonly text: FailureText;
-}
-export type MathGeometryDefinitionResult = DefinitionEditResult | InvalidTolerance;
+  | { readonly ok: false; readonly reason: MathGeometryDefinitionReason; readonly text: FailureText };
 
-function refuse(reason: OtherDefinitionReason, message: string): DefinitionEditResult {
-  return { ok: false, reason, message };
-}
+/** The message-table key of each refusal; name issues share the coefficient table's keys. The comparison margin has one key per field. */
+const DEFINITION_TEXT_KEYS = {
+  empty: 'parameter.error.empty',
+  startsWithDigit: 'parameter.error.startsWithDigit',
+  reserved: 'parameter.error.reserved',
+  invalidCharacter: 'parameter.error.invalidCharacter',
+  whitespace: 'parameter.error.invalidCharacter',
+  duplicateName: 'parameter.error.duplicateName',
+  lengthUnitName: 'mathGeometry.error.definitionLengthUnitName',
+  tooLong: 'mathGeometry.error.definitionNameTooLong',
+  duplicateId: 'mathGeometry.error.definitionDuplicateId',
+  notFound: 'mathGeometry.error.definitionNotFound',
+  kindMismatch: 'mathGeometry.error.definitionKindMismatch',
+  unitMismatch: 'mathGeometry.error.definitionUnitMismatch',
+  notAngle: 'mathGeometry.error.definitionNotAngle',
+  inUse: 'mathGeometry.error.definitionInUse',
+} as const satisfies Record<Exclude<MathGeometryDefinitionReason, 'invalidTolerance'>, string>;
 
-/** `checkMathGeometryName`'s codes have no Japanese text of their own (`packages/ui` owns `parameter.error.*`); this file needs one anyway (see the module doc), so it maps each code once, here. */
-function nameIssueMessage(issue: MathGeometryNameIssue): string {
-  switch (issue) {
-    case 'empty': return '名前を入れてください。';
-    case 'startsWithDigit': return '名前を数字で始めることはできません。';
-    case 'reserved': return 'この名前は計算に使う言葉のため使えません。';
-    case 'invalidCharacter': return '名前に使えない文字が含まれています。';
-    case 'lengthUnitName': return 'この名前は長さの単位と紛らわしいため使えません。';
-    case 'duplicateName': return 'この名前は既に使われています。';
-    case 'tooLong': return '名前が長すぎます。';
-    case 'whitespace': return '名前の前後に空白を含めることはできません。';
-  }
+function refuse(reason: keyof typeof DEFINITION_TEXT_KEYS, parameters: FailureText['parameters'] = {}): MathGeometryDefinitionResult {
+  return { ok: false, reason, text: { key: DEFINITION_TEXT_KEYS[reason], parameters } };
 }
-
-/** The refusal for an unknown definition ID. Exported so every command that looks a definition up by ID says it the same way (`mathGeometryParameterDraft` reuses it). */
-export const MATH_GEOMETRY_NOT_FOUND_MESSAGE = '指定した図形の測定値が見つかりません。';
 
 /** A field of `MathGeometryTolerance` (`linearMm` / `angularRadians`), as the screen's two tolerance fields name them. */
 export type MathGeometryToleranceField = 'linear' | 'angular';
@@ -103,7 +96,7 @@ export function validateMathGeometryTolerance(tolerance: MathGeometryTolerance):
 }
 
 /** Preserve which comparison field failed when the UI renders the refusal. */
-function toleranceRefusal(tolerance: MathGeometryTolerance): InvalidTolerance | null {
+function toleranceRefusal(tolerance: MathGeometryTolerance): MathGeometryDefinitionResult | null {
   const field = validateMathGeometryTolerance(tolerance);
   return field === null ? null : { ok: false, reason: 'invalidTolerance',
     text: { key: `mathGeometry.error.definitionTolerance.${field}`, parameters: {} } };
@@ -130,9 +123,9 @@ export function addMathGeometryDefinition(
   input: MathGeometryDefinitionInput,
   newId: string,
 ): MathGeometryDefinitionResult {
-  if (indexOf(document, newId) !== -1) return refuse('duplicateId', '同じ識別番号の図形の測定値が既にあります。');
+  if (indexOf(document, newId) !== -1) return refuse('duplicateId');
   const nameIssue = checkMathGeometryName(document, input.name);
-  if (nameIssue !== null) return refuse(nameIssue, nameIssueMessage(nameIssue));
+  if (nameIssue !== null) return refuse(nameIssue);
   const refusal = input.tolerance === undefined ? null : toleranceRefusal(input.tolerance);
   if (refusal !== null) return refusal;
   const tolerance = input.tolerance ?? DEFAULT_MATH_GEOMETRY_TOLERANCE;
@@ -159,13 +152,13 @@ export function mathGeometryAngleUnitOf(quantity: MathGeometryQuantity): 'degree
  * definition's `id`, `name` and `tolerance` are always kept (only `quantity` changes) — per the screen's
  * "識別番号・名前・比べる幅は保つ".
  */
-export function replaceMathGeometryQuantity(document: PartDocument, id: string, quantity: MathGeometryQuantity): DefinitionEditResult {
+export function replaceMathGeometryQuantity(document: PartDocument, id: string, quantity: MathGeometryQuantity): MathGeometryDefinitionResult {
   const index = indexOf(document, id);
-  if (index === -1) return refuse('notFound', MATH_GEOMETRY_NOT_FOUND_MESSAGE);
+  if (index === -1) return refuse('notFound');
   const existing = (document.mathGeometry ?? [])[index];
-  if (existing.quantity.kind !== quantity.kind) return refuse('kindMismatch', '選び直しでは、同じ種類の量だけを選べます。');
+  if (existing.quantity.kind !== quantity.kind) return refuse('kindMismatch');
   if (mathGeometryAngleUnitOf(existing.quantity) !== mathGeometryAngleUnitOf(quantity)) {
-    return refuse('unitMismatch', '選び直しでは、角度の単位が同じ量だけを選べます。');
+    return refuse('unitMismatch');
   }
   const next = [...(document.mathGeometry ?? [])];
   next[index] = { ...existing, quantity };
@@ -178,11 +171,11 @@ export function replaceMathGeometryQuantity(document: PartDocument, id: string, 
  * no-op that returns `document` by the same reference (no pointless recomputation; mirrors
  * `part/configurations.ts`'s "nothing changed → same document" convention).
  */
-export function setMathGeometryAngleUnit(document: PartDocument, id: string, unit: 'degree' | 'radian'): DefinitionEditResult {
+export function setMathGeometryAngleUnit(document: PartDocument, id: string, unit: 'degree' | 'radian'): MathGeometryDefinitionResult {
   const index = indexOf(document, id);
-  if (index === -1) return refuse('notFound', MATH_GEOMETRY_NOT_FOUND_MESSAGE);
+  if (index === -1) return refuse('notFound');
   const existing = (document.mathGeometry ?? [])[index];
-  if (!isMathGeometryAngleQuantity(existing.quantity)) return refuse('notAngle', '角度の単位は、角度を測る定義にだけ設定できます。');
+  if (!isMathGeometryAngleQuantity(existing.quantity)) return refuse('notAngle');
   if (existing.quantity.unit === unit) return { ok: true, document };
   const next = [...(document.mathGeometry ?? [])];
   next[index] = { ...existing, quantity: { ...existing.quantity, unit } };
@@ -197,7 +190,7 @@ export function setMathGeometryAngleUnit(document: PartDocument, id: string, uni
  */
 export function setMathGeometryTolerance(document: PartDocument, id: string, tolerance: MathGeometryTolerance): MathGeometryDefinitionResult {
   const index = indexOf(document, id);
-  if (index === -1) return refuse('notFound', MATH_GEOMETRY_NOT_FOUND_MESSAGE);
+  if (index === -1) return refuse('notFound');
   const refusal = toleranceRefusal(tolerance);
   if (refusal !== null) return refusal;
   const existing = (document.mathGeometry ?? [])[index];
@@ -212,12 +205,12 @@ export function setMathGeometryTolerance(document: PartDocument, id: string, tol
  * problem, via `mathGeometryUsage`) rather than deleting out from under a live reference —
  * NFR-UX-5, and the same "先にそちらを直してください" shape as the screen's own message.
  */
-export function removeMathGeometryDefinition(document: PartDocument, id: string): DefinitionEditResult {
-  if (indexOf(document, id) === -1) return refuse('notFound', MATH_GEOMETRY_NOT_FOUND_MESSAGE);
+export function removeMathGeometryDefinition(document: PartDocument, id: string): MathGeometryDefinitionResult {
+  if (indexOf(document, id) === -1) return refuse('notFound');
   const usage = mathGeometryUsage(document).get(id);
   if (usage !== undefined) {
-    const names = [...usage.parameterNames, ...usage.configurationNames, ...usage.unresolvedProblemNames];
-    return refuse('inUse', `この測定値は${names.join('、')}で使われています。先にそちらを直してください。`);
+    const names = [...usage.parameterNames, ...usage.configurationNames, ...usage.unresolvedProblemNames].join('、');
+    return refuse('inUse', { names });
   }
   return { ok: true, document: { ...document, mathGeometry: (document.mathGeometry ?? []).filter((definition) => definition.id !== id) } };
 }

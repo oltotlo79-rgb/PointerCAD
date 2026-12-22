@@ -6,8 +6,15 @@ function fixture() {
   const workers: { readonly worker: MathWorkerPort; readonly messages: unknown[]; ended: number }[] = [];
   const pool = createMathWorkerReuse(() => {
     const messages: unknown[] = [];
-    let ended = 0;
-    const worker: MathWorkerPort = { onmessage: null, onerror: null, onmessageerror: null,
+    let ended = 0, replied = false, handler: MathWorkerPort['onmessage'] = null;
+    // Like the browser port: any delivered message shows that this Worker has replied before.
+    const worker: MathWorkerPort = { onerror: null, onmessageerror: null,
+      get onmessage(): MathWorkerPort['onmessage'] {
+        const current = handler;
+        return current === null ? null : event => { replied = true; current(event); };
+      },
+      set onmessage(value) { handler = value; },
+      get restartable() { return replied; },
       postMessage(value) { messages.push(value); }, terminate() { ended++; } };
     workers.push({ worker, messages, get ended() { return ended; } }); return worker;
   });
@@ -155,6 +162,7 @@ describe('同じ文書の再計算の間だけ数式Workerの準備を再利用�
     try {
       const pending = client.evaluate({ identity: { documentId: 'part', documentVersion: 2, editorId: 'a', inputRevision: 1 },
         source: '3', notation: 'text', angleUnit: 'degree', coefficients: [] }, 50);
+      workers[0].worker.onmessage?.({ data: { kind: 'math-pace', pace: 1 } });
       await vi.advanceTimersByTimeAsync(50);
       expect(await pending).toMatchObject({ status: 'deadline' });
       expect(workers).toHaveLength(1); expect(workers[0].ended).toBe(1);

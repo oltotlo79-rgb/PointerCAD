@@ -24,6 +24,7 @@ import {
   writeAssemblyDocument,
   type ReadAssemblyDocumentResult,
 } from './assemblyJson.js';
+import type { ParseError } from './documentJson.js';
 import type { ExpressionValueJson } from './guards.js';
 import {
   PCAD_APP_NAME,
@@ -173,10 +174,7 @@ function expectOk(
   return result;
 }
 
-function expectError(result: ReadAssemblyDocumentResult): {
-  readonly code: string;
-  readonly message: string;
-} {
+function expectError(result: ReadAssemblyDocumentResult): ParseError {
   if (result.ok) {
     throw new Error('断るはずの入力を読み込んでしまいました');
   }
@@ -506,7 +504,7 @@ describe('壊れたアセンブリのファイルを断る(FR-504、NFR-UX-5)', 
     for (const kind of [PCAD_DOCUMENT_KIND, 'partTemplate', 'drawing']) {
       const error = expectError(readAssemblyDocument(rawFile({ kind })));
       expect(error.code).toBe('unsupportedKind');
-      expect(error.message).toContain('アセンブリではありません');
+      expect(error.reason).toBe('wrongAssemblyKind');
       expect(error.message).toContain(kind);
     }
   });
@@ -592,7 +590,7 @@ describe('壊れたアセンブリのファイルを断る(FR-504、NFR-UX-5)', 
     };
     const error = expectError(readAssemblyDocument(writeAssemblyDocument(document, { savedAt: SAVED_AT })));
     expect(error.code).toBe('invalidField');
-    expect(error.message).toContain('部品の id が重なっています');
+    expect([error.reason, error.parameters]).toEqual(['assemblyDuplicateId', { list: 'component', id: 'component-1' }]);
   });
 
   it('合致の id が重なっていれば断る', () => {
@@ -602,7 +600,7 @@ describe('壊れたアセンブリのファイルを断る(FR-504、NFR-UX-5)', 
     };
     const error = expectError(readAssemblyDocument(writeAssemblyDocument(document, { savedAt: SAVED_AT })));
     expect(error.code).toBe('invalidField');
-    expect(error.message).toContain('合致の id が重なっています');
+    expect([error.reason, error.parameters]).toEqual(['assemblyDuplicateId', { list: 'mate', id: 'mate-1' }]);
   });
 
   it('抱き込んだ部品の素性の欄が欠けていれば断る', () => {

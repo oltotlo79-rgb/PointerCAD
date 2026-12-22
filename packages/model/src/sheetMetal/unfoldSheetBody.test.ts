@@ -81,9 +81,9 @@ describe('P10 平面パネルと円筒曲げの展開', () => {
     expect(unfoldSheetBody(body, 'missing', []).ok).toBe(false);
     expect(unfoldSheetBody(body, 'base-panel', ['missing']).ok).toBe(false);
     const detached = unfoldSheetBody(body, 'base-panel', [body.bends[0].id]);
-    if (detached.ok) throw new Error('分離を断る必要があります'); expect(detached.message).toContain('複数');
+    if (detached.ok) throw new Error('分離を断る必要があります'); expect(detached.text?.key).toBe('sheetMetal.flatGraph.disconnected');
     const cycle = unfoldSheetBody({ ...body, bends: [...body.bends, { ...body.bends[0], id: 'cycle' }] }, 'base-panel', []);
-    if (cycle.ok) throw new Error('周回を断る必要があります'); expect(cycle.message).toContain('周回');
+    if (cycle.ok) throw new Error('周回を断る必要があります'); expect(cycle.text?.key).toBe('sheetMetal.flatGraph.cycle');
     const panel = body.panels[0], hole = panel.holes[0][0]; if (hole.kind !== 'arc') throw new Error('円が必要です');
     expect(unfoldSheetBody({ ...body, panels: [{ ...panel, holes: [[{ ...hole, center: [10, 25, 1] }]] }, ...body.panels.slice(1)] }, 'base-panel', []).ok).toBe(false);
   });

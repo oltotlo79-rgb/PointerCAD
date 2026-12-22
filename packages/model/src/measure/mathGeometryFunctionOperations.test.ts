@@ -42,9 +42,6 @@ import { checkGeometryDerivedFunctionOperations, functionFormulaExpressions, mat
 import { DEFAULT_MATH_GEOMETRY_TOLERANCE, mathGeometryCoefficientId } from './mathGeometryIdentity.js';
 import type { MathGeometryDefinition, MathGeometryOutcome } from './mathGeometryTypes.js';
 
-/** Pinned expected values: the same literals as the product constants, kept independent of them. */
-const IMPLICIT_EQUATION_EQUALS_MESSAGE = '陰関数は「=」を含む式を計算できません。F=0の左辺Fだけを入力してください。例: X^2+Y^2=1ではなく、X^2+Y^2-1と入力します。';
-
 const createBridge = () => createDirectKernelBridge(createKernelApi(loadOcctForNode));
 let backend: MathExecutionBackend, bridge: ReturnType<typeof createBridge>;
 beforeAll(async () => {
@@ -266,7 +263,7 @@ describe('再計算での拒否(実際の数学計算部・関数の計算部・
   async function expectImplicitEqualsFailure(operation: Promise<unknown>): Promise<void> {
     await expect(operation).rejects.toBeInstanceOf(Error);
     await expect(operation).rejects.toBeInstanceOf(FailureTextError);
-    await expect(operation).rejects.toMatchObject({ name: 'Error', message: IMPLICIT_EQUATION_EQUALS_MESSAGE });
+    await expect(operation).rejects.toMatchObject({ name: 'Error' });
     await expect(operation).rejects.toHaveProperty('text', { key: 'functionPlot.implicitEqualsNotSupported', parameters: {} });
   }
 

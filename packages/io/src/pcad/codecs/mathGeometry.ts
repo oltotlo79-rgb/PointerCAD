@@ -214,6 +214,6 @@ export function readMathGeometry(value: unknown, documentId: string, path: strin
 
 export function serializeMathGeometry(value: readonly MathGeometryDefinition[], documentId: string): readonly MathGeometryDefinition[] {
   const result = readMathGeometry(value, documentId, 'mathGeometry');
-  if (!result.ok) throw pcadWriteInputError('mathGeometry', new RangeError('図形を測る定義の参照先・単位・許容差を確認してください。'));
+  if (!result.ok) throw pcadWriteInputError('mathGeometry', new RangeError('mathGeometry'));
   return result.value;
 }

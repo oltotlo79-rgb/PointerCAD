@@ -1,7 +1,8 @@
 import { plainText } from '@pointercad/model';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { writePcadFile } from '@pointercad/io';
-import { createEmptyPartDocument, type PartRecomputeResult, type MaterialComparisonResult } from '@pointercad/model';
+import { writeDocumentBundle, writePcadFile } from '@pointercad/io';
+import { createAssemblyDocument, createAssemblyDocumentBundle, createEmptyPartDocument, EMPTY_PART_LIBRARY,
+  type PartRecomputeResult, type MaterialComparisonResult } from '@pointercad/model';
 import { materialDiffResultMessage, runMaterialDiff, type MaterialDiffPhase } from './runMaterialDiff.js';
 import type { MaterialDiffSession } from './materialDiffSession.js';
 
@@ -68,6 +69,14 @@ describe('比較用の実ファイルを独立して再計算し、最後に一�
     expect(log.mock.calls).toEqual([['PointerCAD material comparison session', '内部の誤りが起きました。',
       [{ stage: 'recompute before', cause: computeError }, { stage: 'dispose session', cause: disposeError }]]]);
     expect(failed.dispose).toHaveBeenCalledTimes(1); expect(failed.compare).not.toHaveBeenCalled();
+  });
+  it('開けない側の理由を、場所を添えた文で知らせる', async () => {
+    const f = fixture();
+    expect(await runMaterialDiff(new Uint8Array([1, 2]), bytes, new AbortController().signal, () => undefined, f.create))
+      .toEqual({ kind: 'failed', message: 'ファイルを開けませんでした。壊れているかもしれません。' });
+    const assembly = await writeDocumentBundle(createAssemblyDocumentBundle(createAssemblyDocument('組立1'), EMPTY_PART_LIBRARY));
+    expect(await runMaterialDiff(assembly, bytes, new AbortController().signal, () => undefined, fixture().create))
+      .toEqual({ kind: 'failed', message: 'この形式の種類(assembly)にはまだ対応していません。' });
   });
   it('再計算の取消、演算の失敗、終了失敗を同じ形だという表示へ変換しない', async () => {
     const cancelled = fixture(); cancelled.compute.mockResolvedValue({ ...computed(), cancelled: true });

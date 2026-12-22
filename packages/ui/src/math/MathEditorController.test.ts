@@ -309,3 +309,19 @@ describe('数式画面の確定・変換・文書世代を1つの制御に接続
     else expect(state.controller.current().identity.documentVersion).toBe(2);
   });
 });
+
+describe('計算が始まらなかった時と、始まった後に期限を過ぎた時で、別の文を出す', () => {
+  it('始まらなかった時は、始められなかった事を伝え、式を編集すると計算し直す', async () => {
+    const state = fixture(); state.controller.apply();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mathEditorResultText(state.controller.getSnapshot()).message).toBe('計算を始められませんでした。式を編集して再試行できます。');
+    state.controller.sourceChanged('1/4'); state.controller.apply(); await state.reply(1);
+    expect(state.applied[0].evaluation).toMatchObject({ status: 'value', kind: 'real', coordinate: 0.25 });
+  });
+  it('始まった後に期限を過ぎた時は、これまでどおり式や範囲を小さくする案内を出す', async () => {
+    const state = fixture(); state.controller.apply();
+    state.sent[0].port.onmessage?.({ data: { kind: 'math-pace', pace: 1 } });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mathEditorResultText(state.controller.getSnapshot()).message).toBe('計算時間の上限に達しました。式や範囲を小さくしてください。');
+  });
+});

@@ -5,8 +5,8 @@ import { expressionValueFromNumber } from '@pointercad/expression';
 import { readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
 import {
   absoluteCoordinate, appendSolid, createAssemblyDocument, createEmptyPartDocument, createPartDocumentBundle, DENSITY_MATERIALS,
-  embedPart, emptyEmbeddedPartAttachments, EMPTY_PART_LIBRARY, resolveAssembly,
-  type AssemblyComponent, type AssemblyDocument, type ComponentSource, type JointOccurrenceInputs, type Placement, type PrimitiveFeature,
+  embedPart, emptyEmbeddedPartAttachments, EMPTY_PART_LIBRARY, mateTargetForOccurrence, resolveAssembly,
+  type AssemblyComponent, type AssemblyDocument, type ComponentSource, type JointOccurrenceInputs, type Placement, type PrimitiveFeature, type SolidBody,
 } from '@pointercad/model';
 import { FACE_COLORS, normalizeHexColor } from '../appearance/appearancePropertyValues.js';
 import { t } from '../i18n/t.js';
@@ -15,7 +15,8 @@ import { useAppStore } from '../store/useAppStore.js';
 import { AssemblyPropertyPanel } from './AssemblyPropertyPanel.js';
 import { applyNestedComponentLook } from './componentLook.js';
 import { nestedComponentPathOf, toggleNestedComponentSuppressed, toggleNestedComponentVisible } from './nestedComponentEdit.js';
-import { startReplaceSelectedComponent } from './replaceActions.js';
+import { planeBody } from './filletWeldBodies.testSupport.js';
+import { confirmReplacementPreview, startReplaceSelectedComponent } from './replaceActions.js';
 
 /*
  * X-07 C: a row of a component inside a subassembly changes that placement only. Fixture: leaf = fixed `base` + `arm`;
@@ -146,6 +147,19 @@ describe('a component row inside a subassembly changes that placement only (X-07
     expect(sub).not.toContain('data-testid="assembly-component-material"');
   });
 
+  it('tells the operations that need the subassembly itself to be opened, for a nested part and a nested subassembly row', async () => {
+    await publish();
+    for (const selected of ['A/M/arm', 'A/M']) {
+      useAppStore.setState({ selection: [selected] });
+      const markup = renderToStaticMarkup(<AssemblyPropertyPanel />);
+      expect(markup).toContain(`data-nested-path="${selected}"`);
+      expect(markup.split(t('propertyPanel.assemblyNested.openGuide'))).toHaveLength(2);
+    }
+    // 根の部品の区画には、この案内を出さない(根では位置と向き・固定・複製・削除ができる)。
+    useAppStore.setState({ selection: ['A'] });
+    expect(renderToStaticMarkup(<AssemblyPropertyPanel />)).not.toContain(t('propertyPanel.assemblyNested.openGuide'));
+  });
+
   it('replaces the part under A only with the chosen part file and keeps the nested row selected', async () => {
     await publish();
     const bytes = await writeDocumentBundle(createPartDocumentBundle({ ...createEmptyPartDocument(), name: 'new part' },
@@ -166,5 +180,47 @@ describe('a component row inside a subassembly changes that placement only (X-07
     expect(state.assemblyUndoStack?.past).toHaveLength(1);
     expect(state.assemblyReplacementPreview).toBeNull();
     expect(state.assemblyReplacementBusy).toBe(false);
+  });
+
+  /** The parent mates the face of A/M/arm to the origin of B; then that arm is replaced by a part whose bodies are `bodies`. */
+  async function replaceMatedArm(bodies: readonly SolidBody[]): Promise<AssemblyDocument> {
+    await publish();
+    const { assembly, assemblyView, assemblyLibrary } = useAppStore.getState();
+    if (assembly === null || assemblyView === null) throw new Error('assembly');
+    const mated: AssemblyDocument = { ...assembly, mates: [{ id: 'mate-1', name: 'mate-1', kind: 'coincident',
+      a: mateTargetForOccurrence(['A', 'M', 'arm'], { bodyFeatureId: 'old-body', index: 0, fingerprint: {
+        kind: 'face', surfaceKind: 'plane', area: 1, position: [5, 5, 0], axis: [0, 0, 1], radius: null } }),
+      b: { kind: 'origin', componentId: 'B', element: 'origin' }, flipped: false, suppressed: false }] };
+    useAppStore.getState().openAssembly(mated, assemblyLibrary);
+    const bytes = await writeDocumentBundle(createPartDocumentBundle({ ...createEmptyPartDocument(), name: 'new part' },
+      emptyEmbeddedPartAttachments()));
+    useAppStore.setState({ isComputing: false, assemblyView: { ...assemblyView, sourceDocument: mated }, selection: ['A/M/arm'],
+      assemblyReplacementRunner: { resolve: () => Promise.resolve(bodies) } });
+    await startReplaceSelectedComponent({
+      choose: () => Promise.resolve({ kind: 'pcad', fileName: 'new.pcad', bytes }),
+      read: value => readDocumentBundle(value, 'part'),
+      embed: (library, document, fileName, attachments) => embedPart(library, document, fileName, '', { attachments }),
+    });
+    return mated;
+  }
+
+  it('re-selects the face that the parent mates on the replaced nested part, keeping its path', async () => {
+    const mated = await replaceMatedArm([planeBody([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]], [0, 0, 1])]);
+    const state = useAppStore.getState();
+    expect(state.assemblyReplacementPreview).toBeNull();
+    expect(state.assembly?.mates[0]).toMatchObject({ a: { componentId: 'A', path: ['M', 'arm'], ref: { bodyFeatureId: 'extrude-1', index: 0 } },
+      b: mated.mates[0].b });
+    expect(state.assemblyUndoStack?.past).toHaveLength(1);
+  });
+
+  it('asks before replacing when the parent mate has no matching face, and keeps the old reference after confirming', async () => {
+    const mated = await replaceMatedArm([]);
+    const waiting = useAppStore.getState();
+    expect(waiting.assembly).toBe(mated);
+    expect(waiting.assemblyReplacementPreview?.prepared?.outerReferences).toEqual({ affectedCount: 1, unmatchedCount: 1 });
+    const original = placed(['B', 'M', 'arm'])?.source;
+    confirmReplacementPreview();
+    expect(placed(['A', 'M', 'arm'])?.source).not.toEqual(original);
+    expect(useAppStore.getState().assembly?.mates).toEqual(mated.mates);
   });
 });

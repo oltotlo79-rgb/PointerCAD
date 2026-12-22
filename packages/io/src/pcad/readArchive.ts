@@ -29,8 +29,8 @@ export type ArchiveReadErrorKind =
 
 export interface ArchiveReadError {
   readonly kind: ArchiveReadErrorKind;
-  /** 利用者へそのまま示せる日本語。 */
-  readonly reason: string;
+  /** 大きすぎるか、壊れているか。 */
+  readonly reason: 'archiveTooLarge' | 'archiveBroken';
   /** エントリに固有の失敗だけで付く名前。 */
   readonly entryName?: string;
 }
@@ -50,12 +50,9 @@ export interface ReadArchiveOptions {
   readonly optionalEntryLimit?: (name: string) => number;
 }
 
-export const ARCHIVE_TOO_LARGE_MESSAGE = 'ファイルが大きすぎるため開けません。';
-export const ARCHIVE_BROKEN_MESSAGE = 'ファイルが壊れているため開けません。';
-
 function failure(kind: ArchiveReadErrorKind, entryName?: string): Extract<ReadArchiveResult, { ok: false }> {
   const oversized = kind === 'compressedInput' || kind === 'entryCount' || kind === 'entryExpanded' || kind === 'totalExpanded';
-  const error: ArchiveReadError = { kind, reason: oversized ? ARCHIVE_TOO_LARGE_MESSAGE : ARCHIVE_BROKEN_MESSAGE,
+  const error: ArchiveReadError = { kind, reason: oversized ? 'archiveTooLarge' : 'archiveBroken',
     ...(entryName === undefined ? {} : { entryName }) };
   return { ok: false, error };
 }

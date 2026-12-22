@@ -143,7 +143,7 @@ describe('resolveDrawing', () => {
   it('立体が0個なら理由を返しHLRを呼ばない', async () => {
     const fake = fakeKernel([]);
     expect(await resolveDrawing(documentWith([baseView]), fake.kernel)).toEqual({
-      ok: false, message: '図にできるソリッドがありません。', text: { key: 'drawing.error.noSolid', parameters: {} },
+      ok: false, message: 'drawing.error.noSolid', text: { key: 'drawing.error.noSolid', parameters: {} },
     });
     expect(fake.calls).toEqual([]);
   });

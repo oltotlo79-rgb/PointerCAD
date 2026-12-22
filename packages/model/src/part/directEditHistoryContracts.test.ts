@@ -43,7 +43,7 @@ describe('direct edit history contracts', () => {
     if (foreignIndex === null) throw new Error('missing independent body');
     const moved = moveHistoryItem(withForeignBody, feature.id, foreignIndex);
     expect(moved.ok).toBe(true);
-    if (!moved.ok) throw new Error(moved.reason);
+    if (!moved.ok) throw new Error(moved.text.key);
     expect(resolvePart(moved.document).errors).toEqual([]);
     expect(resolvePart(moved.document).steps.find(step => step.featureId === feature.id)?.key)
       .toBe(resolved.steps.find(step => step.featureId === feature.id)?.key);

@@ -151,7 +151,7 @@ describe('K0 (b) 知らない族・読めない保存は黙って消さず、型
 
 describe('K0 (b) 登録口は族の定義の誤りを断る', () => {
   it('同じ id の族を 2 回登録しない', () => {
-    expect(() => createCatalogRegistry([entryFor(FAMILY), entryFor(FAMILY)])).toThrow(/重なって/u);
+    expect(() => createCatalogRegistry([entryFor(FAMILY), entryFor(FAMILY)])).toThrow(/duplicateCatalogFamilyId/u);
   });
 
   it.each([
@@ -161,7 +161,7 @@ describe('K0 (b) 登録口は族の定義の誤りを断る', () => {
     { name: '版が空', family: { ...FAMILY, catalogRevision: ' ' } },
   ])('$name', async ({ family }) => {
     const registry = createCatalogRegistry([{ ...entryFor(FAMILY), load: () => Promise.resolve(family) }]);
-    await expect(registry.ensure([FAMILY.id])).rejects.toThrow(/定義に誤り/u);
+    await expect(registry.ensure([FAMILY.id])).rejects.toThrow(/invalidCatalogFamilyDefinition/u);
     expect(registry.loaded(FAMILY.id)).toBeUndefined();
   });
 
@@ -171,7 +171,7 @@ describe('K0 (b) 登録口は族の定義の誤りを断る', () => {
       attempt += 1;
       return attempt === 1 ? Promise.resolve({ ...FAMILY, id: 'other' }) : Promise.resolve(FAMILY);
     } }]);
-    await expect(registry.ensure([FAMILY.id])).rejects.toThrow(/定義に誤り/u);
+    await expect(registry.ensure([FAMILY.id])).rejects.toThrow(/invalidCatalogFamilyDefinition/u);
     await registry.ensure([FAMILY.id]);
     expect(registry.loaded(FAMILY.id)).toBe(FAMILY);
   });

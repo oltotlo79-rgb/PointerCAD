@@ -1,4 +1,4 @@
-import type { PartDocument, SubShapeRef } from '@pointercad/model';
+import type { JointOccurrencePath, PartDocument, SubShapeRef } from '@pointercad/model';
 import { repairCoordinate, repairReference, type RepairMapper, type RepairRequirement } from './referenceRepairGeometry.js';
 import { repairSketch, repairSolid } from './referenceRepairFeatures.js';
 import { repairMath } from './referenceRepairMath.js';
@@ -13,6 +13,8 @@ export interface RepairSlot<Document> {
   readonly reference: SubShapeRef;
   readonly requirement: RepairRequirement;
   readonly componentId?: string;
+  /** 部分組立の中の部品を指す合致だけ: 根からの部品の id の列(`componentId` は根の部品)。 */
+  readonly occurrencePath?: JointOccurrencePath;
   readonly sourceRef?: string;
   readonly replace: (reference: SubShapeRef) => Document;
 }
@@ -20,10 +22,11 @@ export interface RepairSlot<Document> {
 export function collectRepairSlots<Document, Value>(
   slots: RepairSlot<Document>[], consumer: RepairConsumer, ownerId: string, name: string,
   value: Value, adapter: (value: Value, map: RepairMapper) => Value, replace: (value: Value) => Document,
-  context: { readonly componentId?: string; readonly sourceRef?: string } = {},
+  context: Pick<RepairSlot<Document>, 'componentId' | 'occurrencePath' | 'sourceRef'> = {},
 ): void {
   adapter(value, (reference, field, requirement = 'same-kind') => {
-    slots.push({ key: JSON.stringify([consumer, ownerId, field, context.componentId, context.sourceRef]),
+    slots.push({ key: JSON.stringify([consumer, ownerId, field, context.componentId, context.sourceRef,
+      ...(context.occurrencePath === undefined ? [] : [context.occurrencePath])]),
       consumer, ownerId, name, field, reference, requirement, ...context,
       replace: next => replace(adapter(value, (original, slot) => slot === field && original === reference ? next : original)) });
     return reference;

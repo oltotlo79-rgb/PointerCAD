@@ -2,6 +2,21 @@
  * Host callbacks receive serialized commands/logs and validate them independently.
  * This source is evaluated separately from user source, preserving user line numbers.
  */
+const SCRIPT_GUEST_MESSAGES = {
+  messageSize: '送る内容が大きすぎます。',
+  expressionLength: '寸法や式は4096文字以内の文字列で指定してください。',
+  referenceName: '参照する名前を指定してください。',
+  coordinateTriplet: '座標には3つの式を指定してください。',
+  inputRecord: '入力の組を指定してください。',
+  unexpectedFieldPrefix: '使えない入力欄です: ',
+  commandCount: '1回の実行で作れる操作は1000件までです。',
+  axis: '軸はx・y・zから指定してください。',
+  unsupportedUnit: '使えない単位です。',
+  sketchPlane: '作図面をxy・xz・yzから指定してください。',
+  closedEdges: '面には閉じた3本以上の線を指定してください。',
+  logCount: '1回の実行で表示できる記録は1000行までです。',
+} as const;
+
 export const SCRIPT_GUEST_BOOTSTRAP = `(() => {
   'use strict';
   const send = globalThis.__pointercadCommand;
@@ -20,7 +35,7 @@ export const SCRIPT_GUEST_BOOTSTRAP = `(() => {
   const create = Object.create, define = Object.defineProperty;
   const parse = JSON.parse, stringify = JSON.stringify;
   const isArray = Array.isArray, isFiniteNumber = Number.isFinite;
-  const ErrorType = Error, StringType = String;
+  const ErrorType = Error, StringType = String, messages = freeze(${JSON.stringify(SCRIPT_GUEST_MESSAGES)});
   const stackOf = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Error.prototype, 'stack').get);
   function callStack() { return stackOf(new ErrorType()); }
   function limit(kind) { sendLimit(kind, callStack()); }
@@ -46,7 +61,7 @@ export const SCRIPT_GUEST_BOOTSTRAP = `(() => {
       threeByteRuns.lastIndex = 0;
       while ((match = exec(threeByteRuns, value)) !== null) bytes += 2 * match[0].length;
     }
-    if (bytes > maximum) { limit(limitKind); throw new ErrorType('送る内容が大きすぎます。'); }
+    if (bytes > maximum) { limit(limitKind); throw new ErrorType(messages.messageSize); }
     return bytes;
   }
   function immutable(value) {
@@ -59,25 +74,25 @@ export const SCRIPT_GUEST_BOOTSTRAP = `(() => {
   immutable(snapshot);
   function source(value) {
     if (typeof value !== 'string' || value.length > 4096 || !trim(value)) {
-      throw new ErrorType('寸法や式は4096文字以内の文字列で指定してください。');
+      throw new ErrorType(messages.expressionLength);
     }
     return value;
   }
   function identifier(value) {
-    if (typeof value !== 'string' || !value || value.length > 256) throw new ErrorType('参照する名前を指定してください。');
+    if (typeof value !== 'string' || !value || value.length > 256) throw new ErrorType(messages.referenceName);
     return value;
   }
   function vector(value) {
-    if (!isArray(value) || value.length !== 3) throw new ErrorType('座標には3つの式を指定してください。');
+    if (!isArray(value) || value.length !== 3) throw new ErrorType(messages.coordinateTriplet);
     return [source(value[0]), source(value[1]), source(value[2])];
   }
   function object(value, names) {
-    if (value === null || typeof value !== 'object' || isArray(value)) throw new ErrorType('入力の組を指定してください。');
-    for (const key of keys(value)) if (!includes(names, key)) throw new ErrorType('使えない入力欄です: ' + key);
+    if (value === null || typeof value !== 'object' || isArray(value)) throw new ErrorType(messages.inputRecord);
+    for (const key of keys(value)) if (!includes(names, key)) throw new ErrorType(messages.unexpectedFieldPrefix + key);
     return value;
   }
   function record(kind, fields, returnsId = true) {
-    if (++count > 1000) { limit('commands'); throw new ErrorType('1回の実行で作れる操作は1000件までです。'); }
+    if (++count > 1000) { limit('commands'); throw new ErrorType(messages.commandCount); }
     const resultId = returnsId ? executionPrefix + ':' + (++nextId) : null;
     const command = { kind, resultId, fields, callStack: callStack() };
     const serialized = stringify(command);
@@ -90,7 +105,7 @@ export const SCRIPT_GUEST_BOOTSTRAP = `(() => {
     const fields = create(null);
     fields.origin = input.origin === undefined ? ['0', '0', '0'] : vector(input.origin);
     fields.axis = input.axis === undefined ? 'z' : input.axis;
-    if (!includes(['x', 'y', 'z'], fields.axis)) throw new ErrorType('軸はx・y・zから指定してください。');
+    if (!includes(['x', 'y', 'z'], fields.axis)) throw new ErrorType(messages.axis);
     for (const name of dimensions) fields[name] = source(input[name]);
     return record(kind, fields);
   }
@@ -103,19 +118,19 @@ export const SCRIPT_GUEST_BOOTSTRAP = `(() => {
     },
     parameters: {
       set(name, value, unit) {
-        if (unit !== undefined && !includes(['mm', 'degree', 'none'], unit)) throw new ErrorType('使えない単位です。');
+        if (unit !== undefined && !includes(['mm', 'degree', 'none'], unit)) throw new ErrorType(messages.unsupportedUnit);
         record('parameter.set', { name: identifier(name), source: source(value), unit: unit ?? null }, false);
       },
     },
     sketch: {
       create(name, plane = 'xy') {
-        if (!includes(['xy', 'xz', 'yz'], plane)) throw new ErrorType('作図面をxy・xz・yzから指定してください。');
+        if (!includes(['xy', 'xz', 'yz'], plane)) throw new ErrorType(messages.sketchPlane);
         return record('sketch.create', { name: identifier(name), plane });
       },
       point(sketch, coordinates) { return record('sketch.point', { sketch: identifier(sketch), coordinates: vector(coordinates) }); },
       line(sketch, start, end) { return record('sketch.line', { sketch: identifier(sketch), start: identifier(start), end: identifier(end) }); },
       face(sketch, edges) {
-        if (!isArray(edges) || edges.length < 3 || edges.length > 1000) throw new ErrorType('面には閉じた3本以上の線を指定してください。');
+        if (!isArray(edges) || edges.length < 3 || edges.length > 1000) throw new ErrorType(messages.closedEdges);
         return record('sketch.face', { sketch: identifier(sketch), edges: map(edges, identifier) });
       },
     },
@@ -129,14 +144,14 @@ export const SCRIPT_GUEST_BOOTSTRAP = `(() => {
       hole(target, input) {
         const fields = object(input, ['origin', 'diameter', 'depth', 'axis']);
         const axis = fields.axis ?? 'z';
-        if (!includes(['x', 'y', 'z'], axis)) throw new ErrorType('軸はx・y・zから指定してください。');
+        if (!includes(['x', 'y', 'z'], axis)) throw new ErrorType(messages.axis);
         return record('solid.hole', { target: identifier(target), origin: vector(fields.origin), axis,
           diameter: source(fields.diameter), depth: source(fields.depth) });
       },
     },
   });
   function log(level, values) {
-    if (++logCount > 1000) { limit('console'); throw new ErrorType('1回の実行で表示できる記録は1000行までです。'); }
+    if (++logCount > 1000) { limit('console'); throw new ErrorType(messages.logCount); }
     let text = '';
     for (let i = 0; i < values.length; i++) {
       const value = values[i];

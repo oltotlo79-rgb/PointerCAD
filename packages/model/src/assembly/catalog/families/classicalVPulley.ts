@@ -2,7 +2,7 @@ import { evaluateExpression } from '@pointercad/expression';
 
 import { CATALOG_FAMILY_ID } from '../familyIds.js';
 import { buildAnnularPulleyPart } from '../profiles/annularPulleyPart.js';
-import { classicalPulleyReferenceGroove, type AnnularPulleyRim } from '../profiles/annularPulleyRim.js';
+import { classicalPulleyReferenceGroove, singleBeltGrooveCenter, type AnnularPulleyRim } from '../profiles/annularPulleyRim.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
 
 type GrooveProfile = 'M' | 'A' | 'B' | 'C';
@@ -14,6 +14,8 @@ interface ProfileData {
   readonly through36: number;
   readonly datumWidth: number;
   readonly landAboveDatum: number;
+  /** 組み合わせるベルトの長さを数える線の、呼び径の位置からの高さ(JIS K 6323 の長さの測り方。M だけが外周の線で数える)。 */
+  readonly beltLineAboveDatum: number;
   readonly depthBelowDatum: number;
   readonly groovePitch: number | null;
   readonly endOffset: number;
@@ -36,22 +38,22 @@ interface RimDesign {
 /** JIS B 1854 body tables 1–2; the ISO datum-width annex is a different family. */
 const PROFILES: Readonly<Record<GrooveProfile, ProfileData>> = {
   M: {
-    minimumDatum: 50, through34: 71, through36: 90, datumWidth: 8, landAboveDatum: 2.7, depthBelowDatum: 6.3,
+    minimumDatum: 50, through34: 71, through36: 90, datumWidth: 8, landAboveDatum: 2.7, beltLineAboveDatum: 2.7, depthBelowDatum: 6.3,
     groovePitch: null, endOffset: 9.5, mouthRadius: [0.2, 0.5], grooveRootRadius: [0.5, 1], edgeRadius: [1, 2],
     allowedGrooves: [1],
   },
   A: {
-    minimumDatum: 71, through34: 100, through36: 125, datumWidth: 9.2, landAboveDatum: 4.5, depthBelowDatum: 8,
+    minimumDatum: 71, through34: 100, through36: 125, datumWidth: 9.2, landAboveDatum: 4.5, beltLineAboveDatum: 0, depthBelowDatum: 8,
     groovePitch: 15, endOffset: 10, mouthRadius: [0.2, 0.5], grooveRootRadius: [0.5, 1], edgeRadius: [1, 2],
     allowedGrooves: [1, 2, 3],
   },
   B: {
-    minimumDatum: 125, through34: 160, through36: 200, datumWidth: 12.5, landAboveDatum: 5.5, depthBelowDatum: 9.5,
+    minimumDatum: 125, through34: 160, through36: 200, datumWidth: 12.5, landAboveDatum: 5.5, beltLineAboveDatum: 0, depthBelowDatum: 9.5,
     groovePitch: 19, endOffset: 12.5, mouthRadius: [0.2, 0.5], grooveRootRadius: [0.5, 1], edgeRadius: [1, 2],
     allowedGrooves: [1, 2, 3, 4, 5],
   },
   C: {
-    minimumDatum: 200, through34: 250, through36: 315, datumWidth: 16.9, landAboveDatum: 7, depthBelowDatum: 12,
+    minimumDatum: 200, through34: 250, through36: 315, datumWidth: 16.9, landAboveDatum: 7, beltLineAboveDatum: 0, depthBelowDatum: 12,
     groovePitch: 25.5, endOffset: 17, mouthRadius: [0.2, 0.5], grooveRootRadius: [1, 1.6], edgeRadius: [2, 3],
     allowedGrooves: [3, 4, 5, 6],
   },
@@ -168,10 +170,24 @@ export const CLASSICAL_V_PULLEY_FAMILY: CatalogFamily<ClassicalRow> = {
     if (rim === null) return {};
     return { outerDiameter: rim.outsideDiameter, innerDiameter: rim.boreDiameter, faceWidth: rim.faceWidth };
   },
+  beltSheave: (row, values) => {
+    const { rim } = design(row, values);
+    const { beltLineAboveDatum } = PROFILES[row.profile];
+    return rim === null ? null : {
+      section: row.profile, diameter: positiveExpression(values.datumDiameter), grooveCenterZ: singleBeltGrooveCenter(rim),
+      ...(beltLineAboveDatum === 0 ? {} : { lineOffset: beltLineAboveDatum }),
+    };
+  },
   build: (row, values) => {
     const { rim } = design(row, values);
     return rim === null ? null : buildAnnularPulleyPart(rim, partName(row, values));
   },
   nominalVolume: () => null,
   partName,
+  mechanicalBomDetails: (row, values) => {
+    const { rim } = design(row, values);
+    return rim === null ? null : {
+      kind: 'catalogVPulley', designation: row.size, datumDiameterMm: positiveExpression(values.datumDiameter), boreMm: rim.boreDiameter,
+    };
+  },
 };

@@ -361,7 +361,7 @@ export function serializeDrawing(
     throw writeBoundaryError('drawingParameterTableVersion');
   }
   if (!hasOnlyFiniteJsonNumbers(document)) {
-    throw pcadWriteErrorFromDiagnostic({ code: 'drawingNonFinite' }, '図面に有限でない数値が含まれるため保存できません。');
+    throw pcadWriteErrorFromDiagnostic({ code: 'drawingNonFinite' }, 'drawingNonFinite');
   }
   const cleaned = cleanDrawingDocument(document);
   const threadReferences = drawingUsesThreadReferences(cleaned);
@@ -739,6 +739,11 @@ function isDrawingDocument(value: unknown): value is DrawingDocument {
 type DrawingReadResult = Extract<ParseDrawingResult, { readonly ok: true }>
   | { readonly ok: false; readonly error: ParseError & { readonly diagnostic?: DrawingContentDiagnostic; readonly drawingField?: string } };
 
+/** 画面が符号(diagnostic)で文を選ぶ、図面の中身の断り。 */
+function contentFailure(code: ParseError['code'], diagnostic: DrawingContentDiagnostic): DrawingReadResult {
+  return { ok: false, error: { ...failure(code, diagnostic).error, diagnostic } };
+}
+
 function readCurrentEnvelope(raw: Record<string, unknown>, expectThreadReferences = false): DrawingReadResult {
   if (raw['app'] !== PCAD_APP_NAME || typeof raw['savedAt'] !== 'string') {
     return assemblyDrawingReadFailure({ reason: 'notDrawing' });
@@ -759,10 +764,10 @@ function readCurrentEnvelope(raw: Record<string, unknown>, expectThreadReference
   if (!drawingFeatureSchemaMatches(raw['document'], raw['kind'])) {
     return assemblyDrawingReadFailure({ reason: 'drawingFeatureVersion' });
   }
-  const numberIssue = drawingNumberIssue(raw['document'], true);
+  const numberIssue = drawingNumberIssue(raw['document']);
   if (numberIssue !== null) {
-    return { ok: false, error: { code: 'invalidField', message: numberIssue.message,
-      diagnostic: numberIssue.diagnostic, drawingField: numberIssue.path } };
+    const { diagnostic, path } = numberIssue;
+    return { ok: false, error: { ...failure('invalidField', diagnostic, { path }).error, diagnostic, drawingField: path } };
   }
   return {
     ok: true,
@@ -775,7 +780,7 @@ function readCurrentEnvelope(raw: Record<string, unknown>, expectThreadReference
 /** 壊れた入力でも例外を外へ出さず、部品・アセンブリと共通のエラー形を返す。 */
 export function parseDrawing(text: string): ParseDrawingResult {
   const result = parseDrawingWithDiagnostic(text);
-  return result.ok || result.error.diagnostic === undefined ? result : failure(result.error.code, result.error.message);
+  return result.ok || result.error.diagnostic === undefined ? result : failure(result.error.code, result.error.reason, result.error.parameters);
 }
 
 /** Archive/Worker path. Keep the existing public JSON-only failure shape above. */
@@ -787,7 +792,7 @@ export function parseDrawingWithDiagnostic(text: string): DrawingReadResult {
     return assemblyDrawingReadFailure({ reason: 'invalidDrawingJson' });
   }
   if (!hasOnlyFiniteJsonNumbers(parsed)) {
-    return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingReadNonFinite', message: '図面に有限でない数値が含まれています。' } };
+    return contentFailure('invalidField', 'drawingReadNonFinite');
   }
   if (!isRecord(parsed) || typeof parsed['schema'] !== 'number') {
     return assemblyDrawingReadFailure({ reason: 'notDrawing' });
@@ -815,13 +820,11 @@ export function parseDrawingWithDiagnostic(text: string): DrawingReadResult {
   }
   if (schema < 19 && isRecord(parsed['document']) && isUnknownArray(parsed['document']['tables'])
     && parsed['document']['tables'].some((table) => isRecord(table) && isRecord(table['options']) && table['options']['stockList'] === true)) {
-    return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingReadStockVersion',
-      message: 'Steel stock drawing tables require schema19' } };
+    return contentFailure('invalidField', 'drawingReadStockVersion');
   }
   if (schema < 24 && isRecord(parsed['document']) && isUnknownArray(parsed['document']['tables'])
     && parsed['document']['tables'].some((table) => isRecord(table) && table['kind'] === 'parameter')) {
-    return { ok: false, error: { code: 'notPcad', diagnostic: 'drawingReadParameterVersion',
-      message: '係数の表を読むには保存形式の版24が必要です。' } };
+    return contentFailure('notPcad', 'drawingReadParameterVersion');
   }
   if (schema < PCAD_SCHEMA_VERSION) {
     const migrated = migrateToCurrentSchema(parsed, schema);

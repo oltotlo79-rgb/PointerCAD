@@ -16,6 +16,7 @@ import {
   type ConstraintTarget,
   DEFAULT_WORK_PLANE_ID,
   dotVec3,
+  failureDisplayText,
   findFeature,
   findSketch,
   isFreeWorkPlaneId,
@@ -536,7 +537,8 @@ export function activeSketchErrors(
       kernelErrors.push({
         featureId: error.featureId,
         code: 'kernelFailed',
-        text: error.text,
+        // 表示の鍵を別に持つ誤りは、写すと落ちるのでここで取り出す。
+        text: failureDisplayText(error) ?? error.text,
       });
     }
   }

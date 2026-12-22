@@ -1,6 +1,6 @@
 /**
  * 店の applyAssembly が、掛けたベルト・チェーンの追従(Q-05。model の syncDrives)を通す事の単体。
- * 製品の目録は呼びがまだ空なので、版 30 の記録を持つ文書は作り直せない。その時に記録とベルトを消さず、そのまま入れる事を確かめる
+ * 記録の呼び test-none は製品の目録に無いので、その記録を持つ文書は作り直せない。その時に記録とベルトを消さず、そのまま入れる事を確かめる
  * (作り直す計算そのものは model の syncDrives.test.ts が、検査だけの目録で確かめる)。
  */
 import { addComponent, createAssemblyDocument, createComponentFor, removeComponent, type DriveRecord } from '@pointercad/model';

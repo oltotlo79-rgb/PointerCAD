@@ -42,7 +42,7 @@ describe('P10 保存入力から形状段・隣接パネル・鍵への解決', 
     const result = resolveSheetBase(feature, ref => ({ ...face(), ...(ref.faceFeatureId === selected ? { holes: [face(5).curves] } : {}) }));
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('穴つきの面を断る必要があります');
-    expect(result.message).toContain('穴つき');
+    expect(result.text?.key).toBe(selected === 'outer' ? 'sheetMetal.baseOuterWithHoles' : 'sheetMetal.baseNestedHole');
   });
   it('基板・穴の輪郭と板厚を保持し、反転は明示した法線に対して適用する', () => {
     const hole = { ...face(5), featureId: 'hole' };
@@ -101,6 +101,6 @@ describe('P10 保存入力から形状段・隣接パネル・鍵への解決', 
     const repeated = resolveRectangularFlange(flangeFor(child.id, [attached.id]), result.value.body, sheetShapeKey(result.value.plan));
     expect(repeated.ok).toBe(false);
     if (repeated.ok) throw new Error('子側の接続縁へ二重に曲げを追加できてはいけません');
-    expect(repeated.message).toContain('すでに曲げ');
+    expect(repeated.text?.key).toBe('sheetMetal.flangeBoundaryOccupied');
   });
 });

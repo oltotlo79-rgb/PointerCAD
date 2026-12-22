@@ -11,6 +11,7 @@ import { evaluateExpression } from '@pointercad/expression';
 
 import type { PartDocument } from '../../part/types.js';
 import type { StandardPartSource } from '../resolveAssembly.js';
+import { isDefaultOptionValue } from './lengthOption.js';
 import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from './registry.js';
 import { catalogItemRejectionOf, type CatalogItemRejection } from './rejection.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from './types.js';
@@ -81,7 +82,7 @@ export function createCatalogItemSource(family: CatalogFamily, row: CatalogItemR
   // 任意の欄(留め)は既定の値の時に書き出さない(欄を使わない部品の保存の形を、欄を足す前と同じにする)。
   const written = family.options.flatMap((spec): (readonly [string, string])[] => {
     const value = values[spec.key] ?? spec.rowDefault?.(row) ?? spec.defaultValue;
-    return spec.optional === true && value === spec.defaultValue ? [] : [[spec.key, value]];
+    return spec.optional === true && isDefaultOptionValue(spec, value) ? [] : [[spec.key, value]];
   });
   return {
     kind: 'standardPart', catalog: 'catalogItem', size: row.size,
@@ -117,6 +118,17 @@ export function catalogItemRejection(source: StandardPartSource,
 export function catalogItemRow(source: StandardPartSource,
   registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): CatalogItemRow | null {
   return resolveCatalogItem(source, registry).item?.row ?? null;
+}
+
+/**
+ * 買う物として同じ部品を 1 つにまとめるための保存の形(族が形の作り分けだけに使う欄を除いた物)。そういう欄を持たない族と、
+ * 確かめに通らない部品は null。部品表の同一性だけに使い、保存と形の鍵には使わない。
+ */
+export function catalogPurchaseSource(source: StandardPartSource,
+  registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): StandardPartSource | null {
+  const shapeOnly = resolveCatalogItem(source, registry).item?.family.shapeOnlyOptions;
+  return shapeOnly === undefined ? null
+    : { ...source, options: Object.fromEntries(Object.entries(source.options).filter(([key]) => !shapeOnly.includes(key))) };
 }
 
 /** Report the same row and resolved options that the catalog generator consumes. */

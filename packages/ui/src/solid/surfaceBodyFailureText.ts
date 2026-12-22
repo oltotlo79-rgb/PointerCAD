@@ -5,12 +5,13 @@
  * 再計算の誤りの文を画面へ出す所は、全部 partErrorMessage(1 件)か localizedPartErrors(店の一覧)を通す(0b-2a)。
  * 誤りは文を持たず鍵と値(text)だけを持つので、ほかの書き方では画面へ出せない(0b-3a)。
  */
-import type { PartRecomputeError, SolidFailureReason } from '@pointercad/model';
+import { failureDisplayText, type PartRecomputeError, type SolidFailureReason } from '@pointercad/model';
 import { failureMessage } from '../i18n/failureMessage.js';
-import type { MessageKey } from '../i18n/t.js';
+
+type PartErrorKey = PartRecomputeError['text']['key'];
 
 /** 計算部が返す立体の失敗の符号の全部(SolidFailureReason)→ 文言の鍵。0b-2 で面による切断・面の縫い合わせ・辺からの距離の穴を足した。 */
-const SOLID_FAILURE_KEYS: Readonly<Record<SolidFailureReason, MessageKey>> = {
+const SOLID_FAILURE_KEYS: Readonly<Record<SolidFailureReason, PartErrorKey>> = {
   'faceted-function-surface': 'surfaceBody.failure.faceted',
   'invalid-surface-body': 'surfaceBody.select',
   'invalid-thickness': 'surfaceBody.positive',
@@ -82,16 +83,20 @@ const SOLID_FAILURE_KEYS: Readonly<Record<SolidFailureReason, MessageKey>> = {
   'hole-internal': 'assembly.error.internal',
 };
 
-const KEY_BY_REASON: ReadonlyMap<string, MessageKey> = new Map(Object.entries(SOLID_FAILURE_KEYS));
+const KEY_BY_REASON: ReadonlyMap<string, PartErrorKey> = new Map(Object.entries(SOLID_FAILURE_KEYS));
 
-function messageKeyOf(error: PartRecomputeError): MessageKey | undefined {
+function messageKeyOf(error: PartRecomputeError): PartErrorKey | undefined {
   return 'reason' in error && error.reason !== undefined ? KEY_BY_REASON.get(error.reason) : undefined;
+}
+
+function localizedText(error: PartRecomputeError) {
+  const key = messageKeyOf(error);
+  return key === undefined ? failureDisplayText(error) : { key, parameters: error.text.parameters };
 }
 
 /** 再計算の誤り 1 件を、画面に出す文にする。符号の一覧に文があればその文、無ければ誤りの鍵と値の文(計算部の文はそのまま。0b-2a・0b-3a)。 */
 export function partErrorMessage(error: PartRecomputeError): string {
-  const key = messageKeyOf(error);
-  return failureMessage(key === undefined ? error.text : { key, parameters: error.text.parameters });
+  return failureMessage(localizedText(error) ?? error.text);
 }
 
 /**
@@ -99,9 +104,9 @@ export function partErrorMessage(error: PartRecomputeError): string {
  * 替える物が無ければ同じ配列を返す(店の値の同一性を保つ)。
  */
 export function localizedPartErrors(errors: readonly PartRecomputeError[]): readonly PartRecomputeError[] {
-  if (!errors.some(error => messageKeyOf(error) !== undefined)) return errors;
+  if (!errors.some(error => localizedText(error) !== undefined)) return errors;
   return errors.map(error => {
-    const key = messageKeyOf(error);
-    return key === undefined ? error : { ...error, text: { key, parameters: error.text.parameters } };
+    const text = localizedText(error);
+    return text === undefined ? error : { ...error, text };
   });
 }

@@ -21,6 +21,12 @@ export function mathScalarIssueText(issue: MathScalarIssue): string {
   return t(SCALAR_ISSUE_KEYS[issue.code]);
 }
 
+/** A calculation that never started asks for another try; `started` is the text for every other end without a result. */
+export function mathCompletionFailureText(completion: { readonly status: string; readonly unstarted?: true },
+  started: MessageKey = 'math.workerFailed'): string {
+  return t(completion.unstarted === true ? 'math.notStarted' : started);
+}
+
 /** Accept a scalar for a function form and translate a structured refusal only at the UI boundary. */
 export function readFunctionFormScalar(output: Parameters<typeof inspectMathScalarExpression>[0],
   stage: 'point' | 'direction' | 'section'):

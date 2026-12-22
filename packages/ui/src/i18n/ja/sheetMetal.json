@@ -252,5 +252,8 @@
   "sheetMetal.sourceMissing": "曲げの元になる板金が見つかりません。板金基板または板金の履歴を選んでください。",
   "sheetMetal.sourceConsumed": "元の板金はすでに別の加工に使われています。最新の板金ボディを選んでください。",
   "sheetMetal.reliefSliceInterval": "切欠きで分ける輪郭の区間を確認してください。",
-  "sheetMetal.reliefSliceSpline": "切欠きと交差するスプラインを解決できません。"
+  "sheetMetal.reliefSliceSpline": "切欠きと交差するスプラインを解決できません。",
+  "sheetMetal.flatReferencePart": "展開図の元部品が一致しません。元と同じ部品ファイルを選んでください。",
+  "sheetMetal.flatReferenceFeature": "展開図の元になる板金フィーチャーが見つかりません。",
+  "sheetMetal.flatReferencePlacement": "展開図の固定面か継ぎ目が不正です。"
 }

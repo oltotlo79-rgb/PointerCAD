@@ -249,7 +249,7 @@ test.describe('組立の文脈の参照の循環を開く時に断る', () => {
  */
 
 /** 循環の読込みで、製品の読み手が返す理由(assemblyJson.ts の failField。結び付けの欄の誤り)。 */
-const CYCLE_REFUSAL = ['invalidField', 'ファイルの中身が壊れています(document.contextReferences の形が違います)。'];
+const CYCLE_REFUSAL = ['invalidField', 'invalidField(document.contextReferences)'];
 
 /** A の板の上面と、B の球の面(保存の形だけを満たす参照。開く時は形を計算しない)。 */
 const PLATE_TOP: SubShapeRef = { bodyFeatureId: 'box-1', index: 5, fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1200,

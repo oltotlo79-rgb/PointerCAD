@@ -1,5 +1,6 @@
 import { pcadWriteErrorFromDiagnostic } from './writeDiagnostic.js';
 import type { ArchiveReadSource } from './archiveReadSource.js';
+import { fileFailure } from './codedFailure.js';
 /** 図面の参照元を既存の部品・アセンブリ保存形式で抱き込む。投影結果は保存しない。 */
 import { createAssemblyDocumentBundle, createPartDocumentBundle, partLibraryOfBundle,
   type DrawingDocument, type DrawingSourceInput } from '@pointercad/model';
@@ -9,7 +10,7 @@ import { bundleEntriesWithMeshes, encodeImportedMeshBytes, FIXED_ENTRY_MTIME, is
   type ReadPcaddFileResult, type WritePcaddFileOptions } from './pcadFile.js';
 import type { ZipChunkedBytes } from './zipSteps.js';
 import { helixSplitMarkedDrawing, helixSplitSavedDrawing } from './drawingHelixSplit.js';
-import { ARCHIVE_TOO_LARGE_MESSAGE, openArchiveSource, readArchive, type ArchiveReadLimits } from './readArchive.js';
+import { openArchiveSource, readArchive, type ArchiveReadLimits } from './readArchive.js';
 
 /**
  * 図面の束では、図面の項目も参照元の項目も同じ強さで圧縮する。以前の版(参照元を一度 ZIP に
@@ -32,16 +33,16 @@ function sourceEntryName(ref: string): string {
  * 以前の版は途中の ZIP を展開し直す際に同じ上限で断っていたので、その断りを明示の検査で保つ。
  */
 function assertReopenable(entries: PcadZipEntries<ZipChunkedBytes>, ref: string, limits: ArchiveReadLimits): void {
-  if (entries.size > limits.archiveEntryCount) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
+  if (entries.size > limits.archiveEntryCount) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, 'archiveTooLarge');
   const sourceEntry = sourceEntryName(ref), prefix = sourcePrefix(ref);
   let drawingBytes = 0, sourceBytes = 0;
   for (const [name, [bytes]] of entries) {
-    if (bytes.length > limits.archiveEntryExpandedBytes) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
+    if (bytes.length > limits.archiveEntryExpandedBytes) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, 'archiveTooLarge');
     if (isPcaddArchiveEntry(name)) drawingBytes += bytes.length;
     if (name === sourceEntry || name.startsWith(prefix)) sourceBytes += bytes.length;
   }
   if (drawingBytes > limits.archiveTotalExpandedBytes || sourceBytes > limits.archiveTotalExpandedBytes) {
-    throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
+    throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, 'archiveTooLarge');
   }
 }
 
@@ -54,7 +55,7 @@ export async function writeDrawingBundle(document: DrawingDocument, options: Wri
   limits: ArchiveReadLimits = IO_LIMITS): Promise<Uint8Array> {
   const entries = await drawingBundleEntries(document, options, limits);
   const zipped = zipPcadEntries(entries);
-  if (zipped.length > limits.archiveCompressedBytes) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
+  if (zipped.length > limits.archiveCompressedBytes) throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, 'archiveTooLarge');
   return zipped;
 }
 
@@ -109,7 +110,7 @@ export async function readDrawingBundle(bytes: Uint8Array, options: ReadDrawingB
     const sourceEntry = sourceEntryName(ref);
     const archive = readArchive(bytes, { shouldExtract: (name) => name === sourceEntry || name.startsWith(prefix),
       limits: options.limits });
-    if (!archive.ok) return { ok: false, error: { code: 'notZip', message: archive.error.reason } };
+    if (!archive.ok) return fileFailure('notZip', archive.error.reason);
     return await applyDrawingSource(drawing, archive.entries, prefix, sourceEntry);
   } catch (error) {
     return drawingSourceFailure(error);
@@ -117,12 +118,14 @@ export async function readDrawingBundle(bytes: Uint8Array, options: ReadDrawingB
 }
 
 function drawingSourceFailure(error: unknown): ReadPcaddFileResult {
-  return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceInternal',
-    message: error instanceof Error ? error.message : 'Invalid drawing source' } };
+  const { error: failure } = fileFailure('invalidField', 'drawingSourceInternal',
+    { detail: error instanceof Error ? error.message : 'Invalid drawing source' });
+  return { ok: false, error: { ...failure, diagnostic: failure.reason } };
 }
 
 function invalidDrawingSourceReference(): ReadPcaddFileResult {
-  return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceReference', message: 'Invalid drawing source reference' } };
+  const { error } = fileFailure('invalidField', 'drawingSourceReference');
+  return { ok: false, error: { ...error, diagnostic: error.reason } };
 }
 
 async function applyDrawingSource(drawing: Extract<ReadPcaddFileResult, { ok: true }>,
@@ -142,7 +145,8 @@ async function applyDrawingSource(drawing: Extract<ReadPcaddFileResult, { ok: tr
   // 10 巻を超えるらせんの作り方を直したため、前の版の図面の参照に選び直しの印を付けて読み直す(drawingHelixSplit.ts)。
   const marked = await helixSplitMarkedDrawing(drawing.document, source);
   if (!marked.ok) return { ok: false, error: marked.error };
-  return { ...drawing, document: marked.document, source };
+  return { ...drawing, document: marked.document, source,
+    ...(parsed.droppedPlaneLinks === undefined ? {} : { droppedPlaneLinks: parsed.droppedPlaneLinks }) };
 }
 
 export async function readDrawingFromSource(source: ArchiveReadSource): Promise<ReadPcaddFileResult> {

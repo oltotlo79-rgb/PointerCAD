@@ -128,7 +128,7 @@ function gridHoleDimensions(record: TSlotCatalogRecord): Readonly<Record<string,
   const corners = { cornerRadius, cornerHoleDiameter, cornerHoleInset };
   if (record.connectedAxialHoles !== true) return { centerHole, ...corners };
   if (record.outline !== undefined || record.slotsAcross !== 1 || record.height - record.width !== record.slotPitch
-    || !(record.slotPitch > 0 && centerHole > 0)) throw new Error(`軸穴の並びが断面に合わない: ${record.key}`);
+    || !(record.slotPitch > 0 && centerHole > 0)) throw new Error(`shaftHoleLayoutMismatch: ${record.key}`);
   return { ...corners, connectedAxialHoles: 1, holeCount: 2, holeDiameter: centerHole, holePitch: record.slotPitch };
 }
 
@@ -262,7 +262,7 @@ function tSlotCatalogFamilies(records: readonly TSlotCatalogRecord[]): Readonly<
     (record.centerHoleCells === undefined ? [] : [[record.key, record.centerHoleCells]])));
   const section = sectionOf(outlines, holeCells);
   const [s6, s8, s10] = SLOTS.map((slot) => familyOf(slot, records.filter((record) => record.slot === slot).map(rowOf), section));
-  if (s6 === undefined || s8 === undefined || s10 === undefined) throw new Error('溝幅の族が 3 つそろわない');
+  if (s6 === undefined || s8 === undefined || s10 === undefined) throw new Error('missingGrooveWidthFamilies');
   return { s6, s8, s10 };
 }
 

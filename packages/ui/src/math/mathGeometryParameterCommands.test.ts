@@ -231,7 +231,7 @@ describe('createParameterFromMathGeometryCommand（GR-31）', () => {
 function derivedPart(): PartDocument {
   const document = part();
   const draft = mathGeometryParameterDraft(document, 'g1', { name: '直接', value: 111, unit: 'mm', description: '' });
-  if (!draft.ok) throw new Error(draft.message);
+  if (!draft.ok) throw new Error(draft.reason);
   return prepareDocumentMathIdentity({ ...document, parameters: [draft.parameter,
     { ...parameter('間接', 222), value: { source: '直接*2', value: 222, display: '222' } }, parameter('固定', 7)] });
 }

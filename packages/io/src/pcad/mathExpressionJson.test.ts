@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyPartDocument, prepareDocumentMathIdentity, synchronizeConfigurations, type PartDocument } from '@pointercad/model';
+import { createEmptyPartDocument, FUNCTION_DEFINITION_FORMAT, prepareDocumentMathIdentity, synchronizeConfigurations,
+  type FunctionDefinition, type PartDocument } from '@pointercad/model';
 import { readExpressionItem, type ExpressionValueJson } from './guards.js';
 import { serializeExpression } from './codecs/fields.js';
+import { serializeFunctionDefinition } from './codecs/functionGeometry.js';
+import { serializeFunctionSurfaceFeature } from './codecs/functionSurface.js';
 import { parseDocument, serializeDocument } from './documentJson.js';
 import { PCAD_SCHEMA_VERSION } from './schema.js';
+import { isPcadWriteDiagnostic, pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 function expression(): ExpressionValueJson {
   return { source: 'coef("A")^2', value: 9, display: '9', mathDefinition: {
@@ -73,7 +77,7 @@ describe('数学定義を失わないJSON保存と入力境界', () => {
     expect(result.ok).toBe(false);
   });
   it.each([-1, 1.5, NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1])('不正な発行番号%jをJSONのnullへ変換して保存しない', mathParameterSerial => {
-    expect(() => serializeDocument({ ...document(), mathParameterSerial })).toThrow('係数の参照番号');
+    expect(() => serializeDocument({ ...document(), mathParameterSerial })).toThrow('mathParameterSerial');
   });
   it('保存形式の版はpointercad-math/1に固定され、文書の往復後も変わらない', () => {
     const source = document();
@@ -85,5 +89,38 @@ describe('数学定義を失わないJSON保存と入力境界', () => {
   it.each(['pointercad-math/2', 'pointercad-math'])('版番号だけが異なる%jの数学定義を短式として読み飛ばさない', format => {
     const mathDefinition = { ...expression().mathDefinition, format };
     expect(readExpressionItem({ ...expression(), mathDefinition }, 'point.x')).toEqual({ ok: false, problem: { path: 'point.x.mathDefinition', reason: 'type' } });
+  });
+});
+
+describe('関数の定義の保存を断る理由は、符号で運ぶ', () => {
+  const number = (value: number): ExpressionValueJson => ({ source: String(value), value, display: String(value) });
+  const range = (min: number, max: number) => ({ min: number(min), max: number(max) });
+  const zero = { format: 'pointercad-math/1', source: '0', inputNotation: 'text', angleUnit: 'radian',
+    expression: { kind: 'number', decimal: '0' } } as const;
+  const definition: FunctionDefinition = { format: FUNCTION_DEFINITION_FORMAT, tolerance: number(0.001),
+    bounds: { X: range(-2, 2), Y: range(-1, 3), Z: range(-1, 1) },
+    formula: { kind: 'coordinate-curve', independent: 'X', outputs: { Y: zero, Z: zero } } };
+  function refusal(run: () => unknown): unknown {
+    try { run(); } catch (error) { return pcadWriteDiagnosticOf(error); }
+    return undefined;
+  }
+
+  it.each([
+    ['nonFiniteScalar', { ...definition, tolerance: number(NaN) }],
+    ['invalidRange', { ...definition, bounds: { ...definition.bounds, X: range(2, -2) } }],
+    ['invalidTolerance', { ...definition, tolerance: number(0) }],
+  ] as const)('%s', (reason, broken) => {
+    const diagnostic = refusal(() => serializeFunctionDefinition(broken));
+    expect(diagnostic).toEqual({ code: 'functionDefinition', reason });
+    expect(isPcadWriteDiagnostic(structuredClone(diagnostic))).toBe(true);
+  });
+  it('面のフィーチャーが曲線の式を持つ時も符号で断り、正しい定義は断らない', () => {
+    expect(refusal(() => serializeFunctionSurfaceFeature({ id: 'solid-1', name: '面1', suppressed: false, kind: 'functionSurface', definition })))
+      .toEqual({ code: 'functionDefinition', reason: 'invalidSurfaceFormula' });
+    expect(serializeFunctionDefinition(definition)).toEqual(definition);
+  });
+  it('知らない理由・余分な欄の符号は受け取らない', () => {
+    for (const value of [{ code: 'functionDefinition' }, { code: 'functionDefinition', reason: 'other' },
+      { code: 'functionDefinition', reason: 'invalidRange', extra: 1 }]) expect(isPcadWriteDiagnostic(value)).toBe(false);
   });
 });

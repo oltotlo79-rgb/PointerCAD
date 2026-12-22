@@ -28,8 +28,8 @@ export function toOffsetItem(request: SketchOffsetRequestItem): SketchOffsetItem
   };
 }
 
-/** オフセットが返らなかったとき(カーネルが id を返さなかったとき)に付ける理由。 */
-const MISSING_OFFSET_MESSAGE = 'カーネルからオフセットの結果が返りませんでした。';
+/** オフセットが返らなかったとき(カーネルが id を返さなかったとき)に付ける理由の名(画面には「内部の誤り」の文が出る)。 */
+const MISSING_OFFSET_REASON = 'missingOffsetResult';
 
 export function modelSketchFailure(failure: SketchTessellationFailure): SketchFaceFailure {
   return {
@@ -72,7 +72,7 @@ export function toOffsetResult(
   for (const failure of failures) {
     reported.add(failure.featureId);
   }
-  failures.push(...unreportedSketchFailures(requests, reported, MISSING_OFFSET_MESSAGE));
+  failures.push(...unreportedSketchFailures(requests, reported, MISSING_OFFSET_REASON));
 
   return { results, failures };
 }
@@ -161,8 +161,11 @@ export function toSectionItem(request: SketchProjectionRequestItem): SketchSecti
   };
 }
 
-/** 投影・交差が返らなかったとき(カーネルが id を返さなかったとき)に付ける理由。 */
-const MISSING_PROJECTION_MESSAGE = 'カーネルから投影・交差の結果が返りませんでした。';
+/** 投影・交差が返らなかったとき(カーネルが id を返さなかったとき)に付ける理由の名と画面の文の鍵。 */
+const MISSING_PROJECTION = {
+  message: 'missingProjectionResult',
+  text: { key: 'partError.projectionKernel.missingResult', parameters: {} },
+} as const;
 
 /**
  * 投影・交差の結果を model の言葉へ詰め替える。
@@ -186,7 +189,7 @@ export function toProjectionResult(
     const plane = planeByFeature.get(result.id);
     if (plane === undefined) {
       // 頼んでいない id が返ることは無いが、返ってきても黙って捨てず理由を残す。
-      failures.push({ featureId: result.id, message: MISSING_PROJECTION_MESSAGE });
+      failures.push({ featureId: result.id, ...MISSING_PROJECTION });
       continue;
     }
     results.push({
@@ -210,7 +213,7 @@ export function toProjectionResult(
   }
   for (const request of requests) {
     if (!reported.has(request.featureId)) {
-      failures.push({ featureId: request.featureId, message: MISSING_PROJECTION_MESSAGE });
+      failures.push({ featureId: request.featureId, ...MISSING_PROJECTION });
     }
   }
 

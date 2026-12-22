@@ -6,7 +6,7 @@ import {nextFeatureId,nextFeatureName,replaceSketch,FREE_WORK_PLANE_ID,type Part
 import {decodePointContinuationRequest,savePointCalculationInput,type FunctionPointDirectionKind,type PointCalculationSavedInput} from '@pointercad/expression/math/contracts';
 import type {MathWorkerClient,PointCalculationWorkerClient,PointContinuationWorkerClient} from '@pointercad/expression/math/client';
 import {prepareDocumentMathEnvironment,waitForMathEditorGeometry} from '../math/prepareDocumentMathEditor.js';
-import { readFunctionFormScalar } from '../math/mathScalarIssueText.js';
+import { mathCompletionFailureText, readFunctionFormScalar } from '../math/mathScalarIssueText.js';
 import {searchFunctionPoints,type FunctionPointFields} from './functionPointDraft.js';
 import type {FunctionScalarDraft} from './functionPlotDraft.js';
 import {t} from '../i18n/t.js';
@@ -53,7 +53,7 @@ export async function evaluateFunctionDirection(document:PartDocument,documentVe
       notation:input.accepted?.mathDefinition?.inputNotation??'text',angleUnit:input.angleUnit,coefficients:environment.coefficients,
       ...(input.accepted?.mathDefinition?{definition:input.accepted.mathDefinition}:{})},5_000,signal);
     if(!current()||completion.status==='cancelled')return null;
-    if(completion.status!=='result')throw new FunctionGeometryInputError(t('math.workerFailed'));
+    if(completion.status!=='result')throw new FunctionGeometryInputError(mathCompletionFailureText(completion));
     const value=readFunctionFormScalar(completion.result, 'direction');if(!value.ok)throw new FunctionGeometryInputError(value.message);return value.value;
   };
   for(const offset of [point.at.dx,point.at.dy,point.at.dz]){
@@ -67,7 +67,8 @@ export async function evaluateFunctionDirection(document:PartDocument,documentVe
     current:savePointCalculationInput(found.search.request),anchor:reference.choice.location,direction});
   const completion=await continuations.evaluate(request,5_000,signal);
   if(!current()||completion.status==='cancelled')return null;
-  if(completion.status!=='result')throw new FunctionGeometryInputError(completion.status==='deadline'?t('functionPoint.deadline'):t('math.workerFailed'));
+  if(completion.status!=='result')throw new FunctionGeometryInputError(mathCompletionFailureText(completion,
+    completion.status==='deadline'?'functionPoint.deadline':'math.workerFailed'));
   // A stop by the time limit is not a wrong range or accuracy: calculating again may finish.
   if(completion.result.status!=='ready')throw new FunctionGeometryInputError(completion.result.status==='invalid'?(completion.result.diagnostic === undefined
     ? completion.result.message : failureMessage(completion.result.diagnostic))

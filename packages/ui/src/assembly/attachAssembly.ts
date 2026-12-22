@@ -3,7 +3,7 @@ import {
   appearanceOf, buildStandardPartFromSource, diagnoseMatesSteps, fixedDatumJointFrames, jointFramePairFromTargets,
   partKeyOf,
   resolveAssembly, resolveConstrainedAssembly,
-  createBodyMateTargetResolver, resolveMatePair, solveMatesSteps, runCooperative,
+  createBodyMateTargetResolver, nestedMateTargetRoots, resolveMatePair, solveMatesSteps, runCooperative,
   type AssemblyDocument, type AssemblyKernelBridge, type ComponentSource, type EmbeddedPartAttachments, type PartDocument, type PartLibrary, type SolveMatesOutcome,
   type FailureText, type JointFramePair, type MateDiagnosis, type MateResidualTargetPair,
   type PartRecomputeResult, type CooperativeResult, type CooperativeRun, type CooperativeSchedule, type RigidWorkBudget, type RigidWorkPoint,
@@ -11,6 +11,7 @@ import {
 } from '@pointercad/model';
 import { buildAppearanceInput } from '../appearance/appearanceCommands.js';
 import { failureMessage, mixedFailureMessages } from '../i18n/failureMessage.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import { t } from '../i18n/t.js';
 import { ensureDocumentCatalogFamilies } from './catalogFamilyLoading.js';
 import type { AssemblyFaceProjection, AssemblySnapshot } from '../store/assemblySlice.js';
@@ -291,6 +292,25 @@ async function solveChildOccurrences(document: AssemblyDocument, resolved: Resol
     messages.push(...reasons.map((reason) => `${name}: ${reason}`));
   }
   return { resolved: { ...resolved, subAssemblies }, messages };
+}
+
+/**
+ * 組立を組み、部分組立の中の部品を指す合致が在れば、その部分組立の中だけを先に解く。相手の位置は中の合致・ジョイントを
+ * 解いた後の物で、根の解きはその部分組立を 1 つの剛体として動かす。中の理由の知らせは、根を解いた後の
+ * `solveChildOccurrences` が出すので、ここでは重ねない。取り消された時は null。
+ */
+async function resolveForConstraints(document: AssemblyDocument, bodies: ReadonlyMap<string, readonly SolidBody[]>,
+  options: ResolveAssemblyOptions, execute: Parameters<typeof solveChildOccurrences>[4], budget: RigidWorkBudget, messages: string[],
+): Promise<ResolvedAssembly | null> {
+  const resolved = resolveAssembly(document, options);
+  appendResolvedAssemblyMessages(messages, resolved);
+  const roots = nestedMateTargetRoots(document);
+  const entries = [...(resolved.subAssemblies ?? [])];
+  const targeted = entries.filter(([id]) => roots.has(id));
+  if (targeted.length === 0) return resolved;
+  const solved = await solveChildOccurrences(document, { ...resolved, subAssemblies: new Map(targeted) }, bodies, options, execute, budget);
+  return solved === null ? null
+    : { ...resolved, subAssemblies: new Map([...entries, ...(solved.resolved.subAssemblies ?? [])]) };
 }
 
 /** 成立した独立成分だけ更新する。固定部品・新規部品の文書配置を古い解で上書きしない。 */
@@ -927,12 +947,10 @@ async function prepareAssemblyPartSources(request: Request, { obsolete, refuse }
   return collectLoadedAssemblyPartSources(request.document, request.library);
 }
 
-async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTimingDraft,
-  execution: AssemblyRecomputeExecution): Promise<void> {
-  const { bridge, constraints, lifetime, partCache, obsolete, gate, refuse } = execution;
-  const { cache, standardDocuments, retained, acquire, recomputeOwned, release } = partCache;
+/** 組立 1 回の計算の中で、合致の解きを区切って動かす実行役。進みは、この 1 回の全部の解きを通して数える。 */
+function assemblyConstraintRunner(request: Request, { constraints, lifetime, obsolete }: AssemblyRecomputeExecution) {
   let completedWork = 0;
-  async function execute<T>(steps: Generator<RigidWorkPoint, T, void>): Promise<CooperativeResult<T>> {
+  return async function execute<T>(steps: Generator<RigidWorkPoint, T, void>): Promise<CooperativeResult<T>> {
     if (obsolete(request)) return { status: 'cancelled', progress: completedWork };
     const run = runCooperative(steps, {
       pointsPerSlice: constraints.pointsPerSlice,
@@ -950,7 +968,14 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
     } finally {
       if (lifetime.constraintRun === run) lifetime.constraintRun = null;
     }
-  }
+  };
+}
+
+async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTimingDraft,
+  execution: AssemblyRecomputeExecution): Promise<void> {
+  const { bridge, constraints, lifetime, partCache, obsolete, gate, refuse } = execution;
+  const { cache, standardDocuments, retained, acquire, recomputeOwned, release } = partCache;
+  const execute = assemblyConstraintRunner(request, execution);
   gate(request, 'initial');
   const releaseStartedAt = performance.now();
   const partSources = await prepareAssemblyPartSources(request, execution);
@@ -1063,8 +1088,9 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
   if (obsolete(request)) return;
   const resolveStartedAt = performance.now();
   const resolveOptions = assemblyPartResolutionOptions(request.library, resolvedParts, standardPartIssues);
-  let resolved = resolveAssembly(request.document, resolveOptions);
-  appendResolvedAssemblyMessages(messages, resolved);
+  const placed = await resolveForConstraints(request.document, bodies, resolveOptions, execute, constraints.budget, messages);
+  if (placed === null || obsolete(request)) return;
+  let resolved = placed;
   let diagnosis: MateDiagnosis | null = null;
   const { mateTargetErrors, jointTargetErrors, targets, jointFrames, activeMates, activeJoints }
     = prepareAssemblyConstraintTargets(request.document, resolved, bodies);
@@ -1213,7 +1239,7 @@ export function attachAssembly(
           gate(request, 'calculate-threw-before-cleanup', error instanceof AssemblyRecomputeRefusal ? error.stage : 'unclassified-exception');
           await releaseAll();
           if (!obsolete(request)) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = error instanceof Error ? thrownFailureMessage(error, 'assembly.error.internal') : String(error);
             updateAssemblyCalculation({ isComputing: false, errorMessage: message, recomputeProgress: null });
             completeAssemblyCalculation(request.generation,
               error instanceof AssemblyRecomputeRefusal && error.workerBroken ? 'workerBroken' : 'failed');

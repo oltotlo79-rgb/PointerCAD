@@ -61,19 +61,35 @@ beforeEach(resetTestStore);
 afterEach(() => { vi.restoreAllMocks(); resetTestStore(); });
 
 describe('部品表の CSV の規格番号と出どころの確認の列(V-04)', () => {
-  it('歯付きベルトの規格番号と、名前と分けて得た呼び・歯数・幅を既存の列に書く', async () => {
-    const profile = PRODUCT_DRIVE_CATALOG.profiles.find(({ row }) => row.key === 'XL');
-    if (profile === undefined) throw new Error('XL が登録されていません');
+  // 製品の表に在る歯付きベルトの呼びの全部。長さの呼びとピッチ周長は、台形歯形は timingBeltLengthCallouts.ts の行、
+  // 円弧歯形（H3M・H5M・H8M）は 歯数 × ピッチ（3・5・8 mm）。
+  const BELTS = [
+    { key: 'XL', pulleyTeeth: '20', teeth: '100', width: '7.9', text: '歯付きベルト 200XL（ピッチ周長 508 mm・100 歯・呼び幅 031・幅 7.9 mm）' },
+    { key: 'L', pulleyTeeth: '20', teeth: '98', width: '12.7', text: '歯付きベルト 367L（ピッチ周長 933.45 mm・98 歯・呼び幅 050・幅 12.7 mm）' },
+    { key: 'H', pulleyTeeth: '20', teeth: '90', width: '25.4', text: '歯付きベルト 450H（ピッチ周長 1143 mm・90 歯・呼び幅 100・幅 25.4 mm）' },
+    { key: 'H3M', pulleyTeeth: '14', teeth: '40', width: '6', text: '歯付きベルト 120 H3M 6（ピッチ周長 120 mm・40 歯・設計幅 6 mm）' },
+    { key: 'H5M', pulleyTeeth: '14', teeth: '60', width: '9', text: '歯付きベルト 300 H5M 9（ピッチ周長 300 mm・60 歯・設計幅 9 mm）' },
+    { key: 'H8M', pulleyTeeth: '22', teeth: '60', width: '20', text: '歯付きベルト 480 H8M 20（ピッチ周長 480 mm・60 歯・設計幅 20 mm）' },
+  ];
+
+  it('文を確かめる歯付きベルトの呼びは、製品の表に在る歯付きベルトの呼びの全部', () => {
+    expect(PRODUCT_DRIVE_CATALOG.profiles.filter(({ kind }) => kind === 'timingBelt').map(({ row }) => row.key))
+      .toEqual(BELTS.map(({ key }) => key));
+  });
+
+  it.each(BELTS)('歯付きベルト $key の規格番号と、名前と分けて得た呼び・歯数・幅を既存の列に書く', async ({ key, pulleyTeeth, teeth, width, text }) => {
+    const profile = PRODUCT_DRIVE_CATALOG.profiles.find(({ row }) => row.key === key);
+    if (profile === undefined) throw new Error(`${key} が登録されていません`);
     await PRODUCT_CATALOG_REGISTRY.ensure([profile.family.id]);
     const source = createCatalogItemSource(profile.family, profile.row,
-      { pulleyTeeth0: '20', pulleyTeeth1: '20', teeth: '100', width: '7.9' });
+      { pulleyTeeth0: pulleyTeeth, pulleyTeeth1: pulleyTeeth, teeth, width });
     const document = { ...createAssemblyDocument('組立'), components: [component('belt', '交換用ベルト', source)] };
     const save = vi.fn<(name: string, kind: string, bytes: Uint8Array) => Promise<boolean>>(() => Promise.resolve(true));
     useAppStore.setState({ assembly: document, fileGateway: { ...useAppStore.getState().fileGateway, saveFileAs: save },
       assemblyView: { sourceDocument: document, resolved: resolveAssembly(document), bodies: new Map(),
         appearances: new Map(), diagnosis: null, mateTargetErrors: new Map() } });
     const { props, click } = bomCsvExport();
-    expect(props.rows[0]?.cells.name).toBe('交換用ベルト / 歯付きベルト 200XL（ピッチ周長 508 mm・100 歯・呼び幅 031・幅 7.9 mm）');
+    expect(props.rows[0]?.cells.name).toBe(`交換用ベルト / ${text}`);
     click();
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     const [header, exported] = new TextDecoder().decode(save.mock.calls[0][2]).split('\r\n').map((line) => line.split(','));

@@ -1,3 +1,4 @@
+import type { FailureText } from '../failureText.js';
 import type { WorkPlane } from '../sketch/planeMath.js';
 import { projectionCacheKey } from '../sketch/projectionMath.js';
 import { projectionBodyFeatureId, type PendingProjection, type ProjectionSource, type ResolvedSketch } from '../sketch/types.js';
@@ -34,17 +35,15 @@ export interface ResolvedProjection {
  * 投影・交差の解決順序(FR-325)
  * ------------------------------------------------------------------ */
 
-/** 参照先の立体が見つからない(未作成・抑制中・上流が失敗・削除された)。 */
-function missingProjectionBodyMessage(source: ProjectionSource): string {
-  return source.kind === 'subShape'
-    ? '投影のもとになるソリッドが見つかりません。ソリッドを選び直してください。'
-    : '断面をとるソリッドが見つかりません。ソリッドを選び直してください。';
-}
+type ProjectionFailureReason =
+  | 'missingProjectionBody'
+  | 'missingSectionBody'
+  | 'laterProjectionBody'
+  | 'laterSectionBody';
 
-/** 順序違反(自分より後に作られる立体を指した)。順序の制約。 */
-function laterProjectionBodyMessage(source: ProjectionSource): string {
-  const what = source.kind === 'subShape' ? '投影' : '断面';
-  return `${what}のもとにできるのは、このスケッチを使うソリッドより前に作られたソリッドだけです。履歴の順序を見直してください。`;
+function projectionFailure(reason: ProjectionFailureReason): ProjectionFailure {
+  const key = `partError.projectionPlan.${reason}` as const;
+  return { ok: false, text: { key, parameters: {} } };
 }
 
 /**
@@ -55,7 +54,7 @@ export function collectProjections(
   document: PartDocument,
   sketches: readonly ProjectionSketch[],
   bodyKeys: ReadonlyMap<string, string>,
-  onMissingBody: (featureId: string, message: string) => void,
+  onMissingBody: (featureId: string, text: FailureText) => void,
 ): readonly ResolvedProjection[] {
   const anyPending = sketches.some((entry) => entry.resolved.pendingProjections.length > 0);
   if (!anyPending) {
@@ -82,7 +81,7 @@ export function collectProjections(
         firstUse.get(entry.sketchId),
       );
       if (!request.ok) {
-        onMissingBody(pending.featureId, request.message);
+        onMissingBody(pending.featureId, request.text);
         continue;
       }
       requests.push(request.projection);
@@ -93,7 +92,12 @@ export function collectProjections(
 
 type ProjectionOutcome =
   | { readonly ok: true; readonly projection: ResolvedProjection }
-  | { readonly ok: false; readonly message: string };
+  | ProjectionFailure;
+
+interface ProjectionFailure {
+  readonly ok: false;
+  readonly text: FailureText;
+}
 
 /** 1 件の投影・交差について、参照先と順序を確かめてから鍵を作る。 */
 function planProjection(
@@ -106,10 +110,7 @@ function planProjection(
   const bodyFeatureId = projectionBodyFeatureId(pending.source);
   const bodyKey = bodyKeys.get(bodyFeatureId);
   if (bodyKey === undefined) {
-    return {
-      ok: false,
-      message: missingProjectionBodyMessage(pending.source),
-    };
+    return projectionFailure(pending.source.kind === 'subShape' ? 'missingProjectionBody' : 'missingSectionBody');
   }
   // 順序の制約。そのスケッチをどの立体も使っていなければ制約は無い。
   const bodyIndex = bodyOrder.get(bodyFeatureId);
@@ -118,10 +119,7 @@ function planProjection(
     bodyIndex !== undefined &&
     bodyIndex >= firstUseIndex
   ) {
-    return {
-      ok: false,
-      message: laterProjectionBodyMessage(pending.source),
-    };
+    return projectionFailure(pending.source.kind === 'subShape' ? 'laterProjectionBody' : 'laterSectionBody');
   }
   return {
     ok: true,

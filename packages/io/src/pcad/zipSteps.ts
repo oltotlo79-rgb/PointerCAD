@@ -10,6 +10,7 @@
  * - 小さい項目は一括圧縮(`deflateSync`)のままで、ZIP の枠(各項目の見出し・目録・終端)も
  *   fflate の一括の書き手と同じ並びと値で書く(`zipSteps.test.ts` が小さい ZIP の全バイト一致で確かめる)。
  */
+import { writeBoundaryError } from './writeBoundaryDiagnostic.js';
 import { Deflate, deflateSync, strToU8, type ZipOptions } from 'fflate';
 import { finishZipCrc32, startZipCrc32, updateZipCrc32, zipCrc32 } from './zipCrc32.js';
 import { zipDirectory } from './zipDirectory.js';
@@ -56,7 +57,7 @@ function writeLittle(target: Uint8Array, offset: number, value: number, length: 
 
 function dosTime(mtime: ZipOptions['mtime']): number {
   const date = new Date(mtime ?? Date.now()), year = date.getFullYear() - 1980;
-  if (year < 0 || year > 119) throw new Error('ZIP の日時は 1980〜2099 年だけを書けます。');
+  if (year < 0 || year > 119) throw new Error('zipYearOutOfRange');
   return ((year << 25) | ((date.getMonth() + 1) << 21) | (date.getDate() << 16) | (date.getHours() << 11)
     | (date.getMinutes() << 5) | (date.getSeconds() >> 1)) >>> 0;
 }
@@ -109,7 +110,7 @@ interface PackedZipData { readonly crc: number; readonly data: Uint8Array[] }
 function zipStoredPrefix(bytes: Uint8Array, compression: 0 | 8, storedPrefixLength: number): Uint8Array | null {
   if (!Number.isInteger(storedPrefixLength) || storedPrefixLength < 0 || storedPrefixLength > 65_535
     || (storedPrefixLength !== 0 && (compression !== 8 || storedPrefixLength >= bytes.length))) {
-    throw new Error('ZIP の非圧縮先頭ブロックの指定が正しくありません。');
+    throw writeBoundaryError('storedPrefix');
   }
   return storedPrefixLength === 0 ? null : bytes.subarray(0, storedPrefixLength);
 }
@@ -185,7 +186,7 @@ function* packZipEntries(entries: ReadonlyMap<string, OwnedZipEntry>,
   for (const [fileName, [bytes, options, storedPrefixLength = 0]] of entries) {
     abortCheck(control);
     const name = strToU8(fileName), compression = options.level === 0 ? 0 : 8;
-    if (name.length > 65535) throw new Error('ZIP の項目名が長すぎます。');
+    if (name.length > 65535) throw writeBoundaryError('entryNameLength');
     const packed = bytes instanceof Uint8Array
       ? yield* packZipBytes(bytes, options, compression, storedPrefixLength, control)
       : yield* packMeshChunks(bytes, options, compression, storedPrefixLength, control);

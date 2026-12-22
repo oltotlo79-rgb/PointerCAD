@@ -98,8 +98,10 @@ describe('上限付きの範囲ソースからZIPを読む', () => {
         else entries[sourceName] = strToU8('{');
         const damaged = zipSync(entries);
         const error = missing
-          ? { code: 'missingField', diagnostic: 'drawingSourceMissing', message: `ファイルの中身が壊れています(${sourceName} が見つかりません)。` }
-          : { code: 'invalidField', diagnostic: 'embeddedDocument', message: `抱き込んだ文書を読めませんでした(${sourceName})。` };
+          ? { code: 'missingField', diagnostic: 'drawingSourceMissing', message: `drawingSourceMissing(${sourceName})`,
+            reason: 'drawingSourceMissing', parameters: { path: sourceName } }
+          : { code: 'invalidField', diagnostic: 'embeddedDocument', message: `embeddedDocument(${sourceName})`,
+            reason: 'embeddedDocument', parameters: { path: sourceName } };
         await expect(readDrawingBundle(damaged)).resolves.toEqual({ ok: false, error });
         await expect(readDrawingFromSource(sourceOf(damaged).source)).resolves.toEqual({ ok: false, error });
       }

@@ -142,12 +142,6 @@ export interface ResolveAssemblyOptions {
 /** 部品文書が引けない(`parts/<ref>.json` が無い)。画面の文は ui の文言の表の assembly.error.missingPart。 */
 const MISSING_PART_TEXT: FailureText = { key: 'assembly.error.missingPart', parameters: {} };
 
-/**
- * 合致の対象の断り(constraints/mateTargets.ts の missingComponent)だけが使う日本語の文。ui の assembly.error.missingPart と同じ文で、
- * 合致の断りと診断の道を鍵へ移す束(D4 の 0c)で消す(統括の決定 2026-11-20 19:0x。それまで同じ文が 2 か所にある)。
- */
-export const MISSING_PART_MESSAGE = '部品が見つかりません。';
-
 /** 規格部品の呼び寸法が寸法表に無い(断り)。画面の文は assembly.error.missingStandardSize。 */
 const MISSING_STANDARD_SIZE_TEXT: FailureText = { key: 'assembly.error.missingStandardSize', parameters: {} };
 

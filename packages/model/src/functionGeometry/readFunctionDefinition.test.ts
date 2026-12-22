@@ -23,7 +23,7 @@ function math(source: string, axes: readonly MathAxis[] = [], parameters: readon
 const reader: FunctionDefinitionReader = {
   scalar(input, field) {
     const source = typeof input === 'string' ? input : input !== null && typeof input === 'object' && 'source' in input ? input.source : undefined;
-    if (typeof source !== 'string') throw new FunctionDefinitionProblem(field, '式を入力してください。');
+    if (typeof source !== 'string') throw new FunctionDefinitionProblem(field, 'missingSource');
     const result = evaluateExpression(source);
     if (!result.ok) throw new FunctionDefinitionProblem(field, result.error.message);
     return result.value;
@@ -60,7 +60,7 @@ describe('関数全6形式の定義とXYZ必須範囲（ADD-3）', () => {
   it.each(['X', 'Y', 'Z'] as const)('%s軸を固定座標や媒介範囲で代用できない', (axis) => {
     const value = inputs(formulas()[1]), { [axis]: omitted, ...remaining } = value.bounds;
     expect(omitted).toBeDefined();
-    expect(() => readFunctionDefinition({ ...value, bounds: remaining }, reader)).toThrow('不足');
+    expect(() => readFunctionDefinition({ ...value, bounds: remaining }, reader)).toThrow('unsupportedFields');
   });
 
   it.each(['min', 'max'] as const)('1軸の%sだけが未入力でも開始しない', (field) => {
@@ -99,9 +99,9 @@ describe('関数全6形式の定義とXYZ必須範囲（ADD-3）', () => {
   });
 
   it('未知の形式・余分な出力軸・ゼロ精度を既定値で補完しない', () => {
-    expect(() => readFunctionDefinition(inputs({ kind: 'unknown' }), reader)).toThrow('形式');
+    expect(() => readFunctionDefinition(inputs({ kind: 'unknown' }), reader)).toThrow('unsupportedFormula');
     expect(() => readFunctionDefinition(inputs({ kind: 'coordinate-curve', independent: 'X',
-      outputs: { X: math('X', ['X']), Y: math('X', ['X']), Z: math('0', ['X']) } }), reader)).toThrow('未対応');
-    expect(() => readFunctionDefinition({ ...inputs(formulas()[5]), tolerance: '0' }, reader)).toThrow('精度');
+      outputs: { X: math('X', ['X']), Y: math('X', ['X']), Z: math('0', ['X']) } }), reader)).toThrow('unsupportedFields');
+    expect(() => readFunctionDefinition({ ...inputs(formulas()[5]), tolerance: '0' }, reader)).toThrow('invalidTolerance');
   });
 });

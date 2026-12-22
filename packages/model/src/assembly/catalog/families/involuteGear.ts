@@ -133,7 +133,16 @@ function gearFamily(kind: Kind, standard = false): CatalogFamily {
     catalogRevision: standard ? 'jis-b1701-2012-2017-r1' : 'gear-specified-2026-12-r1', generatorRevision: 'involute-1',
     rows: standard ? NORMAL_MODULE_ROWS.map(row => kind === 'rack' ? row : { ...row, simplified: ROW.simplified })
       : kind === 'rack' ? [{ ...ROW, simplified: [] }] : [ROW], options: familyOptions, stock: 'count', diagram: 'gear', partName,
-    ...(standard ? { filterFields: MODULE_FIELDS } : {}),
+    ...(standard ? { filterFields: MODULE_FIELDS, mechanicalBomDetails(row: CatalogItemRow, values: Readonly<Record<string, string>>) {
+      // 部品表は行と欄の値だけで足りる。歯の輪郭は計算しない。
+      const teeth = number(values, 'teeth');
+      const widthMm = number(values, 'width');
+      const helixAngle = kind === 'helical' ? number(values, 'helixAngle') : null;
+      if (!Number.isSafeInteger(teeth) || teeth <= 0 || !Number.isFinite(widthMm) || widthMm <= 0
+        || (helixAngle !== null && !Number.isFinite(helixAngle))) return null;
+      return { kind: 'catalogGear' as const, form: kind, designation: row.size, teeth, widthMm,
+        pressureAngle: BASIC_RACK.pressureAngle, helixAngle };
+    } } : {}),
     ...(kind === 'spur' ? { spurMeshDimensions(row: CatalogItemRow, values: Readonly<Record<string, string>>) {
       const input = gearInput(kind, standard, row, values);
       return wheelOutline(input) === null ? null : input;

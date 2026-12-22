@@ -5,9 +5,16 @@ import { writeAssemblyDocument } from './assemblyJson.js';
 import { serializeDocument } from './documentJson.js';
 import { serializeDrawing } from './drawingJson.js';
 import { assertReferenceOriginVersion } from './referenceOriginVersion.js';
+import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 const face = { bodyFeatureId: 'box-1', index: 0, fingerprint: { kind: 'face', area: 1 },
   origin: { version: 1, shapeKind: 'face', identity: { kind: 'box-face', featureId: 'box-1', role: 'top' } } };
+
+/** 断りの符号と必要な版。断らなければ undefined。 */
+function refusal(run: () => unknown): unknown {
+  try { run(); } catch (error) { return pcadWriteDiagnosticOf(error); }
+  return undefined;
+}
 
 describe('schema admission for saved origins', () => {
   it('requires version 18 at each public document writer without changing saved references', () => {
@@ -36,7 +43,7 @@ describe('schema admission for saved origins', () => {
       (schemaVersion: number) => serializeDrawing({ ...drawing, schemaVersion }),
     ];
     for (const write of writers) {
-      expect(() => write(17)).toThrow('意味起点を保存するには保存形式の版18が必要です。');
+      expect(refusal(() => write(17))).toMatchObject({ code: 'requiresVersion', field: 'referenceOrigin', requiredVersion: 18 });
       const encoded: unknown = JSON.parse(write(18));
       expect(encoded).toMatchObject({ schema: 18, document: { schemaVersion: 18 } });
     }
@@ -51,14 +58,16 @@ describe('schema admission for saved origins', () => {
       { mathGeometry: [{ quantity: { first: { kind: 'face', reference: face } } }] },
     ];
     for (const document of documents) {
-      expect(() => assertReferenceOriginVersion(document, 17)).toThrow(/18/);
+      expect(refusal(() => { assertReferenceOriginVersion(document, 17); }))
+        .toMatchObject({ code: 'requiresVersion', field: 'referenceOrigin', requiredVersion: 18 });
       expect(() => assertReferenceOriginVersion(document, 18)).not.toThrow();
     }
   });
   it('separates canvas rectification from unrelated coordinate origin fields', () => {
     const document = { canvases: [{ id: 'canvas-1', imageId: 'image-1', plane: 'xy',
       origin: { mode: 'absolute' }, rectification: { sourceQuad: [[0, 0], [1, 0], [1, 1], [0, 1]] } }] };
-    expect(() => assertReferenceOriginVersion(document, 17)).toThrow(/18/);
+    expect(refusal(() => { assertReferenceOriginVersion(document, 17); }))
+      .toMatchObject({ code: 'requiresVersion', field: 'canvasRectification', requiredVersion: 18 });
     expect(() => assertReferenceOriginVersion({ canvases: [{ ...document.canvases[0], rectification: undefined }] }, 17)).toThrow();
     expect(() => assertReferenceOriginVersion({ canvases: [{ id: 'canvas-1', imageId: 'image-1',
       plane: 'xy', origin: { mode: 'absolute' } }] }, 17)).not.toThrow();

@@ -30,8 +30,7 @@ export function hasAccessorySetsField(document: unknown): boolean {
 /** 記録を使った文書は、保存形式の版 23 以上でしか保存しない(古い読み手が記録を捨てないよう、保存の境界で断る)。 */
 export function assertAccessorySetsVersion(document: AssemblyDocument): void {
   if (document.schemaVersion >= ACCESSORY_SETS_SCHEMA_VERSION || (document.accessorySets?.length ?? 0) === 0) return;
-  throw pcadVersionError('accessorySets', document,
-      '付属の組の記録を保存するには保存形式の版23が必要です。');
+  throw pcadVersionError('accessorySets', document, 'accessorySets');
 }
 
 function readAccessories(source: Record<string, unknown>, path: string): Checked<AccessorySetRecord['accessories']> {

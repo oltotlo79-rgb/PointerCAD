@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { evaluateExpression } from '@pointercad/expression';
-import { assemblyExpressionContext, findComponent, quaternionToAxisAngle,
-  type Joint, type MechanismCoupling } from '@pointercad/model';
+import { assemblyExpressionContext, findComponent, mateTargetOccurrencePath, PRODUCT_DRIVE_CATALOG, quaternionToAxisAngle,
+  type ComponentSource, type Joint, type MechanismCoupling } from '@pointercad/model';
 import { currentJointSliderValue, jointSliderBounds, jointSliderReference } from './jointSlider.js';
 import { ReferenceRepairSection } from '../solid/referenceRepairPanel.js';
 import { t, type MessageKey } from '../i18n/t.js';
@@ -35,6 +35,7 @@ import { AssemblyCrossLevelCamForm } from './AssemblyCrossLevelCamForm.js';
 import { SubAssemblyJointControls, subAssemblyOccurrencePathOf } from './SubAssemblyJointControls.js';
 import { componentSourceLabel, NestedComponentSection } from './NestedComponentSection.js';
 import { nestedComponentPathOf } from './nestedComponentEdit.js';
+import { mateTargetComponentName } from './mateTargetOccurrence.js';
 import { partEditViewReady } from './documentModeSwitch.js';
 
 function eligibleCouplingPeer(joint: Joint, sourceId: string, kind: 'revolute' | 'slider'): boolean {
@@ -283,7 +284,12 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
       <dl className="pcad-property-list">
         <dt>{t('assembly.property.name')}</dt><dd>{mate.name}</dd>
         <dt>{t('assembly.property.kind')}</dt><dd>{t(MATE_KIND_LABELS[mate.kind])}</dd>
-        <dt>{t('assembly.property.targets')}</dt><dd>{componentName(mate.a.componentId)} / {componentName(mate.b.componentId)}</dd>
+        <dt>{t('assembly.property.targets')}</dt><dd>
+          {mateTargetComponentName(document, view?.resolved, mate.a)}
+          {/* 部分組立の中の部品の名は「外 / 中」なので、相手との間は行を分ける。 */}
+          {[mate.a, mate.b].some((target) => mateTargetOccurrencePath(target).length > 1) ? <br /> : ' / '}
+          {mateTargetComponentName(document, view?.resolved, mate.b)}
+        </dd>
         <dt>{t('assembly.property.value')}</dt><dd>{mate.value?.source ?? '0'}</dd>
         <dt>{t('assembly.property.state')}</dt><dd>{t(assemblyMatePropertyState(
           mate.id,
@@ -325,6 +331,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
         <ConfirmedP11LengthOptions componentId={component.id} source={component.source} />
         <PulleyDimensionOptions componentId={component.id} source={component.source} />
         <ComponentRepresentationControls component={component} />
+        <DrivePartNote source={component.source} />
       </> : null}
       {component.source.kind === 'subAssembly'
         ? <SubAssemblyJointControls key={`subJoints:${component.id}`} path={[component.id]} /> : null}
@@ -379,4 +386,12 @@ function BeginPartEditButton({ componentId }: { readonly componentId: string }):
       state.setFileMessage({ key: assemblyPartEditRefusal(state, componentId) ?? 'assembly.partEdit.unavailable', failed: true });
     }
   }}>{t('assembly.partEdit.begin')}</button>;
+}
+
+/** 掛けたベルト・チェーンの行の注(チェーンは規格の限度の寸法で描いた事)。掛ける窓と同じ文を、置いた後の部品にも出す。 */
+function DrivePartNote({ source }: { readonly source: ComponentSource }): React.JSX.Element | null {
+  if (source.kind !== 'standardPart' || source.catalog !== 'catalogItem') return null;
+  const { family, item } = source.options;
+  const note = PRODUCT_DRIVE_CATALOG.profiles.find((profile) => profile.family.id === family && profile.row.key === item)?.row.note ?? '';
+  return note === '' ? null : <p className="pcad-panel__note" role="note">{note}</p>;
 }

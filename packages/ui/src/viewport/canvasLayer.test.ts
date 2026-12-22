@@ -9,8 +9,6 @@
  */
 
 import {
-  CANVAS_INVALID_LENGTH_MESSAGE,
-  CANVAS_SAME_POINT_MESSAGE,
   WORK_PLANES,
   type SketchCanvas,
 } from '@pointercad/model';
@@ -257,9 +255,7 @@ describe('2 点の寸法合わせ(FR-332、§0.a-0.46、§2.14)', () => {
     if (outcome.ok) {
       return;
     }
-    expect(outcome.reason).toBe('samePoint');
-    // 文言の正本は model(タスク38)。ここに同じ文を書かない。
-    expect(outcome.message).toBe(CANVAS_SAME_POINT_MESSAGE);
+    expect(outcome).toEqual({ ok: false, reason: 'samePoint' });
   });
 
   it('実寸が 0 以下なら断る(画像が消える・裏返るのを防ぐ)', () => {
@@ -274,8 +270,7 @@ describe('2 点の寸法合わせ(FR-332、§0.a-0.46、§2.14)', () => {
     if (outcome.ok) {
       return;
     }
-    expect(outcome.reason).toBe('invalidLength');
-    expect(outcome.message).toBe(CANVAS_INVALID_LENGTH_MESSAGE);
+    expect(outcome).toEqual({ ok: false, reason: 'invalidLength' });
   });
 });
 

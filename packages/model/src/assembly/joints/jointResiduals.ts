@@ -25,7 +25,6 @@ export type JointResidualSkipReason =
 export interface SkippedJointResidual {
   readonly jointId: string;
   readonly reason: JointResidualSkipReason;
-  readonly message: string;
 }
 export interface PreparedJointResidual {
   readonly jointId: string;
@@ -58,15 +57,7 @@ export interface JointResidualReport {
 }
 
 function refusal(jointId: string, reason: JointResidualSkipReason): SkippedJointResidual {
-  const messages: Readonly<Record<JointResidualSkipReason, string>> = {
-    missingFrame: 'ジョイントの取り付け位置と向きがまだ指定されていません。',
-    dangling: 'ジョイントが指している部品が見つかりません。',
-    invalidFrame: 'ジョイントの取り付け位置または向きが不正です。',
-    invalidScale: 'ジョイントの代表長さは有限の正の数にしてください。',
-    invalidIncrement: 'ジョイントの増分の数または値が不正です。',
-    rotationBranch: 'この回転の試行ではジョイントの向きを連続に評価できません。',
-  };
-  return { jointId, reason, message: messages[reason] };
+  return { jointId, reason };
 }
 
 /** 局所フレームの控えを取る。min/maxの評価・clampや保存形式の変更はしない。 */

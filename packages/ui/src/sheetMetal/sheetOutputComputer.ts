@@ -1,10 +1,10 @@
 import { failureMessage } from '../i18n/failureMessage.js';
 import { t } from '../i18n/t.js';
-import { dxfFailureMessage, ExchangeExportError, shapeExportFailureMessage } from '../file/exchangeFailureMessage.js';
+import { dxfFailureMessage, shapeExportErrorOf, shapeExportFailureMessage } from '../file/exchangeFailureMessage.js';
 /** 書き出し中だけ実形状を専用所有先で保持する。プレビューのLRU残存には依存しない。 */
 import { DxfDataError, writeDxfDocument } from '@pointercad/io';
 import { createSheetFlatSteps, recomputeSheetFlat, resolveSheetFlatOutline, sheetFlatBendLines, sheetFlatDxfEntities,
-  type AssemblyKernelBridge, type ImportedShapeBytes, type PartDocument, type ResolvedSheetBody,
+  type AssemblyKernelBridge, type FailureText, type ImportedShapeBytes, type PartDocument, type ResolvedSheetBody,
   type ResolvedSolidStep, type SheetUnfoldDefinition } from '@pointercad/model';
 
 import { recomputePartWithMath as recomputePart } from '../math/recomputePartWithMath.js';
@@ -19,6 +19,10 @@ export interface SheetOutputFile { readonly fileName: string; readonly kind: 'dx
 export type SheetOutputComputer = (request: SheetOutputRequest, shouldCancel: () => boolean) => Promise<SheetOutputFile>;
 
 class SheetOutputRefusal extends Error {}
+
+function refusalOf(failure: { readonly text?: FailureText }): SheetOutputRefusal {
+  return new SheetOutputRefusal(failure.text === undefined ? t('assembly.error.internal') : failureMessage(failure.text));
+}
 
 class SheetOutputReleaseError extends AggregateError {
   constructor(readonly primary: unknown, cleanup: unknown) {
@@ -62,19 +66,19 @@ export function createSheetOutputComputer(bridge: AssemblyKernelBridge, detached
         ensureCurrent();
         if (!flat.ok) {
           if (flat.cancelled) throw cancellation();
-          throw new SheetOutputRefusal(flat.text === undefined ? flat.message : failureMessage(flat.text));
+          throw refusalOf(flat);
         }
         if (format === 'flatDxf') {
           const outline = await resolveSheetFlatOutline(bridge, flat.bodyKey, flat.geometry.thickness, cancelled);
           ensureCurrent();
-          if (!outline.ok) throw new SheetOutputRefusal(outline.text === undefined ? outline.message : failureMessage(outline.text));
-          const bends = sheetFlatBendLines(flat.geometry); if (!bends.ok) throw new SheetOutputRefusal(bends.text === undefined ? bends.message : failureMessage(bends.text));
-          const entities = sheetFlatDxfEntities(outline.value, bends.value); if (!entities.ok) throw new SheetOutputRefusal(entities.text === undefined ? entities.message : failureMessage(entities.text));
+          if (!outline.ok) throw refusalOf(outline);
+          const bends = sheetFlatBendLines(flat.geometry); if (!bends.ok) throw refusalOf(bends);
+          const entities = sheetFlatDxfEntities(outline.value, bends.value); if (!entities.ok) throw refusalOf(entities);
           const written = writeDxfDocument(entities.value);
           return { fileName: `${baseName}.dxf`, kind: 'dxf', bytes: new TextEncoder().encode(written.text) };
         }
         const flatSteps = createSheetFlatSteps(definition.sourceFeatureId, flat.geometry);
-        if (!flatSteps.ok) throw new SheetOutputRefusal(flatSteps.text === undefined ? flatSteps.message : failureMessage(flatSteps.text));
+        if (!flatSteps.ok) throw refusalOf(flatSteps);
         steps = flatSteps.value;
       }
       ensureCurrent();
@@ -83,7 +87,7 @@ export function createSheetOutputComputer(bridge: AssemblyKernelBridge, detached
       ensureCurrent();
       if (output.kind === 'cancelled') throw cancellation();
       if (output.kind === 'failed') {
-        const error = new ExchangeExportError(output.message, output.diagnostic);
+        const error = shapeExportErrorOf(output);
         throw new SheetOutputRefusal(shapeExportFailureMessage('step', error), { cause: error });
       }
       if (output.kind !== 'files' || output.files.length !== 1) throw new Error('Unexpected sheet STEP output');

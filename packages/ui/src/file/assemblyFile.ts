@@ -18,6 +18,7 @@ import { beginOpenRequest, finishOpenRequest, mayOpenAfterRead, mayReportOpenFai
 import { savePcadThrough, withPcadaExtension, type PickedNativeFile } from './fileGateway.js';
 import type { PartFileDeps } from './partFile.js';
 import { openErrorMessage } from './documentReadError.js';
+import { showPlaneLinkNotice } from './planeLinkNotice.js';
 import { hasUnsavedChanges } from './partDocumentDirty.js';
 import { recordRecentFile } from './recentFiles.js';
 import { completeDocumentSave, queueDocumentSave, reportDocumentSaveFailure } from './documentSaveQueue.js';
@@ -122,7 +123,8 @@ export async function applyPickedAssembly(
   const reselect = countHelixSplitMarks([assemblies, [...library.parts.values()]]);
   // 規格部品の族の表を読めなかった時は、形を確かめずに印を付けたと分かる文にする。
   const key = helixSplitFamiliesUnread(assemblies) ? 'file.helixSplitReselectUnverified' : 'file.helixSplitReselect';
-  if (reselect > 0) opened.setFileMessage({ key, failed: false, parameters: { count: String(reselect) } });
+  showPlaneLinkNotice(result.droppedPlaneLinks,
+    reselect > 0 ? { key, failed: false, parameters: { count: String(reselect) } } : null);
   rememberOpenedOrigin(opened, result.bundle.document, picked.origin ?? null,
     { sourceKind: 'assembly', document: result.bundle.document, library });
   checkOpenedOrigins('assembly', opened);

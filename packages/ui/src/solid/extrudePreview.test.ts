@@ -10,7 +10,6 @@ import { expressionValueFromNumber } from '@pointercad/expression';
 import {
   appendSolid,
   createEmptyPartDocument,
-  KERNEL_BROKEN_MESSAGE,
   recomputePart,
   type KernelBridge,
   type PartDocument,
@@ -262,7 +261,8 @@ describe('計算の失敗は文書・形・取り消しの段に触れない', (
     { kind: 'failed', failure: 'failed', settle: (call: ControlledCall) => call.settle({ ...success(call, ['first']),
       errors: [{ featureId: 'extrude-new', code: 'kernelFailed', text: plainText('ソリッドを作れませんでした') }] }) },
     { kind: 'workerBroken', failure: 'workerBroken', settle: (call: ControlledCall) => call.settle({ ...success(call, ['first']),
-      errors: [{ featureId: 'extrude-new', code: 'workerBroken', text: plainText(KERNEL_BROKEN_MESSAGE) }] }) },
+      errors: [{ featureId: 'extrude-new', code: 'workerBroken',
+        text: { key: 'partError.sketchKernel.workerBroken', parameters: {} } }] }) },
     { kind: 'missing final body', failure: 'missingBody', settle: (call: ControlledCall) => call.settle(success(call, ['first'])) },
     { kind: 'invalid final body', failure: 'invalidBody', settle: (call: ControlledCall) => {
       const result = success(call, ['first', 'extrude-new']);

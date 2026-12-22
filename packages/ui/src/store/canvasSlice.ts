@@ -3,6 +3,7 @@
  * 分け方の約束は `viewSlice.ts` の冒頭にある。
  */
 
+import { canvasFailureMessage } from '../sketch/canvasFailureMessage.js';
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
   removeCanvas as removeCanvasFrom,
@@ -432,8 +433,7 @@ export const createCanvasSlice: StateCreator<
       realLengthMm,
     );
     if (!outcome.ok) {
-      // 断りの日本語は model が組み立てたものをそのまま出す(文言を写さない)。
-      set({ canvasMessage: outcome.message });
+      set({ canvasMessage: canvasFailureMessage(outcome.reason) });
       return false;
     }
     const canvases = state.document.canvases.map((item) =>

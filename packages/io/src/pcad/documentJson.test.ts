@@ -61,6 +61,7 @@ import {
   type ParseError,
 } from './documentJson.js';
 import { isRecord, type ExpressionValueJson } from './guards.js';
+import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 import {
   PCAD_APP_NAME,
   PCAD_DOCUMENT_KIND,
@@ -3037,7 +3038,7 @@ describe('読み込みの断り方(FR-504、NFR-UX-5)', () => {
   it('JSON として読めないものは例外にせず理由を返す', () => {
     const error = expectError(parseDocument('{'));
     expect(error.code).toBe('invalidJson');
-    expect(error.message).toContain('読み取れませんでした');
+    expect(error.reason).toBe('malformedPartJson');
   });
 
   it('空文字列も理由を返す', () => {
@@ -3047,7 +3048,7 @@ describe('読み込みの断り方(FR-504、NFR-UX-5)', () => {
   it('JSON がオブジェクトでなければ PointerCAD のファイルではないと断る', () => {
     const error = expectError(parseDocument('[1,2,3]'));
     expect(error.code).toBe('notPcad');
-    expect(error.message).toContain('PointerCAD の部品ファイルではないようです');
+    expect(error.reason).toBe('notPartEnvelope');
   });
 
   it('封筒の版が数値でなければ PointerCAD のファイルではないと断る', () => {
@@ -3058,7 +3059,7 @@ describe('読み込みの断り方(FR-504、NFR-UX-5)', () => {
   it('アプリ名が違えば PointerCAD のファイルではないと断る', () => {
     const error = expectError(parseDocument(rawFile({ app: 'OtherCAD' })));
     expect(error.code).toBe('notPcad');
-    expect(error.message).toContain('PointerCAD の部品ファイルではないようです');
+    expect(error.reason).toBe('notPartEnvelope');
   });
 
   it('種別の欄が無ければ PointerCAD のファイルではないと断る(統括の決定、要件§8)', () => {
@@ -3070,14 +3071,14 @@ describe('読み込みの断り方(FR-504、NFR-UX-5)', () => {
     });
     const error = expectError(parseDocument(file));
     expect(error.code).toBe('notPcad');
-    expect(error.message).toContain('PointerCAD の部品ファイルではないようです');
+    expect(error.reason).toBe('notPartEnvelope');
   });
 
   it('種別が part でなければ、その種別を添えてまだ対応していないと断る', () => {
     const error = expectError(parseDocument(rawFile({ kind: 'assembly' })));
     expect(error.code).toBe('unsupportedKind');
     expect(error.message).toContain('assembly');
-    expect(error.message).toContain('まだ対応していません');
+    expect(error.reason).toBe('wrongPartKind');
   });
 
   it('種別が図面でも同じように断る(P2 は部品だけを読む)', () => {
@@ -3095,14 +3096,14 @@ describe('読み込みの断り方(FR-504、NFR-UX-5)', () => {
   it('現在より1つ新しい版は「新しい版で保存されています」と断る', () => {
     const error = expectError(parseDocument(rawFile({ schema: PCAD_MAX_SCHEMA_VERSION + 1 })));
     expect(error.code).toBe('unsupportedNewVersion');
-    expect(error.message).toContain('新しい版の PointerCAD で保存されています');
+    expect(error.reason).toBe('partVersionTooNew');
     expect(error.message).toContain(String(PCAD_MAX_SCHEMA_VERSION + 1));
   });
 
   it('版 1 は「対応していない古い版です」と断る(版2への移行表が無いため)', () => {
     const error = expectError(parseDocument(rawFile({ schema: 1 })));
     expect(error.code).toBe('unsupportedOldVersion');
-    expect(error.message).toContain('対応していない古い版です');
+    expect(error.reason).toBe('partVersionTooOld');
     expect(error.message).toContain('1');
   });
 
@@ -3111,7 +3112,7 @@ describe('読み込みの断り方(FR-504、NFR-UX-5)', () => {
       parseDocument(rawFile({ document: rawDocument({ schemaVersion: 1 }) })),
     );
     expect(error.code).toBe('versionMismatch');
-    expect(error.message).toContain('食い違って');
+    expect(error.reason).toBe('partVersionMismatch');
   });
 
   it('欄が無ければ、どこが無いかを添えて断る', () => {
@@ -4467,7 +4468,7 @@ describe('押し出しの終端・傾き・薄板と穴の入口の読み書き(
     sketch.features.push({ kind: 'face', holes: [] });
     raw.document.priorExtrudeSchemaVersion = 22;
     const error = expectError(parseDocument(JSON.stringify(raw)));
-    expect(error.message).toBe('穴つきの面を読むには保存形式の版23が必要です。');
+    expect(error.reason).toBe('sketchFaceHolesNeedsVersion23');
   });
 
   it('欄の無い古い押し出しは欄の無いまま読め、既定は extrudeShapingOf が与える', () => {
@@ -7063,7 +7064,11 @@ describe('円筒の側面の穴の保存と版(EX05、版20)', () => {
   });
 
   it.each([19, 17])('版%sと名乗る文書には円筒の側面の穴を書かない(古い読み手が欄を捨てるため)', (schemaVersion) => {
-    expect(() => serializeDocument(cylindricalHoleDocument(schemaVersion), { savedAt: SAVED_AT })).toThrow('版20');
+    const write = () => serializeDocument(cylindricalHoleDocument(schemaVersion), { savedAt: SAVED_AT });
+    expect(write).toThrow('cylindricalHole');
+    let refusal: unknown;
+    try { write(); } catch (error) { refusal = pcadWriteDiagnosticOf(error); }
+    expect(refusal).toMatchObject({ code: 'requiresVersion', field: 'cylindricalHole', requiredVersion: 20, actualVersion: schemaVersion });
   });
 
   it('版19の平面の穴は今までどおり書けて、読むと版20へ移る', () => {
@@ -7303,6 +7308,6 @@ describe('10 巻を超えるらせんの選び直しの印(版 30)', () => {
     expect(countHelixSplitMarks(roundTrip(document))).toBe(1);
     const error = expectError(parseDocument(olderFile(document)));
     expect(error.code).toBe('notPcad');
-    expect(error.message).toContain('版30');
+    expect(error.reason).toBe('selectionMarksNeedVersion30');
   });
 });

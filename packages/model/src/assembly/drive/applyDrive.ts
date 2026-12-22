@@ -47,7 +47,7 @@ type Wheels = readonly [DriveWheel, DriveWheel];
 /** 命令が自分で断る理由。 */
 type DriveCommandIssue =
   | 'unknownProfile' | 'invalidProfile' | 'invalidWidth' | 'invalidRibCount' | 'sameComponent' | DriveWheelIssue
-  | 'profilePitchMismatch' | 'timingWheelProfileMismatch' | 'timingBeltLengthNotListed'
+  | 'profilePitchMismatch' | 'beltSectionMismatch' | 'timingWheelProfileMismatch' | 'timingBeltLengthNotListed'
   | 'beltWiderThanPulley' | 'sameGroup' | 'fixed' | 'referenced' | 'drivenElsewhere' | 'placementFailed';
 
 /** 断る理由の符号。命令・計算(Q-01)・形(Q-03)の符号は重ならない。画面は符号ごとに文を持つ。 */
@@ -147,7 +147,14 @@ function pitchProblem(profile: DriveProfile, wheels: Wheels): Refusal | null {
   return null;
 }
 
-/** 呼び・幅・リブの数・寸法・部品・輪・ピッチを、この順に確かめる。 */
+/** 規格の V プーリーの溝の種類が、V ベルトの種類(行の鍵)と同じか。大きさを手で入れた輪は種類を持たないので確かめない。 */
+function beltSectionProblem(profile: DriveProfile, wheels: Wheels): Refusal | null {
+  if (profile.kind !== 'vBelt') return null;
+  const index = wheels.findIndex(({ catalogBeltSection }) => catalogBeltSection !== undefined && catalogBeltSection !== profile.row.key);
+  return index === -1 ? null : refused('beltSectionMismatch', { wheel: index });
+}
+
+/** 呼び・幅・リブの数・寸法・部品・輪・ピッチ・溝の種類を、この順に確かめる。 */
 function prepare(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog, request: DriveCommandRequest): Checked<Prepared> {
   const profile = driveProfileOf(catalog, request.kind, request.profileKey);
   if (profile === null) return refused('unknownProfile');
@@ -162,8 +169,8 @@ function prepare(document: AssemblyDocument, placements: Placements, catalog: Dr
   if (request.members[0].componentId === request.members[1].componentId) return refused('sameComponent');
   const wheels = wheelsOf(document, placements, catalog, request.members);
   if (!wheels.ok) return wheels;
-  const incompatiblePitch = pitchProblem(profile, wheels.value);
-  if (incompatiblePitch !== null) return incompatiblePitch;
+  const incompatibleWheel = pitchProblem(profile, wheels.value) ?? beltSectionProblem(profile, wheels.value);
+  if (incompatibleWheel !== null) return incompatibleWheel;
   const requiredWheelProfile = profile.requiredTimingWheelProfile;
   if (requiredWheelProfile !== undefined) {
     const index = wheels.value.findIndex(({ catalogTimingProfile }) => catalogTimingProfile !== requiredWheelProfile);

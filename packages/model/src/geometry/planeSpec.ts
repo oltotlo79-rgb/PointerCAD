@@ -21,7 +21,7 @@
  */
 
 import type { ExpressionValue } from '@pointercad/expression';
-import { legacyPlaneFailureMessage, planeFailure, type DetailedPlaneFailure } from './planeFailure.js';
+import { planeFailure, planeFailureKey, type DetailedPlaneFailure } from './planeFailure.js';
 
 import { keyNumber } from '../part/cacheKey.js';
 import { functionPointReferenceKey } from '../functionGeometry/functionPointReference.js';
@@ -542,10 +542,10 @@ export function resolvePlaneSpecWithDetail(spec: PlaneSpec, context: PlaneResolv
   }
 }
 
-/** Keep the original result and exact message for public and older callers. */
+/** Keep the original result shape for public and older callers; message is the key of the reason. */
 export function resolvePlaneSpec(spec: PlaneSpec, context: PlaneResolveContext): PlaneOutcome {
   const result = resolvePlaneSpecWithDetail(spec, context);
-  return result.ok ? result : { ok: false, reason: result.reason, message: legacyPlaneFailureMessage(result) };
+  return result.ok ? result : { ok: false, reason: result.reason, message: planeFailureKey(result) };
 }
 
 /**

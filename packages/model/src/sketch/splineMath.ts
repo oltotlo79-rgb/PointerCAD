@@ -45,17 +45,15 @@ export const SPLINE_SEGMENTS_PER_SPAN = 16;
 
 // 断りの文言はカーネル(packages/kernel/src/occt/makeSplineEdge.ts)と揃える。
 // 同じ入力に対して下描きと本物の曲線が同じ理由で断るようにするため。
-export const SPLINE_TOO_FEW_OPEN_MESSAGE = 'スプラインには点が 2 個以上必要です。';
-export const SPLINE_TOO_FEW_CLOSED_MESSAGE = '閉じたスプラインには点が 3 個以上必要です。';
-export const SPLINE_DUPLICATE_POINT_MESSAGE =
-  '同じ位置の点が続いているため、通過点のスプラインを作れません。点をずらしてください。';
+const SPLINE_TOO_FEW_OPEN_MESSAGE = 'スプラインには点が 2 個以上必要です。';
+const SPLINE_TOO_FEW_CLOSED_MESSAGE = '閉じたスプラインには点が 3 個以上必要です。';
 export const SPLINE_TOO_MANY_MESSAGE = `スプラインの点は ${String(MAX_SPLINE_POINTS)} 個以下にしてください。`;
 
-const SPLINE_INPUT_ISSUES = {
+export const SPLINE_INPUT_ISSUES = {
   tooFewOpen: { legacy: SPLINE_TOO_FEW_OPEN_MESSAGE, text: { key: 'sketch.error.splineTooFewOpen', parameters: {} } },
   tooFewClosed: { legacy: SPLINE_TOO_FEW_CLOSED_MESSAGE, text: { key: 'sketch.error.splineTooFewClosed', parameters: {} } },
   tooMany: { legacy: SPLINE_TOO_MANY_MESSAGE, text: { key: 'sketch.error.splineTooMany', parameters: { maximum: String(MAX_SPLINE_POINTS) } } },
-  duplicate: { legacy: SPLINE_DUPLICATE_POINT_MESSAGE, text: { key: 'sketch.error.splineDuplicatePoint', parameters: {} } },
+  duplicate: { text: { key: 'sketch.error.splineDuplicatePoint', parameters: {} } },
 } as const;
 
 export function splinePointCountIssue(count: number, closed: boolean) {

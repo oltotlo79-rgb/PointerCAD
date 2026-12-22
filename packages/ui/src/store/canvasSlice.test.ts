@@ -1,7 +1,6 @@
 /** 下絵画像。useAppStore.test.ts から責務単位で移した回帰テスト。 */
 
 import {
-  CANVAS_SAME_POINT_MESSAGE,
   createEmptyPartDocument,
   type PartDocument,
   type SketchCanvas,
@@ -16,6 +15,7 @@ import {
   newSketchCanvas,
 } from '../file/canvasFile.js';
 import { loadedCanvasImages } from '../file/loadedCanvasImages.js';
+import { canvasFailureMessage } from '../sketch/canvasFailureMessage.js';
 import { emptyPcadAttachments } from '@pointercad/io';
 import type { CanvasImageLoad } from '../sketch/canvasActionState.js';
 import {
@@ -168,14 +168,14 @@ describe('下絵の画像(FR-332、P6 タスク39)', () => {
     expect(useAppStore.getState().document.canvases[0].opacity.value).toBe(0);
   });
 
-  it('2 点が同じ位置なら断り、文言は model のものをそのまま出す(§2.14)', () => {
+  it('2 点が同じ位置なら断り、文言は理由に対する画面の文を出す(§2.14)', () => {
     addReadyCanvas();
     useAppStore.getState().startCanvasScale('canvas-1');
     useAppStore.getState().addCanvasScalePoint([0, 0]);
     useAppStore.getState().addCanvasScalePoint([0, 0]);
 
     expect(useAppStore.getState().applyCanvasScale(50, { width: 800, height: 600 })).toBe(false);
-    expect(useAppStore.getState().canvasMessage).toBe(CANVAS_SAME_POINT_MESSAGE);
+    expect(useAppStore.getState().canvasMessage).toBe(canvasFailureMessage('samePoint'));
     // 断られても欄は開いたままで、指し直せる。
     expect(useAppStore.getState().canvasScale).not.toBeNull();
   });

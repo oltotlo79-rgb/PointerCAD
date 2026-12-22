@@ -3,6 +3,7 @@
  *
  * 保存文書を書き換えず、置いた部品と解決済みの体積から表示行を作る純関数である。
  * 同じ部品の判定は `partKeyOf` に集め、材質を加えた組を部品表の同一性にする(前の呼びで保存した族の部品は、今の呼びの部品と同じ同一性と名前にする)。
+ * 形の作り分けだけの欄(ベルトを掛けた輪・形の表し方)が違う部品は、買う物として同じなので 1 行にする。
  * 規格部品の鍵には寸法表と生成台本の改訂も既に含まれるため、改訂が違う形を
  * 同じ行へ混ぜない。行番号は保存せず、木を最初に歩いた順から毎回導出する。
  */
@@ -12,7 +13,7 @@ import {
 } from '../appearance/densityMaterials.js';
 import { massFromVolume } from '../measure/massProperties.js';
 import type { MaterialBearingPartDocument } from './massProperties.js';
-import { catalogItemFallbackMaterialLabel, catalogItemNominalMass, catalogItemRow, catalogSteelStockUse } from './catalog/source.js';
+import { catalogItemFallbackMaterialLabel, catalogItemNominalMass, catalogItemRow, catalogPurchaseSource, catalogSteelStockUse } from './catalog/source.js';
 import type { CatalogSteelStockUse } from './catalog/catalogSteelStockUse.js';
 import { materialOf } from './massProperties.js';
 import { partKeyOf, type StandardPartSource } from './resolveAssembly.js';
@@ -58,6 +59,7 @@ export interface BomRow {
    * 部品表の材質の欄は、これが有ればこれを出す(既定の鋼と出さない。統括の決定 2026-11-17 22:5x の (d))。無い行は今までどおり。
    */
   readonly catalogMaterialLabel?: string;
+  /** 1 個の質量。形の作り分けだけが違う部品をまとめた行で質量が揃わない時は、合計を個数で割った値。 */
   readonly massEach: number | null;
   readonly massTotal: number | null;
   readonly standardDetails?: NonNullable<ReturnType<typeof bomStandardDetails>>;
@@ -78,6 +80,8 @@ interface MutableBomRow {
   readonly materialName: string;
   readonly catalogMaterialLabel?: string;
   readonly massEach: number | null;
+  /** 形の作り分けだけが違う部品をまとめる行の、部品ごとの質量(形が違うと体積も違う)。ほかの行には無い。 */
+  readonly purchaseMasses?: (number | null)[];
   quantity: number;
   readonly componentIds: string[];
   readonly occurrencePath: readonly string[];
@@ -199,6 +203,27 @@ function bomSteelStock(source: StandardPartSource, steelStocks: Map<string, Cata
   return steelStock;
 }
 
+/** 買う物としての部品の鍵を、この部品表を作る間に部品の鍵ごとに 1 回だけ作る。形の作り分けだけの欄を持たない部品は null。 */
+function bomPurchaseKey(source: StandardPartSource, partKey: string, purchaseKeys: Map<string, string | null>): string | null {
+  const saved = purchaseKeys.get(partKey);
+  if (saved !== undefined) return saved;
+  const purchase = catalogPurchaseSource(source);
+  const key = purchase === null ? null : partKeyOf(purchase);
+  purchaseKeys.set(partKey, key);
+  return key;
+}
+
+/** 集計した行の質量。まとめた部品の質量が揃わない時は、合計を実の和、1 個をその平均にする(1 つでも出せなければ null)。 */
+function finishRow({ purchaseMasses, ...row }: MutableBomRow): BomRow {
+  if (purchaseMasses === undefined || purchaseMasses.every((mass) => mass === row.massEach)) {
+    return { ...row, massTotal: row.massEach === null ? null : row.massEach * row.quantity };
+  }
+  const known = purchaseMasses.filter((mass) => mass !== null);
+  if (known.length < purchaseMasses.length) return { ...row, massEach: null, massTotal: null };
+  const massTotal = known.reduce((sum, mass) => sum + mass, 0);
+  return { ...row, massEach: massTotal / row.quantity, massTotal };
+}
+
 /**
  * 部品を同一性ごとに集計する。非表示は組み立ての一部なので数え、抑制は数えない。
  * サブアセンブリを展開するときも、循環・深さ超過・未解決なら親を 1 行として残す。
@@ -213,6 +238,7 @@ export function buildBom(
   // 前の呼びの読み替えと族の鋼材の使い方(どちらも行の確かめ)は、この呼び出しの中で部品の鍵ごとに 1 回だけ(部品表の窓は選択のたびに作り直すため)。
   const currentSizes = new Map<string, StandardPartSource | null>();
   const steelStocks = new Map<string, CatalogSteelStockUse | null>();
+  const purchaseKeys = new Map<string, string | null>();
   let nextNumber = 1;
 
   const add = (
@@ -229,13 +255,15 @@ export function buildBom(
     currentSizes.set(partKey, current);
     const source = component.source;
     const steelStock = source.kind === 'standardPart' ? bomSteelStock(source, steelStocks) : null;
-    const identityKey = steelStock?.pieceKey ?? (current === null ? partKey : partKeyOf(current));
+    const purchaseKey = source.kind === 'standardPart' ? bomPurchaseKey(current ?? source, partKey, purchaseKeys) : null;
+    const identityKey = steelStock?.pieceKey ?? purchaseKey ?? (current === null ? partKey : partKeyOf(current));
     const identity = `${scope}\u0000${identityKey}\u0000${materialId}`;
     const found = grouped.get(identity);
     if (found !== undefined) {
       found.quantity += 1;
       found.componentIds.push(component.id);
       found.occurrencePaths.push(path);
+      found.purchaseMasses?.push(nominalMassOf(component) ?? massOf(partKey, materialId, currentResolved));
       return;
     }
     const massEach = nominalMassOf(component) ?? massOf(partKey, materialId, currentResolved);
@@ -252,6 +280,7 @@ export function buildBom(
       ...(catalogLabel === null ? {} : { catalogMaterialLabel: catalogLabel }),
       ...(standardDetails === undefined ? {} : { standardDetails }),
       massEach,
+      ...(purchaseKey === null ? {} : { purchaseMasses: [massEach] }),
       componentIds: [component.id],
       occurrencePath: path,
       occurrencePaths: [path],
@@ -288,9 +317,6 @@ export function buildBom(
   };
 
   visit(assembly, resolved, 'root', [], new Set());
-  const rows: BomRow[] = [...grouped.values()].map((row) => ({
-    ...row,
-    massTotal: row.massEach === null ? null : row.massEach * row.quantity,
-  }));
+  const rows = [...grouped.values()].map(finishRow);
   return rows.sort((left, right) => compareRows(left, right, settings));
 }

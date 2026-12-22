@@ -344,15 +344,6 @@ export function isLengthUnitName(name: string): boolean {
 export type NewParameterNameIssue = VariableNameIssue | 'lengthUnitName';
 
 /**
- * 単位の名前をパラメータ名にしようとしたときの断り(NFR-UX-5)。
- *
- * 文言をここに置くのは、`packages/model` から `ja.json`(`packages/ui`)を引けないため
- * (`diagnose.ts` の `CONSTRAINT_TOO_MANY_MESSAGE` と同じ扱い)。画面側がこの文言を
- * ja.json のキーへ移すなら、この定数を消して 1 か所に戻す。
- */
-export const LENGTH_UNIT_NAME_MESSAGE = 'in と mm は単位の名前なので、パラメータの名前には使えません。';
-
-/**
  * **新しく付ける**パラメータ名として使えるか。使えない理由を返し、使えるなら null を返す。
  *
  * `checkVariableName`(式として読める名前か)に加えて、**長さの単位の綴り**(`mm` / `in` /

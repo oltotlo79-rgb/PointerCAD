@@ -21,5 +21,12 @@
   "drawing.error.detailConstructionValues": "詳細図の中心・半径・縮尺・符号を確認してください。",
   "drawing.error.partialCircleValues": "表示する円の中心と半径を確認してください。",
   "drawing.error.autoDimensionsRebuild": "自動寸法を作り直せませんでした。",
-  "drawing.error.rebuildDiscardsManualDimensions": "手動の寸法を保ったまま作り直せませんでした。"
+  "drawing.error.rebuildDiscardsManualDimensions": "手動の寸法を保ったまま作り直せませんでした。",
+  "drawing.error.polygonPointCount": "輪郭は3〜256点で指定してください。",
+  "drawing.error.polygonCoordinates": "輪郭の座標を有限の値で指定してください。",
+  "drawing.error.polygonExtent": "輪郭には広がりが必要です。",
+  "drawing.error.polygonAdjacentPoints": "隣り合う点を離してください。始点は末尾に繰り返しません。",
+  "drawing.error.polygonFoldedEdge": "輪郭の辺を折り返して重ねることはできません。",
+  "drawing.error.polygonCrossingEdges": "輪郭の辺を交差させたり、途中で接触させたりすることはできません。",
+  "drawing.error.polygonArea": "輪郭には面積が必要です。"
 }

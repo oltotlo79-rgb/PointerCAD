@@ -6,10 +6,6 @@ import { affectsShape } from '../part/documentChange.js';
 import type { SketchCanvas } from '../part/types.js';
 
 import {
-  CANVAS_INVALID_LENGTH_MESSAGE,
-  CANVAS_SAME_POINT_MESSAGE,
-  CANVAS_TOO_LARGE_MESSAGE,
-  CANVAS_UNSUPPORTED_FORMAT_MESSAGE,
   canvasSizeFromScale,
   checkCanvasImage,
   detectImageFormat,
@@ -89,9 +85,7 @@ describe('下絵の画像の受け入れ(FR-332、P6 §0.a-0.45、§2.8 の断�
     if (checked.ok) {
       throw new Error('断るはず');
     }
-    expect(checked.reason).toBe('unsupportedFormat');
-    expect(checked.message).toBe('対応していない画像です。');
-    expect(CANVAS_UNSUPPORTED_FORMAT_MESSAGE).toBe('対応していない画像です。');
+    expect(checked).toEqual({ ok: false, reason: 'unsupportedFormat' });
   });
 
   it('空のバイト列・署名の途中で切れたバイト列も同じ断りになる', () => {
@@ -112,9 +106,7 @@ describe('下絵の画像の受け入れ(FR-332、P6 §0.a-0.45、§2.8 の断�
     if (checked.ok) {
       throw new Error('断るはず');
     }
-    expect(checked.reason).toBe('tooLarge');
-    expect(checked.message).toBe('画像が大きすぎます。8MB までにしてください。');
-    expect(CANVAS_TOO_LARGE_MESSAGE).toBe('画像が大きすぎます。8MB までにしてください。');
+    expect(checked).toEqual({ ok: false, reason: 'tooLarge' });
   });
 
   it('大きすぎる GIF は形式のほうを先に断る(直し方が分かるように)', () => {
@@ -161,9 +153,7 @@ describe('下絵の 2 点の寸法合わせ(FR-332、P6 §0.a-0.46、§2.14、�
     if (result.ok) {
       throw new Error('断るはず');
     }
-    expect(result.reason).toBe('samePoint');
-    expect(result.message).toBe('2 つの点が同じ位置です。離れた 2 点を指してください。');
-    expect(CANVAS_SAME_POINT_MESSAGE).toBe(result.message);
+    expect(result).toEqual({ ok: false, reason: 'samePoint' });
   });
 
   it('実寸が 0・負・NaN なら断る(縮尺が 0 や負や NaN の下絵を作らない)', () => {
@@ -173,8 +163,7 @@ describe('下絵の 2 点の寸法合わせ(FR-332、P6 §0.a-0.46、§2.14、�
       if (result.ok) {
         throw new Error('断るはず');
       }
-      expect(result.reason).toBe('invalidLength');
-      expect(result.message).toBe(CANVAS_INVALID_LENGTH_MESSAGE);
+      expect(result).toEqual({ ok: false, reason: 'invalidLength' });
     }
   });
 });

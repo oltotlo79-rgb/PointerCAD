@@ -6,35 +6,26 @@ import {
 
 import { nextDrawingLayerId } from './createDrawingDocument.js';
 
-export const INVALID_DRAWING_LAYER_COLOR_MESSAGE = '色は #RRGGBB の形で入力してください。';
-export const DUPLICATE_DRAWING_LAYER_NAME_MESSAGE = '同じ名前のレイヤーがあります。';
-export const INVALID_DRAWING_LAYER_NAME_MESSAGE = 'レイヤーの名前を入力してください。';
-export const INVALID_DRAWING_LAYER_WIDTH_MESSAGE = '線の太さは0より大きい有限の数値で入力してください。';
-export const MISSING_DRAWING_LAYER_MESSAGE = '編集するレイヤーが見つかりません。';
-export const LAST_DRAWING_LAYER_MESSAGE = '最後のレイヤーは削除できません。';
-
-type DrawingLayerFailureKey =
-  'drawing.layer.invalidName' | 'drawing.layer.invalidColor'
-  | 'drawing.layer.invalidWidth' | 'drawing.layer.invalidLineType' | 'drawing.layer.duplicateName'
-  | 'drawing.layer.missing';
+/** 追加・編集を断る理由。画面に出す文は packages/ui の一覧が持つ。 */
+type DrawingLayerRefusal =
+  'invalidName' | 'invalidColor' | 'invalidWidth' | 'invalidLineType' | 'duplicateName' | 'missing';
 
 interface DrawingLayerFailure {
   readonly ok: false;
-  readonly message: string;
-  readonly text?: { readonly key: DrawingLayerFailureKey; readonly parameters: Readonly<Record<string, never>> };
+  readonly reason: DrawingLayerRefusal;
 }
 
-function layerFailure(key: DrawingLayerFailureKey, message: string): DrawingLayerFailure {
-  return { ok: false, message, text: { key, parameters: {} } };
+function layerFailure(reason: DrawingLayerRefusal): DrawingLayerFailure {
+  return { ok: false, reason };
 }
 
 function validateLayer(document: DrawingDocument, layer: DrawingLayer, replacingId?: string): DrawingLayerFailure | null {
-  if (layer.name.trim() === '') return layerFailure('drawing.layer.invalidName', INVALID_DRAWING_LAYER_NAME_MESSAGE);
-  if (!isValidLayerColor(layer.color)) return layerFailure('drawing.layer.invalidColor', INVALID_DRAWING_LAYER_COLOR_MESSAGE);
-  if (!Number.isFinite(layer.lineWidth) || layer.lineWidth <= 0) return layerFailure('drawing.layer.invalidWidth', INVALID_DRAWING_LAYER_WIDTH_MESSAGE);
-  if (!['solid', 'dashed', 'chain', 'chain2', 'zigzag'].includes(layer.lineType)) return layerFailure('drawing.layer.invalidLineType', '線の種類を選んでください。');
+  if (layer.name.trim() === '') return layerFailure('invalidName');
+  if (!isValidLayerColor(layer.color)) return layerFailure('invalidColor');
+  if (!Number.isFinite(layer.lineWidth) || layer.lineWidth <= 0) return layerFailure('invalidWidth');
+  if (!['solid', 'dashed', 'chain', 'chain2', 'zigzag'].includes(layer.lineType)) return layerFailure('invalidLineType');
   if (document.layers.some((entry) => entry.id !== replacingId && entry.name.trim() === layer.name.trim())) {
-    return layerFailure('drawing.layer.duplicateName', DUPLICATE_DRAWING_LAYER_NAME_MESSAGE);
+    return layerFailure('duplicateName');
   }
   return null;
 }
@@ -54,7 +45,7 @@ export interface NewDrawingLayer {
 
 export function addDrawingLayer(
   document: DrawingDocument,
-  input: NewDrawingLayer, includeText = false,
+  input: NewDrawingLayer,
 ): DrawingLayerEditResult {
   const layer: DrawingLayer = {
     id: nextDrawingLayerId(document),
@@ -66,22 +57,21 @@ export function addDrawingLayer(
     lineWidth: input.lineWidth ?? 0.25,
   };
   const failure = validateLayer(document, layer);
-  if (failure !== null) return includeText ? failure : { ok: false, message: failure.message };
+  if (failure !== null) return failure;
   return { ok: true, document: { ...document, layers: [...document.layers, layer] } };
 }
 
 export function replaceDrawingLayer(
   document: DrawingDocument,
   layerId: string,
-  replacement: DrawingLayer, includeText = false,
+  replacement: DrawingLayer,
 ): DrawingLayerEditResult {
   const existing = document.layers.find((layer) => layer.id === layerId);
   if (existing === undefined || replacement.id !== layerId) {
-    return includeText ? layerFailure('drawing.layer.missing', MISSING_DRAWING_LAYER_MESSAGE)
-      : { ok: false, message: MISSING_DRAWING_LAYER_MESSAGE };
+    return layerFailure('missing');
   }
   const failure = validateLayer(document, replacement, layerId);
-  if (failure !== null) return includeText ? failure : { ok: false, message: failure.message };
+  if (failure !== null) return failure;
   const layer = { ...replacement, name: replacement.name.trim() };
   if (JSON.stringify(existing) === JSON.stringify(layer)) return { ok: true, document };
   return {
@@ -97,7 +87,8 @@ export interface RemoveDrawingLayerResult {
   readonly document: DrawingDocument;
   /** 確認表示へ出すため、削除前に数えた要素数。 */
   readonly removedElementCount: number;
-  readonly message?: string;
+  /** 削除を断った理由。知らないレイヤーを渡した時は断らずに元の文書を返す。 */
+  readonly reason?: 'last';
 }
 
 function countLayerElements(
@@ -124,7 +115,7 @@ export function removeDrawingLayer(
   if (!document.layers.some((layer) => layer.id === layerId)) {
     return { document, removedElementCount: 0 };
   }
-  if (document.layers.length === 1) return { document, removedElementCount: 0, message: LAST_DRAWING_LAYER_MESSAGE };
+  if (document.layers.length === 1) return { document, removedElementCount: 0, reason: 'last' };
   return {
     removedElementCount,
     document: {

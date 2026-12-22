@@ -247,10 +247,10 @@ async function measureGeometry(context: MathGeometryContext, targets: readonly M
   }
   if (outcome.kind !== 'failed') return outcome;
   // Existing coefficient readers use the worker-stopped text and code verbatim.
-  if (outcome.code === 'workerBroken') throw new GeometryProblem('failed-geometry', plainText(outcome.message), outcome.code);
+  if (outcome.code === 'workerBroken') throw new GeometryProblem('failed-geometry', outcome.text ?? plainText(outcome.message), outcome.code);
   const missingTarget = outcome.diagnostic === 'missingBody' || outcome.diagnostic === 'missingSubShape';
   throw new GeometryProblem(missingTarget ? 'missing-reference' : 'failed-geometry',
-    measurementFailureText(outcome) ?? plainText(outcome.message), outcome.code);
+    measurementFailureText(outcome) ?? outcome.text ?? plainText(outcome.message), outcome.code);
 }
 
 async function evaluate(context: MathGeometryContext, request: MathGeometryRequest): Promise<Scalar | boolean> {
@@ -280,13 +280,13 @@ async function evaluate(context: MathGeometryContext, request: MathGeometryReque
       }
       const target = measureTarget(context, quantity.shape);
       const outcome = await measureGeometry(context, [target], 'massProperties');
-      if (outcome.kind === 'failed') throw new GeometryProblem('failed-geometry', plainText(outcome.message), outcome.code);
+      if (outcome.kind === 'failed') throw new GeometryProblem('failed-geometry', outcome.text ?? plainText(outcome.message), outcome.code);
       return outcome.kind === 'massProperties' ? { value: outcome.area, unit: 'mm2' } : missing();
     }
     case 'shape-distance': {
       const targets = [measureTarget(context, quantity.first), measureTarget(context, quantity.second)];
       const outcome = await measureGeometry(context, targets, 'distance');
-      if (outcome.kind === 'failed') throw new GeometryProblem('failed-geometry', plainText(outcome.message), outcome.code);
+      if (outcome.kind === 'failed') throw new GeometryProblem('failed-geometry', outcome.text ?? plainText(outcome.message), outcome.code);
       return outcome.kind === 'distance' ? { value: outcome.distance, unit: 'mm' } : missing();
     }
     case 'angle': case 'plane-angle': case 'parallel': case 'perpendicular': {

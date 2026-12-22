@@ -2,8 +2,9 @@ import { IO_LIMITS, readPcadFile } from '@pointercad/io';
 import type { MaterialComparisonResult, PartRecomputeResult } from '@pointercad/model';
 import { DEFINITION_DIFF_MAX_FILE_BYTES } from './definitionDiffProtocol.js';
 import { createMaterialDiffSession, type MaterialDiffSession } from './materialDiffSession.js';
+import { partReadFailureMessage } from './partReadFailureText.js';
 import { failureMessage } from '../i18n/failureMessage.js';
-import { t, type MessageKey } from '../i18n/t.js';
+import { t } from '../i18n/t.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
 
 export type MaterialDiffPhase = 'before' | 'after' | 'compare';
@@ -17,7 +18,7 @@ interface Fault {
   readonly cause: unknown;
 }
 
-function failure(key: MessageKey): Failed {
+function failure(key: NonNullable<Failed['text']>['key']): Failed {
   return { kind: 'failed', message: t(key), text: { key, parameters: {} } };
 }
 
@@ -29,7 +30,7 @@ export function materialDiffResultMessage(outcome: MaterialComparisonResult): { 
 
 function read(bytes: Uint8Array) {
   const result = readPcadFile(bytes, { limits });
-  if (!result.ok) return { kind: 'failed' as const, message: result.error.message };
+  if (!result.ok) return { kind: 'failed' as const, message: partReadFailureMessage(result.error) };
   if (result.kind !== 'part') return failure('materialDiff.requiresPart');
   return result;
 }

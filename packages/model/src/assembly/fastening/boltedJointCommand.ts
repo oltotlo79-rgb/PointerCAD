@@ -16,6 +16,8 @@ import { planBoltedJoint } from './planBoltedJoint.js';
 import { isRejection } from './selectFastener.js';
 import type { BoltedJointPlan, BoltedJointPlanResult, BoltedJointRequest } from './types.js';
 import type { JointOccurrencePath } from '../jointOccurrence.js';
+import { rigidGroupMemberIds } from '../rigidGroups.js';
+import type { AssemblyDocument } from '../types.js';
 import { appendJointOccurrenceComponents, jointOccurrenceStamp, occurrenceForGeometryComponent,
   prepareJointOccurrencePair, sameJointOccurrencePreview, type CommitJointOccurrenceResult,
   type JointOccurrenceCommandContext, type JointOccurrenceCommandFailure,
@@ -66,9 +68,22 @@ export type OccurrenceBoltedJointPreview =
       /** X-07: the constraints the user may select to suspend, as for a new weld (owner-constrained only). */
       readonly conflictPlan?: WeldConstraintSuspensionPlan };
 
+/**
+ * 入れ子の道は、動かさない計算のために 2 つの部品をどちらも固定で置くので、穴がずれていれば必ず alignmentBlocked になる。
+ * 利用者が両方の持ち主(その組)を固定しているのでなければ、入れ子が理由の印を付ける。選んだ部品がどちらも
+ * この組立の直下の部品(入れ子でない)時は付けない。
+ */
+function nestedAlignmentRejections(document: AssemblyDocument, owners: readonly [string, string],
+  rejections: readonly TypeBoltedJointRejection[]): readonly TypeBoltedJointRejection[] {
+  const bothFixed = owners.every(owner => rigidGroupMemberIds(document, owner)
+    .some(id => document.components.find(component => component.id === id)?.fixed === true));
+  return bothFixed ? rejections : rejections.map(rejection => rejection.code === 'alignmentBlocked'
+    ? { ...rejection, alignmentBlockedBy: 'nestedComponent' } : rejection);
+}
+
 /** Nested zero-motion route. The existing flat alignment command above is unchanged. */
 function previewOccurrenceBoltInOwner(context: JointOccurrenceCommandContext,
-  first: OccurrenceHolePick, second: OccurrenceHolePick, choices: BoltedJointChoices): OccurrenceBoltedJointPreview {
+  first: OccurrenceHolePick, second: OccurrenceHolePick, choices: BoltedJointChoices, nestedPick = false): OccurrenceBoltedJointPreview {
   if (first.pick.componentId !== first.path[first.path.length - 1]
       || second.pick.componentId !== second.path[second.path.length - 1]) {
     return { ok: false, reason: 'invalid-pick', rejections: [] };
@@ -92,7 +107,11 @@ function previewOccurrenceBoltInOwner(context: JointOccurrenceCommandContext,
     } };
   const result = previewBoltedJoint(geometry, { ...first.pick, componentId: pair.first.occurrenceKey },
     { ...second.pick, componentId: pair.second.occurrenceKey }, choices);
-  if (!result.ok) return { ok: false, reason: 'geometry-rejected', rejections: result.rejections };
+  if (!result.ok) {
+    const nested = nestedPick || first.path.length > 1 || second.path.length > 1;
+    return { ok: false, reason: 'geometry-rejected', rejections: nested ? nestedAlignmentRejections(context.inputs.document,
+      [pair.first.motionOwnerId, pair.second.motionOwnerId], result.rejections) : result.rejections };
+  }
   if (result.plan.alignment.movedComponentIds.length !== 0) {
     return { ok: false, reason: 'geometry-rejected', rejections: [{ code: 'alignmentBlocked', detail: { reason: 'nestedZeroMotionOnly' } }] };
   }
@@ -110,7 +129,8 @@ export function previewOccurrenceBoltedJoint(context: JointOccurrenceCommandCont
   first: OccurrenceHolePick, second: OccurrenceHolePick, choices: BoltedJointChoices): OccurrenceBoltedJointPreview {
   const scoped = scopedBolt(context, first, second);
   if (scoped === null) return previewOccurrenceBoltInOwner(context, first, second, choices);
-  const local = previewOccurrenceBoltInOwner(scoped.scope.context, scoped.first, scoped.second, choices);
+  // 同じ部分組立の中の 2 部品。道はその部分組立からの物に縮むので、入れ子の印はここで渡す。
+  const local = previewOccurrenceBoltInOwner(scoped.scope.context, scoped.first, scoped.second, choices, true);
   if (!local.ok) return local;
   return { ...local, stamp: { source: context.inputs,
     identity: JSON.stringify([first.path, second.path, scoped.scope.worldAnchor, local.stamp.identity]) } };

@@ -176,7 +176,7 @@ describe('bug 1: usage counting must match parameterUsageCounts (skip the active
     const document = documentWithMirroredUsage();
     const result = removeMathGeometryDefinition(document, DEFINITION_ID);
     expect(result).toEqual({ ok: false, reason: 'inUse',
-      message: 'この測定値は幅Bで使われています。先にそちらを直してください。' });
+      text: { key: 'mathGeometry.error.definitionInUse', parameters: { names: '幅B' } } });
   });
 
   it('the panel row shows one usage, not two, and names only the real usage (the e2e expectation)', () => {

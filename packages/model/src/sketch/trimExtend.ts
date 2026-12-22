@@ -65,6 +65,7 @@ import type {
   SketchRectangleFeature,
   SketchSlotFeature,
 } from './types.js';
+import { sketchEditFailure } from './sketchEditFailures.js';
 import {
   crossVec3,
   distanceVec3,
@@ -118,10 +119,6 @@ export interface ExtendRequest {
 
 /** ものさしの上でこれ以下の長さしか残らない区間は「無い」とみなす。 */
 const RATIO_EPSILON = 1e-7;
-
-function refuse(reason: TrimErrorKey, message: string): TrimOutcome {
-  return { ok: false, reason, message };
-}
 
 /* ------------------------------------------------------------------ *
  * 要素の指定を解く
@@ -314,7 +311,7 @@ export function explodeCompoundFeature(
 ): TrimOutcome {
   const exploded = explodeInto(document, featureId, options);
   if (!exploded.ok) {
-    return refuse(exploded.reason, exploded.message);
+    return exploded;
   }
   return { ok: true, document: exploded.document };
 }
@@ -335,29 +332,21 @@ function explodeInto(
 ): ExplodeOutcome {
   const index = document.features.findIndex((feature) => feature.id === featureId);
   if (index < 0) {
-    return { ok: false, reason: 'missingElement', message: `指した図形が見つかりません: ${featureId}` };
+    return sketchEditFailure('missingFigure', featureId);
   }
   const feature = document.features[index];
   if (!isExplodable(feature)) {
-    return {
-      ok: false,
-      reason: 'unsupportedCurve',
-      message: 'この図形は 1 本ずつの線に分けられません。',
-    };
+    return sketchEditFailure('cannotExplode');
   }
   const resolved = resolveSketch(document, options);
   const curves = resolved.curvesByFeature.get(featureId);
   if (curves === undefined || curves.length === 0) {
-    return { ok: false, reason: 'missingElement', message: 'この図形はまだ形が決まっていません。' };
+    return sketchEditFailure('unresolvedFigure');
   }
   const lookupPlane = options.workPlane ?? baseWorkPlane;
   const plane = lookupPlane(feature.planeId);
   if (plane === null) {
-    return {
-      ok: false,
-      reason: 'missingElement',
-      message: `作図面が見つかりません: ${feature.planeId}`,
-    };
+    return sketchEditFailure('missingPlane', feature.planeId);
   }
 
   const remaining = document.features.filter((other) => other.id !== featureId);
@@ -367,11 +356,7 @@ function explodeInto(
     const naming: SketchDocument = { ...document, features: [...remaining, ...created] };
     const piece = featureFromCurve(naming, curve, plane, feature.planeId, feature.construction);
     if (piece === null) {
-      return {
-        ok: false,
-        reason: 'unsupportedCurve',
-        message: 'この図形は 1 本ずつの線に分けられません。',
-      };
+      return sketchEditFailure('cannotExplode');
     }
     created.push(piece);
   }
@@ -399,8 +384,6 @@ type PrepareOutcome =
   | { readonly ok: true; readonly target: PreparedTarget }
   | { readonly ok: false; readonly reason: TrimErrorKey; readonly message: string };
 
-const UNSUPPORTED_MESSAGE = '切り取り・延長ができるのは線分と円弧だけです。';
-
 /** 分解後の文書から、線分か円弧のフィーチャーとその解決結果を取り出す。 */
 function targetOf(
   document: SketchDocument,
@@ -409,14 +392,14 @@ function targetOf(
 ): PrepareOutcome {
   const feature = document.features.find((other) => other.id === featureId);
   if (feature === undefined) {
-    return { ok: false, reason: 'missingElement', message: `指した線が見つかりません: ${featureId}` };
+    return sketchEditFailure('missingLine', featureId);
   }
   if (feature.kind !== 'line' && feature.kind !== 'arc') {
-    return { ok: false, reason: 'unsupportedCurve', message: UNSUPPORTED_MESSAGE };
+    return sketchEditFailure('trimCurveUnsupported');
   }
   const curve = singleCurveOf(resolved, featureId);
   if (curve === null || (curve.kind !== 'segment' && curve.kind !== 'arc')) {
-    return { ok: false, reason: 'missingElement', message: 'この線はまだ形が決まっていません。' };
+    return sketchEditFailure('unresolvedLine');
   }
   return { ok: true, target: { document, resolved, feature, curve } };
 }
@@ -434,7 +417,7 @@ function prepareTarget(
   const { featureId, index } = parseElementId(elementId);
   const feature = document.features.find((other) => other.id === featureId);
   if (feature === undefined) {
-    return { ok: false, reason: 'missingElement', message: `指した線が見つかりません: ${featureId}` };
+    return sketchEditFailure('missingLine', featureId);
   }
   if (!isExplodable(feature)) {
     const resolved = resolveSketch(document, options);
@@ -443,7 +426,7 @@ function prepareTarget(
   const before = resolveSketch(document, options);
   const curves = before.curvesByFeature.get(featureId);
   if (curves === undefined || curves.length === 0) {
-    return { ok: false, reason: 'missingElement', message: 'この図形はまだ形が決まっていません。' };
+    return sketchEditFailure('unresolvedFigure');
   }
   // どの 1 本を指したかは `featureId#n` の n で決まる。n が無ければクリック位置に近い 1 本。
   const picked =
@@ -454,11 +437,11 @@ function prepareTarget(
         : nearestCurveIndex(curves, hint);
   const exploded = explodeInto(document, featureId, options);
   if (!exploded.ok) {
-    return { ok: false, reason: exploded.reason, message: exploded.message };
+    return exploded;
   }
   const pieceId = exploded.createdIds[picked];
   if (pieceId === undefined) {
-    return { ok: false, reason: 'missingElement', message: 'この線はまだ形が決まっていません。' };
+    return sketchEditFailure('unresolvedLine');
   }
   return targetOf(exploded.document, resolveSketch(exploded.document, options), pieceId);
 }
@@ -630,7 +613,7 @@ export function trimCurve(
 ): TrimOutcome {
   const prepared = prepareTarget(document, request.elementId, request.at, options);
   if (!prepared.ok) {
-    return refuse(prepared.reason, prepared.message);
+    return prepared;
   }
   const { document: prepDocument, resolved, feature, curve } = prepared.target;
   const closed = curve.kind === 'arc' && isFullCircle(curve);
@@ -646,18 +629,15 @@ export function trimCurve(
         }),
       } };
     }
-    return refuse('noIntersection', '交わる線・円弧が無いので、切り取る場所を決められません。');
+    return sketchEditFailure('noIntersection');
   }
   if (closed && cuts.length < 2) {
-    return refuse(
-      'singleIntersection',
-      '交わる点が 1 つだけなので、消す区間を決められません。もう 1 か所で交わらせてください。',
-    );
+    return sketchEditFailure('singleIntersection');
   }
   const clicked = curveParameterNear(curve, request.at);
   const kept = closed ? keptRangesClosed(cuts, clicked) : keptRangesOpen(cuts, clicked);
   if (kept.length === 0) {
-    return refuse('wholeCurve', '切り取ると何も残りません。');
+    return sketchEditFailure('wholeCurve');
   }
   const first = featureForRange(feature, curve, kept[0], feature.id, feature.name);
   let next: SketchDocument = {
@@ -784,7 +764,7 @@ export function extendCurve(
   const hint = request.at ?? null;
   const prepared = prepareTarget(document, request.elementId, hint, options);
   if (!prepared.ok) {
-    return refuse(prepared.reason, prepared.message);
+    return prepared;
   }
   const { document: prepDocument, resolved, feature, curve } = prepared.target;
   const end = request.end ?? (hint === null ? 'end' : nearestCurveEnd(curve, hint));
@@ -792,11 +772,11 @@ export function extendCurve(
   if (curve.kind === 'segment' && feature.kind === 'line') {
     const probe = probeSegment(curve, end, probeLength(resolved, curve.from));
     if (probe === null) {
-      return refuse('unsupportedCurve', '線の向きが定まらないため伸ばせません。');
+      return sketchEditFailure('extensionDirection');
     }
     const hit = firstHit(probe, resolved, feature.id);
     if (hit === null) {
-      return refuse('noBoundary', '伸ばした先にぶつかる線・円弧がありません。');
+      return sketchEditFailure('noBoundary');
     }
     const moved = absoluteCoordinate(hit.point[0], hit.point[1], hit.point[2]);
     const next: SketchLineFeature =
@@ -813,11 +793,11 @@ export function extendCurve(
   if (curve.kind === 'arc' && feature.kind === 'arc') {
     const probe = probeArc(curve, end);
     if (probe === null) {
-      return refuse('unsupportedCurve', '円は 1 周しているのでこれ以上伸ばせません。');
+      return sketchEditFailure('closedCircle');
     }
     const hit = firstHit(probe, resolved, feature.id);
     if (hit === null) {
-      return refuse('noBoundary', '伸ばした先にぶつかる線・円弧がありません。');
+      return sketchEditFailure('noBoundary');
     }
     const probeSpan = probe.endAngle - probe.startAngle;
     const angle = probe.startAngle + probeSpan * hit.ratio;
@@ -834,5 +814,5 @@ export function extendCurve(
     };
   }
 
-  return refuse('unsupportedCurve', UNSUPPORTED_MESSAGE);
+  return sketchEditFailure('trimCurveUnsupported');
 }

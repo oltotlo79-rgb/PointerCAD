@@ -4,6 +4,7 @@ import type { ShapeImportDiagnostic } from '@pointercad/kernel';
 import type {
   ExportMeshQuality,
 } from '../exchange/types.js';
+import type { FailureText } from '../failureText.js';
 
 
 /* ------------------------------------------------------------------ *
@@ -131,7 +132,7 @@ export type ShapeExportOutcome =
     }
   | { readonly kind: 'meshes'; readonly bodies: readonly ExportedMeshBody[] }
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'failed'; readonly message: string;
+  | { readonly kind: 'failed'; readonly message: string; readonly text?: FailureText;
       readonly diagnostic?: ShapeExportDiagnostic | { readonly code: 'workerBroken' } };
 
 /** Read-only result for one saved B-rep attachment. */
@@ -196,5 +197,5 @@ export type ShapeImportOutcome =
       readonly bodies: readonly ImportedBody[];
       readonly unit: 'mm' | 'inch' | 'other';
     }
-  | { readonly kind: 'failed'; readonly message: string; readonly diagnostic?: ShapeImportDiagnostic }
+  | { readonly kind: 'failed'; readonly message: string; readonly text?: FailureText; readonly diagnostic?: ShapeImportDiagnostic }
   | { readonly kind: 'cancelled' };

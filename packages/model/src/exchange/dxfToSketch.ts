@@ -44,6 +44,7 @@ import { expressionValueFromNumber, type ExpressionValue } from '@pointercad/exp
 
 import { nextFeatureId, nextFeatureName } from '../sketch/createSketchDocument.js';
 import { planeToWorld, type WorkPlane } from '../sketch/planeMath.js';
+import type { FailureText } from '../failureText.js';
 import {
   splinePointCountIssue,
 } from '../sketch/splineMath.js';
@@ -244,6 +245,13 @@ function pushNotice(notices: string[], message: string): void {
   }
 }
 
+const splineNoticeText = new WeakMap<readonly string[], ReadonlyMap<string, FailureText>>();
+
+/** Reads the display reason for a notice in the original result. */
+export function dxfSketchNoticeText(result: DxfToSketchResult, notice: string): FailureText | undefined {
+  return splineNoticeText.get(result.notices)?.get(notice);
+}
+
 /**
  * DXF の実体をスケッチの要素へ写す。
  *
@@ -261,6 +269,7 @@ export function dxfToSketch(
   const counters = serialCountersFor(options.existingFeatures ?? []);
   const features: SketchFeature[] = [];
   const notices: string[] = [];
+  const displayNotices = new Map<string, FailureText>();
   let droppedEntityCount = 0;
 
   const offPlaneCount = options.offPlaneCount ?? 0;
@@ -375,6 +384,7 @@ export function dxfToSketch(
         const issue = splinePointCountIssue(entity.points.length, entity.closed);
         if (issue !== null) {
           pushNotice(notices, issue.legacy);
+          displayNotices.set(issue.legacy, issue.text);
           droppedEntityCount += 1;
           break;
         }
@@ -405,5 +415,6 @@ export function dxfToSketch(
     pushNotice(notices, dxfDroppedEntitiesMessage(missingCount));
   }
 
+  if (displayNotices.size > 0) splineNoticeText.set(notices, displayNotices);
   return { features, notices, droppedEntityCount };
 }

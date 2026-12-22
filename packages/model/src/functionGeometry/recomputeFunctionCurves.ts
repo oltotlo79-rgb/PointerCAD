@@ -87,9 +87,9 @@ export async function recomputeFunctionCurves(document: PartDocument, bridge: Ke
           pointLimit: 'functionPlot.failure.nativeCurvePointLimit',
           sampleLimit: 'functionPlot.failure.nativeCurveSampleLimit',
           knotLimit: 'functionPlot.failure.nativeCurveKnotLimit',
-        };
+        } as const;
         throw new FailureTextError(geometry.diagnostic === undefined
-          ? plainText(geometry.message) : { key: keys[geometry.diagnostic], parameters: {} });
+          ? geometry.text ?? plainText(geometry.message) : { key: keys[geometry.diagnostic], parameters: {} });
       }
       curves.set(feature.id, geometry.curves);
     } catch (error) {

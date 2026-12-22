@@ -1,4 +1,5 @@
 /** sketch data exchanged through the model's kernel bridge. Types only; no Worker lifetime. */
+import type { FailureText } from '../failureText.js';
 import type {
   SubShapeRef,
 } from '../geometry/subShapeRef.js';
@@ -17,13 +18,15 @@ import type { SketchTessellationFailure, SketchProjectionOutcome, KernelStepFail
 import type { WorkerBrokenCode } from './bridgeContracts.js';
 
 
-/** 面 1 枚を作れなかった理由。カーネルが日本語で返したものをそのまま持ち回る(FR-504)。 */
+/** 面 1 枚を作れなかった理由。カーネルが返した文(message)はそのまま持ち回る(FR-504)。 */
 export interface SketchFaceFailure {
   /** Omitted by older Worker replies. */
   readonly reason?: NonNullable<SketchTessellationFailure['reason']>;
   /** 依頼した面フィーチャーの id。 */
   readonly featureId: string;
   readonly message: string;
+  /** 橋が自分で断った時だけ持つ、画面の文の鍵と値。message は理由の名。 */
+  readonly text?: FailureText;
   /** Worker が壊れた時の符号(0b-1b)。 */
   readonly code?: WorkerBrokenCode;
 }
@@ -61,12 +64,14 @@ export interface SketchOffsetEntry {
   readonly contours: readonly SketchOffsetContour[];
 }
 
-/** オフセットを 1 件作れなかった理由。カーネルが日本語で返したものを持ち回る(FR-504)。 */
+/** オフセットを 1 件作れなかった理由。カーネルが返した文(message)はそのまま持ち回る(FR-504)。 */
 export interface SketchOffsetFailure {
   /** Omitted by older Worker replies. */
   readonly reason?: NonNullable<SketchTessellationFailure['reason']>;
   readonly featureId: string;
   readonly message: string;
+  /** 橋が自分で断った時だけ持つ、画面の文の鍵と値。message は理由の名。 */
+  readonly text?: FailureText;
   /** Worker が壊れた時の符号(0b-1b)。 */
   readonly code?: WorkerBrokenCode;
 }
@@ -113,10 +118,12 @@ export interface SketchProjectionEntry {
   readonly holes?: readonly (readonly ResolvedCurve[])[];
 }
 
-/** 投影・交差を 1 件作れなかった理由。カーネルが日本語で返したものを持ち回る(FR-504)。 */
+/** 投影・交差を 1 件作れなかった理由。カーネルが返した文(message)はそのまま持ち回る(FR-504)。 */
 export interface SketchProjectionFailure {
   readonly featureId: string;
   readonly message: string;
+  /** 橋が自分で断った時だけ持つ、画面の文の鍵と値。message は理由の名。 */
+  readonly text?: FailureText;
   readonly reason?: SketchProjectionOutcome['failures'][number]['reason'];
   /** 加工のもとの面・辺が見つからない時の符号(kernel の SketchProjectionFailure の code。0b-1)。 */
   readonly code?: KernelStepFailureCode | WorkerBrokenCode;

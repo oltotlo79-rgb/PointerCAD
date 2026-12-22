@@ -1,4 +1,4 @@
-import { plainText, plainTextValue } from '../failureText.js';
+import { plainText } from '../failureText.js';
 import { expressionValueFromNumber as num, type ExpressionValue } from '@pointercad/expression';
 import { describe, expect, it } from 'vitest';
 import { expectVec3CloseTo as expectCloseTo } from '../testing/vec3Assertions.testSupport.js';
@@ -731,9 +731,7 @@ describe('スケッチ全体の解決(タスク11)', () => {
     expect(resolved.errors).toHaveLength(1);
     expect(resolved.errors[0].code).toBe('collinear');
     expect(resolved.errors[0].featureId).toBe('f1');
-    expect(plainTextValue(resolved.errors[0].text)).toBe(
-      '選んだ点が一直線に並んでいるため、面を張れませんでした。3 点目を線から外してください。',
-    );
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.faceCollinear', parameters: {} });
   });
 
   it('同じ平面に乗らない点・線は断る(FR-309)', () => {
@@ -841,7 +839,7 @@ describe('スケッチ全体の解決(タスク11)', () => {
     const resolved = resolveSketch(documentOf(broken, face));
     expect(resolved.errors.map((item) => item.code)).toEqual(['missingBase', 'missingBase']);
     expect(resolved.errors[1].featureId).toBe('f1');
-    expect(plainTextValue(resolved.errors[1].text)).toContain('l1');
+    expect(resolved.errors[1].text).toEqual({ key: 'sketch.error.boundaryElementMissing', parameters: { id: 'l1' } });
     expect(resolved.faces).toEqual([]);
   });
 
@@ -1075,7 +1073,7 @@ describe('矩形・正多角形・長穴の解決(タスク4、FR-314〜316)', (
     const resolved = resolveSketch(documentOf(tooFew));
     expect(resolved.errors).toHaveLength(1);
     expect(resolved.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(resolved.errors[0].text)).toContain('3');
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.polygonSides', parameters: {} });
     expect(resolved.segments).toEqual([]);
 
     // 半径が 0 以下、または負なら断る(半径そのものの不備、円弧と同じ扱い)。
@@ -1448,7 +1446,7 @@ describe('楕円の解決(タスク5、FR-318)', () => {
     };
     const swappedResolved = resolveSketch(documentOf(swapped));
     expect(swappedResolved.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(swappedResolved.errors[0].text)).toContain('長軸');
+    expect(swappedResolved.errors[0].text).toEqual({ key: 'sketch.error.ellipseRadiiOrder', parameters: {} });
 
     const broken: SketchFeature = {
       ...ellipseFeature(), majorRadius: brokenNumber('1/0', Number.POSITIVE_INFINITY),
@@ -1566,7 +1564,7 @@ describe('スプラインの解決(タスク5、FR-317)', () => {
     const oneResolved = resolveSketch(documentOf(onePoint));
     expect(oneResolved.errors).toHaveLength(1);
     expect(oneResolved.errors[0].code).toBe('tooFewPoints');
-    expect(plainTextValue(oneResolved.errors[0].text)).toBe('スプラインには点が 2 個以上必要です。');
+    expect(oneResolved.errors[0].text).toEqual({ key: 'sketch.error.splineTooFewOpen', parameters: {} });
     expect(oneResolved.splines).toEqual([]);
   });
 
@@ -1579,7 +1577,7 @@ describe('スプラインの解決(タスク5、FR-317)', () => {
     const resolved = resolveSketch(documentOf(twoPointsClosed));
     expect(resolved.errors).toHaveLength(1);
     expect(resolved.errors[0].code).toBe('tooFewPoints');
-    expect(plainTextValue(resolved.errors[0].text)).toBe('閉じたスプラインには点が 3 個以上必要です。');
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.splineTooFewClosed', parameters: {} });
 
     const threePointsClosed: SketchFeature = {
       ...twoPointsClosed,
@@ -1606,7 +1604,7 @@ describe('スプラインの解決(タスク5、FR-317)', () => {
     const resolved = resolveSketch(documentOf(tooMany));
     expect(resolved.errors).toHaveLength(1);
     expect(resolved.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(resolved.errors[0].text)).toBe('スプラインの点は 100 個以下にしてください。');
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.splineTooMany', parameters: { maximum: '100' } });
 
     const justEnough: SketchFeature = { ...splineFeature(), points: many.slice(0, 100) };
     expect(resolveSketch(documentOf(justEnough)).errors).toEqual([]);
@@ -1624,9 +1622,7 @@ describe('スプラインの解決(タスク5、FR-317)', () => {
     const resolved = resolveSketch(documentOf(doubled));
     expect(resolved.errors).toHaveLength(1);
     expect(resolved.errors[0].code).toBe('degenerate');
-    expect(plainTextValue(resolved.errors[0].text)).toBe(
-      '同じ位置の点が続いているため、通過点のスプラインを作れません。点をずらしてください。',
-    );
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.splineDuplicatePoint', parameters: {} });
 
     const asControl: SketchFeature = { ...doubled, mode: 'control' };
     expect(resolveSketch(documentOf(asControl)).errors).toEqual([]);
@@ -2016,7 +2012,7 @@ describe('構築線(タスク6、FR-320)', () => {
     const resolved = resolveSketch(documentOf(line, face));
     expect(resolved.faces).toEqual([]);
     expect(resolved.errors[0].code).toBe('constructionElement');
-    expect(plainTextValue(resolved.errors[0].text)).toBe('構築線は面の境界に使えません。');
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.faceConstruction', parameters: {} });
     // 線分そのものは変わらず残る(構築線でも描画・当たり判定の対象、§2.5)。
     expect(resolved.segments).toHaveLength(1);
   });
@@ -2524,7 +2520,7 @@ describe('3D スケッチ(FR-330、タスク10)', () => {
     expect(resolved.errors.map((item) => item.featureId)).toEqual([
       'r1', 'pg1', 'sl1', 'e1', 'pa1',
     ]);
-    expect(resolved.errors[0].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: '矩形' } });
+    expect(resolved.errors[0].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: { key: 'toolbar.tool.rectangle', parameters: {} } } });
   });
 
   it('3D スケッチでも任意の作業平面でもない作図面は missingBase(タスク9 と同じ扱い)', () => {
@@ -2707,7 +2703,7 @@ describe('オフセット(FR-321、タスク15)', () => {
       documentOf(RECTANGLE, offsetOf([{ featureId: 'r1' }], { planeId: FREE_WORK_PLANE_ID })),
     );
     expect(resolved.errors[0].code).toBe('missingBase');
-    expect(resolved.errors[0].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: 'オフセット' } });
+    expect(resolved.errors[0].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: { key: 'toolbar.tool.offset', parameters: {} } } });
   });
 
   it('覚え書きに形があれば曲線として解決され、依頼は積まれない', () => {
@@ -3343,7 +3339,7 @@ describe('投影・交差(FR-325、タスク25)', () => {
 
     expect(resolved.errors).toHaveLength(1);
     expect(resolved.errors[0].code).toBe('degenerate');
-    expect(plainTextValue(resolved.errors[0].text)).toContain('交わりません');
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.sectionEmpty', parameters: {} });
   });
 
   it('投影の結果が 0 本のときは「線になりません」と断る(FR-504)', () => {
@@ -3353,7 +3349,7 @@ describe('投影・交差(FR-325、タスク25)', () => {
 
     expect(resolved.errors).toHaveLength(1);
     expect(resolved.errors[0].code).toBe('degenerate');
-    expect(plainTextValue(resolved.errors[0].text)).toContain('線になりません');
+    expect(resolved.errors[0].text).toEqual({ key: 'sketch.error.projectionEmpty', parameters: {} });
   });
 
   it('3D スケッチ(作図面なし)では投影も交差も作れない(FR-330)', () => {
@@ -3363,8 +3359,8 @@ describe('投影・交差(FR-325、タスク25)', () => {
 
     expect(resolved.pendingProjections).toEqual([]);
     expect(resolved.errors.map((error) => error.code)).toEqual(['missingBase', 'missingBase']);
-    expect(resolved.errors[0].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: '投影' } });
-    expect(resolved.errors[1].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: '交差' } });
+    expect(resolved.errors[0].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: { key: 'toolbar.tool.projectedCurve', parameters: {} } } });
+    expect(resolved.errors[1].text).toEqual({ key: 'partError.sketchState.needsWorkPlane', parameters: { label: { key: 'sketch.label.intersection', parameters: {} } } });
   });
 
   it('投影の終点が「直前の点」になり、端点は参照できる(FR-302、FR-303)', () => {
@@ -3555,7 +3551,7 @@ describe('1 回の解決の記録と順序(責務を分けても変わらない�
       RECTANGLE, badPolygon, OFFSET, slot, section, copy, missingPlane, zeroLine, QUARTER_ARC,
     ));
     expect(resolved.errors).toEqual([
-      { featureId: 'g-bad', code: 'invalidValue', text: plainText('辺の数は 3 以上にしてください。') },
+      { featureId: 'g-bad', code: 'invalidValue', text: { key: 'sketch.error.polygonSides', parameters: {} } },
       { featureId: 'p-missing', code: 'missingBase', text: { key: 'partError.sketchPlane.missing', parameters: { id: 'referencePlane-9' } } },
       { featureId: 'l-zero', code: 'degenerate', text: { key: 'partError.sketchLine.zeroLength', parameters: {} } },
     ]);

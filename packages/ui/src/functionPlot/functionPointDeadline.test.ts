@@ -87,3 +87,16 @@ describe('点の計算が時間で止まったときは、範囲や候補の見�
         stoppedContinuation(ending),signal,()=>true)).rejects.toThrow(expected);
     });
 });
+
+describe('計算が始まらなかった時は、時間内に終わらなかった時と別の文を出す',()=>{
+  const NOT_STARTED='計算を始められませんでした。もう一度お試しください。';
+  it('座標の計算が始まらない時と、候補の探索が始まらない時',async()=>{
+    const input=curve(),fields={X:field,Y:null,Z:null},failed={status:'failed',message:NOT_STARTED};
+    expect(await searchFunctionPoints(input.document,1,input.parent,fields,client,{evaluate:request=>
+      Promise.resolve({status:'deadline',identity:request.identity,unstarted:true})},signal,()=>true)).toEqual(failed);
+    // Only the typed coordinate stops: the parent's own fields are calculated first by the same client.
+    const coordinate:Pick<MathWorkerClient,'evaluate'>={evaluate:(request,timeout)=>request.identity.editorId==='function-point-form'
+      ?Promise.resolve({status:'deadline',identity:request.identity,unstarted:true}):client.evaluate(request,timeout)};
+    expect(await searchFunctionPoints(input.document,1,input.parent,fields,coordinate,points,signal,()=>true)).toEqual(failed);
+  });
+});

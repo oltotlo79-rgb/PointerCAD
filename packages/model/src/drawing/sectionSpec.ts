@@ -1,7 +1,7 @@
 import { MAX_DRAWING_BOUNDARY_POINTS, validateDrawingPolygon, type Point2 } from '@pointercad/drawing';
 
 import type { PlaneSpec } from '../geometry/planeSpec.js';
-import { drawingViewFailure, type DrawingViewFailure } from './drawingViewFailure.js';
+import { drawingPolygonFailure, drawingViewFailure, type DrawingViewFailure } from './drawingViewFailure.js';
 
 /** 断面図の切り方。面の解決契約は作業平面と共有する(FR-713)。 */
 export interface SectionSpec {
@@ -50,7 +50,7 @@ function markAt(point: Point2, direction: Point2): CuttingLineSegment {
 
 /** 0=A、25=Z、26=AA の決定的な断面符号。 */
 export function sectionLetter(index: number): string {
-  if (!Number.isSafeInteger(index) || index < 0) throw new RangeError('断面の符号番号は0以上の安全な整数で指定してください。');
+  if (!Number.isSafeInteger(index) || index < 0) throw new RangeError('invalidSectionIndex');
   let remaining = index;
   let result = '';
   do {
@@ -100,32 +100,28 @@ export function validateSectionSpec(spec: SectionSpec): string | null {
   return validateSectionBoundary(spec);
 }
 
-const SECTION_BOUNDARY_MESSAGES = {
-  sectionBounds: '断面の範囲を指定してください。',
-  sectionAdjacent: '断面の境界で隣り合う点を離してください。',
-  sectionSteppedOrder: '段付き断面の境界は横座標の小さい順に、折り返さず指定してください。',
-  sectionSteppedWidth: '段付き断面には横方向の広がりが必要です。',
-} as const;
-
 export function validateSectionBoundary(spec: Pick<SectionSpec, 'kind' | 'boundary'>): string | null {
   const issue = sectionBoundaryIssue(spec);
-  return issue === null || typeof issue === 'string' ? issue : issue.message;
+  return issue === null ? null : issue.message;
 }
 
-export function sectionBoundaryIssue(spec: Pick<SectionSpec, 'kind' | 'boundary'>): DrawingViewFailure | string | null {
+export function sectionBoundaryIssue(spec: Pick<SectionSpec, 'kind' | 'boundary'>): DrawingViewFailure | null {
   if (spec.kind === 'full' || spec.kind === 'revolved') return null;
   const boundary = spec.boundary ?? [];
-  if (spec.kind === 'local') return validateDrawingPolygon(boundary);
+  if (spec.kind === 'local') {
+    const invalid = validateDrawingPolygon(boundary);
+    return invalid === null ? null : drawingPolygonFailure(invalid);
+  }
   if (boundary.length < 2 || boundary.length > MAX_DRAWING_BOUNDARY_POINTS
       || boundary.some((point) => !point.every(Number.isFinite))
-      || spec.kind === 'half' && boundary.length !== 2) return drawingViewFailure('drawing.error.sectionBounds', SECTION_BOUNDARY_MESSAGES.sectionBounds);
+      || spec.kind === 'half' && boundary.length !== 2) return drawingViewFailure('drawing.error.sectionBounds', 'drawing.error.sectionBounds');
   for (let index = 1; index < boundary.length; index++) {
     const a = boundary[index - 1], b = boundary[index], c = boundary[index + 1];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (!Number.isFinite(length) || length <= 1e-9) return drawingViewFailure('drawing.error.sectionAdjacent', SECTION_BOUNDARY_MESSAGES.sectionAdjacent);
+    if (!Number.isFinite(length) || length <= 1e-9) return drawingViewFailure('drawing.error.sectionAdjacent', 'drawing.error.sectionAdjacent');
     if (spec.kind === 'stepped' && (b[0] < a[0] || c !== undefined && b[0] === a[0] && c[0] === b[0]
-        && (b[1] - a[1]) * (c[1] - b[1]) <= 0)) return drawingViewFailure('drawing.error.sectionSteppedOrder', SECTION_BOUNDARY_MESSAGES.sectionSteppedOrder);
+        && (b[1] - a[1]) * (c[1] - b[1]) <= 0)) return drawingViewFailure('drawing.error.sectionSteppedOrder', 'drawing.error.sectionSteppedOrder');
   }
   return spec.kind === 'stepped' && boundary[0][0] === boundary[boundary.length - 1][0]
-    ? drawingViewFailure('drawing.error.sectionSteppedWidth', SECTION_BOUNDARY_MESSAGES.sectionSteppedWidth) : null;
+    ? drawingViewFailure('drawing.error.sectionSteppedWidth', 'drawing.error.sectionSteppedWidth') : null;
 }

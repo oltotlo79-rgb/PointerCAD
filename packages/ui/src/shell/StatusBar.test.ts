@@ -250,6 +250,18 @@ describe('帯の保存の印・縮む順・文書の種類ごとの札(点検の
     expect(spokenTexts(html)).toEqual([full]);
   });
 
+  it('自動保存の失敗は、詳しい文と次にできる事の全部を状態の行とツールチップの両方へ渡す', () => {
+    const detail = t('autoSave.detail.thicken') + t('autoSave.action.thicken');
+    useAppStore.getState().setFileMessage({ key: 'autoSave.failed', failed: true, detail });
+    const full = `${t('autoSave.failed')} ${detail}`;
+    const html = renderStatus();
+    expect(primaryText(html)).toBe(full);
+    expect(html).toContain(`class="pcad-statusbar__text" title="${full}"`);
+    // 詳しい文が無い知らせは、今までどおり文だけを渡す。
+    useAppStore.getState().setFileMessage({ key: 'autoSave.failed', failed: true });
+    expect(renderStatus()).toContain(`class="pcad-statusbar__text" title="${t('autoSave.failed')}"`);
+  });
+
   it('保存の完了は図柄だけを出し、保存したファイル名の文はツールチップと読み上げへ渡す', () => {
     const state = useAppStore.getState();
     useAppStore.setState({ documentSaveOperation: { id: 'save', documentId: state.activeDocumentId,

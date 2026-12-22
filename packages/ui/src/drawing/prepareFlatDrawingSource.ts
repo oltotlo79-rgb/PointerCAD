@@ -1,13 +1,13 @@
 import { failureMessage } from '../i18n/failureMessage.js';
 /** 元の板金履歴から展開を計算し、図面が使い終わるまで実形状の所有先を維持する。 */
-import { IDENTITY_PLACEMENT, recomputeSheetFlat, sheetFlatReferenceIssue, resolveSheetFlatOutline, sheetFlatBendLines,
+import { IDENTITY_PLACEMENT, recomputeSheetFlat, sheetFlatReferenceDiagnostic, resolveSheetFlatOutline, sheetFlatBendLines,
   type DrawingSheetFlatReference, type DrawingSourceResolution, type KernelBridge, type PartDocument,
   type PartRecomputeResult, type SheetFlatGeometry } from '@pointercad/model';
 
 export async function prepareFlatDrawingSource(document: PartDocument, reference: DrawingSheetFlatReference, sourceRef: string,
   computed: PartRecomputeResult, bridge: Pick<KernelBridge, 'recomputeSolids' | 'sectionSketchCurves'>, partId: string, shouldCancel: () => boolean):
   Promise<{ readonly result: DrawingSourceResolution; readonly geometry: SheetFlatGeometry }> {
-  const issue = sheetFlatReferenceIssue(document, reference); if (issue !== null) throw new Error(issue);
+  const issue = sheetFlatReferenceDiagnostic(document, reference); if (issue !== null) throw new Error(failureMessage(issue.text));
   const sheet = computed.sheetMetalBodies?.get(reference.sourceFeatureId);
   if (sheet === undefined) throw new Error('展開図の元になる板金が表示されていません。抑制と後続の加工を確認してください。');
   const flat = await recomputeSheetFlat(sheet, reference, bridge, { partId, generation: 1, shouldCancel });

@@ -368,6 +368,17 @@ describe('行の印', () => {
     expect(assemblyTreeRows({ ...assemblyWith(2), mates: [mate()] })[1].rows[0].badges).toEqual([]);
   });
 
+  it('部分組立の中の部品を指す合致は、中の部品が引けない時だけ未解決になる', () => {
+    const target = (id: string): MateTarget => ({ kind: 'subShape', componentId: 'component-1', path: [id], ref: {
+      bodyFeatureId: 'body', index: 0, fingerprint: { kind: 'vertex', position: [0, 0, 0] } } });
+    const diagnosis: AssemblyTreeDiagnosis = { ...diagnosisFor(['component-2']),
+      subAssemblies: new Map([['component-1', { assembly: assemblyWith(2), resolved: diagnosisFor(['component-1']) }]]) };
+    const badges = (id: string) => assemblyTreeRows({ ...assemblyWith(2), mates: [mate({ a: target(id) })] }, diagnosis)[1].rows[0].badges;
+
+    expect(badges('component-1')).toEqual([]);
+    expect(badges('component-2')).toEqual(['unresolved']);
+  });
+
   it('いま中身が引けていない部品を指す合致も未解決になる', () => {
     const document = { ...assemblyWith(2), mates: [mate()] };
     const sections = assemblyTreeRows(document, diagnosisFor(['component-1']));

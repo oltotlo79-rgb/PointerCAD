@@ -262,6 +262,22 @@ export function twoBoxAssemblyFile(secondX = 40): Promise<Uint8Array> {
 }
 
 /**
+ * 箱 1 つの部分組立「箱の組」を 2 か所に置いた組立(X-07)。箱は 1 辺 20 mm で中心が部品の原点。
+ * 「固定の組」は (0, 0, 0)(最初に置いたので固定)、「動く組」は (-40, 0, 0)。
+ */
+export async function nestedBoxAssemblyFile(): Promise<Uint8Array> {
+  const embedded = await embedPart(EMPTY_PART_LIBRARY, primitivePart('箱', 'box'), '箱.pcad', '', { importedAt: SAVED_AT });
+  const empty = createAssemblyDocument('箱の組');
+  const unit = addComponent(empty, createComponentFor(empty, { kind: 'part', partRef: embedded.partRef }, { name: '箱' }));
+  let document = createAssemblyDocument('部分組立2つ');
+  for (const [name, x] of [['固定の組', 0], ['動く組', -40]] as const) {
+    document = addComponent(document, createComponentFor(document, { kind: 'subAssembly', assemblyRef: 'box-unit' }, { name, placement: placement(x) }));
+  }
+  const library = { ...embedded.library, assemblies: new Map([['box-unit', unit]]) };
+  return writeDocumentBundle(createAssemblyDocumentBundle(document, library), { savedAt: SAVED_AT });
+}
+
+/**
  * 締結で 1 つの組になった箱の組立(X-04 の「位置と向きを打つ」の画面検査)。箱は boxPartFile と同じ 1 辺 20 mm で中心が部品の原点。
  * 組は製品の joinRigidGroup(rigidGroups.ts)で、並びの 2 つずつを 1 つにする。名前と配置:
  * - 「固定の箱」(0, 0, 0)と「相手の箱」(40, 0, 0)。固定の箱は最初に置いたので固定(createComponentFor)。

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { absoluteCoordinate, appendFeature, appendSolid, createEmptyPartDocument, replaceSketch, type PartDocument,
   type SketchFeature, type SolidFeature, type SubShapeRef } from '@pointercad/model';
 import { parseDocument, serializeDocument } from './documentJson.js';
+import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 const savedAt = '2026-09-03T01:23:45.678Z';
 const offsetBody = {
@@ -52,10 +53,16 @@ async function measuredBlend(): Promise<Extract<SolidFeature, { kind: 'surface' 
   } finally { sheet.delete(); }
 }
 
+/** 書く時の断りの理由。投げなければ undefined。 */
+function writeRefusal(write: () => unknown) {
+  try { write(); } catch (error) { return pcadWriteDiagnosticOf(error); }
+  return undefined;
+}
+
 describe('面ボディの加工と保存形式の版24', () => {
   const cases = [
-    { name: '面全体のオフセット', feature: offsetBody },
-    { name: '厚み付け', feature: thicken },
+    { name: '面全体のオフセット', feature: offsetBody, field: 'surfaceOffset', reason: 'surfaceOffsetNeedsVersion24' },
+    { name: '厚み付け', feature: thicken, field: 'thicken', reason: 'thickenNeedsVersion24' },
   ];
 
   it.each(cases)('$name を足した部品は版24で式と対象を往復する', ({ feature }) => {
@@ -72,14 +79,16 @@ describe('面ボディの加工と保存形式の版24', () => {
     expect(serializeDocument(reopened.document, { savedAt })).toBe(encoded);
   });
 
-  it.each(cases)('版24未満と書かれた $name は読む時も書く時も断る', ({ name, feature }) => {
+  it.each(cases)('版24未満と書かれた $name は読む時も書く時も断る', ({ feature, field, reason }) => {
     const document = appendSolid(surfaceDocument(), feature);
     const encoded = serializeDocument(document, { savedAt });
     for (const schemaVersion of [21, 22, 23]) {
       expect(() => serializeDocument({ ...document, schemaVersion }, { savedAt }))
-        .toThrow(new RangeError(`${name}を保存するには保存形式の版24が必要です。`));
+        .toThrow(new RangeError(field));
+      expect(writeRefusal(() => serializeDocument({ ...document, schemaVersion }, { savedAt })))
+        .toMatchObject({ code: 'requiresVersion', field, requiredVersion: 24, actualVersion: schemaVersion });
       expect(parseDocument(withDeclaredVersion(encoded, schemaVersion))).toMatchObject({
-        ok: false, error: { code: 'notPcad', message: `${name}を読むには保存形式の版24が必要です。` },
+        ok: false, error: { code: 'notPcad', reason },
       });
     }
   });
@@ -95,9 +104,11 @@ describe('面ボディの加工と保存形式の版24', () => {
     expect(serializeDocument(reopened.document, { savedAt })).toBe(encoded);
     for (const schemaVersion of [21, 22, 23]) {
       expect(() => serializeDocument({ ...document, schemaVersion }, { savedAt }))
-        .toThrow('滑らかなつなぎを保存するには保存形式の版24が必要です。');
+        .toThrow('surfaceBlend');
+      expect(writeRefusal(() => serializeDocument({ ...document, schemaVersion }, { savedAt })))
+        .toMatchObject({ code: 'requiresVersion', field: 'surfaceBlend', requiredVersion: 24, actualVersion: schemaVersion });
       expect(parseDocument(withDeclaredVersion(encoded, schemaVersion)))
-        .toMatchObject({ ok: false, error: { code: 'notPcad', message: '滑らかなつなぎを読むには保存形式の版24が必要です。' } });
+        .toMatchObject({ ok: false, error: { code: 'notPcad', reason: 'surfaceBlendNeedsVersion24' } });
     }
     for (const key of ['a', 'b', 'weightA', 'weightB', 'flipB']) {
       const invalid = encoded.replace('"' + key + '":', '"missingBlendField":');

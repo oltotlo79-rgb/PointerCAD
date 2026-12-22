@@ -227,7 +227,7 @@ const GEOMETRY_KEYS: Readonly<Record<GeometryCode, MessageKey>> = {
   'geometry-internal': 'assembly.error.internal',
 };
 
-function geometryMessageKey(text: FailureText): MessageKey | undefined {
+function geometryMessageKey(text: FailureText<string>): MessageKey | undefined {
   if (text.key !== 'partError.plainText') return undefined;
   const code = text.parameters.geometryCode;
   return typeof code === 'string' ? GEOMETRY_MESSAGE_KEYS.get(code) : undefined;
@@ -239,7 +239,7 @@ const GEOMETRY_MESSAGE_KEYS: ReadonlyMap<string, MessageKey> = new Map(Object.en
  * 鍵の文の目印 {名前} を、差し込む値で 1 回で置き換える(0b-3h2)。差し込んだ値の中の {…}(利用者の名前・計算部の文の波かっこ)は
  * 読み直さないので、別の値に置き換わらない。値の無い目印はそのまま残す。
  */
-export function failureMessage(input: FailureText): string {
+export function failureMessage(input: FailureText<string>): string {
   const text = failureDisplayText(input) ?? input;
   const key = geometryMessageKey(text)
     ?? MESSAGE_KEYS.find((candidate) => candidate === text.key)
@@ -254,6 +254,11 @@ export function failureMessage(input: FailureText): string {
 /** 鍵と差し込む値の組を、画面の文にする(値が無い時は鍵の文のまま)。読めなかった理由の知らせ(FileMessage・復元の案内)が使う。 */
 export function messageText(message: { readonly key: MessageKey; readonly parameters?: Readonly<Record<string, string>> | undefined }): string {
   return message.parameters === undefined ? t(message.key) : failureMessage({ key: message.key, parameters: message.parameters });
+}
+
+/** 知らせの文の後に、詳しい文が在る時だけ続ける。部品・組立・図面の帯が、行の文とツールチップの両方に使う。 */
+export function messageWithDetail(text: string, message: { readonly detail?: string | undefined } | null): string {
+  return message?.detail === undefined ? text : `${text} ${message.detail}`;
 }
 
 /**

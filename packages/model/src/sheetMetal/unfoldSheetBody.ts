@@ -10,6 +10,7 @@ import { flattenSheetPanelGraph, type PanelPoint, type PanelTransform, type Shee
 import type { SheetGeometryResult, SheetPanelGeometry, SheetTangentFrame } from './panelGeometry.js';
 import type { ResolvedSheetBody } from './resolveSheetGeometry.js';
 import { frameDirection, framePoint, rigidSheetCurve } from './rigidCurve.js';
+import { sheetPlanFailure, sheetTraversalFailure } from './sheetPlanFailure.js';
 
 export interface SheetFlatBend {
   readonly id: string; readonly panel: SheetPanelGeometry | null;
@@ -58,38 +59,31 @@ function localEdge(panelId: string, edge: { readonly from: Vec3; readonly to: Ve
 }
 
 export function unfoldSheetBody(body: ResolvedSheetBody, fixedPanelId: string, seamConnectionIds: readonly string[]): SheetGeometryResult<SheetFlatGeometry> {
-  function invalidTraversal(message: string, id: string): SheetGeometryResult<never> {
-    console.error('PointerCAD sheet flat traversal', id, message);
-    return { ok: false, message, text: { key: 'assembly.error.internal', parameters: {} } };
-  }
   const rule = resolveSheetRule(body.rule); if (!rule.ok) return rule;
   const seams = resolveSheetSeams(body, seamConnectionIds); if (!seams.ok) return seams;
   const frames = new Map<string, SheetTangentFrame>();
   for (const panel of body.panels) {
     const frame = panelFrame(panel);
-    if (frame === null) return { ok: false, message: '展開するパネルに平面外の輪郭があります。元の輪郭を確認してください。', text: { key: 'sheetMetal.flatNonPlanar', parameters: {} } };
+    if (frame === null) return sheetPlanFailure('sheetMetal.flatNonPlanar');
     frames.set(panel.id, frame);
   }
   const connections: SheetPanelConnection[] = [];
   for (const bend of body.bends) {
     const parent = frames.get(bend.parentPanelId), child = frames.get(bend.childPanelId);
-    if (parent === undefined || child === undefined) return { ok: false, message: '曲げの接続先パネルが見つかりません。元の板金を確認してください。', text: { key: 'sheetMetal.flatMissingConnectedPanel', parameters: {} } };
+    if (parent === undefined || child === undefined) return sheetPlanFailure('sheetMetal.flatMissingConnectedPanel');
     connections.push({ id: bend.id, first: localEdge(bend.parentPanelId, bend.parentEdge, parent),
       second: localEdge(bend.childPanelId, bend.childEdge, child), allowance: bend.allowance,
       ...(bend.parallelGroupId === undefined ? {} : { parallelGroupId: bend.parallelGroupId }) });
   }
   const flat = flattenSheetPanelGraph({ panelIds: body.panels.map((panel) => panel.id), connections, fixedPanelId, seamConnectionIds: seams.value });
   if (!flat.ok) {
-    const reasons = { duplicateId: 'パネル・曲げ・継ぎ目に重複があります。', unknownPanel: '固定面か接続先が見つかりません。',
-      invalidEdge: '曲げの接線境界か中立長が不正です。', unknownSeam: '指定した継ぎ目が見つかりません。',
-      cycle: '曲げが周回しています。切り離す継ぎ目を指定してください。', disconnected: '展開が複数に分かれます。継ぎ目と接続を確認してください。' };
-    return { ok: false, message: reasons[flat.error], text: { key: `sheetMetal.flatGraph.${flat.error}`, parameters: {} } };
+    return sheetPlanFailure(`sheetMetal.flatGraph.${flat.error}`);
   }
   const transforms = new Map([...flat.traversal.transforms].map(([id, transform]) => [id, flatFrame(transform)]));
   const panels: SheetPanelGeometry[] = [];
   for (const id of flat.traversal.order) {
     const panel = body.panels.find((item) => item.id === id), source = frames.get(id), target = transforms.get(id);
-    if (panel === undefined || source === undefined || target === undefined) return invalidTraversal('展開パネルの座標が見つかりません。', id);
+    if (panel === undefined || source === undefined || target === undefined) return sheetTraversalFailure('panelCoordinatesMissing', id);
     const map = (curve: ResolvedCurve) => rigidSheetCurve(curve, source, target);
     panels.push({ ...panel, normal: target.normal, outer: panel.outer.map(map), holes: panel.holes.map((loop) => loop.map(map)) });
   }
@@ -100,11 +94,11 @@ export function unfoldSheetBody(body: ResolvedSheetBody, fixedPanelId: string, s
     .map((bend) => ({ id: bend.id, parentId: bend.parentPanelId, childId: bend.childPanelId }))];
   for (const connection of materialConnections) {
     const bend = body.bends.find((item) => item.id === connection.id);
-    if (bend === undefined) return invalidTraversal('展開する曲げが見つかりません。', connection.id);
+    if (bend === undefined) return sheetTraversalFailure('bendMissing', connection.id);
     const source = frames.get(bend.parentPanelId), target = transforms.get(bend.parentPanelId);
     const childSource = frames.get(bend.childPanelId), childTarget = transforms.get(bend.childPanelId);
     if (source === undefined || target === undefined || childSource === undefined || childTarget === undefined)
-      return invalidTraversal('展開する曲げの座標が見つかりません。', connection.id);
+      return sheetTraversalFailure('bendCoordinatesMissing', connection.id);
     const from = framePoint(bend.parentEdge.from, source, target), to = framePoint(bend.parentEdge.to, source, target);
     const childFrom = framePoint(bend.childEdge.from, childSource, childTarget), childTo = framePoint(bend.childEdge.to, childSource, childTarget);
     const points = [to, from, childTo, childFrom];
@@ -125,9 +119,9 @@ export function unfoldSheetBody(body: ResolvedSheetBody, fixedPanelId: string, s
   // BFSから外した曲げも材料を持つ。親の接線だけを開放し、帯全体を子側に保持する。
   for (const id of seams.value) {
     const bend = body.bends.find((item) => item.id === id);
-    if (bend === undefined) return invalidTraversal('継ぎ目の曲げが見つかりません。', id);
+    if (bend === undefined) return sheetTraversalFailure('seamBendMissing', id);
     const source = frames.get(bend.childPanelId), target = transforms.get(bend.childPanelId);
-    if (source === undefined || target === undefined) return invalidTraversal('継ぎ目の接続先が見つかりません。', id);
+    if (source === undefined || target === undefined) return sheetTraversalFailure('seamPanelMissing', id);
     const from = framePoint(bend.childEdge.from, source, target), to = framePoint(bend.childEdge.to, source, target);
     const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
     const dx = (to[1] - from[1]) / length * bend.allowance, dy = -(to[0] - from[0]) / length * bend.allowance;

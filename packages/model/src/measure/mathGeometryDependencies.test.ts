@@ -214,7 +214,7 @@ describe('循環の検出(形を作る前に理由付きで止める)', () => {
     // 循環の途中にない係数も、循環の値を使うので古い値で計算させない。
     expect(analysis.blocked).toEqual(new Map([
       ['幅B', message],
-      ['表示用', { key: 'mathGeometry.error.unresolved', parameters: { definition: '箱1体積', coefficient: '表示用', reason: message } }],
+      ['表示用', { key: 'mathGeometry.error.unresolved' as const, parameters: { definition: '箱1体積', coefficient: '表示用', reason: message } }],
     ]));
     expect(analysis.stageOf.has('g-box1')).toBe(false);
     expect(analysis.stageCount).toBe(0);
@@ -319,7 +319,7 @@ describe('循環の検出(形を作る前に理由付きで止める)', () => {
     expect(analysis.blocked).toEqual(new Map([
       ['P1', p1],
       ['P2', p2],
-      ['P3', { key: 'mathGeometry.error.unresolved', parameters: { definition: 'V3', coefficient: 'P3', reason: p2 } }],
+      ['P3', { key: 'mathGeometry.error.unresolved' as const, parameters: { definition: 'V3', coefficient: 'P3', reason: p2 } }],
     ]));
     expect(analysis.stageOf.size).toBe(0);
     expect(analysis.stageCount).toBe(0);

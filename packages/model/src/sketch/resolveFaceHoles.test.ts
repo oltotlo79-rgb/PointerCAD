@@ -93,8 +93,8 @@ describe('穴つきの面の解決', () => {
     expect(result.faces).toEqual([]);
     expect(result.errors).toContainEqual(expect.objectContaining({ featureId: 'face', code: 'notClosed' }));
     const text = result.errors.find(error => error.featureId === 'face')?.text;
-    expect(text).toMatchObject({ key: 'partError.numberedHole', parameters: { index: '1' } });
-    expect(text?.parameters.text).toMatchObject({ key: 'partError.plainText' });
+    expect(text).toEqual({ key: 'partError.numberedHole', parameters: { index: '1',
+      text: { key: 'sketch.error.faceSingleCurveOpen', parameters: {} } } });
   });
 
   it('穴の参照先が消えたらmissingBaseになる', () => {

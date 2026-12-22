@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateExpression, expressionValueFromNumber, type ExpressionValue } from '@pointercad/expression';
+import { plainText } from '../failureText.js';
 import type { FunctionDefinition } from './functionDefinitionTypes.js';
 import { resolveFunctionRanges } from './resolveFunctionRanges.js';
 
@@ -20,7 +21,7 @@ function definition(): FunctionDefinition {
 function context(width: number): FunctionRangeContext {
   return { isCurrent: () => true, evaluate: value => {
     const result = evaluateExpression(value.source, { variables: new Map([['width', width]]) });
-    return Promise.resolve(result.ok ? { ok: true, value: result.value.value } : { ok: false, message: result.error.message });
+    return Promise.resolve(result.ok ? { ok: true, value: result.value.value } : { ok: false, text: plainText(result.error.message) });
   } };
 }
 describe('描画範囲を現在の係数と世代で検証する', () => {

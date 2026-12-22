@@ -226,6 +226,16 @@ export type MechanicalBomDetails = DriveBomDetails | (
       readonly heightMm: number; readonly pitchMm: number }
 );
 
+/** 1 本のベルトを掛ける輪(部品の座標。軸は +Z)。`lineOffset` は、`diameter` の線からベルトの長さを数える線まで半径へ足す長さ。 */
+interface CatalogBeltSheave {
+  /** 溝の種類の呼び(同じ呼びのベルトだけを掛けられる)。 */
+  readonly section: string;
+  readonly diameter: number;
+  readonly lineOffset?: number;
+  /** 掛ける溝の中央の面の Z。 */
+  readonly grooveCenterZ: number;
+}
+
 export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
   spurMeshDimensions?(row: Row, values: Readonly<Record<string, string>>): CatalogSpurMeshDimensions | null;
   /** 例 `jis-b-1354-parallel-pin`(保存される)。 */
@@ -251,12 +261,18 @@ export interface CatalogFamily<Row extends CatalogItemRow = CatalogItemRow> {
   dimensionsFor?(row: Row, values: Readonly<Record<string, string>>): Readonly<Record<string, number>>;
   /** 実際に使う断面の根拠。行の既定分類を参照する既存の保存識別とは独立。 */
   stockGeometryFor?(row: Row, values: Readonly<Record<string, string>>): CatalogSteelStock['geometry'];
+  /** 角の実測値で形を作る時だけ、行の但し書きから参考の角の文を除いた文。ほかの時は undefined(行の `note` のまま)。 */
+  measuredCornerNote?(row: Row, values: Readonly<Record<string, string>>): string | undefined;
+  /** 溝に 1 本のベルトを掛けられる族だけが持つ。欄の値で形が作れない時は null。 */
+  beltSheave?(row: Row, values: Readonly<Record<string, string>>): CatalogBeltSheave | null;
   /** Same fixed bore, envelope and axial length as the family builder. */
   shaftMountDimensions?(row: Row): { readonly innerDiameter: number; readonly outerDiameter: number; readonly length: number };
   /** A configured row may claim its standard only after its family validates these details. */
   readonly standardRequiresMechanicalBomDetails?: true;
   /** The saved parameters used to make this part, with the catalogue designation. */
   mechanicalBomDetails?(row: Row, values: Readonly<Record<string, string>>): MechanicalBomDetails | null;
+  /** 形の作り分けだけに使い、買う物としては同じ欄の鍵(ベルトを掛けた輪・形の表し方)。部品表はこの欄の違いで行を分けない。 */
+  readonly shapeOnlyOptions?: readonly string[];
   /** Option keys in a combination that cannot form the catalog part. */
   invalidOptionFields?(row: Row, values: Readonly<Record<string, string>>): readonly string[];
   build(row: Row, values: Readonly<Record<string, string>>): PartDocument | null;

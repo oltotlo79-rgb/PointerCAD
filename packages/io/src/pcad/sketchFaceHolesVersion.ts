@@ -12,7 +12,6 @@ export function hasSketchFaceHolesField(document: unknown): boolean {
 export function assertSketchFaceHolesVersion(document: PartDocument): void {
   if (document.schemaVersion >= 23) return;
   if (document.sketches.some(sketch => sketch.features.some(feature => feature.kind === 'face' && (feature.holes?.length ?? 0) > 0))) {
-    throw pcadVersionError('sketchFaceHoles', document,
-      '穴つきの面を保存するには保存形式の版23が必要です。');
+    throw pcadVersionError('sketchFaceHoles', document, 'sketchFaceHoles');
   }
 }

@@ -84,6 +84,8 @@
   "math.notExhaustive": "表示した候補以外にも解がある可能性があります。",
   "math.cancelled": "計算を中止しました。",
   "math.deadline": "計算時間の上限に達しました。式や範囲を小さくしてください。",
+  "math.notStarted": "計算を始められませんでした。もう一度お試しください。",
+  "math.notStartedInEditor": "計算を始められませんでした。式を編集して再試行できます。",
   "math.budget": "計算量の上限に達しました。式や範囲を小さくしてください。",
   "math.errorBound": "数値計算の絶対誤差上限",
   "math.errorEstimate": "数値計算の推定誤差（保証値ではありません）",

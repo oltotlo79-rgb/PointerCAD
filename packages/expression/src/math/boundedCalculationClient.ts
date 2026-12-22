@@ -13,6 +13,9 @@ export interface CalculationWorkerPort {
    * Warm requests must return zero; cancellation and the absolute 30s ceiling remain.
    */
   readonly startupTimeoutMs?: number;
+  /** The Worker running this port's request has replied before, and its replacement gets the first-request
+   * allowance again. A request that such a Worker never starts is sent once more to a new Worker. */
+  readonly restartable?: boolean;
   /** A transport may require replacement after the validated terminal reply. */
   readonly retireAfterReply?: boolean;
   onmessage:((event:{readonly data:unknown})=>void)|null;
@@ -23,7 +26,13 @@ export interface CalculationWorkerPort {
 }
 type CalculationCompletion<Result> =
   | { readonly status: 'result'; readonly identity: MathRequestIdentity; readonly result: Result }
-  | { readonly status: 'cancelled' | 'deadline' | 'worker-error' | 'queue-full' | 'disposed'; readonly identity: MathRequestIdentity };
+  | { readonly status: 'cancelled'; readonly identity: MathRequestIdentity }
+  /** `unstarted`: nothing arrived for this attempt (no pace, preparation phase or reply), so the time limit says nothing
+   * about the size of the request. Absent when the calculation had started. */
+  | { readonly status: 'deadline'; readonly identity: MathRequestIdentity; readonly unstarted?: true }
+  | { readonly status: 'worker-error'; readonly identity: MathRequestIdentity }
+  | { readonly status: 'queue-full'; readonly identity: MathRequestIdentity }
+  | { readonly status: 'disposed'; readonly identity: MathRequestIdentity };
 
 /** A reply whose envelope was checked; `steps` decodes and verifies the rest and returns the whole decoded reply. */
 export interface CalculationReplyStart<Result> {
@@ -76,6 +85,10 @@ export class BoundedCalculationClient<Request extends CalculationRequest, Result
   private deadline = 0;
   private receivedProgress = false;
   private receivedPace = false;
+  /** The active request was given to a Worker that had already replied (no first-request allowance). */
+  private warm = false;
+  /** The active request has already been sent again to a new Worker. */
+  private restarted = false;
   private receiveProgress: ((value: unknown) => number | null) | null = null;
   private observationId: number | null = null;
   /** The active request's terminal reply is being verified in slices (identity token of that verification). */
@@ -90,6 +103,14 @@ export class BoundedCalculationClient<Request extends CalculationRequest, Result
       console.debug('[pcad:math-client]', JSON.stringify({ event, client: this.observationId,
         serial: work.serial, identity: work.request.identity, status, replaceWorker,
         timeOrigin: performance.timeOrigin, at: performance.now() }));
+    } catch { /* Observation failure cannot alter the product outcome. */ }
+  }
+  /** Its own marker and prefix: the paired completion evidence above never contains a restart. */
+  private observeRestart(work: PendingWork<Request, Result>): void {
+    try {
+      if (Reflect.get(globalThis, Symbol.for('pcad.math.restart-observer')) !== true) return;
+      console.debug('[pcad:math-restart]', JSON.stringify({ serial: work.serial, identity: work.request.identity,
+        waitedMs: performance.now() - this.startedAt, timeOrigin: performance.timeOrigin, at: performance.now() }));
     } catch { /* Observation failure cannot alter the product outcome. */ }
   }
 
@@ -168,10 +189,17 @@ export class BoundedCalculationClient<Request extends CalculationRequest, Result
     const work = this.pending.shift();
     if (!work) return;
     this.active = work;
+    this.restarted = false;
+    this.send(work);
+  }
+
+  /** Give the active request to the current Worker (created when absent) and start that attempt's own deadline. */
+  private send(work: PendingWork<Request, Result>): void {
     this.startedAt = performance.now();
     this.deadline = this.startedAt + work.timeoutMs;
     this.receivedProgress = false;
     this.receivedPace = false;
+    this.warm = false;
     try {
       this.receiveProgress = this.options.progress?.createReceiver(work.request, work.serial, this.startedAt) ?? null;
       if (this.worker === null) {
@@ -185,9 +213,7 @@ export class BoundedCalculationClient<Request extends CalculationRequest, Result
           if (this.verifying !== null) {
             this.complete({ status: 'worker-error', identity: active.request.identity }, true); return;
           }
-          if (performance.now() >= this.deadline) {
-            this.complete({ status: 'deadline', identity: active.request.identity }, true); return;
-          }
+          if (performance.now() >= this.deadline) { this.expire(active, true); return; }
           try {
             const pace = readCalculationPaceMessage(event.data);
             if (pace !== null) { this.allowPace(pace, active); return; }
@@ -283,6 +309,7 @@ export class BoundedCalculationClient<Request extends CalculationRequest, Result
       if (!Number.isSafeInteger(startupTimeoutMs) || startupTimeoutMs < 0 || startupTimeoutMs > 30_000) {
         throw new RangeError('Invalid math startup deadline');
       }
+      this.warm = startupTimeoutMs === 0;
       if (!this.receivedProgress && startupTimeoutMs > work.timeoutMs) {
         this.armDeadline(this.startedAt + startupTimeoutMs, work);
       }
@@ -304,9 +331,26 @@ export class BoundedCalculationClient<Request extends CalculationRequest, Result
   private armDeadline(end: number, work: PendingWork<Request, Result>): void {
     if (this.timeout !== null) clearTimeout(this.timeout);
     this.deadline = end;
-    this.timeout = setTimeout(() => {
-      if (this.active === work) this.complete({ status: 'deadline', identity: work.request.identity }, true);
-    }, Math.max(0, Math.ceil(end - performance.now())));
+    this.timeout = setTimeout(() => this.expire(work), Math.max(0, Math.ceil(end - performance.now())));
+  }
+
+  /** The deadline passed. A Worker that had replied before but never announced the start of this request (neither its
+   * pace nor a preparation phase) is replaced, and the same request is sent once more; the new Worker has its normal
+   * first-request allowance. A started, first or already repeated request ends here, as does one whose transport
+   * does not offer a restart (for example while it still waits behind another client's calculation).
+   * `arrived`: a message of this attempt came after its deadline. */
+  private expire(work: PendingWork<Request, Result>, arrived = false): void {
+    if (this.active !== work) return;
+    if (this.restarted || !this.warm || this.receivedPace || this.receivedProgress || this.worker?.restartable !== true) {
+      const started = arrived || this.receivedPace || this.receivedProgress;
+      this.complete({ status: 'deadline', identity: work.request.identity, ...(started ? {} : { unstarted: true as const }) }, true);
+      return;
+    }
+    this.restarted = true;
+    this.observeRestart(work);
+    this.stopWorker();
+    // Stopping a shared transport starts its next client, which may cancel this request.
+    if (this.active === work) this.send(work);
   }
 
   dispose(): void {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { resolveSheetSeams } from '@pointercad/model';
+import { failureMessage } from '../i18n/failureMessage.js';
 import { t } from '../i18n/t.js';
 import { featureIdOf } from '../sketch/featureSummary.js';
 import { formatVolume } from '../solid/solidSummary.js';
@@ -49,7 +50,7 @@ export function SheetUnfoldPanel({ session }: { readonly session: SheetMetalTool
             clear(); setSeams(event.target.checked ? [...selectedSeams, bend.id] : selectedSeams.filter((id) => id !== bend.id));
           }} />{t('sheetMetal.bend')} {index + 1}
         </label>)}
-      {mappedSeams?.ok === false ? <p role="alert">{mappedSeams.message} <button type="button" className="pcad-button" title={t('sheetMetal.guide.removeMissing')}
+      {mappedSeams?.ok === false ? <p role="alert">{mappedSeams.text === undefined ? t('assembly.error.internal') : failureMessage(mappedSeams.text)} <button type="button" className="pcad-button" title={t('sheetMetal.guide.removeMissing')}
         onClick={() => { clear(); setSeams([]); }}>{t('sheetMetal.removeMissing')}</button></p> : null}
       </fieldset>
     </>}</div>

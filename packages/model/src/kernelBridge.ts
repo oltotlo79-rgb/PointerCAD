@@ -36,7 +36,7 @@ import {
 } from '@pointercad/kernel';
 import * as Comlink from 'comlink';
 import type { AnalysisBoundaryReply } from './geometry/analysisMesh.js';
-import { HOST_RECORD_BYTES, MeshHostRetention } from './kernelBridge/meshHostRetention.js';
+import { HOST_RECORD_BYTES, MeshHostRetention, type HostReservationOutcome } from './kernelBridge/meshHostRetention.js';
 import type { MaterialComparisonBridge, MaterialComparisonResult } from './kernelBridge/materialComparisonContracts.js';
 import { internalMaterialComparisonFailure, readMaterialComparison } from './kernelBridge/readMaterialComparison.js';
 import { askSheetRecognition, unavailableSheetReplies, type SheetRecognitionReply } from './kernelBridge/sheetRecognition.js';
@@ -64,6 +64,7 @@ import {
 export { noteWebOcctGeometryApplied, webOcctSolidVisit } from '@pointercad/kernel';
 export { toOffsetResult, fromPlaneCurve, toProjectionResult } from './kernelBridge/sketchConversions.js';
 import { toMeasureRequest, toMeasureOutcome } from './kernelBridge/measureConversions.js';
+import { withFailureDisplayText, type FailureText } from './failureText.js';
 import { toShapeInspectRequest, toShapeInspectItems, printabilityProgressOf, toPrintabilityOutcome } from './kernelBridge/inspectionConversions.js';
 export { toPrintabilityOutcome } from './kernelBridge/inspectionConversions.js';
 import { toShapeExportItems, toShapeExportRequest, toShapeExportOutcome, toShapeImportRequest, toShapeImportOutcome, unexpectedShapeExportFailure,
@@ -249,26 +250,30 @@ export function sketchChamferGeometry(
 
 /**
  * 対象の立体を作ったフィーチャーの id が、いま渡された `steps` の中に見つからなかったときの
- * 断りの文言。
+ * 断り。message は理由の名で、画面の文は鍵(`text`)が選ぶ。
  *
  * kernel(`worker/kernelApi.ts` の `MEASURE_MISSING_SHAPE_MESSAGE`)が形状キャッシュに
- * 鍵が無かったときに返すのと**同じ日本語**。kernel はこの文字列を輸出していない
- * (`KernelApi` の実装の中だけの定数)ので、断りの文言を 1 つに揃えるためここへ複製する。
+ * 鍵が無かったときに返す断りと、画面では**同じ文**になる。
  * **測定は再計算を起こさない読み取り**なので、鍵が引けない対象があるときは
  * カーネルを呼ばずにここで断る(古い・存在しない鍵で問い合わせて紛らわしい失敗を返させない)。
  */
-const MEASURE_MISSING_SHAPE_MESSAGE = '測れませんでした。もう一度お試しください。';
+const MEASURE_MISSING_SHAPE = {
+  message: 'missingShape',
+  text: { key: 'measureError.failed', parameters: {} },
+} as const;
 
 /**
  * 書き出す立体の段の鍵が引けなかったとき。
  *
  * kernel(`worker/kernelApi.ts` の `MISSING_BODY_MESSAGE`)が形状キャッシュに鍵が無かった
- * ときに返すのと**同じ日本語**。kernel はこの文字列を輸出していないので、断りの文言を
- * 1 つに揃えるためここへ複製する(測定の `MEASURE_MISSING_SHAPE_MESSAGE` と同じ扱い)。
+ * ときに返す断りと、画面では**同じ文**になる(測定の `MEASURE_MISSING_SHAPE` と同じ扱い)。
  * **1 つでも引けなければ書き出しごと断る**——一部だけ入ったファイルを渡すと、利用者は
  * 欠けに気づかないまま他の CAD へ持っていくことになる(NFR-UX-5)。
  */
-const EXPORT_MISSING_SHAPE_MESSAGE = 'もとになるソリッドが見つかりませんでした。もう一度計算し直してください。';
+const EXPORT_MISSING_SHAPE = {
+  message: 'missingShape',
+  text: { key: 'exchangeError.export.missingShape', parameters: {} },
+} as const;
 
 /** カーネルが投げた理由を、そのまま画面へ出せる 1 行にする(文言の正本はカーネル側)。 */
 function toFailureMessage(error: unknown): string {
@@ -277,8 +282,8 @@ function toFailureMessage(error: unknown): string {
 
 function missingShapeExport(options: ShapeExportOptions): ShapeExportOutcome {
   return usesShapeExportDiagnostics(options)
-    ? { kind: 'failed', message: EXPORT_MISSING_SHAPE_MESSAGE, diagnostic: { code: 'missingShape' } }
-    : { kind: 'failed', message: EXPORT_MISSING_SHAPE_MESSAGE };
+    ? { kind: 'failed', ...EXPORT_MISSING_SHAPE, diagnostic: { code: 'missingShape' } }
+    : { kind: 'failed', ...EXPORT_MISSING_SHAPE };
 }
 
 async function readShapeExport(options: ShapeExportOptions, read: () => Promise<ShapeExportReply>): Promise<ShapeExportOutcome> {
@@ -360,10 +365,17 @@ export {
  *
  * カーネルは三角形が 0 枚のときに `PRINTABILITY_NO_TRIANGLE_MESSAGE`(「点検できる形が
  * ありません。」)で断るが、**立体を 1 つも渡さないなら Worker を起こす意味が無い**ので
- * 同じ日本語をここで返す(測定の `MEASURE_MISSING_SHAPE_MESSAGE` と同じ扱いで、
- * 文言をそろえるために複製する)。
+ * 画面で同じ文になる断りをここで返す(測定の `MEASURE_MISSING_SHAPE` と同じ扱い)。
  */
-const PRINTABILITY_NO_BODY_MESSAGE = '点検できる形がありません。';
+const PRINTABILITY_INPUT_FAILURE_KEYS = {
+  noBody: 'printCheck.noBody',
+  missingShape: 'exchangeError.export.missingShape',
+} as const;
+
+function printabilityInputFailure(reason: keyof typeof PRINTABILITY_INPUT_FAILURE_KEYS): PrintabilityOutcome {
+  return withFailureDisplayText({ kind: 'failed', message: reason },
+    { key: PRINTABILITY_INPUT_FAILURE_KEYS[reason], parameters: {} });
+}
 
 /* ------------------------------------------------------------------ *
  * 部分形状の選び直し(FR-325・FR-328〜330 の上流追従)— 同期の純関数
@@ -553,8 +565,8 @@ function toCancelProxy(
   });
 }
 
-/** 面が消えたとき(カーネルが id を返さなかったとき)に付ける理由。 */
-const MISSING_FACE_MESSAGE = 'カーネルから面が返りませんでした。';
+/** 面が消えたとき(カーネルが id を返さなかったとき)に付ける理由の名(画面には「内部の誤り」の文が出る)。 */
+const MISSING_FACE_REASON = 'missingFaceResult';
 
 /** 色が引けないときの塗り色。解決済みの面には必ず色があるので、通常は使わない。 */
 const FALLBACK_FACE_COLOR = '#ffffff';
@@ -585,7 +597,7 @@ function toOutcome(
   for (const failure of collected) {
     reported.add(failure.featureId);
   }
-  collected.push(...unreportedSketchFailures(faces, reported, MISSING_FACE_MESSAGE));
+  collected.push(...unreportedSketchFailures(faces, reported, MISSING_FACE_REASON));
 
   return { mesh: { faces: built }, failures: collected };
 }
@@ -593,14 +605,22 @@ function toOutcome(
 /**
  * Worker が壊れたときに利用者へ見せる理由(NFR-RE-1)。
  * OCCT の C++ 側が `abort()` すると WASM ごと止まり、以後どの依頼にも応答しなくなる。
- * この場合いまの再計算はやり直せないので、値を戻すよう案内する。
+ * この場合いまの再計算はやり直せないので、画面の文(`text`)は値を戻すよう案内する。message は理由の名。
  */
-export const KERNEL_BROKEN_MESSAGE =
-  'カーネルが止まりました。値を元に戻してから、もう一度お試しください。';
+const KERNEL_WORKER_BROKEN = {
+  code: 'workerBroken',
+  message: 'workerBroken',
+  text: { key: 'partError.sketchKernel.workerBroken', parameters: {} },
+} as const;
+/** 符号 code の欄を持たない返り値(書き出し・読み込み・点検)に使う。 */
+const KERNEL_WORKER_BROKEN_REASON = { message: KERNEL_WORKER_BROKEN.message, text: KERNEL_WORKER_BROKEN.text } as const;
 
 /** Export meshing runs in a Worker; the bridge can stop even a synchronous native call. */
 export const EXPORT_TIMEOUT_MS = 25_000;
-export const EXPORT_TIMEOUT_MESSAGE = '書き出しが25秒を超えたため中止しました。形を確認してから、もう一度お試しください。';
+const EXPORT_TIMEOUT = {
+  message: 'deadline',
+  text: { key: 'exchangeError.export.deadline', parameters: { seconds: String(EXPORT_TIMEOUT_MS / 1_000) } },
+} as const;
 
 function cachedBodySteps(steps: readonly ResolvedSolidStep[], ids: readonly string[]): readonly ResolvedSolidStep[] | null {
   if (new Set(ids).size !== ids.length) return null;
@@ -612,9 +632,21 @@ function cachedBodySteps(steps: readonly ResolvedSolidStep[], ids: readonly stri
   }
   return result;
 }
-/** 読み直しの失敗。Worker が壊れた時だけ code に 'workerBroken' を渡す(時間切れ・空きの不足には付けない)。 */
-function cachedBodyFailure(ids: readonly string[], message: string, code?: WorkerBrokenCode): SolidRecomputeOutcome {
-  return { bodies: [], failures: ids.map(featureId => ({ featureId, message, ...(code === undefined ? {} : { code }) })),
+/** 橋が自分で断った理由。message は理由の名、text は画面の文の鍵と値。 */
+interface BridgeRefusal {
+  readonly message: string;
+  readonly text: FailureText;
+  readonly code?: WorkerBrokenCode;
+}
+
+const MESH_RESERVATION_FAILURES = {
+  timeout: { message: 'meshReservationTimeout', text: { key: 'partError.meshReservation.timeout', parameters: {} } },
+  unavailable: { message: 'meshReservationUnavailable', text: { key: 'partError.meshReservation.unavailable', parameters: {} } },
+} as const satisfies Record<Exclude<HostReservationOutcome['status'], 'reserved' | 'cancelled' | 'stopped'>, BridgeRefusal>;
+
+/** 読み直しの失敗。Worker が壊れた時の断りだけが code を持つ(時間切れ・空きの不足には付けない)。 */
+function cachedBodyFailure(ids: readonly string[], refusal: BridgeRefusal): SolidRecomputeOutcome {
+  return { bodies: [], failures: ids.map(featureId => ({ featureId, ...refusal })),
     cacheHits: 0, cancelled: false, appearanceMatches: [] };
 }
 
@@ -861,15 +893,15 @@ async function raceWithBroken<T>(
 }
 
 /**
- * 壊れたときの断りの一覧。**依頼した 1 件ごとに 1 つ**、理由は `KERNEL_BROKEN_MESSAGE`。
+ * 壊れたときの断りの一覧。**依頼した 1 件ごとに 1 つ**、理由は `KERNEL_WORKER_BROKEN`。
  * 面・オフセット・投影・断面はどれも「1 件失敗しても残りは返す」形(FR-504)なので、
  * 全件をこの理由の失敗にすれば、呼び手は普段の失敗と同じ道で画面へ出せる。
  */
 function brokenFailures(
   items: readonly { readonly featureId: string }[],
-): readonly { readonly featureId: string; readonly message: string; readonly code: WorkerBrokenCode }[] {
-  // 符号は、この断りの文と同じ所(Worker が止まって依頼に答えられなかった所)だけで付ける(0b-1b)。
-  return items.map((item) => ({ featureId: item.featureId, message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }));
+): readonly { readonly featureId: string; readonly message: string; readonly text: FailureText; readonly code: WorkerBrokenCode }[] {
+  // 符号は、この断りと同じ所(Worker が止まって依頼に答えられなかった所)だけで付ける(0b-1b)。
+  return items.map((item) => ({ featureId: item.featureId, ...KERNEL_WORKER_BROKEN }));
 }
 
 /** 接続を締める。壊れた Worker への解放要求が失敗しても、後始末は続ける(NFR-RE-1)。 */
@@ -893,6 +925,26 @@ function closeKernelConnection(connection: KernelConnection): void {
   connection.terminationReturned = true;
 }
 
+type UnavailableInterferenceComponent = Extract<InterferenceComponentSpec, { kind: 'unavailable' }>;
+
+/** kernel は message をそのまま返すので、理由の名を入れる(文は画面の側が理由の名ごとに持つ)。 */
+const INTERFERENCE_INPUT_FAILURES = {
+  unresolvedPart: { code: 'unresolvedPart', message: 'unresolvedPart' },
+  invalidPlacement: { code: 'invalidPlacement', message: 'invalidPlacement' },
+  bodyPending: { code: 'missingBody', message: 'bodyPending' },
+  unsupportedBody: { code: 'unsupportedBody', message: 'unsupportedBody' },
+  solidUnavailable: { code: 'missingBody', message: 'solidUnavailable' },
+} as const satisfies Readonly<Record<string, Pick<UnavailableInterferenceComponent, 'code' | 'message'>>>;
+
+function unavailableInterferenceComponent(
+  componentId: UnavailableInterferenceComponent['componentId'],
+  reason: keyof typeof INTERFERENCE_INPUT_FAILURES,
+  missingKeys?: readonly string[],
+): UnavailableInterferenceComponent {
+  return { kind: 'unavailable', componentId, ...INTERFERENCE_INPUT_FAILURES[reason],
+    ...(missingKeys === undefined ? {} : { missingKeys }) };
+}
+
 /** 保存配置へ後退せず、現在表示されている世界配置と完了body群をawait前に写す。 */
 function toInterferenceRequest(input: AssemblyInterferenceInput, options: AssemblyInterferenceOptions): InterferenceRequest {
   return {
@@ -903,22 +955,24 @@ function toInterferenceRequest(input: AssemblyInterferenceInput, options: Assemb
       if (!component.visible) return { kind: 'excluded', componentId, reason: 'hidden' };
       const partKey = input.resolved.partKeys.get(componentId);
       const part = partKey === undefined ? undefined : input.resolved.parts.get(partKey);
-      if (partKey === undefined || part === undefined || part.errors.length > 0) return {
-        kind: 'unavailable', componentId, code: 'unresolvedPart', message: '部品の計算結果がありません。',
-      };
+      if (partKey === undefined || part === undefined || part.errors.length > 0) {
+        return unavailableInterferenceComponent(componentId, 'unresolvedPart');
+      }
       const placement = input.placements.get(componentId);
-      if (placement === undefined) return { kind: 'unavailable', componentId, code: 'invalidPlacement', message: '部品の現在の位置がありません。' };
+      if (placement === undefined) return unavailableInterferenceComponent(componentId, 'invalidPlacement');
       const completed = input.bodies.get(partKey);
-      if (completed === undefined || part.liveBodyIds.length === 0) return { kind: 'unavailable', componentId,
-        code: 'missingBody', message: '部品のソリッドの計算が完了していません。' };
+      if (completed === undefined || part.liveBodyIds.length === 0) {
+        return unavailableInterferenceComponent(componentId, 'bodyPending');
+      }
       const bodyKeys: string[] = [];
       for (const id of part.liveBodyIds) {
         const body = completed.find((entry) => entry.featureId === id);
         const step = part.steps.find((entry) => entry.featureId === id && entry.visible);
-        if (body === undefined) return { kind: 'unavailable', componentId, code: 'missingBody',
-          message: '部品のソリッドの計算が完了していません。', ...(step === undefined ? {} : { missingKeys: [step.key] }) };
-        if (body.bodyKind !== 'solid') return { kind: 'unavailable', componentId, code: 'unsupportedBody', message: '面や三角形だけの部品は調べられません。' };
-        if (step === undefined || !body.isValid) return { kind: 'unavailable', componentId, code: 'missingBody', message: '部品のソリッドを取得できません。' };
+        if (body === undefined) {
+          return unavailableInterferenceComponent(componentId, 'bodyPending', step === undefined ? undefined : [step.key]);
+        }
+        if (body.bodyKind !== 'solid') return unavailableInterferenceComponent(componentId, 'unsupportedBody');
+        if (step === undefined || !body.isValid) return unavailableInterferenceComponent(componentId, 'solidUnavailable');
         bodyKeys.push(step.key);
       }
       return { kind: 'ready', componentId, bodyKeys: [...new Set(bodyKeys)].sort(), placement: {
@@ -1550,7 +1604,7 @@ function createBridgeDrawingOperations(transport: BridgeTransport): Pick<BridgeW
       const faults: { stage: string; cause: unknown }[] = [];
       const failed = (): MaterialComparisonResult => {
         if (active.interruption === 'cancelled') return { kind: 'cancelled' };
-        faults.push({ stage: 'worker interrupted', cause: KERNEL_BROKEN_MESSAGE });
+        faults.push({ stage: 'worker interrupted', cause: KERNEL_WORKER_BROKEN.code });
         return internalMaterialComparisonFailure();
       };
       let result: MaterialComparisonResult;
@@ -1574,7 +1628,7 @@ function createBridgeDrawingOperations(transport: BridgeTransport): Pick<BridgeW
       if (health.broken && !transport.disposed) restart();
       const active = transport.connection;
       const failed = (): DrawingProjectionResult => ({ views: [], cancelled: false,
-        failures: [{ viewId: null, bodyId: null, message: KERNEL_BROKEN_MESSAGE }] });
+        failures: [{ viewId: null, bodyId: null, message: KERNEL_WORKER_BROKEN.message }] });
       const callbacks = callbackScope();
       const progress = options.onProgress;
       return raceWithBroken(active, () => active.remote.hiddenLineViews(request,
@@ -1586,7 +1640,7 @@ function createBridgeDrawingOperations(transport: BridgeTransport): Pick<BridgeW
       const active = transport.connection;
       const failed = (): DrawingSectionResult => ({ viewId: request.view.id, visible: [], hidden: [], cuttingCurves: [],
         sectionStatus: 'failed', cancelled: false,
-        failures: [{ viewId: request.view.id, bodyId: null, message: KERNEL_BROKEN_MESSAGE }] });
+        failures: [{ viewId: request.view.id, bodyId: null, message: KERNEL_WORKER_BROKEN.message }] });
       const callbacks = callbackScope();
       const progress = options.onProgress;
       return raceWithBroken(active, () => active.remote.sectionViews(request,
@@ -1621,7 +1675,7 @@ function createBridgeShapeObservations(transport: BridgeTransport): Pick<BridgeW
         } catch (error) {
           return refusedInterference(request, { code: 'rpcFailed', message: toFailureMessage(error) });
         }
-      }, () => refusedInterference(request, { code: 'workerBroken', message: KERNEL_BROKEN_MESSAGE },
+      }, () => refusedInterference(request, KERNEL_WORKER_BROKEN,
         active.interruption === 'cancelled'), callbacks);
     },
     async buildAnalysisSurfaceMesh(request): Promise<AnalysisBoundaryReply> {
@@ -1636,7 +1690,7 @@ function createBridgeShapeObservations(transport: BridgeTransport): Pick<BridgeW
             message: toFailureMessage(error), faceIndex: null };
         }
       }, () => ({ kind: 'failed', bodyKey: captured.bodyKey, code: 'worker-broken',
-        message: KERNEL_BROKEN_MESSAGE, faceIndex: null }));
+        message: KERNEL_WORKER_BROKEN.message, faceIndex: null }));
     },
     async releasePart(partId): Promise<void> {
       const active = transport.connection;
@@ -1705,13 +1759,15 @@ function createBridgeDisplayRecompute(transport: BridgeTransport, ownership: Bri
       if (reservation.status === 'stopped' && active.interruption === 'workerBroken')
         return rememberOperation(active, 'workerBroken', { bodies: [], failures: brokenFailures(steps.filter(step => step.visible)),
           cacheHits: 0, cancelled: false, appearanceMatches: [] });
-      if (reservation.status !== 'reserved') return rememberOperation(active,
-        reservation.status === 'cancelled' || reservation.status === 'stopped' ? 'cancelled' : 'failed', { bodies: [],
-        failures: reservation.status === 'cancelled' || reservation.status === 'stopped' ? []
-          : steps.filter(step => step.visible).map(step => ({ featureId: step.featureId,
-            message: reservation.status === 'timeout' ? '表示メッシュの空きを待つ時間が上限を超えました。再度操作してください。'
-              : '表示メッシュの空き容量を確認できません。' })),
-        cacheHits: 0, cancelled: reservation.status === 'cancelled' || reservation.status === 'stopped', appearanceMatches: [] });
+      if (reservation.status !== 'reserved') {
+        const status = reservation.status;
+        const cancelled = status === 'cancelled' || status === 'stopped';
+        const refusal = cancelled ? null : MESH_RESERVATION_FAILURES[status];
+        const failures = refusal === null ? [] : steps.filter(step => step.visible)
+          .map(step => ({ featureId: step.featureId, ...refusal }));
+        return rememberOperation(active, cancelled ? 'cancelled' : 'failed',
+          { bodies: [], failures, cacheHits: 0, cancelled, appearanceMatches: [] });
+      }
       // The await above can yield after this exact slot was reserved but before any RPC was sent.
       // Only this definitely unsent slot may settle here; received/in-flight replies keep their own continuation.
       if (transport.connection !== active || active.closed || active.interruption !== null) {
@@ -1817,7 +1873,7 @@ function createBridgeSketchOperations(transport: BridgeTransport): Pick<BridgeWo
           // Certified smooth components must reach the kernel, or it would build the polyline instead.
           ...(input.splines === undefined ? {} : { splines: input.splines }) })
           .then((outcome) => readFunctionCurveGeometry(outcome, input)),
-        () => ({ status: 'failed', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }),
+        () => ({ status: 'failed', ...KERNEL_WORKER_BROKEN }),
       );
     },
 
@@ -1867,7 +1923,7 @@ function createBridgeReferenceMeshReader(transport: BridgeTransport, ownership: 
   return {
     async readCachedBodies(steps, ids, lease): Promise<SolidRecomputeOutcome> {
       const selected = cachedBodySteps(steps, ids);
-      if (selected === null) return cachedBodyFailure(ids, MEASURE_MISSING_SHAPE_MESSAGE);
+      if (selected === null) return cachedBodyFailure(ids, MEASURE_MISSING_SHAPE);
       if (health.broken && !transport.disposed) restart();
       const active = transport.connection;
       const uncertified = lease === undefined;
@@ -1879,17 +1935,16 @@ function createBridgeReferenceMeshReader(transport: BridgeTransport, ownership: 
         context.shouldCancel ?? (() => false), () => transport.connection === active && !active.closed && active.interruption === null);
       if (reservation.status !== 'reserved') {
         if (reservation.status === 'stopped' && active.interruption === 'workerBroken')
-          return rememberOperation(active, 'workerBroken', cachedBodyFailure(ids, KERNEL_BROKEN_MESSAGE, 'workerBroken'));
+          return rememberOperation(active, 'workerBroken', cachedBodyFailure(ids, KERNEL_WORKER_BROKEN));
         if (reservation.status === 'cancelled' || reservation.status === 'stopped') return rememberOperation(active, 'cancelled', {
           bodies: [], failures: [], cacheHits: 0, cancelled: true });
-        return rememberOperation(active, 'failed', cachedBodyFailure(ids, reservation.status === 'timeout'
-          ? '表示メッシュの空きを待つ時間が上限を超えました。再度操作してください。' : '表示メッシュの空き容量を確認できません。'));
+        return rememberOperation(active, 'failed', cachedBodyFailure(ids, MESH_RESERVATION_FAILURES[reservation.status]));
       }
       // A hidden read has the same reserve-before-dispatch window; no Worker token exists yet.
       if (transport.connection !== active || active.closed || active.interruption !== null) {
         ledger.host.settleWithoutReply(owner.dispatchId);
         return rememberOperation(active, active.interruption ?? 'cancelled', active.interruption === 'workerBroken'
-          ? cachedBodyFailure(ids, KERNEL_BROKEN_MESSAGE, 'workerBroken') : { bodies: [], failures: [], cacheHits: 0, cancelled: true });
+          ? cachedBodyFailure(ids, KERNEL_WORKER_BROKEN) : { bodies: [], failures: [], cacheHits: 0, cancelled: true });
       }
       const granted = reservation.bytes;
       const callbacks = callbackScope();
@@ -1949,7 +2004,7 @@ function createBridgeReferenceMeshReader(transport: BridgeTransport, ownership: 
             throw error;
           });
         },
-        () => cachedBodyFailure(ids, KERNEL_BROKEN_MESSAGE, 'workerBroken'), callbacks);
+        () => cachedBodyFailure(ids, KERNEL_WORKER_BROKEN), callbacks);
     },
 
   };
@@ -1963,7 +2018,7 @@ function createBridgeExchangeOperations(transport: BridgeTransport, ledger: Brid
       const request = toMeasureRequest(steps, targets, kind, reportDiagnostics);
       if (request === null) {
         // 鍵が引けない対象があるので、Worker を起こさずここで断る。
-        return { kind: 'failed', message: MEASURE_MISSING_SHAPE_MESSAGE,
+        return { kind: 'failed', ...MEASURE_MISSING_SHAPE,
           ...(reportDiagnostics === true ? { diagnostic: 'missingBody' } : {}) };
       }
       // 前の依頼の途中で Worker が壊れていたら、今回の依頼を出す前に作り直す。
@@ -1975,8 +2030,8 @@ function createBridgeExchangeOperations(transport: BridgeTransport, ledger: Brid
         active,
         () => active.remote.measure(request).then((result) => toMeasureOutcome(result)),
         // 測定の結果には「壊れた」を表す種類が無いので、呼び手が既に扱っている断り
-        // (`kind: 'failed'`。理由の文はそのまま画面へ出る)で解決する。止まった事は符号 workerBroken で運ぶ(0b-1c)。
-        () => ({ kind: 'failed', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }),
+        // (`kind: 'failed'`)で解決する。止まった事は符号 workerBroken で運ぶ(0b-1c)。
+        () => ({ kind: 'failed', ...KERNEL_WORKER_BROKEN }),
         undefined, undefined, undefined, 'readonly-mesh-observation');
     },
 
@@ -1996,15 +2051,15 @@ function createBridgeExchangeOperations(transport: BridgeTransport, ledger: Brid
         active,
         () => readShapeExport(options, () => active.remote.exportShapes(toShapeExportRequest(items, options))),
         () => usesShapeExportDiagnostics(options)
-          ? { kind: 'failed', message: KERNEL_BROKEN_MESSAGE, diagnostic: { code: 'workerBroken' } }
-          : { kind: 'failed', message: KERNEL_BROKEN_MESSAGE },
+          ? { kind: 'failed', ...KERNEL_WORKER_BROKEN_REASON, diagnostic: { code: KERNEL_WORKER_BROKEN.code } }
+          : { kind: 'failed', ...KERNEL_WORKER_BROKEN_REASON },
         undefined,
         {
           milliseconds: EXPORT_TIMEOUT_MS,
           refuse: () => usesShapeExportDiagnostics(options)
-            ? { kind: 'failed', message: EXPORT_TIMEOUT_MESSAGE,
+            ? { kind: 'failed', ...EXPORT_TIMEOUT,
                 diagnostic: { code: 'deadline', limit: EXPORT_TIMEOUT_MS } }
-            : { kind: 'failed', message: EXPORT_TIMEOUT_MESSAGE },
+            : { kind: 'failed', ...EXPORT_TIMEOUT },
           terminateAndRestart: () => { if (!transport.disposed && transport.connection === active) restart(); },
         },
         options.signal === undefined ? undefined : {
@@ -2044,7 +2099,7 @@ function createBridgeExchangeOperations(transport: BridgeTransport, ledger: Brid
           toShapeImportOutcome,
           (error: unknown) => toShapeImportFailure(options.format, error),
         ),
-        () => ({ kind: 'failed', message: KERNEL_BROKEN_MESSAGE }),
+        () => ({ kind: 'failed', ...KERNEL_WORKER_BROKEN_REASON }),
       );
     },
 
@@ -2060,12 +2115,12 @@ function createBridgeExchangeOperations(transport: BridgeTransport, ledger: Brid
     async inspectPrintability(steps, options): Promise<PrintabilityOutcome> {
       if (options.bodies.length === 0) {
         // 点検する形が 1 つも無いので Worker を起こさない。
-        return { kind: 'failed', message: PRINTABILITY_NO_BODY_MESSAGE };
+        return printabilityInputFailure('noBody');
       }
       const items = toShapeInspectItems(steps, options.bodies);
       if (items === null) {
         // 鍵が引けない立体があるので、Worker を起こさずここで断る(測定と同じ)。
-        return { kind: 'failed', message: EXPORT_MISSING_SHAPE_MESSAGE };
+        return printabilityInputFailure('missingShape');
       }
       // 前の依頼の途中で Worker が壊れていたら、今回の依頼を出す前に作り直す。
       if (health.broken && !transport.disposed) {
@@ -2088,8 +2143,8 @@ function createBridgeExchangeOperations(transport: BridgeTransport, ledger: Brid
             (error: unknown) => ({ kind: 'failed', message: toFailureMessage(error) }),
           ),
         // 点検の結果には「壊れた」を表す種類が無いので、呼び手が既に扱っている断り
-        // (`kind: 'failed'`。理由の文はそのまま画面へ出る)で解決する。
-        () => ({ kind: 'failed', message: KERNEL_BROKEN_MESSAGE }),
+        // (`kind: 'failed'`)で解決する。
+        () => withFailureDisplayText({ kind: 'failed' as const, message: KERNEL_WORKER_BROKEN.message }, KERNEL_WORKER_BROKEN.text),
         callbacks,
       );
     },
@@ -2435,7 +2490,7 @@ export function createDirectKernelBridge(api: KernelApi): KernelBridge & Drawing
 
     async readCachedBodies(steps, ids): Promise<SolidRecomputeOutcome> {
       const selected = cachedBodySteps(steps, ids);
-      if (selected === null) return cachedBodyFailure(ids, MEASURE_MISSING_SHAPE_MESSAGE);
+      if (selected === null) return cachedBodyFailure(ids, MEASURE_MISSING_SHAPE);
       return toSolidOutcome(selected, await api.readCachedBodies(selected.map(step => ({ id: step.featureId, key: step.key }))));
     },
 
@@ -2443,7 +2498,7 @@ export function createDirectKernelBridge(api: KernelApi): KernelBridge & Drawing
       const request = toMeasureRequest(steps, targets, kind, reportDiagnostics);
       if (request === null) {
         // 鍵が引けない対象があるので、カーネルを呼ばずここで断る。
-        return { kind: 'failed', message: MEASURE_MISSING_SHAPE_MESSAGE,
+        return { kind: 'failed', ...MEASURE_MISSING_SHAPE,
           ...(reportDiagnostics === true ? { diagnostic: 'missingBody' } : {}) };
       }
       const result = await api.measure(request);
@@ -2482,12 +2537,12 @@ export function createDirectKernelBridge(api: KernelApi): KernelBridge & Drawing
 
     async inspectPrintability(steps, options): Promise<PrintabilityOutcome> {
       if (options.bodies.length === 0) {
-        return { kind: 'failed', message: PRINTABILITY_NO_BODY_MESSAGE };
+        return printabilityInputFailure('noBody');
       }
       const items = toShapeInspectItems(steps, options.bodies);
       if (items === null) {
         // 鍵が引けない立体があるので、カーネルを呼ばずここで断る。
-        return { kind: 'failed', message: EXPORT_MISSING_SHAPE_MESSAGE };
+        return printabilityInputFailure('missingShape');
       }
       try {
         // Comlink を通らないので、進捗・中止の関数は proxy で包まずそのまま渡せる。

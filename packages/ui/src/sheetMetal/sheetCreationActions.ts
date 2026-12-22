@@ -3,6 +3,7 @@ import type { AppState } from '../store/appState.js';
 import type { SheetMetalToolSession } from '../store/sheetMetalSlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { t } from '../i18n/t.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import type { buildSheetCreation } from './sheetCommands.js';
 import { partErrorMessage } from '../solid/surfaceBodyFailureText.js';
 
@@ -52,7 +53,7 @@ export async function applySheetCreation(session: SheetMetalToolSession, candida
         volume } });
     }
   } catch (error) {
-    if (current()) useAppStore.setState({ sheetMetalError: error instanceof Error ? error.message : t('sheetMetal.computeFailed') });
+    if (current()) useAppStore.setState({ sheetMetalError: thrownFailureMessage(error, 'sheetMetal.computeFailed') });
   } finally {
     if (current()) useAppStore.setState({ sheetMetalRequestId: null });
   }

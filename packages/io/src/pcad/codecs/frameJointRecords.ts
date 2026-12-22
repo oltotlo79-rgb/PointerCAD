@@ -25,8 +25,7 @@ export function hasFrameJointsField(document: unknown): boolean {
 /** 記録を使った文書は、保存形式の版 23 以上でしか保存しない(古い読み手が記録を捨てないよう、保存の境界で断る)。 */
 export function assertFrameJointsVersion(document: AssemblyDocument): void {
   if (document.schemaVersion >= FRAME_JOINTS_SCHEMA_VERSION || (document.frameJoints?.length ?? 0) === 0) return;
-  throw pcadVersionError('frameJoints', document,
-      'フレームの接続の記録を保存するには保存形式の版23が必要です。');
+  throw pcadVersionError('frameJoints', document, 'frameJoints');
 }
 
 /** 空でない文字列の並び。 */

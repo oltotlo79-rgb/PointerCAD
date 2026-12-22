@@ -161,7 +161,7 @@ function appendThroughHole(
   diameter: number,
   topZ: number,
 ): { readonly document: PartDocument; readonly feature: HoleFeature } {
-  if (target.shape.kind !== 'cylinder') throw new StandardPartGeometryError('穴の対象が円柱ではありません。');
+  if (target.shape.kind !== 'cylinder') throw new StandardPartGeometryError('holeTargetNotCylinder');
   const feature: HoleFeature = {
     id: nextSolidId(document, 'hole'),
     name: nextSolidName(document, 'hole'),

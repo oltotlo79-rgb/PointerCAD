@@ -8,7 +8,7 @@
  */
 
 import { curveEnd, curveStart } from './intersectionMath.js';
-import { plainText, type FailureText } from '../failureText.js';
+import type { FailureText } from '../failureText.js';
 import type { WorkPlane, WorkPlaneId } from './planeMath.js';
 import { vertexKey, type ResolveContext } from './resolveCoordinate.js';
 import type {
@@ -102,10 +102,6 @@ export function createSketchResolveState(): SketchResolveState {
   };
 }
 
-export function sketchError(featureId: string, code: SketchErrorCode, message: string): SketchError {
-  return { featureId, code, text: plainText(message) };
-}
-
 /** 画面の文を鍵と値で持つ誤り(0b-3c から。文は ui の文言の表が鍵ごとに持つ)。 */
 export function sketchErrorWith(featureId: string, code: SketchErrorCode, text: FailureText): SketchError {
   return { featureId, code, text };
@@ -118,7 +114,7 @@ export function sketchErrorWith(featureId: string, code: SketchErrorCode, text: 
  * 矩形・正多角形・長穴・楕円・点列は「作図面の中の並び」で形が決まる図形なので、
  * 平面が無いと形自体が定まらない。作図面を選び直せば作れるので、そう伝える。
  */
-export function needsWorkPlane(featureId: string, label: string): SketchError {
+export function needsWorkPlane(featureId: string, label: FailureText): SketchError {
   return sketchErrorWith(
     featureId,
     'missingBase',

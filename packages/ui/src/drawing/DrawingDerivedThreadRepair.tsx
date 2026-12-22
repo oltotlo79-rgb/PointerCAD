@@ -1,4 +1,4 @@
-import { renderDrawing, toSvg, type DimensionTarget, type DrawingRenderElement, type Point2 } from '@pointercad/drawing';
+import { paperSizeOf, renderDrawing, toSvg, type DimensionTarget, type DrawingRenderElement, type Point2 } from '@pointercad/drawing';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -38,6 +38,8 @@ function ThreadRepairEditor({ offer }: { readonly offer: DerivedThreadRepairOffe
     const views = preview.projection.views.filter(view => view.viewId === preview.plan.parentViewId);
     const parent = preview.document.views.find(view => view.id === preview.plan.parentViewId);
     if (parent === undefined) return null;
+    // 知らない用紙では renderDrawing が例外を投げる。投げる前に図なしにし、理由は下で窓に出す。
+    if (paperSizeOf(preview.document.sheet.paperSizeId) === undefined) return null;
     const markers: DrawingRenderElement[] = choices.map(({ point }, index) => ({
       ownerId: `thread-repair-marker-${index}`, layerId: parent.layerId, style: { color: '#2563eb' },
       curves: [{ kind: 'arc', center: point, radius: 0.8, startAngle: 0, endAngle: Math.PI * 2 }],
@@ -122,6 +124,10 @@ function ThreadRepairEditor({ offer }: { readonly offer: DerivedThreadRepairOffe
   const nextHint = nextTarget?.kind !== 'subShape' ? null : nextTarget.ref.fingerprint.kind === 'face'
     ? t('drawing.threadRepair.nextFace') : t('drawing.threadRepair.nextPoint').replace('{index}', String((nextIndex ?? 0) + 1));
   const remaining = plan.remainingCount - choices.length;
+  // 親図を開けたのに図を作れない時は、黙って空にせず理由と次の操作を出す。古い offer の preview は数えない。
+  const undrawable = preview?.offer === offer && shown === null
+    ? t(paperSizeOf(preview.document.sheet.paperSizeId) === undefined
+      ? 'drawing.threadRepair.paperUnsupported' : 'drawing.threadRepair.undrawable') : null;
   return <section className="pcad-section" aria-label={t('drawing.threadRepair.title')}
     onKeyDown={event => {
       if (event.key !== 'Escape' || phase === 'idle') return;
@@ -141,6 +147,7 @@ function ThreadRepairEditor({ offer }: { readonly offer: DerivedThreadRepairOffe
         <p role="status">{t('drawing.threadRepair.picked').replace('{count}', String(choices.length))
           .replace('{total}', String(plan.targetIndices.length))}</p>
       </>}
+      {undrawable === null ? null : <p role="alert">{undrawable}</p>}
       {phase === 'loading' || phase === 'checking' ? <p role="status">{t('drawing.threadRepair.working')}</p> : null}
       {phase === 'failed' ? <p role="alert">{t('drawing.threadRepair.refused')}</p> : null}
       {phase === 'ready' ? <>

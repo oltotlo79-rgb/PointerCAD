@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { expressionValueFromNumber as number } from '@pointercad/expression';
 import type { FunctionPlotAxis } from '@pointercad/model';
 import { t } from '../i18n/t.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import { createBrowserMathClient } from '../math/createBrowserMathClient.js';
 import { rememberDialogOpener } from '../shell/dialogFocus.js';
 import { MathExpressionDialog } from '../math/MathExpressionDialog.js';
@@ -47,7 +48,7 @@ export function FunctionSectionDialog({ parentId, edit, onClose }: {
       if (outcome.status === 'failed') { setMessage(outcome.message); return; }
       useAppStore.getState().applyDocument(outcome.result.document);
       close();
-    } catch (error) { if (active()) setMessage(error instanceof Error ? error.message : t('math.workerFailed')); }
+    } catch (error) { if (active()) setMessage(thrownFailureMessage(error, 'math.workerFailed')); }
     finally { client.dispose(); if (running.current === abort) { running.current = null; if (mounted.current) setBusy(false); } }
   };
   return <>

@@ -1,4 +1,7 @@
-import { HEX_BOLT_TABLE, type BoltedJointPlan, type BoltedJointSetPlan, type FasteningWasherKind } from '@pointercad/model';
+import {
+  FASTENING_NUT_KINDS, FASTENING_WASHER_VARIANTS, fasteningWasherKindOf, HEX_BOLT_TABLE,
+  type BoltedJointPlan, type BoltedJointSetPlan,
+} from '@pointercad/model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { isCompositionKey } from '../commands/compositionKey.js';
@@ -18,18 +21,25 @@ import { nestedBoltedJointRefusalKey } from './nestedBoltedJointDisplay.js';
 import { SuppressedJointActions } from './SuppressedJointActions.js';
 import { WeldConstraintSelection } from './weldConstraintWorkflow.js';
 
-const WASHER_CHOICES = ['none', 'plainWasher', 'springWasher'] as const;
+const WASHER_CHOICES = ['none', 'plainWasher', 'springWasher', ...FASTENING_WASHER_VARIANTS] as const;
 type WasherChoice = typeof WASHER_CHOICES[number];
 
 /** 呼びの選択肢は寸法表の行の呼び(重複を除く)。表に無い呼びは出さない。 */
 const NOMINALS = [...new Set(HEX_BOLT_TABLE.map((row) => row.size))];
 
-function washerList(choice: WasherChoice): readonly FasteningWasherKind[] {
-  return choice === 'none' ? [] : [choice];
+type WasherSelection = Pick<AssemblyBoltedJointDraft, 'headWashers' | 'headWasherVariant'>;
+
+/** 座金の欄の選択を、列(平座金・ばね座金)と種類に分ける。種類を選ばない時は種類の欄を空に戻す。 */
+function washerSelection(choice: WasherChoice): WasherSelection {
+  if (choice === 'none') return { headWashers: [], headWasherVariant: undefined };
+  if (choice === 'plainWasher' || choice === 'springWasher') return { headWashers: [choice], headWasherVariant: undefined };
+  return { headWashers: [fasteningWasherKindOf(choice)], headWasherVariant: choice };
 }
 
-function washerChoice(list: readonly FasteningWasherKind[]): WasherChoice {
-  return list[0] ?? 'none';
+function washerChoice(draft: AssemblyBoltedJointDraft, field: 'headWashers' | 'nutWashers'): WasherChoice {
+  const kind = draft[field][0];
+  if (kind === undefined) return 'none';
+  return (field === 'headWashers' ? draft.headWasherVariant : draft.nutWasherVariant) ?? kind;
 }
 
 type SourceField = 'engagementSource' | 'bottomClearanceSource' | 'protrusionSource';
@@ -43,7 +53,9 @@ function sourcePatch(field: SourceField, value: string): BoltedJointDraftPatch {
 }
 
 function washerPatch(field: 'headWashers' | 'nutWashers', value: WasherChoice): BoltedJointDraftPatch {
-  return field === 'headWashers' ? { headWashers: washerList(value) } : { nutWashers: washerList(value) };
+  const selected = washerSelection(value);
+  return field === 'headWashers' ? selected
+    : { nutWashers: selected.headWashers, nutWasherVariant: selected.headWasherVariant };
 }
 
 function issueText(issue: BoltedJointDraftIssue): string {
@@ -52,6 +64,13 @@ function issueText(issue: BoltedJointDraftIssue): string {
 
 function numberText(value: number | null): string {
   return value === null ? '-' : String(Math.round(value * 1000) / 1000);
+}
+
+/** 提案のナットの行。種類を選んだ時だけ、呼びの後に種類の名を添える。 */
+function nutText(plan: BoltedJointPlan): string {
+  if (plan.configuration !== 'throughBoltWithNut') return t('assembly.boltedJoint.noNut');
+  const text = `${t('assembly.boltedJoint.nut')} ${plan.nominal}`;
+  return plan.nutKind === undefined ? text : `${text} ${t(`assembly.boltedJoint.nutKind.${plan.nutKind}`)}`;
 }
 
 /** 提案の要約。`facts` は出す未確認の注(既定はこの計画の注。まとめて締結する時は全部の組の注を渡す)。 */
@@ -64,8 +83,7 @@ function PlanSummary({ plan, facts = plan.missingFacts }: {
     {facts.map((fact) => <p key={fact} className="pcad-field__hint" data-testid="bolted-joint-fact">
       {t(`assembly.boltedJoint.fact.${fact}`)}</p>)}
     <p data-testid="bolted-joint-bolt">{`${t('assembly.boltedJoint.bolt')} ${plan.nominal} ${t('assembly.boltedJoint.length')} ${numberText(plan.boltLength)}`}</p>
-    <p data-testid="bolted-joint-nut">{plan.configuration === 'throughBoltWithNut'
-      ? `${t('assembly.boltedJoint.nut')} ${plan.nominal}` : t('assembly.boltedJoint.noNut')}</p>
+    <p data-testid="bolted-joint-nut">{nutText(plan)}</p>
     <p>{`${t('assembly.boltedJoint.grip')} ${numberText(plan.gripLength)}`}</p>
     {plan.engagedLength === null ? null
       : <p data-testid="bolted-joint-engaged">{`${t('assembly.boltedJoint.engaged')} ${numberText(plan.engagedLength)}`}</p>}
@@ -276,7 +294,7 @@ export function BoltedJointPopover(): React.JSX.Element | null {
         {([['headWashers', 'assembly.boltedJoint.headWasher'], ['nutWashers', 'assembly.boltedJoint.nutWasher']] as const)
           .map(([field, label]) => <label key={field} className="pcad-field">
             <span className="pcad-field__label">{t(label)}</span>
-            <select className="pcad-field__input" value={washerChoice(draft[field])}
+            <select className="pcad-field__input" value={washerChoice(draft, field)}
               onChange={(event) => {
                 const value = WASHER_CHOICES.find((choice) => choice === event.currentTarget.value);
                 if (value !== undefined) store().updateBoltedJointDraft(washerPatch(field, value));
@@ -284,6 +302,17 @@ export function BoltedJointPopover(): React.JSX.Element | null {
               {WASHER_CHOICES.map((choice) => <option key={choice} value={choice}>{t(`assembly.boltedJoint.washer.${choice}`)}</option>)}
             </select>
           </label>)}
+        <label className="pcad-field">
+          <span className="pcad-field__label">{t('assembly.boltedJoint.nutKind')}</span>
+          <select className="pcad-field__input" value={draft.nutKind ?? 'hex'} data-testid="bolted-joint-nut-kind"
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              store().updateBoltedJointDraft({ nutKind: FASTENING_NUT_KINDS.find((kind) => kind === value) });
+            }} title={t('assembly.guide.boltedNutKind')}>
+            <option value="hex">{t('assembly.boltedJoint.nutKind.hex')}</option>
+            {FASTENING_NUT_KINDS.map((kind) => <option key={kind} value={kind}>{t(`assembly.boltedJoint.nutKind.${kind}`)}</option>)}
+          </select>
+        </label>
       </div>
       </div>
       {/* 予告の計算の答えで入れ替わる所(待ち・断りの行、段取りの表、入れ子の断り、抑制を外す釦)は、高さを先に取った枠の中に置く(答えが来ても、下の確定・取り消しを動かさない)。 */}

@@ -1,17 +1,18 @@
 /** 継ぎ目の保存参照を、加工で分割された実接続へ解決する。座標による推測はしない。 */
-import { sheetGeometryFailure, type SheetGeometryResult } from './panelGeometry.js';
+import type { SheetGeometryResult } from './panelGeometry.js';
+import { sheetPlanFailure } from './sheetPlanFailure.js';
 import type { ResolvedSheetBody } from './resolveSheetGeometry.js';
 
 export function resolveSheetSeams(body: ResolvedSheetBody, references: readonly string[]): SheetGeometryResult<readonly string[]> {
   const current = new Set(body.bends.map((bend) => bend.id)), result = new Set<string>();
   if (references.some((id) => id.trim() === '') || new Set(references).size !== references.length)
-    return sheetGeometryFailure('sheetMetal.seamDuplicate', '継ぎ目を重複なく指定してください。');
+    return sheetPlanFailure('sheetMetal.seamDuplicate');
   for (const reference of references) {
     const mapped = current.has(reference) ? [reference] : body.connectionAliases?.get(reference);
     if (mapped === undefined || mapped.some((id) => !current.has(id)))
-      return sheetGeometryFailure('sheetMetal.seamUnavailable', '指定した継ぎ目が見つかりません。元の接続を確認してください。');
+      return sheetPlanFailure('sheetMetal.seamUnavailable');
     for (const id of mapped) {
-      if (result.has(id)) return sheetGeometryFailure('sheetMetal.seamAliasOverlap', '同じ接続を複数の継ぎ目から指定しています。継ぎ目を選び直してください。');
+      if (result.has(id)) return sheetPlanFailure('sheetMetal.seamAliasOverlap');
       result.add(id);
     }
   }

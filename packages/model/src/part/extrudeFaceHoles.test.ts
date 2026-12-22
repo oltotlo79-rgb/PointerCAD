@@ -1,4 +1,3 @@
-import { plainTextValue } from '../failureText.js';
 import { describe, expect, it } from 'vitest';
 import { expressionValueFromNumber as num } from '@pointercad/expression';
 import { absoluteCoordinate } from '../sketch/createSketchDocument.js';
@@ -76,7 +75,8 @@ describe('穴つきの面の押し出し計画', () => {
         area: 2400, position: [30, 20, 8], axis: [0, 0, 1], radius: null } } };
     const result = resolvePart({ ...document, solids: [extrude, emboss] });
     expect(result.steps).toHaveLength(1);
-    expect(plainTextValue(result.errors.find(error => error.featureId === 'emboss')?.text)).toContain('穴つき');
+    expect(result.errors.find(error => error.featureId === 'emboss')?.text)
+      .toEqual({ key: 'partError.emboss.profileHoles', parameters: {} });
   });
 
   /** 穴つきの面を断る族の断りの鍵(0b-3b・縫い合わせ・ロフト)。 */
@@ -105,7 +105,8 @@ describe('穴つきの面の押し出し計画', () => {
     expect(toSolidStepRequest(plain).step).not.toHaveProperty('holes');
     const walled = resolvePart(documentWith(5, { ...sweep, wallThickness: num(1) }));
     expect(walled.steps).toEqual([]);
-    expect(plainTextValue(walled.errors.find(error => error.featureId === 'sweep')?.text)).toBe('穴つきの面を断面にする時は、肉厚を使えません。');
+    expect(walled.errors.find(error => error.featureId === 'sweep')?.text)
+      .toEqual({ key: 'partError.sweep.wallWithHoles', parameters: {} });
   });
 
   it.each(unsupported)('$kindは穴つきの面を理由つきで断る', feature => {

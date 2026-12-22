@@ -16,7 +16,7 @@ import { prepareVectorRotation } from '../prepareVectorRotation.js';
 import {
   createMateFrame, mateAlignmentSign, mateUnitDirection, rotateMateFrame, type MateFrame,
 } from './mateFrames.js';
-import { MISSING_AXIS_MESSAGE, type ResolvedMateTarget } from './mateTargets.js';
+import type { ResolvedMateTarget } from './mateTargets.js';
 import { MATE_VARIABLE_AXES, mateValueOf, type MateVariableSet } from './mateVariables.js';
 
 import {
@@ -25,11 +25,6 @@ import {
 } from './rigidResidualGeometry.js';
 
 export const DEFAULT_MATE_CHARACTERISTIC_LENGTH = 100;
-export const MATE_ANGLE_REFUSAL_MESSAGE =
-  'この角度では合致を付けられません。『平行』を使ってください。';
-export const MATE_DISTANCE_REFUSAL_MESSAGE =
-  '距離は 0 以上にしてください。向きは『裏返す』で変えられます。';
-
 /** 解析軸の原点は初期の世界座標。円筒/円錐の面重心から推定しない(14bへの接続口)。 */
 export interface MateResidualTarget extends ResolvedMateTarget {
   readonly axisOrigin?: Vec3;
@@ -53,7 +48,6 @@ export type MateResidualSkipReason =
 export interface SkippedMateResidual {
   readonly mateId: string;
   readonly reason: MateResidualSkipReason;
-  readonly message: string;
 }
 
 /** 幾何は部品の局所座標。軸/円筒の point は必ず解析軸上の点。 */
@@ -111,18 +105,7 @@ export interface MateResidualReport {
 }
 
 function refusal(mateId: string, reason: MateResidualSkipReason): SkippedMateResidual {
-  const messages: Readonly<Record<MateResidualSkipReason, string>> = {
-    dangling: '合致が指している部品または対象が見つかりません。',
-    degenerate: '法線・点・半径が不正なため、この合致を計算できません。',
-    missingAxis: MISSING_AXIS_MESSAGE,
-    unsupportedTarget: 'この合致は、選んだ要素の組み合わせには付けられません。',
-    invalidValue: '合致の値を数にできません。',
-    angleNearParallel: MATE_ANGLE_REFUSAL_MESSAGE,
-    negativeDistance: MATE_DISTANCE_REFUSAL_MESSAGE,
-    invalidScale: '合致の代表長さは有限の正の数にしてください。',
-    invalidIncrement: '合致の増分の数または値が不正です。',
-  };
-  return { mateId, reason, message: messages[reason] };
+  return { mateId, reason };
 }
 
 function finitePoint(point: Vec3): boolean {

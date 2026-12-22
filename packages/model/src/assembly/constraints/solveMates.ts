@@ -151,11 +151,68 @@ export type MateDiagnosisMessageCode =
   | 'provenConstantConflict' | 'suspectedConflict' | 'iterationLimit' | 'timeLimit'
   | 'stalled' | 'variableLimit' | 'skippedTarget' | 'unsupportedJoint' | 'incompleteDiagnosis';
 
-const skippedMateTranslation: Readonly<Partial<Record<SkippedMateResidual['reason'], string>>> = {
-  angleNearParallel: 'assemblyError.nearParallelAngle',
-  negativeDistance: 'assemblyError.negativeDistance',
+type DiagnosisDescription = string | {
+  /** 理由の名(画面に出さない)。 */
+  readonly text: string;
+  readonly key: FailureText['key'];
+  readonly parameters?: FailureText['parameters'];
 };
 
+/** Reasons used by the solver, with the reason name, screen text key and severity at one boundary. */
+const fixedDiagnosis = {
+  provenJointConflict: { code: 'provenConstantConflict', severity: 'error',
+    description: { text: 'provenJointConflict', key: 'assembly.failure.diagnosis.provenJointConflict' } },
+  suspectedJointConflict: { code: 'suspectedConflict', severity: 'warning',
+    description: { text: 'suspectedJointConflict', key: 'assembly.failure.diagnosis.suspectedJointConflict' } },
+  provenMateConflict: { code: 'provenConstantConflict', severity: 'error',
+    description: { text: 'provenMateConflict', key: 'assembly.failure.diagnosis.provenMateConflict' } },
+  suspectedMateConflict: { code: 'suspectedConflict', severity: 'warning',
+    description: { text: 'suspectedMateConflict', key: 'assembly.failure.diagnosis.suspectedMateConflict' } },
+  noVariable: { code: 'noVariable', severity: 'info',
+    description: { text: 'noVariable', key: 'assembly.failure.diagnosis.noVariable' } },
+  timeLimit: { code: 'timeLimit', severity: 'warning',
+    description: { text: 'timeLimit', key: 'assembly.failure.diagnosis.timeLimit' } },
+  iterationLimit: { code: 'iterationLimit', severity: 'warning',
+    description: { text: 'iterationLimit', key: 'assembly.failure.diagnosis.iterationLimit' } },
+  stalled: { code: 'stalled', severity: 'warning',
+    description: { text: 'stalled', key: 'assembly.failure.diagnosis.stalled' } },
+  unsupportedJoint: { code: 'unsupportedJoint', severity: 'warning',
+    description: { text: 'unsupportedJoint', key: 'assembly.failure.diagnosis.unsupportedJoint' } },
+  incompleteDiagnosis: { code: 'incompleteDiagnosis', severity: 'warning',
+    description: { text: 'incompleteDiagnosis', key: 'assembly.failure.diagnosis.incompleteDiagnosis' } },
+  redundant: { code: 'redundant', severity: 'info',
+    description: { text: 'redundant', key: 'assemblyError.redundantMates' } },
+} satisfies Record<string, { readonly code: MateDiagnosisMessageCode;
+  readonly severity: MateDiagnosisMessage['severity']; readonly description: DiagnosisDescription }>;
+
+function variableLimitDescription(limit: MateDiagnosis['limits'][number]): DiagnosisDescription {
+  const scope = limit.scope === 'assembly'
+    ? 'assembly.failure.diagnosis.scopeAssembly' : 'assembly.failure.diagnosis.scopeComponent';
+  return { text: 'variableLimit', key: 'assembly.failure.diagnosis.variableLimit', parameters: {
+    scope: { key: scope, parameters: {} },
+    variables: String(limit.variables), maximum: String(limit.maximum),
+    ids: limit.componentIds.join('、'),
+  } };
+}
+const MATE_RESIDUAL_KEYS = {
+  dangling: 'assembly.failure.mateResidual.dangling',
+  degenerate: 'assembly.failure.mateResidual.degenerate',
+  missingAxis: 'assemblyError.noAxis',
+  unsupportedTarget: 'assembly.failure.mateResidual.unsupportedTarget',
+  invalidValue: 'assembly.failure.mateResidual.invalidValue',
+  angleNearParallel: 'assemblyError.nearParallelAngle',
+  negativeDistance: 'assemblyError.negativeDistance',
+  invalidScale: 'assembly.failure.mateResidual.invalidScale',
+  invalidIncrement: 'assembly.failure.mateResidual.invalidIncrement',
+} as const satisfies Record<SkippedMateResidual['reason'], string>;
+const JOINT_RESIDUAL_KEYS = {
+  missingFrame: 'assembly.failure.jointResidual.missingFrame',
+  dangling: 'assembly.failure.jointResidual.dangling',
+  invalidFrame: 'assembly.failure.jointResidual.invalidFrame',
+  invalidScale: 'assembly.failure.jointResidual.invalidScale',
+  invalidIncrement: 'assembly.failure.jointResidual.invalidIncrement',
+  rotationBranch: 'assembly.failure.jointResidual.rotationBranch',
+} as const satisfies Record<SkippedJointResidual['reason'], string>;
 export interface MateDiagnosisMessage {
   readonly jointIds?: readonly string[];
   readonly code: MateDiagnosisMessageCode;
@@ -1005,11 +1062,15 @@ export function* diagnoseMatesSteps(document: AssemblyDocument, outcome: SolveMa
   const suspectedConflictMateIds = mateSummary.suspectedIds, unresolvedMateIds = mateSummary.unresolvedIds;
   const messages: MateDiagnosisMessage[] = [];
   const add = (code: MateDiagnosisMessageCode, severity: MateDiagnosisMessage['severity'],
-    description: string | { readonly fallback: string; readonly key: string },
+    description: DiagnosisDescription,
     mateIds: readonly string[] = [], jointIds: readonly string[] = []) => {
-    const text = typeof description === 'string' ? description : description.fallback;
+    const text = typeof description === 'string' ? description : description.text;
     messages.push({ code, severity, text, mateIds, ...(jointIds.length > 0 ? { jointIds } : {}),
-      ...(typeof description === 'string' ? {} : { translation: { key: description.key, parameters: {} } }) });
+      ...(typeof description === 'string' ? {} : { translation: { key: description.key, parameters: description.parameters ?? {} } }) });
+  };
+  const addFixed = (reason: keyof typeof fixedDiagnosis, mateIds?: readonly string[], jointIds?: readonly string[]) => {
+    const { code, severity, description } = fixedDiagnosis[reason];
+    add(code, severity, description, mateIds, jointIds);
   };
   if (remainingDegreesOfFreedom !== null && remainingDegreesOfFreedom > 0) {
     add('remainingDegreesOfFreedom', 'info', remainingMessage(remainingDegreesOfFreedom));
@@ -1018,46 +1079,40 @@ export function* diagnoseMatesSteps(document: AssemblyDocument, outcome: SolveMa
   }
   for (const candidate of constraintCauseCandidates) {
     if (candidate.constraint.kind === 'joint') {
-      if (candidate.kind === 'provenConflict') add('provenConstantConflict', 'error',
-        'このジョイントは同時には成り立ちません。固定した対象や取り付け位置を見直してください。', [], [candidate.constraint.id]);
-      else if (candidate.kind === 'suspectedConflict') add('suspectedConflict', 'warning',
-        'このジョイントがほかの条件と両立しない可能性があります。対象や取り付け位置を見直してください。', [], [candidate.constraint.id]);
+      if (candidate.kind === 'provenConflict') addFixed('provenJointConflict', [], [candidate.constraint.id]);
+      else if (candidate.kind === 'suspectedConflict') addFixed('suspectedJointConflict', [], [candidate.constraint.id]);
       continue;
     }
-    if (candidate.kind === 'provenConflict') add('provenConstantConflict', 'error',
-      'この合致は同時には成り立ちません。固定した対象や合致の値を見直してください。', [candidate.constraint.id]);
-    else if (candidate.kind === 'suspectedConflict') add('suspectedConflict', 'warning',
-      'この合致がほかの条件と両立しない可能性があります。対象や値を見直してください。', [candidate.constraint.id]);
+    if (candidate.kind === 'provenConflict') addFixed('provenMateConflict', [candidate.constraint.id]);
+    else if (candidate.kind === 'suspectedConflict') addFixed('suspectedMateConflict', [candidate.constraint.id]);
   }
   if (redundantMateIds.length > 0 || jointSummary.redundantIds.length > 0) {
-    add('redundant', 'info', { key: 'assemblyError.redundantMates', fallback: '同じ条件が重なっています。' },
-      redundantMateIds, jointSummary.redundantIds);
+    addFixed('redundant', redundantMateIds, jointSummary.redundantIds);
   }
   const noVariable = mateSummary.noVariable;
   if (noVariable.length > 0 || jointSummary.noVariable.length > 0) {
-    add('noVariable', 'info', '固定した対象間の条件です。', noVariable, jointSummary.noVariable);
+    addFixed('noVariable', noVariable, jointSummary.noVariable);
   }
   const stopped = components.filter((component) => component.status === 'iterationLimit');
-  if (stopped.some((component) => component.limit === 'time')) add('timeLimit', 'warning', '計算時間の上限に達しました。合致はまだ解けていません。');
-  if (stopped.some((component) => component.limit !== 'time')) add('iterationLimit', 'warning', '計算回数の上限に達しました。合致はまだ解けていません。');
-  if (components.some((component) => component.status === 'stalled')) add('stalled', 'warning', '計算が進まなくなりました。配置や合致の対象を見直してください。');
+  if (stopped.some((component) => component.limit === 'time')) addFixed('timeLimit');
+  if (stopped.some((component) => component.limit !== 'time')) addFixed('iterationLimit');
+  if (components.some((component) => component.status === 'stalled')) addFixed('stalled');
   for (const limit of outcome.diagnosis.limits) {
-    const scope = limit.scope === 'assembly' ? '組立全体' : '合致やジョイントでつながった組';
     const group = limit.scope === 'component' ? components.find((component) => component.status === 'variableLimit'
       && component.componentIds[0] === limit.componentIds[0]) : undefined;
     add('variableLimit', 'warning',
-      `${scope}の変数が ${limit.variables} 個あり、上限 ${limit.maximum} 個を超えたため解けませんでした。`
-      + ' 関連する合致やジョイントを見直すか、組をサブアセンブリに分けてください。'
-      + ` 対象の配置ID: ${limit.componentIds.join('、')}。`,
+      variableLimitDescription(limit),
       group?.mateIds, group?.jointIds);
   }
   for (const skipped of outcome.skipped) {
-    const key = skippedMateTranslation[skipped.reason];
-    add('skippedTarget', 'warning', key === undefined ? skipped.message : { fallback: skipped.message, key }, [skipped.mateId]);
+    add('skippedTarget', 'warning', { text: skipped.reason, key: MATE_RESIDUAL_KEYS[skipped.reason] }, [skipped.mateId]);
   }
-  for (const skipped of outcome.skippedJoints ?? []) add('skippedTarget', 'warning', skipped.message, [], [skipped.jointId]);
-  if (outcome.diagnosis.unsupportedJointIds.length > 0) add('unsupportedJoint', 'warning', 'まだ計算に対応していないジョイントがあります。');
-  if (!complete) add('incompleteDiagnosis', 'warning', '診断に必要な情報が揃っていません。未確定の条件があります。');
+  for (const skipped of outcome.skippedJoints ?? []) {
+    add('skippedTarget', 'warning', { text: skipped.reason, key: JOINT_RESIDUAL_KEYS[skipped.reason] },
+      [], [skipped.jointId]);
+  }
+  if (outcome.diagnosis.unsupportedJointIds.length > 0) addFixed('unsupportedJoint');
+  if (!complete) addFixed('incompleteDiagnosis');
   yield* work.boundary();
   return { status: outcome.diagnosis.status, converged: outcome.converged, complete, remainingDegreesOfFreedom,
     couplingRows, ...(outcome.couplingFailure === undefined ? {} : { couplingFailure: outcome.couplingFailure }),

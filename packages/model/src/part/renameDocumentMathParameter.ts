@@ -8,7 +8,8 @@ import { mapDocumentNonScalarExpressions } from './documentFunctions.js';
 import type { FunctionExpressionScope } from '../functionGeometry/readFunctionDefinition.js';
 import { synchronizeConfigurations } from './configurations.js';
 import type { PartDocument } from './types.js';
-import { plainText, type FailureText } from '../failureText.js';
+import { FailureTextError, plainText, type FailureText } from '../failureText.js';
+import { ParameterInputError } from '../parameters/parameterInputError.js';
 import { checkNewParameterName } from '../parameters/parameterTable.js';
 import { resolvableMathGeometryDefinitions } from '../measure/mathGeometryCoefficients.js';
 import { mathGeometryCoefficientId } from '../measure/mathGeometryIdentity.js';
@@ -107,6 +108,7 @@ export async function renameDocumentMathParameter(original: PartDocument, from: 
     return result.ok ? { ok: true, document: result.document }
       : rejected(result.failures[0]?.text ?? { key: 'math.error.rename.invalidDocument', parameters: {} });
   } catch (error) {
+    if (error instanceof ParameterInputError || error instanceof FailureTextError) return rejected(error.text);
     return rejected(error instanceof Error ? plainText(error.message) : { key: 'math.error.rename.unavailable', parameters: {} });
   }
 }

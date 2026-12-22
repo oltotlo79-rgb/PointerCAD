@@ -65,7 +65,7 @@ describe('Z3021溶接指示の意味・式・実形状参照', () => {
     expect(invalid.diagnostic).toEqual({ key: 'drawing.weld.issue.centerKind', parameters: {} });
     expect(Object.keys(invalid)).toEqual(['code', 'message', 'sideIndex']);
     expect(structuredClone(invalid)).toEqual({
-      code: 'side', sideIndex: 0, message: '基線の中央への指定は、側に関係しないスポットまたはシーム溶接に使います。',
+      code: 'side', sideIndex: 0, message: 'drawing.weld.issue.centerKind',
     });
   });
   it('全周と断続・部分長・スポットの矛盾、仕上げだけの指示を断る', () => {

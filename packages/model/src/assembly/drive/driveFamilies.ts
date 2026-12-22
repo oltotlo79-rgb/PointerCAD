@@ -16,7 +16,7 @@
 import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 
 import type { PartDocument } from '../../part/types.js';
-import { representationOf, representationOptionSpec } from '../catalog/lengthOption.js';
+import { REPRESENTATION_KEY, representationOf, representationOptionSpec } from '../catalog/lengthOption.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec, DriveBomDetails } from '../catalog/types.js';
 import { driveRowPitch, driveRowSpec } from './driveRowGeometry.js';
 import type { DriveRecord } from './driveRecord.js';
@@ -74,6 +74,13 @@ const BELT_OPTIONS: Readonly<Record<BeltKind, readonly CatalogOptionSpec[]>> = {
     representationOptionSpec('catalog.mechanical.drive.representationGuide')],
   vBelt: [SHEAVE_0, SHEAVE_1, BELT_LENGTH],
   vRibbedBelt: [RIB_COUNT, SHEAVE_0, SHEAVE_1, BELT_LENGTH],
+};
+
+/** 形の作り分けだけの欄(掛けた輪と形の表し方)。呼び・長さ・幅・リブの数が同じベルトは、部品表で 1 行になる。 */
+const BELT_SHAPE_ONLY: Readonly<Record<BeltKind, readonly string[]>> = {
+  timingBelt: [PULLEY_TEETH_0.key, PULLEY_TEETH_1.key, REPRESENTATION_KEY],
+  vBelt: [SHEAVE_0.key, SHEAVE_1.key],
+  vRibbedBelt: [SHEAVE_0.key, SHEAVE_1.key],
 };
 
 /** 欄の文字の値(登録口が式と範囲を確かめた後)。読めなければ NaN(形の側が断る)。 */
@@ -197,6 +204,7 @@ function unlisted(row: CatalogItemRow): CatalogItemRow {
 export function createDriveBeltFamily(kind: BeltKind, identity: FamilyIdentity, rows: readonly CatalogItemRow[]): DriveFamily {
   return {
     ...identity, group: 'mechanical', options: BELT_OPTIONS[kind], stock: 'count', rows: rows.map(unlisted),
+    shapeOnlyOptions: BELT_SHAPE_ONLY[kind],
     build: (row, values) => buildBelt(kind, row, values),
     nominalVolume: () => null,
     partName: (row, values) => beltName(kind, row, values),

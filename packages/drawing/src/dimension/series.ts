@@ -67,15 +67,13 @@ export interface ProgressiveDimensionTick {
   readonly textPosition: Point2;
 }
 export type DimensionSeriesResult =
-  | { readonly ok: false; readonly reason: 'points' | 'input' | 'view' | 'projection' | 'text'; readonly message: string }
+  | { readonly ok: false; readonly reason: 'points' | 'input' | 'view' | 'projection' | 'text' }
   | { readonly ok: true; readonly kind: 'chain' | 'parallel'; readonly dimensions: readonly SeriesDimension[] }
   | { readonly ok: true; readonly kind: 'coordinate'; readonly rows: readonly CoordinateDimensionRow[]; readonly basePointId: string }
   | { readonly ok: true; readonly kind: 'progressive'; readonly line: DimensionLineSegment; readonly ticks: readonly ProgressiveDimensionTick[]; readonly basePointId: string };
 
 function failure(reason: 'points' | 'input' | 'view' | 'projection' | 'text'): DimensionSeriesResult {
-  const messages = { points: '2 点以上を選んでください。', input: '寸法列の入力を確認してください。',
-    view: '図の向きを確認してください。', projection: 'この向きでは寸法線の両端が重なります。', text: '寸法の文字を読み込んでください。' };
-  return { ok: false, reason, message: messages[reason] };
+  return { ok: false, reason };
 }
 
 /** 図の基底で測り、紙上の共通法線座標hで並べる(P8-29)。 */

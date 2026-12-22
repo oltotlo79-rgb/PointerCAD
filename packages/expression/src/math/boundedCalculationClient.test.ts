@@ -17,7 +17,8 @@ function fixture(startup = 15_000) {
       let cold = true;
       const terminate = vi.fn();
       const port: CalculationWorkerPort = { onmessage: null, onerror: null, onmessageerror: null,
-        get startupTimeoutMs() { return cold ? startup : 0; }, postMessage() {}, terminate };
+        get startupTimeoutMs() { return cold ? startup : 0; }, get restartable() { return !cold; },
+        postMessage() {}, terminate };
       workers.push({ port, terminate, reply: serial => { cold = false; port.onmessage?.({ data: serial }); } });
       return port;
     },
@@ -42,6 +43,7 @@ describe('数式の初回読み込みだけ有限の猶予を与える', () => {
       workers[1].reply(2);
       expect(await next).toMatchObject({ status: 'result', result: 'done' });
       const last = client.evaluate(request, 5_000);
+      workers[1].port.onmessage?.({ data: { kind: 'math-pace', pace: 1 } });
       await vi.advanceTimersByTimeAsync(5_001);
       expect(await last).toMatchObject({ status: 'deadline' });
       expect(workers[1].terminate).toHaveBeenCalledTimes(1);
@@ -52,7 +54,7 @@ describe('数式の初回読み込みだけ有限の猶予を与える', () => {
     }
   });
 
-  it('準備6.5秒の初回を完了し、同じWorkerの次の計算は元の5秒で打ち切る', async () => {
+  it('準備6.5秒の初回を完了し、同じWorkerで始まらない次の計算は元の5秒で見切り、新しいWorkerの15秒で終わる', async () => {
     vi.useFakeTimers();
     const { client, workers } = fixture();
     const first = client.evaluate(request, 5_000);
@@ -64,8 +66,12 @@ describe('数式の初回読み込みだけ有限の猶予を与える', () => {
     await vi.advanceTimersByTimeAsync(4_999);
     expect(workers[0].terminate).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
+    expect(workers).toHaveLength(2); expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(workers[1].terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(await second).toMatchObject({ status: 'deadline' });
-    expect(workers).toHaveLength(1); expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+    expect(workers).toHaveLength(2); expect(workers[1].terminate).toHaveBeenCalledTimes(1);
     client.dispose();
   });
 
@@ -111,6 +117,87 @@ describe('数式の初回読み込みだけ有限の猶予を与える', () => {
     expect(await client.evaluate(request, 5_000)).toMatchObject({ status: 'result', result: 1 });
     expect(await client.evaluate(request, 5_000)).toMatchObject({ status: 'result', result: 2 });
     expect(vi.getTimerCount()).toBe(0); expect(terminate).not.toHaveBeenCalled(); client.dispose();
+  });
+});
+
+// A Worker that had replied before may stop before it starts the next request; only that request is sent once more.
+describe('返信を受けたWorkerが計算を始めないまま期限になった依頼だけ、新しいWorkerで1回頼み直す', () => {
+  /** A client whose first request was answered, so its Worker no longer has the first-request allowance. */
+  async function warmed() {
+    vi.useFakeTimers();
+    const used = fixture(), first = used.client.evaluate(request, 5_000);
+    used.workers[0].reply(1); expect(await first).toMatchObject({ status: 'result' });
+    return used;
+  }
+
+  it('新しいWorkerが同じ依頼に返した答えを受け取り、次の依頼もそのWorkerへ送る', async () => {
+    const { client, workers } = await warmed(), pending = client.evaluate(request, 5_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(workers).toHaveLength(2); expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(6_500);
+    workers[1].port.onmessage?.({ data: { kind: 'math-pace', pace: 1 } }); workers[1].reply(2);
+    expect(await pending).toMatchObject({ status: 'result', result: 'done', identity: request.identity });
+    const next = client.evaluate(request, 5_000); workers[1].reply(3);
+    expect(await next).toMatchObject({ status: 'result' });
+    expect(workers).toHaveLength(2); expect(workers[1].terminate).not.toHaveBeenCalled(); client.dispose();
+  });
+
+  it('計算を始めた知らせの後の期限切れは頼み直さない', async () => {
+    const { client, workers } = await warmed(), pending = client.evaluate(request, 5_000);
+    workers[0].port.onmessage?.({ data: { kind: 'math-pace', pace: 1 } });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await pending).toMatchObject({ status: 'deadline' });
+    expect(workers).toHaveLength(1); expect(workers[0].terminate).toHaveBeenCalledTimes(1); client.dispose();
+  });
+
+  it('新しいWorkerへの最初の依頼は、15秒で切れても頼み直さない', async () => {
+    vi.useFakeTimers();
+    const { client, workers } = fixture(), pending = client.evaluate(request, 5_000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await pending).toMatchObject({ status: 'deadline' });
+    expect(workers).toHaveLength(1); expect(workers[0].terminate).toHaveBeenCalledTimes(1); client.dispose();
+  });
+
+  it('1回目の待ちの途中の取消では頼み直さない', async () => {
+    const { client, workers } = await warmed(), abort = new AbortController();
+    const pending = client.evaluate(request, 5_000, abort.signal);
+    await vi.advanceTimersByTimeAsync(3_000); abort.abort();
+    expect(await pending).toMatchObject({ status: 'cancelled' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(workers).toHaveLength(1); expect(workers[0].terminate).toHaveBeenCalledTimes(1); client.dispose();
+  });
+
+  it('頼み直しの途中の取消は取消で終わり、3つ目のWorkerを作らない', async () => {
+    const { client, workers } = await warmed(), abort = new AbortController();
+    const pending = client.evaluate(request, 5_000, abort.signal);
+    await vi.advanceTimersByTimeAsync(8_000); expect(workers).toHaveLength(2); abort.abort();
+    expect(await pending).toMatchObject({ status: 'cancelled' });
+    expect(workers[1].terminate).toHaveBeenCalledTimes(1); expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(20_000); expect(workers).toHaveLength(2); client.dispose();
+  });
+
+  it('捨てたWorkerから遅れて着いた知らせと返信を、頼み直した依頼の物にしない', async () => {
+    const { client, workers } = await warmed(), pending = client.evaluate(request, 5_000);
+    const stale = workers[0].port.onmessage, settled = vi.fn(); void pending.then(settled);
+    await vi.advanceTimersByTimeAsync(5_000); expect(workers).toHaveLength(2);
+    stale?.({ data: { kind: 'math-pace', pace: 4 } }); stale?.({ data: 2 });
+    await vi.advanceTimersByTimeAsync(14_999); expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1); expect(await pending).toMatchObject({ status: 'deadline' }); client.dispose();
+  });
+
+  it('期限のタイマーより先に、期限を過ぎた知らせが着いた時も同じ条件で決める', async () => {
+    const { client, workers } = await warmed(), pending = client.evaluate(request, 5_000);
+    await vi.advanceTimersByTimeAsync(0);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 5_000);
+    workers[0].port.onmessage?.({ data: { kind: 'math-pace', pace: 1 } }); clock.mockRestore();
+    expect(workers).toHaveLength(2); workers[1].reply(2);
+    expect(await pending).toMatchObject({ status: 'result' }); client.dispose();
+    const cold = fixture(), first = cold.client.evaluate(request, 5_000);
+    await vi.advanceTimersByTimeAsync(0);
+    const late = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 15_000);
+    cold.workers[0].reply(1); late.mockRestore();
+    expect(await first).toMatchObject({ status: 'deadline' });
+    expect(cold.workers).toHaveLength(1); cold.client.dispose();
   });
 });
 
@@ -315,14 +402,56 @@ describe('Worker が知らせた機械の速さの倍率だけ、呼出し元の
     expect(await pending).toMatchObject({ status: 'worker-error' }); client.dispose();
   });
 
-  it('次の依頼は自分の倍率の知らせを受けるまで元の期限を使う', async () => {
+  it('次の依頼は、頼み直しの後も、自分の倍率の知らせを受けるまで元の期限を使う', async () => {
     vi.useFakeTimers();
-    const { client, workers } = fixture(0);
+    const { client, workers } = fixture();
     const first = client.evaluate(request, 5_000);
     workers[0].port.onmessage?.({ data: { kind: 'math-pace', pace: 3 } });
     workers[0].reply(1); expect(await first).toMatchObject({ status: 'result' });
     const second = client.evaluate(request, 5_000);
-    await vi.advanceTimersByTimeAsync(5_100);
-    expect(await second).toMatchObject({ status: 'deadline' }); client.dispose();
+    await vi.advanceTimersByTimeAsync(4_999); expect(workers[0].terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(workers).toHaveLength(2); expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+    workers[1].port.onmessage?.({ data: { kind: 'math-pace', pace: 3 } });
+    workers[1].reply(2); expect(await second).toMatchObject({ status: 'result' });
+    const third = client.evaluate(request, 5_000);
+    await vi.advanceTimersByTimeAsync(4_999); expect(workers[1].terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(workers).toHaveLength(3); expect(workers[1].terminate).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await third).toMatchObject({ status: 'deadline' }); expect(workers).toHaveLength(3); client.dispose();
+  });
+});
+
+// The caller tells "the calculation never started" from "it started and took too long" by this mark alone.
+describe('始まらなかった依頼の期限切れにだけ、始まらなかった印を付ける', () => {
+  const started = { status: 'deadline', identity: request.identity };
+
+  it('頼み直した新しいWorkerでも始まらなければ印を付け、期限と頼み直しの数は変えない', async () => {
+    vi.useFakeTimers();
+    const { client, workers } = fixture(), first = client.evaluate(request, 5_000);
+    workers[0].reply(1); expect(await first).toMatchObject({ status: 'result' });
+    const settled = vi.fn(), pending = client.evaluate(request, 5_000); void pending.then(settled);
+    await vi.advanceTimersByTimeAsync(5_000 + 14_999); expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual({ ...started, unstarted: true });
+    expect(workers).toHaveLength(2); client.dispose();
+  });
+
+  it('計算を始めた知らせの後の期限切れには印を付けない', async () => {
+    vi.useFakeTimers();
+    const { client, workers } = fixture(), pending = client.evaluate(request, 5_000);
+    workers[0].port.onmessage?.({ data: { kind: 'math-pace', pace: 1 } });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await pending).toEqual(started); expect(workers).toHaveLength(1); client.dispose();
+  });
+
+  it('期限を過ぎてから返信が着いた依頼には印を付けない', async () => {
+    vi.useFakeTimers();
+    const { client, workers } = fixture(), pending = client.evaluate(request, 5_000);
+    await vi.advanceTimersByTimeAsync(0);
+    const late = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 15_000);
+    workers[0].reply(1); late.mockRestore();
+    expect(await pending).toEqual(started); client.dispose();
   });
 });

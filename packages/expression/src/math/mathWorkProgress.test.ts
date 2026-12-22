@@ -20,6 +20,7 @@ class Port implements MathWorkerPort {
   onerror: MathWorkerPort['onerror'] = null;
   onmessageerror: MathWorkerPort['onmessageerror'] = null;
   startupTimeoutMs = 15_000;
+  restartable = false;
   retireAfterReply = false;
   readonly terminate = vi.fn();
   readonly sent: unknown[] = [];
@@ -28,7 +29,8 @@ class Port implements MathWorkerPort {
     this.sent.push(value);
     if (this.synchronousPhase !== undefined) this.receive(this.synchronousPhase);
   }
-  receive(value: unknown): void { this.onmessage?.({ data: value }); }
+  /** Like the browser port: any message shows that this Worker has replied before. */
+  receive(value: unknown): void { this.restartable = true; this.onmessage?.({ data: value }); }
 }
 function fixture(synchronousPhase?: unknown) {
   const ports: Port[] = [];
@@ -82,7 +84,8 @@ describe('採用済み計算部の準備を現在の入力だけへ通知し、�
   it('準備のない通常の計算は温まった後も元の5秒の上限を守る', async () => {
     const { client, ports } = fixture(), first = client.evaluate(request, 5_000);
     ports[0].receive(reply(1)); await first; ports[0].startupTimeoutMs = 0;
-    const next = client.evaluate(request, 5_000); await vi.advanceTimersByTimeAsync(5_000);
+    const next = client.evaluate(request, 5_000);
+    ports[0].receive({ kind: 'math-pace', pace: 1 }); await vi.advanceTimersByTimeAsync(5_000);
     expect(await next).toMatchObject({ status: 'deadline' }); client.dispose();
   });
   it('同期に届いた準備通知を初回15秒の設定で上書きしない', async () => {

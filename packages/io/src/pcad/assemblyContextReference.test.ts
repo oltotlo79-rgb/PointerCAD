@@ -121,7 +121,7 @@ describe('EX18 W09 循環を含む保存の読込みと修復で循環になる�
     definition: { kind: 'coordinate', at: { mode: 'absolute', x: expressionValueFromNumber(0),
       y: expressionValueFromNumber(0), z: expressionValueFromNumber(0) } } };
   /** 製品の読み手が結び付けの欄の誤りとして返す理由(assemblyJson.ts の failField)。 */
-  const CYCLE_REFUSAL = ['invalidField', 'ファイルの中身が壊れています(document.contextReferences の形が違います)。'];
+  const CYCLE_REFUSAL = ['invalidField', 'invalidField(document.contextReferences)'];
   /** 足す結び付けの先の基準点。既存の結び付けと先が重ならないので、重なりではなく循環だけで断られる。 */
   const ADDED_POINT = 'point-9';
   /** 循環しない対照の元(配置 3 = 部品 D。D の点を決める結び付けは無い)。 */

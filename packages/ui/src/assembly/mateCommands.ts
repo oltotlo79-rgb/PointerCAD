@@ -3,8 +3,10 @@ import {
   assemblyExpressionContext,
   dotVec3,
   findComponent,
+  mateTargetOccurrencePath,
   resolveMateTarget,
   resolveSubShapeReference,
+  sameMateTargetOccurrence,
   nextMateId,
   ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION,
   nextJointId,
@@ -100,8 +102,8 @@ function compatibleCenterTarget(step: CenterPickStep, target: MateTarget, kind: 
   switch (step.component) {
     case 'any': return true;
     case 'differentFromFirst': return targets[0] !== undefined && targets[0].componentId !== target.componentId;
-    case 'first': return targets[0]?.componentId === target.componentId;
-    case 'second': return targets[1]?.componentId === target.componentId;
+    case 'first': return sameMateTargetOccurrence(targets[0], target);
+    case 'second': return sameMateTargetOccurrence(targets[1], target);
   }
 }
 
@@ -213,21 +215,26 @@ export function mateKindNeedsValue(kind: MateKind, kinds: readonly MateTargetKin
 
 export function defaultMateSource(kind: MateKind): string { return kind === 'angle' ? '90' : '0'; }
 
-/** 部品内IDをcomponentと組にする。保存指紋の座標は変換しない。 */
+/**
+ * 部品内IDをcomponentと組にする。保存指紋の座標は変換しない。部分組立の中の部品は、根からの道の id を 1 段ずつ並べる
+ * (id は '/' を含み得るので、段ごとに符号化する)。
+ */
 export function assemblyTargetId(target: MateTarget): string {
   const element = target.kind === 'origin' ? `@${target.element}`
     : subShapeElementId(target.ref.bodyFeatureId, target.ref.fingerprint.kind, target.ref.index);
-  return `assembly-target:${encodeURIComponent(target.componentId)}/${encodeURIComponent(element)}`;
+  return `assembly-target:${[...mateTargetOccurrencePath(target), element].map((part) => encodeURIComponent(part)).join('/')}`;
 }
 
+/** `componentId` は表示の行の id(部分組立の中の部品は、根からの道を '/' でつないだ物)。 */
 export function parseAssemblyTargetId(id: string): { readonly componentId: string; readonly elementId: string } | null {
   if (!id.startsWith('assembly-target:')) return null;
   const parts = id.slice('assembly-target:'.length).split('/');
-  if (parts.length !== 2) return null;
+  if (parts.length < 2 || parts.includes('')) return null;
   try {
-    const componentId = decodeURIComponent(parts[0]);
-    const elementId = decodeURIComponent(parts[1]);
-    return componentId !== '' && (parseSubShapeId(elementId) !== null || /^@(origin|x|y|z|xy|xz|yz)$/u.test(elementId))
+    const decoded = parts.map((part) => decodeURIComponent(part));
+    const elementId = decoded[decoded.length - 1];
+    const componentId = decoded.slice(0, -1).join('/');
+    return (parseSubShapeId(elementId) !== null || /^@(origin|x|y|z|xy|xz|yz)$/u.test(elementId))
       ? { componentId, elementId } : null;
   } catch { return null; }
 }
@@ -237,7 +244,10 @@ export function resolveCurrentMateTarget(document: AssemblyDocument, view: Assem
   resolveReference?: (bodies: readonly SolidBody[], reference: SubShapeRef) => ReturnType<typeof resolveSubShapeReference>):
   ReturnType<typeof resolveMateTarget> {
   const component = findComponent(document, target.componentId);
-  if (component === undefined || component.suppressed) return { ok: false, code: 'missingComponent', message: t('assembly.mate.targetMissing') };
+  if (component === undefined || component.suppressed) return {
+    ok: false, code: 'missingComponent', message: t('assembly.mate.targetMissing'),
+    text: { key: 'assembly.mate.targetMissing', parameters: {} },
+  };
   return resolveMateTarget(target, view.resolved, { subShape: (partKey, reference) => {
     const bodies = view.bodies.get(partKey) ?? [];
     const body = bodies.find((item) => item.featureId === reference.bodyFeatureId);
@@ -348,6 +358,10 @@ export function commitJoint(document: AssemblyDocument, draft: AssemblyMateDraft
   if (draft.targets.length !== 2 || a === undefined || b === undefined) return { ok: false, reason: 'targets' };
   if (a.componentId === b.componentId) return { ok: false, reason: 'sameComponent' };
   if (kind === undefined) return { ok: false, reason: 'kind' };
+  // ジョイントの軸は根の部品だけ(部分組立の中の部品を指す軸は保存できない)。
+  if ([a, b].some((target) => mateTargetOccurrencePath(target).length > 1)) {
+    return { ok: false, reason: 'kind', message: t('assembly.joint.nestedTarget') };
+  }
   if ([a, b].some((target) => {
     const component = findComponent(document, target.componentId);
     return component === undefined || component.suppressed;

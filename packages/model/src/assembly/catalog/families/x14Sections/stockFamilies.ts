@@ -6,6 +6,7 @@ import { steelCatalogProfile } from '../../../standard/steelProfiles/steelCatalo
 import type { SteelProfilePoint, SteelProfileSegment } from '../../../standard/steelSectionProfiles.js';
 import { lengthOptionSpec, lengthText } from '../../lengthOption.js';
 import type { CatalogFamily, CatalogItemRow, CatalogSteelStock } from '../../types.js';
+import { CONFIRMED_SECTION_KEYS, MANUFACTURER_CONFIRMED_SECTION_KEYS } from './confirmedSectionKeys.js';
 import { LIGHT_SECTION_ROWS, ROLLED_SECTION_ROWS } from './sectionRows.js';
 import { sourcedRolledSection } from './sourcedRolledSections.js';
 import type { SectionStockRow } from './types.js';
@@ -40,6 +41,8 @@ export function sectionCatalogRow(
   note = '寸法資料に基づく公称断面です。現物と供給状況は未確認です。',
 ): CatalogItemRow {
   const section = row.heading.normalize('NFKC');
+  const verification = CONFIRMED_SECTION_KEYS.has(row.id) ? 'draft'
+    : MANUFACTURER_CONFIRMED_SECTION_KEYS.has(row.id) ? 'manufacturer-catalog' : 'unverified';
   const grade = row.grade === null || section.split(/\s+/u).includes(row.grade) ? null : row.grade;
   return {
     key: row.id,
@@ -50,8 +53,8 @@ export function sectionCatalogRow(
     dims: row.dimensions,
     evidence: { title: CATALOG_EVIDENCE_TITLES.publishedStock, edition: null, locator: row.locator.normalize('NFKC'),
       reference: '' },
-    verified: false,
-    verification: 'unverified',
+    verified: verification !== 'unverified',
+    verification,
     note,
     steelStock: { section, geometry, availability: row.availability ?? 'marked',
       ...(row.finish === null ? {} : { finish: row.finish }),

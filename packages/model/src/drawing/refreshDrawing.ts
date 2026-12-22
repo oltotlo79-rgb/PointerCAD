@@ -40,14 +40,14 @@ export async function refreshDrawing(
   try {
     const source = await kernel.prepareDrawingSource(drawing.source);
     const regenerated = options.regenerateAutoDimensions?.(drawing, source);
-    if (regenerated === null) return drawingViewFailure('drawing.error.autoDimensionsRebuild', '自動寸法を作り直せませんでした。');
+    if (regenerated === null) return drawingViewFailure('drawing.error.autoDimensionsRebuild', 'drawing.error.autoDimensionsRebuild');
     const document = regenerated ?? drawing;
     // 自動寸法の再生成が手動の寸法を変更することを境界でも拒否する。
     const originals = drawing.dimensions.filter((dimension) => dimension.origin === 'manual');
     if (originals.some((original) => {
       const next = document.dimensions.find((dimension) => dimension.id === original.id);
       return next === undefined || JSON.stringify(next) !== JSON.stringify(original);
-    })) return drawingViewFailure('drawing.error.rebuildDiscardsManualDimensions', '手動の寸法を保ったまま作り直せませんでした。');
+    })) return drawingViewFailure('drawing.error.rebuildDiscardsManualDimensions', 'drawing.error.rebuildDiscardsManualDimensions');
     const projection = await resolveDrawingWithSource(document, kernel, source, options);
     if (!projection.ok) return projection;
     const dimensions = resolveDrawingDimensions(document, { instances: source.dimensionInstances ?? [], modelCenter: source.center, viewFrames: projection.viewFrames });
@@ -57,6 +57,6 @@ export async function refreshDrawing(
       unresolvedCount: dimensions.filter((dimension) => dimension.status === 'unresolved').length + gdt.unresolvedCount + welds.filter((weld) => weld.issues.length > 0).length,
       sourceChangedExternally: drawingSourceChangedExternally(drawing.source, options.externalContentHash) };
   } catch (error) {
-    return options.describeUnexpectedFailure?.(error) ?? { ok: false, message: error instanceof Error ? error.message : '図面を作り直せませんでした。' };
+    return options.describeUnexpectedFailure?.(error) ?? { ok: false, message: error instanceof Error ? error.message : 'rebuildFailed' };
   }
 }

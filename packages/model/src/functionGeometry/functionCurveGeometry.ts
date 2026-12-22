@@ -1,6 +1,7 @@
 import { isFunctionClipFailureCode, type FunctionClipFailureCode } from '@pointercad/kernel';
 import { isRecord as record } from '../valueGuards.js';
 /** Plain model data crossing the geometry Worker. No OCCT handles or UI-only clipping. */
+import type { FailureText } from '../failureText.js';
 import type { ResolvedSpline } from '../sketch/types.js';
 import type { Vec3 } from '../sketch/vec3.js';
 import type { WorkerBrokenCode } from '../kernelBridge/bridgeContracts.js';
@@ -22,13 +23,13 @@ export interface FunctionCurveGeometryInput {
 export type FunctionCurveGeometryOutcome =
   | { readonly status: 'ready'; readonly curves: readonly ResolvedSpline[] }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'failed'; readonly message: string; readonly code?: WorkerBrokenCode; readonly diagnostic?: FunctionClipFailureCode | 'pointLimit' | 'knotLimit' | 'internal' | 'bounds' | 'coincidentEnds' | 'componentLimit' | 'poleLimit' | 'sampleLimit' };
+  | { readonly status: 'failed'; readonly message: string; readonly text?: FailureText; readonly code?: WorkerBrokenCode; readonly diagnostic?: FunctionClipFailureCode | 'pointLimit' | 'knotLimit' | 'internal' | 'bounds' | 'coincidentEnds' | 'componentLimit' | 'poleLimit' | 'sampleLimit' };
 export interface FunctionKernelBridge {
   functionSketchCurves(input: FunctionCurveGeometryInput): Promise<FunctionCurveGeometryOutcome>;
 }
 
 function array(value: unknown): value is readonly unknown[] { return Array.isArray(value); }
-const invalid = (): FunctionCurveGeometryOutcome => ({ status: 'failed', message: '関数曲線の計算結果を確認できませんでした。', diagnostic: 'internal' });
+const invalid = (): FunctionCurveGeometryOutcome => ({ status: 'failed', message: 'invalidCurveReply', diagnostic: 'internal' });
 const CURVE_FIELDS = ['kind', 'mode', 'degree', 'closed', 'points'];
 const SMOOTH_FIELDS = ['kind', 'mode', 'degree', 'closed', 'knots', 'points'];
 

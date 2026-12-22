@@ -6,6 +6,7 @@ import { readMathGeometry, serializeMathGeometry } from './codecs/mathGeometry.j
 import { readPcadFile, writePcadFile } from './pcadFile.js';
 import { PCAD_SCHEMA_VERSION } from './schema.js';
 import { isRecord } from './guards.js';
+import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 const document = createEmptyPartDocument();
 const point: MathGeometryPoint = { kind: 'sketch-point', sketchId: document.sketches[0].id, reference: { kind: 'point', pointId: 'p1' } };
@@ -146,7 +147,11 @@ describe('図形を参照する量は数値ではなく型と参照を保存す�
     expect(old.document).toEqual(document);
     expect(old.document.mathGeometry).toBeUndefined();
     expect(old.document.schemaVersion).toBe(PCAD_SCHEMA_VERSION);
-    expect(() => serializeDocument({ ...document, schemaVersion: 16, mathGeometry: definitions })).toThrow(/版17/u);
+    const write = () => serializeDocument({ ...document, schemaVersion: 16, mathGeometry: definitions });
+    expect(write).toThrow('mathGeometry');
+    let refusal: unknown;
+    try { write(); } catch (error) { refusal = pcadWriteDiagnosticOf(error); }
+    expect(refusal).toMatchObject({ code: 'requiresVersion', field: 'mathGeometry', requiredVersion: 17, actualVersion: 16 });
   });
   it('削除された参照は修正用に保持し、同じ名前の別の図形へ付け替えない', () => {
     const source = { ...document, solids: [], mathGeometry: definitions };

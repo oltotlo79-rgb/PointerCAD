@@ -56,9 +56,9 @@ export function readStrengthInputs(fields: readonly StrengthInputField[], parame
   const names = new Set<string>();
   // Validate every field before sending even the first source to the expression parser.
   for (const field of fields) {
-    if (names.has(field.name)) return strengthInputFailure(field.name, '同じ入力欄が重複しています。', 'strength.error.duplicate');
-    if (field.source.length > 4096) return strengthInputFailure(field.name, '式は4096文字以内で入力してください。', 'strength.error.tooLong');
-    if (field.source.trim() === '') return strengthInputFailure(field.name, '式を入力してください。', 'strength.error.empty');
+    if (names.has(field.name)) return strengthInputFailure(field.name, 'strength.error.duplicate');
+    if (field.source.length > 4096) return strengthInputFailure(field.name, 'strength.error.tooLong');
+    if (field.source.trim() === '') return strengthInputFailure(field.name, 'strength.error.empty');
     names.add(field.name);
   }
   const analysis = analyzeParameters(parameters, []);
@@ -67,25 +67,23 @@ export function readStrengthInputs(fields: readonly StrengthInputField[], parame
   for (const field of fields) {
     const source = canonicalSource(field, lengthUnit);
     if (field.quantity !== 'length' && containsLengthUnit(source)) {
-      return strengthInputFailure(field.name, 'この欄には長さの単位を使えません。欄に表示された単位で入力してください。', 'strength.error.lengthUnit');
+      return strengthInputFailure(field.name, 'strength.error.lengthUnit');
     }
     const variables = collectVariableNames(source);
     for (const name of variables) {
       const unit = parameterKinds.get(name);
       if (unit === 'degree' || (field.quantity !== 'length' && unit === 'mm')) {
-        return strengthInputFailure(field.name, `「${name}」の量の種類がこの入力欄と一致しません。`, 'strength.error.quantity', { name });
+        return strengthInputFailure(field.name, 'strength.error.quantity', { name });
       }
       const circular = analysis.circular.includes(name);
       if (circular || analysis.failures.some(failure => failure.name === name)) {
-        return strengthInputFailure(field.name, `参照するパラメータ「${name}」の式を直してください。`,
-          circular ? 'strength.error.circular' : 'strength.error.reference', { name });
+        return strengthInputFailure(field.name, circular ? 'strength.error.circular' : 'strength.error.reference', { name });
       }
     }
     const result = evaluateExpressionExact(source, { exactVariables: analysis.exactVariables, nonLengthVariables: analysis.nonLengthVariables });
     if (!result.ok) return { ok: false, field: field.name, message: result.error.message, text: result.error.diagnostic ?? plainText(result.error.message) };
     if (!Number.isFinite(result.value.value) || (field.allowZero ? result.value.value < 0 : result.value.value <= 0)) {
-      return strengthInputFailure(field.name, field.allowZero ? '0以上の有限の値を入力してください。' : '0より大きい有限の値を入力してください。',
-        field.allowZero ? 'strength.error.nonnegative' : 'strength.error.positive');
+      return strengthInputFailure(field.name, field.allowZero ? 'strength.error.nonnegative' : 'strength.error.positive');
     }
     values.set(field.name, { name: field.name, source: field.source, quantity: field.quantity, canonical: result.value });
   }

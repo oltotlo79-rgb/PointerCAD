@@ -1,6 +1,7 @@
 import type { prepareCadSolidAnalysis } from '@pointercad/fem';
 import { describe, expect, it } from 'vitest';
 import { cadSolidBucklingFailureCode, cadSolidBucklingFailureSource, cadSolidBucklingInput } from './cadSolidBuckling.js';
+import { femMeshFailureMessage } from '../femFailureMessage.js';
 import { t } from '../i18n/t.js';
 
 type Prepared = ReturnType<typeof prepareCadSolidAnalysis>;
@@ -70,6 +71,29 @@ describe('cadSolidBucklingInput', () => {
     }
     const zero = { ...base.input, constraints: [{ node: 3, fixed: [true, true, true] as const, prescribedMm: [0, 0, 0] as const }] };
     expect(cadSolidBucklingInput({ ...base, input: zero }, 1).reference).toBe(zero);
+  });
+});
+
+describe('解析用の境界の断りの文', () => {
+  it.each([
+    ['options', '解析用の境界の細かさと境界の種類を確かめてください。'],
+    ['invalidBody', 'このボディは計算できていないため、解析用の境界を作れません。'],
+    ['meshBody', '読み込んだ三角形のボディからは解析用の境界を作れません。'],
+    ['otherBodyReply', '解析用の境界の応答が別のボディのものでした。'],
+    ['freeformMaterial', '自由曲面の距離検査には同じ形の材料領域の確認が必要です。'],
+    ['shellEvidencePresence', '円筒シェルの品質要求と応答が一致しません。'],
+    ['shellEvidenceBounds', '円筒シェルの品質分割の根拠と容量を確認できません。'],
+    ['refinementDeflection', '自由曲面の再分割が要求より粗い分割を返しました。'],
+    ['missingBody', 'このボディの計算結果が見つかりません。再計算してからやり直してください。'],
+    ['ambiguousBody', 'このボディに当たる計算結果が複数あります。再計算してからやり直してください。'],
+    ['incompatible(face table)', '解析用の境界の応答が現在のボディと合いません(face table)。再計算してからやり直してください。'],
+  ])('%s', (reason, text) => {
+    expect(femMeshFailureMessage(`partError.analysisBoundary.${reason}`)).toBe(text);
+  });
+
+  it('計算部が止まった断りは文言の表の文、計算部が作った文はそのまま出す', () => {
+    expect(femMeshFailureMessage('workerBroken')).toBe('カーネルが止まりました。値を元に戻してから、もう一度お試しください。');
+    expect(femMeshFailureMessage('native capacity refused')).toBe('native capacity refused');
   });
 });
 

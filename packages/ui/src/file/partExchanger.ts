@@ -25,6 +25,7 @@ import { admitThreeMf } from '@pointercad/io';
 import {
   bodyColorsFor,
   faceColorsFor,
+  FailureTextError,
   rgbTupleOf,
   type AppearanceMatchEntry,
   type ExportColor,
@@ -40,7 +41,7 @@ import {
 } from '@pointercad/model';
 
 import { resolveCachedSteps, type CachedResolveDeps } from '../solid/resolveCachedSteps.js';
-import { ExchangeExportError, ExchangeImportError } from './exchangeFailureMessage.js';
+import { ExchangeExportError, ExchangeImportError, shapeExportErrorOf } from './exchangeFailureMessage.js';
 import type {
   ExchangeExportOutcome,
   ExchangeExportRequest,
@@ -146,7 +147,7 @@ export function toExchangeExportOutcome(outcome: ShapeExportOutcome): ExchangeEx
         ...(admitted !== null && exactTriples ? { triangleCount: admitted.triangleCount } : {}) };
     }
     case 'failed':
-      throw new ExchangeExportError(outcome.message, outcome.diagnostic);
+      throw shapeExportErrorOf(outcome);
     case 'cancelled':
       throw new DOMException('Export cancelled', 'AbortError');
   }
@@ -216,8 +217,8 @@ export function createPartExchanger(deps: PartExchangerDeps): ExchangeKernel {
       if (outcome.kind === 'cancelled') throw new DOMException('Import cancelled', 'AbortError');
       if (outcome.kind === 'failed') {
         if (outcome.diagnostic !== undefined) throw new ExchangeImportError(outcome.diagnostic, outcome.message);
-        // 読めなかった理由は下の層(幾何カーネル)が日本語で持っている。
-        throw new Error(outcome.message);
+        // 橋が自分で断った時は画面の文の鍵と値、ほかは幾何カーネルが持っている文。
+        throw outcome.text === undefined ? new Error(outcome.message) : new FailureTextError(outcome.text);
       }
       return {
         bodies: outcome.bodies.map((body) => toExchangeImportedBody(body, format === 'iges')),

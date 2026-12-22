@@ -42,8 +42,8 @@ function ownerRefusal(state: MathGeometryCommandState, owner: PartDocument): Ref
     : { ok: false, reason: 'staleDocument', message: t('math.operation.cancelled') };
 }
 
-/** The model owns validation; only the existing screen wording for name issues is substituted here. */
-function refusalMessage(reason: MathGeometryDefinitionReason | MathGeometryRenameReason, message: string): string {
+/** The model owns validation; a rename keeps the screen's shared wording for name issues. */
+function refusalMessage(reason: MathGeometryRenameReason, message: string): string {
   switch (reason) {
     case 'empty': return t('parameter.error.empty');
     case 'startsWithDigit': return t('parameter.error.startsWithDigit');
@@ -56,10 +56,7 @@ function refusalMessage(reason: MathGeometryDefinitionReason | MathGeometryRenam
 
 function publish(state: MathGeometryCommandState, owner: PartDocument,
   result: MathGeometryDefinitionResult): MathGeometryCommandResult {
-  if (!result.ok) {
-    const message = result.reason === 'invalidTolerance' ? failureMessage(result.text) : refusalMessage(result.reason, result.message);
-    return { ok: false, reason: result.reason, message };
-  }
+  if (!result.ok) return { ok: false, reason: result.reason, message: failureMessage(result.text) };
   if (result.document !== owner) state.applyDocument(result.document);
   return { ok: true };
 }

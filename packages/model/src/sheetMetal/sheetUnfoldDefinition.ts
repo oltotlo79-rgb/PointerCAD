@@ -11,7 +11,7 @@ export function setSheetUnfoldDefinition(document: PartDocument, body: ResolvedS
   if (!document.solids.some((feature) => feature.id === definition.sourceFeatureId
     && (feature.kind === 'sheetBase' || feature.kind === 'sheetFlange' || feature.kind === 'sheetBend' || feature.kind === 'sheetRelief'
       || feature.kind === 'sheetConvert')))
-    return sheetGeometryFailure('sheetMetal.flatSourceUnavailable', '展開元の板金が見つかりません。元の部品を確認してください。');
+    return sheetGeometryFailure('sheetMetal.flatSourceUnavailable');
   const flat = unfoldSheetBody(body, definition.fixedPanelId, definition.seamConnectionIds);
   if (!flat.ok) return flat;
   const mapped = resolveSheetSeams(body, definition.seamConnectionIds); if (!mapped.ok) return mapped;

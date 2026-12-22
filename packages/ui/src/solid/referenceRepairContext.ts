@@ -1,8 +1,9 @@
 import type { DrawingDocument } from '@pointercad/drawing';
-import { drawingDimensionContext, drawingShapeInstance, drawingShapeTarget, resolveDimensionTarget, resolveDrawingAnnotationTarget, type SolidBody, type SubShapeRef } from '@pointercad/model';
+import { drawingDimensionContext, drawingShapeInstance, drawingShapeTarget, mateTargetForOccurrence, resolveDimensionTarget, resolveDrawingAnnotationTarget, type JointOccurrencePath, type SolidBody, type SubShapeRef } from '@pointercad/model';
 import type { AppState } from '../store/appState.js';
 import { activeDocument, activePartDocument } from '../store/documentKind.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
+import { assemblyOccurrenceAt } from '../assembly/mateTargetOccurrence.js';
 import { assemblyRepairSlots } from './referenceRepairAssembly.js';
 import { drawingRepairSlots } from './referenceRepairDrawing.js';
 import { partRepairSlots, type RepairSlot } from './referenceRepairSlots.js';
@@ -62,9 +63,10 @@ export function currentRepairSlots(state: AppState): readonly CurrentRepairSlot[
     apply: (state, ref) => { state.applyDocument(slot.replace(ref)); } }));
   }
   if (active.kind === 'assembly') return assemblyRepairSlots(active.document).map(slot => {
-    const component = active.document.components.find(item => item.id === slot.componentId);
-    const partKey = slot.componentId === undefined ? undefined : state.assemblyView?.resolved.partKeys.get(slot.componentId);
     const view = state.assemblyView, ownership = view?.meshOwnership;
+    const path: JointOccurrencePath = slot.occurrencePath ?? [slot.componentId ?? ''];
+    const occurrence = assemblyOccurrenceAt(active.document, view?.resolved, path);
+    const partKey = occurrence?.partKey;
     const source = partKey === undefined ? undefined : ownership?.sources.get(partKey);
     // Borrow only the exact current source result. The display path and its admission stay separate.
     const upstream = source !== undefined && ownership !== undefined && view?.sourceDocument === active.document
@@ -80,9 +82,8 @@ export function currentRepairSlots(state: AppState): readonly CurrentRepairSlot[
         && source.result.referenceMeshScope?.referenceBodyCurrent?.(body) === true) : [];
     const currentBodies = [...new Set([...(partKey === undefined ? [] : view?.bodies.get(partKey) ?? []), ...upstream])];
     return { ...slot, available: true,
-      bodies: component === undefined || component.suppressed || partKey === undefined
-        || view?.resolved.errors.some(error => error.componentId === component.id) ? [] : currentBodies,
-      hoverId: ref => assemblyTargetId({ kind: 'subShape', componentId: slot.componentId ?? '', ref }),
+      bodies: occurrence === null || occurrence.component.suppressed || partKey === undefined || occurrence.failed ? [] : currentBodies,
+      hoverId: ref => assemblyTargetId(mateTargetForOccurrence(path, ref)),
       apply: (state, ref) => { state.applyAssembly(slot.replace(ref)); } };
   });
   return currentDrawingRepairSlots(state, active.document);

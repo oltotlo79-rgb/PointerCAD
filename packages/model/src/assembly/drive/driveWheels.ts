@@ -21,7 +21,7 @@ export type DriveWheelIssue =
 
 type DriveWheelResult = { readonly ok: true; readonly wheel: DriveWheel } | { readonly ok: false; readonly issue: DriveWheelIssue };
 type LocalWheel = { readonly ok: true; readonly center: Vec3; readonly axis: Vec3; readonly size: DriveWheelSize;
-  readonly catalogFaceWidthMm?: number; readonly catalogTimingProfile?: string }
+  readonly catalogFaceWidthMm?: number; readonly catalogTimingProfile?: string; readonly catalogBeltSection?: string }
   | { readonly ok: false; readonly issue: DriveWheelIssue };
 
 /** 部品の原点の軸のうち、輪の軸にできる物(部品の座標)。 */
@@ -34,16 +34,19 @@ function localWheel(component: AssemblyComponent, catalog: DriveCatalog, member:
   const { axis } = member;
   if (axis === undefined) {
     if (catalogWheel === null) return { ok: false, issue: 'notCatalogWheel' };
-    const { catalogTimingProfile, ...actualWheel } = catalogWheel;
-    return { ok: true, ...actualWheel, size: member.size ?? actualWheel.size,
-      ...(member.size === undefined && catalogTimingProfile !== undefined ? { catalogTimingProfile } : {}) };
+    if (member.size === undefined) return { ok: true, ...catalogWheel };
+    // 大きさを手で入れた輪には、規格部品の歯形・溝の種類を付けない。
+    const { center, axis: ownAxis, catalogFaceWidthMm } = catalogWheel;
+    return { ok: true, center, axis: ownAxis, size: member.size, ...(catalogFaceWidthMm === undefined ? {} : { catalogFaceWidthMm }) };
   }
   const direction = axis.kind === 'origin' && axis.componentId === component.id ? ORIGIN_AXES[axis.element] : undefined;
   if (direction === undefined) return { ok: false, issue: 'axisNotSupported' };
   const size = member.size ?? catalogWheel?.size;
   const faceWidth = catalogWheel?.catalogFaceWidthMm;
+  const beltSection = member.size === undefined ? catalogWheel?.catalogBeltSection : undefined;
   return size === undefined ? { ok: false, issue: 'noWheelSize' } : { ok: true, center: PART_ORIGIN, axis: direction, size,
-    ...(faceWidth === undefined ? {} : { catalogFaceWidthMm: faceWidth }) };
+    ...(faceWidth === undefined ? {} : { catalogFaceWidthMm: faceWidth }),
+    ...(beltSection === undefined ? {} : { catalogBeltSection: beltSection }) };
 }
 
 /** 掛ける部品 1 つの輪(世界の座標)。 */
@@ -60,6 +63,7 @@ export function driveWheelOf(document: AssemblyDocument, placements: ReadonlyMap
     ok: true,
     wheel: { center: applyPlacementToPoint(placement, local.center), axis: applyPlacementToDirection(placement, local.axis), size: local.size,
       ...(local.catalogFaceWidthMm === undefined ? {} : { catalogFaceWidthMm: local.catalogFaceWidthMm }),
-      ...(local.catalogTimingProfile === undefined ? {} : { catalogTimingProfile: local.catalogTimingProfile }) },
+      ...(local.catalogTimingProfile === undefined ? {} : { catalogTimingProfile: local.catalogTimingProfile }),
+      ...(local.catalogBeltSection === undefined ? {} : { catalogBeltSection: local.catalogBeltSection }) },
   };
 }

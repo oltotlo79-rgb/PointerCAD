@@ -118,7 +118,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移した穴・ねじ穴・ざぐり・皿もみ・円筒の側面の穴・丸め・面取りの誤りの文は、移す前の model の文と 1 文字も違わない(0b3c-holes)', () => {
     // 右の文は、道具が移す前の model の文字(定数・呼び出しの文字に同じ値を入れた物)から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, Readonly<Record<string, string>>, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], Readonly<Record<string, string>>, string])[] = [
       ['partError.counterbore.diameter', {}, 'ざぐりの径は穴の径より大きくしてください。'],
       ['partError.counterbore.depth', {}, 'ざぐりの深さは 0 より大きい数にしてください。'],
       ['partError.countersink.angle', {}, '皿もみの角度は 0 度より大きく 180 度未満にしてください。'],
@@ -154,7 +154,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移したスケッチの面の穴・線のずらし・座標の解決・3D スケッチの断りの誤りの文は、移す前の model の文と 1 文字も違わない(0b3c-sketch-error-keys-1)', () => {
     // 右の文は、道具が移す前の model の文字(定数・呼び出しの文字に同じ値を入れた物)から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, Readonly<Record<string, string>>, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], Readonly<Record<string, string>>, string])[] = [
       ['partError.sketchFaceHole.touchesHole', { label: '穴2' }, '穴2が別の穴に接するか交差しています。輪郭を離してください。'],
       ['partError.sketchFaceHole.holeSideUnknown', { label: '穴2' }, '穴2と別の穴の内外を判定できません。輪郭を確認してください。'],
       ['partError.sketchFaceHole.nested', { label: '穴2' }, '穴2が別の穴と重なっています。穴を入れ子にしないでください。'],
@@ -186,7 +186,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移した面の縫い合わせ・ばねの誤りの文は、移す前の model の文と 1 文字も違わない(0b3c-sewspring)', () => {
     // 右の文は、道具が移す前の model の文字(定数・呼び出しの文字に同じ値を入れた物)から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, Readonly<Record<string, string>>, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], Readonly<Record<string, string>>, string])[] = [
       ['partError.sew.mixedFaces', {}, 'スケッチの面とソリッド・曲面の面は一緒に縫い合わせられません。'],
       ['solidFailure.sewFaces.insufficientFaces', {}, 'ソリッドにするには面が 2 枚以上必要です。'],
       ['partError.sew.reselectFaces', {}, '縫い合わせる面を選び直してください。'],
@@ -207,7 +207,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移したスケッチの複製・鏡・並べの断りの誤りの文は、移す前の model の文と 1 文字も違わない(0b3c-sketch-error-keys-copymath)', () => {
     // 右の文は、道具が移す前の model の文字(定数・呼び出しの文字に同じ値を入れた物)から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, Readonly<Record<string, string>>, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], Readonly<Record<string, string>>, string])[] = [
       ['partError.sketchCopy.noSelection', {}, '複製するもとの要素が選ばれていません。'],
       ['partError.sketchCopy.missingElement', { id: 'line-1#2' }, '複製するもとの要素が見つかりません: line-1#2'],
       ['partError.sketchCopy.missingPoint', { id: 'line-1#2' }, '複製するもとの点が見つかりません: line-1#2'],
@@ -230,7 +230,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移したスケッチの矩形・長穴・点列・グリッド・3D の円弧・作図面・線分・円弧の誤りの文は、移す前の model の文と 1 文字も違わない(0b3c-sketch-error-keys-sketcharray)', () => {
     // 右の文は、道具が移す前の model の文字(定数・呼び出しの文字に同じ値を入れた物)から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, Readonly<Record<string, string>>, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], Readonly<Record<string, string>>, string])[] = [
       ['partError.sketchRect.zeroSize', {}, '矩形の幅・高さが 0 です。'],
       ['partError.sketchSlot.sameCenters', {}, '長穴の 2 つの中心が同じ位置です。'],
       ['partError.sketchSlot.tooNarrow', {}, '長穴の幅が小さすぎます。'],
@@ -258,7 +258,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移したロフトと罫線面・鏡・移動と回転と拡大・並べ・読み込んだ形の誤りの文は、移す前の model の文と 1 文字も違わない(0b3c-loftmirror)', () => {
     // 右の文は、道具が移す前の model の文字(定数・呼び出しの文字に同じ値を入れた物)から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, Readonly<Record<string, string>>, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], Readonly<Record<string, string>>, string])[] = [
       ['partError.thruSections.tooFew', {}, 'つなぐ面を 2 つ選んでください。'],
       ['partError.thruSections.missingFace', {}, 'つなぐもとの面が見つかりません。スケッチで面を張ってからやり直してください。'],
       ['partError.thruSections.missingSphere', {}, 'つなぐもとの球が見つかりません。球を選び直してください。'],
@@ -290,7 +290,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移した書き出しの定数 5 つ(球・緯度・3D スケッチの拘束・解けない拘束・読み込んだ三角形の形)の文は、移す前の model の文と 1 文字も違わない(0b-xc)', () => {
     // 右の文は、道具が移す前の model の定数(MISSING_SPHERE_MESSAGE など)の文字から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, Readonly<Record<string, string>>, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], Readonly<Record<string, string>>, string])[] = [
       ['partError.coordinate.missingSphere', {}, '球が見つかりません。球を選び直してください。'],
       ['partError.coordinate.latitudeRange', {}, '緯度は −90 度から 90 度の間で指定してください。'],
       ['partError.sketchConstraint.freeSketch', {}, '3D スケッチには拘束を付けられません。作図面の上のスケッチで使ってください。'],
@@ -303,7 +303,7 @@ describe('面だけのボディの失敗の文(画面の側の一覧)', () => {
 
   it('鍵へ移した押し出し・回転・結合と切り抜き・基本形状の誤りの文は、移す前の model の文と 1 文字も違わない(0b-3b)', () => {
     // 右の文は、道具が移す前の model の文字(resolvePart.ts の定数と呼び出しの文字)から写した物(文言の表は読まない)。
-    const cases: readonly (readonly [string, string])[] = [
+    const cases: readonly (readonly [PartRecomputeError['text']['key'], string])[] = [
     ['partError.extrude.toFaceMissing', '押し出す先の面が見つかりません。形が大きく変わったため、選び直してください。'],
     ['partError.extrude.toFaceNotFlat', '押し出す先にできるのは平らな面だけです。面を選び直してください。'],
     ['partError.extrude.toFaceParallel', '押し出す向きと面が平行です。別の面を選ぶか、押し出す向きを変えてください。'],

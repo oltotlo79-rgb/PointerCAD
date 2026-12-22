@@ -4,7 +4,7 @@ import { readShellCadAnalysisInput, SHELL_CAD_ANALYSIS_SCHEMA, SHELL_CAD_SCHEMA,
   type ShellCadAnalysisInput } from '@pointercad/model/beam-analysis';
 import { plasticBarExpressionField } from '../beam/beamFields.js';
 import { t, type MessageKey } from '../i18n/t.js';
-import { femAssetFailureKey, femBoundaryFailureLine } from '../femFailureMessage.js';
+import { femAssetFailureKey, femBoundaryFailureLine, femMeshFailureMessage } from '../femFailureMessage.js';
 
 /**
  * Screen draft of one thin-sheet (shell) analysis: explicit midsurface faces of one CAD sheet body, thickness and
@@ -197,7 +197,7 @@ export function shellFailureMessage(code: string, message: string): string {
   const boundary = femBoundaryFailureLine(code, t('shellAnalysis.failed'));
   if (boundary !== null) return boundary;
   const key = FAILURE_KEYS[code];
-  return key === undefined ? `${t('shellAnalysis.failed')} (${code}) ${message}` : `${t(key)} (${code})`;
+  return key === undefined ? `${t('shellAnalysis.failed')} (${code}) ${femMeshFailureMessage(message)}` : `${t(key)} (${code})`;
 }
 
 /** A finite number is shown as is; NaN, Infinity or a missing value is never shown as 0 or as safe. */

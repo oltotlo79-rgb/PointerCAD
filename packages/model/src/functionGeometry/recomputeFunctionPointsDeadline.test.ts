@@ -101,3 +101,13 @@ describe('文書の再計算で時間で止まった関数上の点を壊れた�
     expect([...result.invalidInputs]).toEqual([['chosen',{ key: 'partError.functionPoint.recomputeUnconfirmed', parameters: {} }]]);
   });
 });
+
+describe('点の計算が始まらなかった時',()=>{
+  it('時間内に終わらなかった時とは別の理由を付け、次の再計算で同じ選択を計算し直す',async()=>{
+    const input=fixture(),result=await recompute(input,{curves:noCurves,points:{evaluate:request=>
+      Promise.resolve({status:'deadline',identity:request.identity,unstarted:true})}});
+    expect(result.point).toBeNull();
+    expect([...result.invalidInputs]).toEqual([['chosen',{ key: 'math.notStarted', parameters: {} }]]);
+    expect((await recompute(input,working)).point).toEqual([0,2,0]);
+  });
+});

@@ -56,7 +56,8 @@ export function currentReferenceRepairHoverId(session: ReferenceRepairSession, s
 /** Inspect every affected slot again, including the other side of a dimension or mate. */
 export function referenceRepairImpacts(state: AppState, source: CurrentRepairSlot): readonly RepairImpact[] {
   const slots = currentRepairSlots(state), affected = new Set([source.ownerId]);
-  const sameSource = (slot: CurrentRepairSlot): boolean => slot.componentId === source.componentId && slot.sourceRef === source.sourceRef;
+  const sameSource = (slot: CurrentRepairSlot): boolean => slot.componentId === source.componentId && slot.sourceRef === source.sourceRef
+    && JSON.stringify(slot.occurrencePath) === JSON.stringify(source.occurrencePath);
   for (const slot of slots) if (sameSource(slot) && (sameRepairReference(slot.reference, source.reference)
     || slot.reference.bodyFeatureId === source.reference.bodyFeatureId
       && slot.reference.origin !== undefined && source.reference.origin !== undefined

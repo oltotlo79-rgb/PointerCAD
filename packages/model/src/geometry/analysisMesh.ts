@@ -20,6 +20,7 @@
  */
 import type { SolidBody } from '../kernelBridge/solidContracts.js';
 import { createSubShapeReference, resolveCurrentOrigin } from '../kernelBridge/createSubShapeReference.js';
+import { analysisBoundaryFailure, incompatibleAnalysisBoundary, type AnalysisReplyDetail } from './analysisBoundaryFailure.js';
 import type { SubShapeRef } from './subShapeRef.js';
 
 export type AnalysisBoundaryMode = 'closed' | 'open';
@@ -222,28 +223,28 @@ function bodyKeyOf(steps: readonly { readonly featureId: string; readonly key: s
 }
 
 /** Check the reply against the body it claims to describe; returns a reason or null. */
-function invalidReply(mesh: AnalysisBoundaryMesh, body: SolidBody, boundary: AnalysisBoundaryMode): string | null {
+function invalidReply(mesh: AnalysisBoundaryMesh, body: SolidBody, boundary: AnalysisBoundaryMode): AnalysisReplyDetail | null {
   if (mesh.units !== 'mm') return 'units';
-  if (mesh.boundary !== boundary) return 'boundary mode';
+  if (mesh.boundary !== boundary) return 'boundaryMode';
   if (!Number.isSafeInteger(mesh.nodeCount) || !Number.isSafeInteger(mesh.triangleCount)
     || mesh.nodeCount <= 0 || mesh.triangleCount <= 0) return 'counts';
   if (!(mesh.coordinates instanceof Float64Array) || mesh.coordinates.length !== 3 * mesh.nodeCount) return 'coordinates';
-  if (!(mesh.nodeKinds instanceof Uint8Array) || mesh.nodeKinds.length !== mesh.nodeCount) return 'node kinds';
+  if (!(mesh.nodeKinds instanceof Uint8Array) || mesh.nodeKinds.length !== mesh.nodeCount) return 'nodeKinds';
   if (!(mesh.triangles instanceof Uint32Array) || mesh.triangles.length !== 3 * mesh.triangleCount) return 'triangles';
-  if (!(mesh.triangleFaces instanceof Uint32Array) || mesh.triangleFaces.length !== mesh.triangleCount) return 'triangle faces';
-  if (mesh.faces.length !== body.faces.length) return 'face count differs from the current body';
+  if (!(mesh.triangleFaces instanceof Uint32Array) || mesh.triangleFaces.length !== mesh.triangleCount) return 'triangleFaces';
+  if (mesh.faces.length !== body.faces.length) return 'faceCount';
   const perFace = new Array<number>(mesh.faces.length).fill(0);
   for (const face of mesh.triangleFaces) {
-    if (face >= perFace.length) return 'triangle face address';
+    if (face >= perFace.length) return 'triangleFaceAddress';
     perFace[face] += 1;
   }
   for (let index = 0; index < mesh.faces.length; index += 1) {
-    if (mesh.faces[index].index !== index || mesh.faces[index].triangleCount !== perFace[index]) return 'face table';
+    if (mesh.faces[index].index !== index || mesh.faces[index].triangleCount !== perFace[index]) return 'faceTable';
   }
-  for (const node of mesh.triangles) if (node >= mesh.nodeCount) return 'node index';
-  for (const value of mesh.coordinates) if (!Number.isFinite(value)) return 'nonfinite coordinate';
-  if (mesh.shells !== undefined && !validShells(mesh.shells, mesh.triangleCount)) return 'shell table';
-  if (mesh.freeform !== undefined && !validFreeform(mesh.freeform, mesh, body)) return 'freeform distance table';
+  for (const node of mesh.triangles) if (node >= mesh.nodeCount) return 'nodeIndex';
+  for (const value of mesh.coordinates) if (!Number.isFinite(value)) return 'nonfiniteCoordinate';
+  if (mesh.shells !== undefined && !validShells(mesh.shells, mesh.triangleCount)) return 'shellTable';
+  if (mesh.freeform !== undefined && !validFreeform(mesh.freeform, mesh, body)) return 'freeformDistance';
   return null;
 }
 
@@ -307,15 +308,13 @@ export async function requestAnalysisBoundary(source: AnalysisBoundarySource,
     || (options.freeformRefinement !== undefined
       && (options.materialValidation !== 'native-solid' || options.boundary !== 'closed'
         || !validRefinement(options.freeformRefinement)))) {
-    return failed('invalid-options', '解析用の境界の細かさと境界の種類を確かめてください。');
+    return analysisBoundaryFailure('options');
   }
-  if (!body.isValid || body.featureId.length === 0) return failed('invalid-body', 'このボディは計算できていないため、解析用の境界を作れません。');
-  if (body.bodyKind === 'mesh') return failed('unsupported-body', '読み込んだ三角形のボディからは解析用の境界を作れません。');
+  if (!body.isValid || body.featureId.length === 0) return analysisBoundaryFailure('invalidBody');
+  if (body.bodyKind === 'mesh') return analysisBoundaryFailure('meshBody');
   const key = bodyKeyOf(steps, body.featureId);
   if ('code' in key) {
-    return failed(key.code, key.code === 'missing-body'
-      ? 'このボディの計算結果が見つかりません。再計算してからやり直してください。'
-      : 'このボディに当たる計算結果が複数あります。再計算してからやり直してください。');
+    return analysisBoundaryFailure(key.code);
   }
   // The generic request stays exactly the old object; the opt-in field is present only when requested.
   const request: AnalysisBoundaryRequest = { bodyKey: key.key, boundary: options.boundary,
@@ -329,13 +328,13 @@ export async function requestAnalysisBoundary(source: AnalysisBoundarySource,
   } catch (error) {
     return failed('kernel-failed', error instanceof Error ? error.message : String(error));
   }
-  if (reply.bodyKey !== key.key) return failed('invalid-reply', '解析用の境界の応答が別のボディのものでした。');
+  if (reply.bodyKey !== key.key) return analysisBoundaryFailure('otherBodyReply');
   if (reply.kind === 'failed') return failed(reply.code, reply.message, reply.faceIndex);
   if (reply.mesh.freeform !== undefined && options.materialValidation !== 'native-solid') {
-    return failed('invalid-reply', '自由曲面の距離検査には同じ形の材料領域の確認が必要です。');
+    return analysisBoundaryFailure('freeformMaterial');
   }
   const quality = request.shellQuality, evidence = reply.mesh.shellQuality;
-  if ((quality === undefined) !== (evidence === undefined)) return failed('invalid-reply', '円筒シェルの品質要求と応答が一致しません。');
+  if ((quality === undefined) !== (evidence === undefined)) return analysisBoundaryFailure('shellEvidencePresence');
   if (quality !== undefined && (evidence === undefined || evidence.schema !== 'pointercad-cylindrical-shell-quality/1'
     || !Number.isSafeInteger(evidence.circumferentialSegments) || evidence.circumferentialSegments < 1
     || !Number.isSafeInteger(evidence.axialSegments) || evidence.axialSegments < 1
@@ -344,14 +343,14 @@ export async function requestAnalysisBoundary(source: AnalysisBoundarySource,
     || reply.mesh.nodeCount > quality.maximumNodes || reply.mesh.triangleCount > quality.maximumTriangles
     || reply.mesh.nodeCount !== (evidence.circumferentialSegments + 1) * (evidence.axialSegments + 1)
     || reply.mesh.triangleCount !== 2 * evidence.circumferentialSegments * evidence.axialSegments)) {
-    return failed('invalid-reply', '円筒シェルの品質分割の根拠と容量を確認できません。');
+    return analysisBoundaryFailure('shellEvidenceBounds');
   }
   const reason = invalidReply(reply.mesh, body, options.boundary);
-  if (reason !== null) return failed('invalid-reply', `解析用の境界の応答が現在のボディと合いません(${reason})。再計算してからやり直してください。`);
+  if (reason !== null) return incompatibleAnalysisBoundary(reason);
   const refinement = request.freeformRefinement;
   if (refinement !== undefined && (reply.mesh.deflection.linear > request.linearDeflection
     || reply.mesh.deflection.angular > request.angularDeflection)) {
-    return failed('invalid-reply', '自由曲面の再分割が要求より粗い分割を返しました。');
+    return analysisBoundaryFailure('refinementDeflection');
   }
   const regions = reply.mesh.faces.map((face): AnalysisRegion => ({ faceIndex: face.index,
     reference: regionReference(body, face.index), triangleCount: face.triangleCount }));

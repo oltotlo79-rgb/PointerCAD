@@ -87,7 +87,9 @@ function dimensionTable(rows: DimensionFigurePart['rows'], lineFor: (focus: Dime
 
 /** 印の種類ごとの文の鍵(種類を足した時に書き漏れると型検査で分かる)。 */
 const MARK_MESSAGES: Readonly<Record<DimensionFigurePart['marks'][number]['kind'], MessageKey>> = {
-  unverified: 'catalog.dimensionFigure.unverified', simplified: 'catalog.dimensionFigure.simplified', toolScreen: 'catalog.dimensionFigure.toolScreen',
+  unverified: 'catalog.dimensionFigure.unverified', confirmed: 'catalog.dimensionFigure.confirmed',
+  measuredCorners: 'catalog.dimensionFigure.measuredCorners',
+  simplified: 'catalog.dimensionFigure.simplified', toolScreen: 'catalog.dimensionFigure.toolScreen',
 };
 
 function markLines(marks: DimensionFigurePart['marks']): React.JSX.Element[] {

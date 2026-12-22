@@ -65,6 +65,36 @@ const DIAGNOSTICS: Readonly<Record<NonNullable<ReadPcadFileError['diagnostic']>,
   drawingReadParameterVersion: true,
 };
 
+/** 読み手の断りの理由の全部。理由が増えた時は、型検査がこの表の抜けを知らせる。 */
+const READ_REASONS = {
+  duplicateConstraintId: true, duplicateAppearanceId: true, duplicateSelectionSetId: true, duplicateCanvasId: true,
+  malformedPartJson: true, notPartEnvelope: true, partRestorationMismatch: true,
+  edgeDistanceHoleNeedsVersion24: true, sweepShapeNeedsVersion24: true, surfaceBlendNeedsVersion24: true,
+  thickenNeedsVersion24: true, sheetConvertNeedsVersion24: true, surfaceOffsetNeedsVersion24: true,
+  wrongPartKind: true, partVersionMismatch: true, partVersionTooNew: true, partVersionTooOld: true,
+  extendedSketchNeedsVersion22: true, sketchFaceHolesNeedsVersion23: true, missingField: true, invalidField: true,
+  selectionMarksNeedVersion30: true, archiveTooLarge: true, archiveUnreadable: true, documentEntryMissing: true,
+  notAssembly: true, notDrawing: true, wrongDrawingKind: true, invalidAssemblyJson: true, invalidDrawingJson: true,
+  drawingFeatureVersion: true, drawingThreadReferenceVersion: true, drawingThreadBaseVersion: true,
+  drawingThreadEnvelopeVersion: true, mateOrientationVersion: true, orthogonalJointVersion: true,
+  frameConnectionsVersion: true, accessorySetsVersion: true, wrongAssemblyKind: true, assemblyDuplicateId: true,
+  assemblyReferenceMissing: true, versionMismatch: true, unsupportedOldVersion: true, newAssemblyVersion: true,
+  newDrawingVersion: true, assemblyWorkersVersion: true, assemblyDriveVersion: true, embeddedDocument: true,
+  partAttachmentInvalid: true, partAttachmentMissing: true, partAttachmentDigestMissing: true,
+  partAttachmentDigestMismatch: true, drawingReadDirection: true, drawingReadDetailRadius: true,
+  drawingReadDetailScale: true, drawingReadTextHeight: true, drawingReadLineWidth: true, drawingReadNonFinite: true,
+  drawingReadStockVersion: true, drawingReadParameterVersion: true, drawingSourceMissing: true,
+  drawingSourceReference: true, drawingSourceFlatReference: true, drawingSourceInternal: true, archiveBroken: true,
+  assemblyDimensionsVersion: true, assemblySelectionMarksVersion: true, subAssemblyCycle: true,
+  subAssemblyDepth: true, crossLevelCoupling: true, embeddedPartMissing: true,
+} satisfies Readonly<Record<ReadPcadFileError['reason'], true>>;
+
+/** 断りの理由は知っている符号で、差し込む値は文字だけ。 */
+function readReason(value: unknown): boolean {
+  return record(value) && typeof value.reason === 'string' && Object.hasOwn(READ_REASONS, value.reason)
+    && record(value.parameters) && Object.values(value.parameters).every(parameter => typeof parameter === 'string');
+}
+
 function attachments(value: unknown): boolean {
   return record(value) && value.shapes instanceof Map && value.meshes instanceof Map && value.canvases instanceof Map;
 }
@@ -91,7 +121,8 @@ export function isPcadReadReplyFor<K extends PcadReadKind>(
     || !/^[a-f0-9]{64}$/u.test(value.savedSha256))) return false;
   const result = value.result;
   if (result.ok === false) return record(result.error) && typeof result.error.code === 'string'
-    && Object.hasOwn(ERROR_CODES, result.error.code) && typeof result.error.message === 'string'
+    && Object.hasOwn(ERROR_CODES, result.error.code) && readReason(result.error)
+    && typeof result.error.message === 'string' && (result.error.cause === undefined || readReason(result.error.cause))
     && validDrawingContentFailure(kind, result.error)
     && (result.error.diagnostic === undefined || (typeof result.error.diagnostic === 'string'
       && Object.hasOwn(DIAGNOSTICS, result.error.diagnostic)));

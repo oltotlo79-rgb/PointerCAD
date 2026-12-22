@@ -95,8 +95,7 @@ describe('P10 板金の部品履歴への接続', () => {
     expect(move.ok).toBe(false);
     if (move.ok) throw new Error('フランジを基板より前へ移動できてはいけません');
     expect(move.blockingFeatureId).toBe(flange.id);
-    expect(move.reason).toContain(base.name);
-    expect(move.reason).toContain('より後ろ');
+    expect(move.text).toMatchObject({ key: 'featureTree.historyRefusal.dependency', parameters: { dependency: base.name } });
   });
   it('指定線曲げの履歴・式・線分依存と固定面を保持し、失敗や抑制では元を消費しない', () => {
     const initial = fixture(), sketch = initial.document.sketches[0];

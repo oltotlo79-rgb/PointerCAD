@@ -1,3 +1,6 @@
+import { analysisBoundaryFailureText } from '@pointercad/model';
+
+import { failureMessage } from './i18n/failureMessage.js';
 import { t, type MessageKey } from './i18n/t.js';
 
 /**
@@ -60,4 +63,10 @@ export function femRuntimeFailureText(code: string): string | null {
   const asset = femAssetFailureKey(code);
   if (asset !== null) return t(asset);
   return femBoundaryFailureText(code) ?? (FEM_RUNTIME_CODES.has(code) ? t('strength.femFailure.runtime').replace('{code}', code) : null);
+}
+
+/** 解析用の境界の断り。橋が自分で断った物は message が理由の名なので文言の表の文にし、計算部が作った文はそのまま返す。 */
+export function femMeshFailureMessage(message: string): string {
+  const text = analysisBoundaryFailureText(message);
+  return text === null ? message : failureMessage(text);
 }

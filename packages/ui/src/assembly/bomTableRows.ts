@@ -102,8 +102,9 @@ const GEAR_BOM_LABELS = {
 function bomDisplayName(row: BomRow, stockOptions: string): string {
   const mechanical = row.standardDetails?.mechanical;
   if (mechanical === undefined) return stockOptions ? `${row.name} / ${stockOptions}` : row.name;
-  if (row.name === mechanical.generatedName
-    && (mechanical.kind === 'catalogTimingPulley' || mechanical.kind === 'catalogVPulley')) return row.name;
+  // 歯車とプーリーの部品名は、呼びと入れた寸法を既に持つ(入れた式のまま)。名前を替えていない時はそのまま出す。
+  if (row.name === mechanical.generatedName && (mechanical.kind === 'catalogGear'
+    || mechanical.kind === 'catalogTimingPulley' || mechanical.kind === 'catalogVPulley')) return row.name;
   const detail = mechanicalBomText(mechanical);
   return row.name === mechanical.generatedName ? detail : `${row.name} / ${detail}`;
 }

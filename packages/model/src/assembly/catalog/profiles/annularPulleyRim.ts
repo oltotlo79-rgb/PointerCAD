@@ -83,6 +83,20 @@ function corner(previous: Vertex, vertex: Vertex, next: Vertex): Corner | null {
   return { incoming, outgoing, trim, arc: { kind: 'arc', from: incoming, to: outgoing, center, radius, startAngle, endAngle } };
 }
 
+/** Axial position of a groove centre, measured from the middle of the face width. */
+function grooveCenter(rim: Pick<AnnularPulleyRim, 'grooveCount' | 'groovePitch'>, index: number): number {
+  const pitch = rim.groovePitch ?? 0;
+  return index * pitch - (rim.grooveCount - 1) * pitch / 2;
+}
+
+/**
+ * The groove that carries a single belt: the middle one, or with an even count the one next to the middle on the +Z side.
+ * Every single-belt wheel reads the choice from here.
+ */
+export function singleBeltGrooveCenter(rim: Pick<AnnularPulleyRim, 'grooveCount' | 'groovePitch'>): number {
+  return grooveCenter(rim, Math.floor(rim.grooveCount / 2));
+}
+
 function outlineVertices(rim: AnnularPulleyRim): readonly Vertex[] | null {
   const { boreDiameter, edgeRadius, faceWidth, grooveCount, groovePitch, groove, outsideDiameter } = rim;
   const { openingWidth, depth, includedAngleDegrees, mouthRadius, rootRadius } = groove;
@@ -106,7 +120,7 @@ function outlineVertices(rim: AnnularPulleyRim): readonly Vertex[] | null {
 
   const vertices: Vertex[] = [sharp(bore, -axialEdge), { point: [outer, -axialEdge], radius: edgeRadius }];
   for (let index = 0; index < grooveCount; index += 1) {
-    const center = index * pitch - endCenters;
+    const center = grooveCenter(rim, index);
     vertices.push(
       { point: [outer, center - topHalf], radius: mouthRadius },
       { point: [root, center - bottomHalf], radius: rootRadius },

@@ -1,5 +1,6 @@
 import type { ProfileLoops } from '../../../standard/profileExtrusion.js';
 import type { SteelProfilePoint, SteelProfileSegment } from '../../../standard/steelSectionProfiles.js';
+import { SKETCH_TOLERANCE_MM } from '../../../../sketch/vec3.js';
 import { aluminumSectionProfile } from '../../profiles/aluminumSection.js';
 
 type Section = ProfileLoops & { readonly areaMm2: number };
@@ -46,6 +47,40 @@ export function rectTubeSection(width: number, height: number, wall: number, out
   const insideHeight = height - 2 * wall;
   return { segments: roundedBox(width, height, outsideRadius), holes: [roundedBox(insideWidth, insideHeight, insideRadius)],
     areaMm2: width * height - insideWidth * insideHeight - (4 - Math.PI) * (outsideRadius ** 2 - insideRadius ** 2) };
+}
+
+function shiftLoop(segments: readonly SteelProfileSegment[], [dx, dy]: SteelProfilePoint): readonly SteelProfileSegment[] {
+  const shift = ([x, y]: SteelProfilePoint): SteelProfilePoint => [x + dx, y + dy];
+  return segments.map((segment) => segment.kind === 'line'
+    ? { ...segment, from: shift(segment.from), to: shift(segment.to) }
+    : { ...segment, from: shift(segment.from), to: shift(segment.to), center: shift(segment.center) });
+}
+
+/** 輪に入る角の半径。点と区別できない丸みと、辺の半分を超える丸みは null。辺の半分との差が点と区別できなければ、辺の半分にする。 */
+function fittedRadius(radius: number, maximum: number): number | null {
+  if (radius === 0) return 0;
+  if (!Number.isFinite(radius) || radius < SKETCH_TOLERANCE_MM || radius > maximum + SKETCH_TOLERANCE_MM) return null;
+  return maximum - radius < SKETCH_TOLERANCE_MM ? maximum : radius;
+}
+
+/** 実測した外側・内側の角の半径の角管。内の輪が外の輪の内側に収まり、角にも肉が残る時だけ作る。center は断面の中央の位置。 */
+export function measuredRectTubeSection(width: number, height: number, wall: number,
+  [outside, inside]: readonly [number, number], center: SteelProfilePoint): Section | null {
+  const half = Math.min(width, height) / 2;
+  if (![width, height, wall].every(Number.isFinite) || wall <= 0 || wall >= half) return null;
+  const outer = fittedRadius(outside, half);
+  const inner = fittedRadius(inside, half - wall);
+  if (outer === null || inner === null) return null;
+  // 辺の肉は wall。外の半径が内より大きいほど角は薄くなり、45 度の向きが最も薄い。
+  const cornerWall = wall * Math.SQRT2 - (outer - inner) * (Math.SQRT2 - 1);
+  if (cornerWall < SKETCH_TOLERANCE_MM) return null;
+  const insideWidth = width - 2 * wall;
+  const insideHeight = height - 2 * wall;
+  return {
+    segments: shiftLoop(roundedBox(width, height, outer), center),
+    holes: [shiftLoop(roundedBox(insideWidth, insideHeight, inner), center)],
+    areaMm2: width * height - insideWidth * insideHeight - (4 - Math.PI) * (outer ** 2 - inner ** 2),
+  };
 }
 
 export function singleBevelSection(width: number, thickness: number, run: number, land: number): Section | null {

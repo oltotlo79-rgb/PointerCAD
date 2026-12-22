@@ -14,12 +14,12 @@ import { createAssemblyDocument, DEFAULT_COMPONENT_PLACEMENT } from '../createAs
 import { IDENTITY_PLACEMENT, type RigidPlacement } from '../placementMath.js';
 import type { AssemblyComponent, Mate, MateKind, MateTarget, OriginElement } from '../types.js';
 import { buildMateResidualReport, prepareMateResiduals, type MateResidualTarget, type MateResidualTargetPair } from './mateResiduals.js';
-import { resolveMatePair, UNUSABLE_FACE_MESSAGE, type MateTargetOutcome, type ResolvedMateTarget } from './mateTargets.js';
+import { resolveMatePair, type MateTargetOutcome, type ResolvedMateTarget } from './mateTargets.js';
 import { collectMateVariables } from './mateVariables.js';
 import { prepareMateDrag, solveMateDrag } from './solveMates.js';
 
 const UP: Vec3 = [0, 0, 1], DOWN: Vec3 = [0, 0, -1];
-const REFUSED: MateTargetOutcome = { ok: false, code: 'unusableFace', message: UNUSABLE_FACE_MESSAGE };
+const REFUSED: MateTargetOutcome = { ok: false, code: 'unusableFace', message: 'unusableFace' };
 
 function plane(point: Vec3, direction: Vec3): MateTargetOutcome {
   return { ok: true, target: { kind: 'plane', point, direction, radius: null } };

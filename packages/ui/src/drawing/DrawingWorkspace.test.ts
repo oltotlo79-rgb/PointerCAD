@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ja } from '../i18n/ja.js';
 import { failureMessage } from '../i18n/failureMessage.js';
-import { DRAWING_PROPERTY_KEYS, DRAWING_TOOL_GROUPS, DRAWING_TREE_KEYS } from './DrawingWorkspace.js';
+import { t } from '../i18n/t.js';
+import { resetTestStore } from '../store/testing/createTestStore.js';
+import { renderCurrentStore } from '../store/testing/renderCurrentStore.testSupport.js';
+import { useAppStore } from '../store/useAppStore.js';
+import { DRAWING_PROPERTY_KEYS, DRAWING_TOOL_GROUPS, DRAWING_TREE_KEYS, DrawingStatusBar } from './DrawingWorkspace.js';
 import { DRAWING_FILE_BUTTON_ACTIONS } from './drawingToolbarItems.js';
 
 const refusalMessages = [
@@ -78,5 +82,22 @@ describe('図面画面の5区画に入る内容', () => {
       .toBe('破断区間は1つだけ指定してください。');
     expect(failureMessage({ key: 'drawing.error.breakIntervalInvalid', parameters: {} }))
       .toBe('破断区間の端と、残す隙間を正しく指定してください。');
+  });
+});
+
+describe('図面の帯の知らせの詳しい文(L-24)', () => {
+  beforeEach(resetTestStore);
+  afterEach(resetTestStore);
+
+  it('自動保存の失敗は、詳しい文と次にできる事の全部を行とツールチップの両方へ渡す', () => {
+    const detail = t('autoSave.detail.referenceOrigin') + t('autoSave.action.drawingReference');
+    useAppStore.getState().setFileMessage({ key: 'autoSave.failed', failed: true, detail });
+    const full = `${t('autoSave.failed')} ${detail}`;
+    expect(renderCurrentStore(DrawingStatusBar)).toContain(`<span class="pcad-statusbar__text" title="${full}">${full}</span>`);
+  });
+
+  it('詳しい文が無い知らせは、今までどおり文だけを出す', () => {
+    useAppStore.getState().setFileMessage({ key: 'autoSave.failed', failed: true });
+    expect(renderCurrentStore(DrawingStatusBar)).toContain(`<span class="pcad-statusbar__text">${t('autoSave.failed')}</span>`);
   });
 });

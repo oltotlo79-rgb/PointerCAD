@@ -13,6 +13,7 @@ import { assemblyTargetId, hasRequiredMateTargets, mateKindNeedsValue, mateTarge
 import { addSelectedDimensionOrigin, cancelDimensionDraft, changeDimensionKind, commitDimensionDraft,
   dimensionDraftCheck, handleDimensionDraftKey, removeDimensionTarget } from './assemblyDimensionActions.js';
 import { ASSEMBLY_DIMENSION_KIND_KEYS, assemblyDimensionDraftHint } from './assemblyDimensionCommands.js';
+import { mateTargetComponentName } from './mateTargetOccurrence.js';
 import { focusFirstTextField } from './popoverFocus.js';
 
 export function MatePopover(): React.JSX.Element | null {
@@ -113,11 +114,11 @@ export function MatePopover(): React.JSX.Element | null {
       </>}
       <ul>
         {draft.targets.map((target, index) => {
-          const component = state.assembly?.components.find((item) => item.id === target.componentId);
+          const name = mateTargetComponentName(state.assembly, state.assemblyView?.resolved, target);
           const element = target.kind === 'origin' ? t(`assembly.mate.origin.${target.element}`)
             : t(`selection.kind.${target.ref.fingerprint.kind}`);
           return <li key={assemblyTargetId(target)}>
-            {t('assembly.mate.target').replace('{count}', String(index + 1)).replace('{name}', (component?.name ?? target.componentId) + ' / ' + element)}
+            {t('assembly.mate.target').replace('{count}', String(index + 1)).replace('{name}', name + ' / ' + element)}
             <button type="button" className="pcad-button" title={t('assembly.guide.removeTarget')}
               onClick={() => { removeDraftTarget(index); }}>{t('assembly.mate.removeTarget')}</button>
           </li>;
@@ -208,11 +209,11 @@ export function AssemblyDimensionPopover(): React.JSX.Element | null {
       <p className="pcad-popover__hint">{t(assemblyDimensionDraftHint(draft))}</p>
       <ul>
         {draft.targets.map((target, index) => {
-          const component = state.assembly?.components.find((item) => item.id === target.componentId);
+          const name = mateTargetComponentName(state.assembly, state.assemblyView?.resolved, target);
           const element = target.kind === 'origin' ? t(`assembly.mate.origin.${target.element}`)
             : t(`selection.kind.${target.ref.fingerprint.kind}`);
           return <li key={assemblyTargetId(target)}>
-            {t('assembly.mate.target').replace('{count}', String(index + 1)).replace('{name}', (component?.name ?? target.componentId) + ' / ' + element)}
+            {t('assembly.mate.target').replace('{count}', String(index + 1)).replace('{name}', name + ' / ' + element)}
             <button type="button" className="pcad-button" title={t('assembly.guide.removeTarget')}
               onClick={() => { removeDimensionTarget(index); }}>{t('assembly.mate.removeTarget')}</button>
           </li>;

@@ -30,12 +30,10 @@ export function assertReferenceOriginVersion(document: unknown, schemaVersion: n
     }
     if (!isRecord(current)) continue;
     if (savedSubShapeRef(current) && Object.hasOwn(current, 'origin')) {
-      throw pcadVersionError('referenceOrigin', header,
-      '意味起点を保存するには保存形式の版18が必要です。');
+      throw pcadVersionError('referenceOrigin', header, 'referenceOrigin');
     }
     if (savedCanvas(current) && Object.hasOwn(current, 'rectification')) {
-      throw pcadVersionError('canvasRectification', header,
-      '下絵の四隅補正を保存するには保存形式の版18が必要です。');
+      throw pcadVersionError('canvasRectification', header, 'canvasRectification');
     }
     for (const value of Object.values(current)) pending.push(value);
   }

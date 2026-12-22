@@ -18,6 +18,7 @@
 
 import { expressionErrorMessage } from '../sketch/expressionErrorText.js';
 import {
+  failureDisplayText,
   type LengthUnit,
   type PartDocument,
   type PrintabilityOutcome,
@@ -25,6 +26,7 @@ import {
   type ResolvedSolidStep,
 } from '@pointercad/model';
 
+import { failureMessage } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import {
   rememberPrintabilityDisplayMeshes,
@@ -231,8 +233,8 @@ export async function runPrintCheck(input: PrintCheckInput): Promise<PrintCheckO
     return { ok: false, message: t('propertyPanel.printCheckFailed') };
   }
   if (outcome.kind === 'failed') {
-    // 断りの日本語はカーネル(または橋)が持っているものをそのまま出す(文言の正本は 1 つ)。
-    return { ok: false, message: outcome.message };
+    const text = failureDisplayText(outcome);
+    return { ok: false, message: text === undefined ? outcome.message : failureMessage(text) };
   }
   if (!rememberPrintabilityDisplayMeshes(outcome.report, targets)) {
     return { ok: false, message: t(PRINT_CHECK_STALE_KEY) };

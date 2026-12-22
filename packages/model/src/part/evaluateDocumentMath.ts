@@ -106,6 +106,9 @@ async function evaluateWorkerValue(context: DocumentMathContext, request: MathWo
   if (completion.status !== 'result') {
     const unavailable = true as const;
     if (completion.status === 'worker-error') return { ok: false, unavailable, text: internalDocumentMathFailure('worker', completion.status) };
+    if (completion.status === 'deadline' && completion.unstarted === true) {
+      return { ok: false, unavailable, text: { key: 'math.notStarted', parameters: {} } };
+    }
     if (completion.status === 'deadline' || completion.status === 'cancelled') {
       return { ok: false, unavailable, text: { key: `math.${completion.status}`, parameters: {} } };
     }

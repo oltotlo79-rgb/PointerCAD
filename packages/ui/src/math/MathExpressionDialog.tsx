@@ -20,6 +20,7 @@ import { focusAdjacentControl, type StructuredMathField } from './mathFieldHost.
 import { rememberDialogOpener } from '../shell/dialogFocus.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { t } from '../i18n/t.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import { canApplyMathScalar, mathScalarIssueText } from './mathScalarIssueText.js';
 import './mathEditor.css';
 import { MATH_INPUT_PALETTE } from './mathPaletteExamples.js';
@@ -142,7 +143,7 @@ export function MathExpressionDialog(props: MathExpressionDialogProps | Function
         if (result.ok) { controller?.dispose(); owner.onClose(); }
         else { setProblem(result.message); setBusy(false); }
       } catch (error) {
-        if (!abort.signal.aborted) { setProblem(error instanceof Error ? error.message : t('math.workerFailed')); setBusy(false); }
+        if (!abort.signal.aborted) { setProblem(thrownFailureMessage(error, 'math.workerFailed')); setBusy(false); }
       } finally { applying = false; }
     };
     const start = async () => {
@@ -189,7 +190,7 @@ export function MathExpressionDialog(props: MathExpressionDialogProps | Function
         });
         setReady({ controller, createField, groups: input.groups, coefficientProblem: input.coefficientProblem, prepared, geometry });
       } catch (error) {
-        if (isCurrent()) setProblem(error instanceof Error ? error.message : t('math.loadFailed'));
+        if (isCurrent()) setProblem(thrownFailureMessage(error, 'math.loadFailed'));
       }
     };
     void start();

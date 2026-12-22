@@ -12,16 +12,17 @@
 import { evaluateExpression } from '@pointercad/expression';
 import {
   applyPlacementToPoint, arrangeBoltedJointSetPicks, buildStandardPartFromSource, CLEARANCE_EVIDENCE, commitBoltedJoint, commitBoltedJointSet,
-  entryLengthAvailability, faceResolverFromBodies, findComponent, isSameSubShape,
+  entryLengthAvailability, faceResolverFromBodies, fastenerKindChoices, findComponent, isSameSubShape,
   globalUnverifiedLengthAvailability, HEX_BOLT_TABLE, holeFeatureForSelection, modeledThreadResolverFromBodies, previewBoltedJoint,
   previewBoltedJointSet, resolveMateTarget, resolveSubShapeReference,
   verifiedMainLengthAvailability,
   boltedJointUserChoices, commitBoltedJointEdit, previewBoltedJointEdit, withBoltedJointRecord,
   type BoltedJointEditFailure, type BoltedJointRecord,
   type ApplyBoltedJointResult, type ApplyBoltedJointSetResult, type AssemblyComponent, type AssemblyDocument, type BoltedJointChoices,
-  type BoltedJointPlan, type BoltedJointPlanResult, type BoltedJointRejectionCode, type BoltedJointSetPlan, type BoltedJointSetResult,
+  type BoltedJointPlan, type BoltedJointPlanResult, type BoltedJointRejection, type BoltedJointRejectionCode,
+  type BoltedJointSetPlan, type BoltedJointSetResult,
   type FastenerDimensionSeries, type FasteningExtensionCode, type FasteningExtensionRejection, type FasteningGeometryContext,
-  type FasteningHolePick, type FasteningWasherKind, type MateTarget, type ModeledThreadGroupPick, type PartDocument, type PartLibrary,
+  type FasteningHolePick, type FasteningNutKind, type FasteningWasherKind, type FasteningWasherVariant, type MateTarget, type ModeledThreadGroupPick, type PartDocument, type PartLibrary,
   type ThreadRepresentation, type ThreadSeries, type Vec3,
 } from '@pointercad/model';
 
@@ -63,6 +64,10 @@ export interface AssemblyBoltedJointDraft {
   readonly protrusionSource: string;
   readonly headWashers: readonly FasteningWasherKind[];
   readonly nutWashers: readonly FasteningWasherKind[];
+  /** ナット・座金の種類(P-11)。無い時は六角ナットと、今までの平座金・ばね座金。 */
+  readonly nutKind?: FasteningNutKind;
+  readonly headWasherVariant?: FasteningWasherVariant;
+  readonly nutWasherVariant?: FasteningWasherVariant;
   /**
    * 置くボルト・ナットの形の表し方(X-15e)。道具を開いた時の「ねじ山の部品の置く時の設定」を店が入れる(開いた後に設定を
    * 変えても、この締結は開いた時の値で置く)。無い時は今までの保存の形(省いた形)。記録しない。
@@ -236,7 +241,7 @@ export function boltedJointChoices(draft: AssemblyBoltedJointDraft): BoltedJoint
     ...(draft.nominal === '' ? {} : { explicitBolt: { nominal: draft.nominal, threadSeries: draft.threadSeries } }),
     clearanceEvidence: CLEARANCE_EVIDENCE,
     engagement, blindBottomClearance, minimumProtrusion,
-    headWashers: draft.headWashers, nutWashers: draft.nutWashers,
+    headWashers: draft.headWashers, nutWashers: draft.nutWashers, ...fastenerKindChoices(draft),
     // 未確認の一覧で選んだ長さは、計画にもその事実(missingFacts)を残す。
     lengthAvailability: lengthAvailabilityCandidates(),
     ...(draft.representation === undefined ? {} : { representation: draft.representation }),
@@ -358,6 +363,7 @@ export function createBoltedJointEditDraft(documentId: string, record: BoltedJoi
     nominal: choices.explicitBolt?.nominal ?? '', threadSeries: choices.explicitBolt?.threadSeries ?? 'coarse',
     engagementSource: text(choices.engagement), bottomClearanceSource: text(choices.blindBottomClearance),
     protrusionSource: text(choices.minimumProtrusion), headWashers: choices.headWashers, nutWashers: choices.nutWashers,
+    ...fastenerKindChoices(choices),
   };
 }
 
@@ -455,14 +461,20 @@ export function commitBoltedJointSetDraft(document: AssemblyDocument, view: Asse
 export interface BoltedJointReasonSource {
   readonly code: BoltedJointRejectionCode | FasteningExtensionCode;
   readonly detail: Readonly<Record<string, string | number>>;
+  readonly alignmentBlockedBy?: BoltedJointRejection['alignmentBlockedBy'];
 }
+
+/** 部品を動かせない理由の印ごとの文(印を足したら型で漏れが分かる)。印が無い時は code の文言。 */
+const ALIGNMENT_BLOCKED_KEYS: Readonly<Record<NonNullable<BoltedJointRejection['alignmentBlockedBy']>, MessageKey>> = {
+  nestedComponent: 'assembly.boltedJoint.detail.nestedAlignmentBlocked',
+};
 
 const UNSUPPORTED_HOLE_DETAILS = ['blindPlainHole', 'entryAwareCommandRequired', 'unrecordableHoleGroup', 'duplicateHole',
   'mixedComponents'] as const;
 
 /**
  * 断りの文言の鍵。同じ code でも、選び直し方が違う物は detail の reason で案内を分ける(穴が対応しない理由、ざぐりの
- * 呼びの指定、皿頭の座金、入口の面・深さ)。それ以外は code の文言。
+ * 呼びの指定、皿頭の座金、入口の面・深さ、ナットの種類、記録と違う部品)。それ以外は code の文言。
  */
 export function boltedJointReasonKey(rejection: BoltedJointReasonSource): MessageKey {
   const reason = rejection.detail.reason;
@@ -471,12 +483,20 @@ export function boltedJointReasonKey(rejection: BoltedJointReasonSource): Messag
       const detail = UNSUPPORTED_HOLE_DETAILS.find((name) => name === reason);
       return detail === undefined ? 'assembly.boltedJoint.reason.unsupportedHole' : `assembly.boltedJoint.unsupported.${detail}`;
     }
+    case 'alignmentBlocked':
+      return rejection.alignmentBlockedBy === undefined ? 'assembly.boltedJoint.reason.alignmentBlocked'
+        : ALIGNMENT_BLOCKED_KEYS[rejection.alignmentBlockedBy];
     case 'boltSizeUnspecified':
       return reason === 'counterboreRequiresExplicitNominal' ? 'assembly.boltedJoint.detail.counterboreRequiresExplicitNominal'
         : 'assembly.boltedJoint.reason.boltSizeUnspecified';
     case 'washerDoesNotFit':
       return reason === 'countersunkHeadWasher' ? 'assembly.boltedJoint.detail.countersunkHeadWasher'
         : 'assembly.boltedJoint.reason.washerDoesNotFit';
+    case 'nutRowMissing':
+      return reason === 'nutKindRow' ? 'assembly.boltedJoint.detail.nutKindRow' : 'assembly.boltedJoint.reason.nutRowMissing';
+    case 'staleSource':
+      return reason === 'hardwareKindMismatch' ? 'assembly.boltedJoint.detail.hardwareKindMismatch'
+        : 'assembly.boltedJoint.reason.staleSource';
     case 'threadEntryUnknown':
       return reason === 'entryPlaneMissing' ? 'assembly.boltedJoint.detail.entryPlaneMissing' : 'assembly.boltedJoint.reason.threadEntryUnknown';
     case 'holeFaceMismatch':

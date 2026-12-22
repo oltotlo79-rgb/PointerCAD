@@ -77,7 +77,7 @@ function catalogFamilyIssues(entry: CatalogFamilyEntry, family: CatalogFamily): 
 export function createCatalogRegistry(entries: readonly CatalogFamilyEntry[]): CatalogRegistry {
   const byId = new Map<string, CatalogFamilyEntry>();
   for (const entry of entries) {
-    if (byId.has(entry.id)) throw new CatalogDefinitionError(entry.id, `規格部品の族の id が重なっています: ${entry.id}`);
+    if (byId.has(entry.id)) throw new CatalogDefinitionError(entry.id, `duplicateCatalogFamilyId: ${entry.id}`);
     byId.set(entry.id, entry);
   }
   const loadedFamilies = new Map<string, CatalogFamily>();
@@ -87,11 +87,11 @@ export function createCatalogRegistry(entries: readonly CatalogFamilyEntry[]): C
     try {
       const issues = catalogFamilyIssues(entry, family);
       if (issues.length > 0) throw new CatalogDefinitionError(entry.id,
-        `規格部品の族の定義に誤りがあります(${entry.id}): ${issues.join(' / ')}`);
+        `invalidCatalogFamilyDefinition (${entry.id}): ${issues.join(' / ')}`);
       loadedFamilies.set(entry.id, family);
     } catch (cause) {
       const failure = cause instanceof CatalogDefinitionError ? cause
-        : new CatalogDefinitionError(entry.id, `規格部品の族の定義に誤りがあります(${entry.id})`, cause);
+        : new CatalogDefinitionError(entry.id, `invalidCatalogFamilyDefinition (${entry.id})`, cause);
       // One record per failed load, even when several consumers await the same promise.
       console.error('PointerCAD catalog definition', entry.id, failure);
       throw failure;

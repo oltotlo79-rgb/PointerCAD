@@ -156,11 +156,22 @@ export function simplifiedPartsOf(row: Pick<CatalogItemRow, 'simplified'>, value
   return values[REPRESENTATION_KEY] === MODELED ? parts.filter((part) => part !== THREAD_CREST_SIMPLIFICATION) : parts;
 }
 
+/** 角鋼管の族の id と、角の実測値の欄の鍵。保存形式の版の判定は、族の表を読み込まずにこの 2 つで見分ける。 */
+export const RECT_TUBE_STOCK_FAMILY_ID = 'steel-stock-rect-tubes';
+export const TUBE_CORNER_MEASUREMENTS_KEY = 'measurements';
+
+/** 任意の欄の値が既定と同じか。数の並びの欄(`structuredText`)は空白の違いを見ない(`[ ]` は `[]` と同じで、保存に書かない)。 */
+export function isDefaultOptionValue(spec: Pick<CatalogOptionSpec, 'kind' | 'defaultValue'>, value: string): boolean {
+  return (spec.kind === 'structuredText' ? value.replace(/\s/gu, '') : value) === spec.defaultValue;
+}
+
 /**
- * 組立の中に「形の表し方」の欄を保存する規格部品が在るか。在る文書は保存形式の版 `DRIVE_RECORDS_SCHEMA`(30)以降で書く
+ * 組立の中に、形を変える任意の欄(「形の表し方」の欄か、角鋼管の角の実測値)を保存する規格部品が在るか。在る文書は保存形式の版
+ * `DRIVE_RECORDS_SCHEMA`(30)以降で書く
  * (2026-12-19 の利用者の回答「使ったファイルだけ新形式」。版の判定は workerPoseDocument.ts と io の書き出し)。
  * 入れ子の組立(`subAssembly`)の中身は別の文書なので、その文書を書く時にその文書で判じる。
  */
 export function hasRepresentationSource(document: Pick<AssemblyDocument, 'components'>): boolean {
-  return document.components.some(({ source }) => source.kind === 'standardPart' && source.options[REPRESENTATION_KEY] !== undefined);
+  return document.components.some(({ source }) => source.kind === 'standardPart' && (source.options[REPRESENTATION_KEY] !== undefined
+    || (source.options.family === RECT_TUBE_STOCK_FAMILY_ID && source.options[TUBE_CORNER_MEASUREMENTS_KEY] !== undefined)));
 }

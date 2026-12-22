@@ -34,12 +34,12 @@ describe('図面の係数の表と保存形式の版24', () => {
   it.each([21, 22, 23])('版%iを名乗る係数の表は読む時も書く時も断る', (schemaVersion) => {
     const document: DrawingDocument = { ...revisionDrawing(), schemaVersion: 24, tables: [parameterTable] };
     expect(() => serializeDrawing({ ...document, schemaVersion }, { savedAt }))
-      .toThrow(new RangeError('係数の表を保存するには保存形式の版24が必要です。'));
+      .toThrow(new RangeError('drawingParameterTableVersion'));
     const encoded = serializeDrawing(document, { savedAt })
       .replace('"schema": 24', `"schema": ${String(schemaVersion)}`)
       .replace('"schemaVersion": 24', `"schemaVersion": ${String(schemaVersion)}`);
     expect(parseDrawing(encoded)).toMatchObject({
-      ok: false, error: { code: 'notPcad', message: '係数の表を読むには保存形式の版24が必要です。' },
+      ok: false, error: { code: 'notPcad', reason: 'drawingReadParameterVersion' },
     });
   });
 

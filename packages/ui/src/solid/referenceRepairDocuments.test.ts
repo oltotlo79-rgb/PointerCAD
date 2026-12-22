@@ -133,6 +133,32 @@ describe('寸法・合致の参照所有者と全影響先', () => {
     useAppStore.setState({ isComputing: false, assemblyView: { ...view, sourceDocument: after.assembly } });
     expect(referenceRepairImpacts(useAppStore.getState(), session.slot).map(item => item.status)).toEqual(['matched', 'ambiguous']);
   });
+  it('部分組立の中の部品を指す合致は、中の部品の形で候補を出し、道を保って修復する', () => {
+    const { document, first } = assemblyFixture(), shown = useAppStore.getState().assemblyView;
+    if (shown === null) throw new Error('組立結果が必要');
+    const empty = createAssemblyDocument('子');
+    const child: AssemblyDocument = { ...empty, components: [{ ...createComponentFor(empty, { kind: 'part', partRef: 'p2' }), id: 'leaf' }] };
+    const unit = { ...createComponentFor(document, { kind: 'subAssembly', assemblyRef: 'child' }), id: 'unit' };
+    const mate = document.mates[0];
+    if (mate.b.kind !== 'subShape') throw new Error('面・辺の相手が必要');
+    const nested: AssemblyDocument = { ...document, components: [first, unit],
+      mates: [{ ...mate, b: { ...mate.b, componentId: 'unit', path: ['leaf'] } }] };
+    useAppStore.getState().openAssembly(nested);
+    useAppStore.setState({ isComputing: false, assemblyView: { ...shown, sourceDocument: nested, resolved: { ...shown.resolved,
+      placements: new Map([[first.id, IDENTITY_PLACEMENT], ['unit', IDENTITY_PLACEMENT]]), partKeys: new Map([[first.id, 'p1']]),
+      subAssemblies: new Map([['unit', { componentId: 'unit', assemblyRef: 'child', assembly: child, placement: IDENTITY_PLACEMENT,
+        resolved: { parts: new Map(), errors: [], placements: new Map([['leaf', IDENTITY_PLACEMENT]]), partKeys: new Map([['leaf', 'p2']]) } }]]) } } });
+    const slot = currentRepairSlots(useAppStore.getState()).find(item => item.field === 'b');
+    if (slot === undefined) throw new Error('中の部品の枠が必要');
+    expect(slot.occurrencePath).toEqual(['unit', 'leaf']);
+    const session = beginReferenceRepair(slot.key);
+    if (session === null) throw new Error('組立セッションが必要');
+    const [candidate] = session.candidates;
+    expect(session.slot.hoverId(candidate.reference, session)?.startsWith('assembly-target:unit/leaf/')).toBe(true);
+    expect(commitReferenceRepair(session, candidate)).toBe('applied');
+    expect(useAppStore.getState().assembly?.mates[0]).toMatchObject({ a: mate.a,
+      b: { componentId: 'unit', path: ['leaf'], ref: { index: candidate.reference.index } } });
+  });
   it('図面寸法の別ソース側も再検査し、取消0・確定1履歴を守る', () => {
     const { document } = drawingFixture(), slots = currentRepairSlots(useAppStore.getState());
     const first = beginReferenceRepair(slots[0].key);

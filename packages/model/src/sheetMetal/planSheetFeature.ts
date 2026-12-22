@@ -9,9 +9,9 @@ export function planSheetFeature(feature: Exclude<SheetMetalFeature, { kind: 'sh
   bodyKeys: ReadonlyMap<string, string>, consumed: ReadonlySet<string>, sheetBodies: ReadonlyMap<string, ResolvedSheetBody>,
   line: SheetLineResolver = () => undefined): SheetGeometryResult<SheetGeometryPlan> {
   if (feature.kind === 'sheetBase') return resolveSheetBase(feature, face);
-  if (consumed.has(feature.targetFeatureId)) return sheetGeometryFailure('sheetMetal.sourceConsumed', '元の板金はすでに別の加工に使われています。最新の板金ボディを選んでください。');
+  if (consumed.has(feature.targetFeatureId)) return sheetGeometryFailure('sheetMetal.sourceConsumed');
   const key = bodyKeys.get(feature.targetFeatureId), body = sheetBodies.get(feature.targetFeatureId);
-  if (key === undefined || body === undefined) return sheetGeometryFailure('sheetMetal.sourceMissing', '曲げの元になる板金が見つかりません。板金基板または板金の履歴を選んでください。');
+  if (key === undefined || body === undefined) return sheetGeometryFailure('sheetMetal.sourceMissing');
   if (feature.kind === 'sheetBend') return resolveSheetLineBend(feature, body, line);
   if (feature.kind === 'sheetRelief') return resolveSheetRelief(feature, body);
   return resolveSheetFlange(feature, body, key, face);

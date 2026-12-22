@@ -5,15 +5,16 @@ import { t, type MessageKey } from '../i18n/t.js';
 
 type MateTargetFailure = Extract<ReturnType<typeof resolveMateTarget>, { ok: false }>;
 
-const translatedKeys: Readonly<Partial<Record<MateTargetFailure['code'], MessageKey>>> = {
+const TARGET_FAILURE_KEYS = {
+  missingComponent: 'assembly.error.missingPart',
   unusableFace: 'assemblyError.curvedFace',
   missingAxis: 'assemblyError.noAxis',
-};
+  missingSubShape: 'assembly.failure.missingMateTarget',
+} as const satisfies Record<MateTargetFailure['code'], MessageKey>;
 
-/** 対象解決の理由から画面の文を引く。旧来の診断を読む他の型は今の文を保つ。 */
+/** 対象解決の理由から画面の文を引く。画面の側が自分の文の鍵を付けた断りは、その文を出す。 */
 export function mateTargetMessage(failure: MateTargetFailure): string {
-  const key = translatedKeys[failure.code];
-  return key === undefined ? failure.message : t(key);
+  return failure.text === undefined ? t(TARGET_FAILURE_KEYS[failure.code]) : failureMessage(failure.text);
 }
 
 export function mateDiagnosisText(message: MateDiagnosisMessage): string {

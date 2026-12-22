@@ -656,7 +656,7 @@ describe('球面上の点(FR-431)', () => {
     const outcome = resolvePointReference(reference, context, 'point-9');
     expect(outcome.ok).toBe(false);
     expect(outcome.ok ? '' : outcome.error.code).toBe('invalidValue');
-    expect(outcome.ok ? undefined : outcome.error.text).toEqual({ key: 'partError.coordinate.notFinite', parameters: { label: '緯度' } });
+    expect(outcome.ok ? undefined : outcome.error.text).toEqual({ key: 'partError.coordinate.notFinite', parameters: { label: { key: 'numericInput.field.latitude', parameters: {} } } });
   });
 
   it('球面上の点は相対座標・極座標の基準にも使える', () => {

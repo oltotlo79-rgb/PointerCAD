@@ -72,11 +72,14 @@ export function openErrorMessageKey(error: ReadPcadFileErrorCode | ReadPcadFileE
   return openErrorMessage(error).key;
 }
 
+/** 文を選ぶのに使う欄だけ。差分の窓のように、理由の符号と診断だけを運ぶ道からも渡せる。 */
+type OpenError = Pick<ReadPcadFileError, 'code' | 'message' | 'diagnostic' | 'drawingField'>;
+
 /**
  * 読めなかった理由を、文の鍵と差し込む値の組にする(画面の知らせ FileMessage へ広げて渡せる形)。差し込む値のある理由(入れ子の深さ)が
  * 出うる読み取り(アセンブリ・図面の出どころ・自動保存の控え)は、鍵だけの openErrorMessageKey でなく、この口を使う。
  */
-export function openErrorMessage(error: ReadPcadFileErrorCode | ReadPcadFileError): { readonly key: MessageKey; readonly parameters?: Readonly<Record<string, string>> } {
+export function openErrorMessage(error: ReadPcadFileErrorCode | OpenError): { readonly key: MessageKey; readonly parameters?: Readonly<Record<string, string>> } {
   const code = typeof error === 'string' ? error : error.code;
   const diagnostic = typeof error === 'string' ? undefined : error.diagnostic;
   if (typeof error !== 'string' && import.meta.env.DEV

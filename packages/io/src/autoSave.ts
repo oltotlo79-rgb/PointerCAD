@@ -488,7 +488,7 @@ function validAutoSaveInterval(value: number): boolean {
 export function createAutoSaver(options: AutoSaverOptions): DocumentAutoSaver {
   const { storage, onError, onSuccess } = options;
   let intervalMs = options.intervalMs ?? AUTO_SAVE_INTERVAL_MS;
-  if (!validAutoSaveInterval(intervalMs)) throw new RangeError('自動保存の間隔が正しくありません。');
+  if (!validAutoSaveInterval(intervalMs)) throw new RangeError('invalidAutoSaveInterval');
   const now = options.now ?? Date.now;
   const scheduleFn = options.setTimeout ?? defaultScheduleFn;
   const cancelFn = options.clearTimeout ?? defaultCancelFn;

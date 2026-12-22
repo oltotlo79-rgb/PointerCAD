@@ -38,6 +38,8 @@ export interface DriveWheel {
   readonly size: DriveWheelSize;
   readonly catalogFaceWidthMm?: number;
   readonly catalogTimingProfile?: string;
+  /** 大きさを規格の V プーリーから取った時の、溝の種類の呼び。 */
+  readonly catalogBeltSection?: string;
 }
 
 export interface DrivePlanInput {

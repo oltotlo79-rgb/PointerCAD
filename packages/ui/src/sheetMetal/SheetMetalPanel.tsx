@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createSheetBaseFeature, createSheetFlangeFeature, createSheetBendFeature, createSheetReliefFeature, resolveSheetSeams, availableSheetBoundaryEdges, resolvePart, sheetFlangeProfileEdges, pickSheetBoundary,
   type SheetMetalFeature, type SheetFlangeFeature, type SheetBendFeature, type SheetReliefFeature, type SheetPanelBoundaryRef, type SketchFaceRef } from '@pointercad/model';
 import { pendingFieldVariables } from '../shell/propertyFieldUnits.js';
+import { failureMessage } from '../i18n/failureMessage.js';
 import { t } from '../i18n/t.js';
 import { featureIdOf } from '../sketch/featureSummary.js';
 import { parseSubShapeId } from '../solid/subShapeSelection.js';
@@ -195,7 +196,7 @@ export function SheetMetalPanel({ session }: { readonly session: SheetMetalToolS
         <fieldset><legend>{t('sheetMetal.seams')}</legend><p>{t('sheetMetal.seamsHint')}</p>
           {sheet?.bends.map((bend, index) => checkbox(`${t('sheetMetal.bend')} ${index + 1}`, selectedSeams.includes(bend.id),
             (on) => setReliefSeams(toggle(selectedSeams, bend.id, on)), bend.id, 'sheetMetal.seamsHint'))}
-          {mappedSeams?.ok === false ? <p role="alert">{mappedSeams.message} <button type="button" className="pcad-button" title={t('sheetMetal.guide.removeMissing')}
+          {mappedSeams?.ok === false ? <p role="alert">{mappedSeams.text === undefined ? t('assembly.error.internal') : failureMessage(mappedSeams.text)} <button type="button" className="pcad-button" title={t('sheetMetal.guide.removeMissing')}
             onClick={() => { useAppStore.getState().clearSheetMetalPreview(); setReliefSeams([]); }}>{t('sheetMetal.removeMissing')}</button></p> : null}
         </fieldset>
       </> : <>

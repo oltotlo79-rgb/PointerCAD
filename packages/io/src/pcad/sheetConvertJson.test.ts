@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature, type PartDocument, type SolidFeature } from '@pointercad/model';
 import { parseDocument, serializeDocument } from './documentJson.js';
+import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 const savedAt = '2026-09-03T01:23:45.678Z';
 // 立体を板金へ変える行(M-08)。保存するのは元の履歴 id・基準の面の参照・内半径と K 係数の式だけ。
@@ -18,6 +19,12 @@ function boxDocument(): PartDocument {
 function withDeclaredVersion(text: string, version: number): string {
   return text.replace('"schema": 24', `"schema": ${String(version)}`)
     .replace('"schemaVersion": 24', `"schemaVersion": ${String(version)}`);
+}
+
+/** 書く時の断りの理由。投げなければ undefined。 */
+function writeRefusal(write: () => unknown) {
+  try { write(); } catch (error) { return pcadWriteDiagnosticOf(error); }
+  return undefined;
 }
 
 describe('M-08 立体を板金へ変える行と保存形式の版24', () => {
@@ -45,9 +52,11 @@ describe('M-08 立体を板金へ変える行と保存形式の版24', () => {
     const encoded = serializeDocument(document, { savedAt });
     for (const schemaVersion of [21, 22, 23]) {
       expect(() => serializeDocument({ ...document, schemaVersion }, { savedAt }))
-        .toThrow(new RangeError('板金への変換を保存するには保存形式の版24が必要です。'));
+        .toThrow(new RangeError('sheetConvert'));
+      expect(writeRefusal(() => serializeDocument({ ...document, schemaVersion }, { savedAt })))
+        .toMatchObject({ code: 'requiresVersion', field: 'sheetConvert', requiredVersion: 24, actualVersion: schemaVersion });
       expect(parseDocument(withDeclaredVersion(encoded, schemaVersion))).toMatchObject({
-        ok: false, error: { code: 'notPcad', message: '板金への変換を読むには保存形式の版24が必要です。' },
+        ok: false, error: { code: 'notPcad', reason: 'sheetConvertNeedsVersion24' },
       });
     }
   });

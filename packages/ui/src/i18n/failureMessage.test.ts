@@ -9,10 +9,10 @@ import {
 } from '@pointercad/model';
 import { InputIssue } from '@pointercad/model/beam-analysis';
 import { buildStandardPartFromSourceWithReason, steelMessageRejectionSourcesForUi } from '@pointercad/model/testing/ui-fixtures';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { failureMessage, issueMessage, messageText, mixedFailureMessages } from './failureMessage.js';
-import { MESSAGE_KEYS, t } from './t.js';
+import { MESSAGE_KEYS, t, type MessageKey } from './t.js';
 
 const modelSource = fileURLToPath(new URL('../../../model/src/', import.meta.url));
 
@@ -255,6 +255,8 @@ describe('失敗の文の鍵と差し込む値から画面の文を作る(D4)', 
     }
     expect(steelCodes.size).toBe(11);
     expect([...keys].filter((key) => !MESSAGE_KEYS.some((candidate) => candidate === key))).toEqual([]);
+    // 鍵の一覧(FailureTextKey)に在って文言の表に無い鍵が在れば、型検査で落ちる。
+    expectTypeOf<Exclude<FailureText['key'], MessageKey>>().toEqualTypeOf<never>();
   });
 
   it('梁の解析の断りの目印 {failures} へ、組立の誤りの文を鍵へ移す前と同じ並びと区切り(「; 」)で入れる', () => {

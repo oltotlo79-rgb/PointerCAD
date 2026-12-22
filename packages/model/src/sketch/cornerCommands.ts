@@ -61,6 +61,7 @@ import type {
   SketchFeature,
   SketchLineFeature,
 } from './types.js';
+import { sketchEditFailure } from './sketchEditFailures.js';
 import {
   crossVec3,
   dotVec3,
@@ -133,12 +134,6 @@ export interface SketchChamferRequest extends SketchCornerElements {
 /** これ未満(ラジアン)の折れは角とみなさない(kernel の `sketchCorner.ts` と同じ考え方)。 */
 const MIN_CORNER_ANGLE_RAD = 1e-6;
 
-const UNSUPPORTED_MESSAGE = '丸め・面取りができるのは、2 本の線分が作る角だけです。';
-
-function refuse(reason: SketchCornerErrorKey, message: string): SketchCornerOutcome {
-  return { ok: false, reason, message };
-}
-
 /* ------------------------------------------------------------------ *
  * 対象の下ごしらえ(必要なら分解する)
  * ------------------------------------------------------------------ */
@@ -193,21 +188,17 @@ function checkCompoundPick(
 ): { readonly ok: false; readonly reason: SketchCornerErrorKey; readonly message: string } | null {
   const curves = resolved.curvesByFeature.get(featureId);
   if (curves === undefined || curves.length === 0) {
-    return { ok: false, reason: 'missingElement', message: 'この図形はまだ形が決まっていません。' };
+    return sketchEditFailure('unresolvedFigure');
   }
   if (index === null) {
-    return {
-      ok: false,
-      reason: 'unsupportedCurve',
-      message: '図形のどの辺で角を作るかを 1 本ずつ選んでください。',
-    };
+    return sketchEditFailure('compoundPick');
   }
   const curve = index >= 0 && index < curves.length ? curves[index] : undefined;
   if (curve === undefined) {
-    return { ok: false, reason: 'missingElement', message: 'その辺は見つかりません。' };
+    return sketchEditFailure('missingEdge');
   }
   if (curve.kind !== 'segment') {
-    return { ok: false, reason: 'unsupportedCurve', message: UNSUPPORTED_MESSAGE };
+    return sketchEditFailure('cornerCurveUnsupported');
   }
   return null;
 }
@@ -227,23 +218,15 @@ function prepareLines(
   const featureA = document.features.find((feature) => feature.id === first.featureId);
   const featureB = document.features.find((feature) => feature.id === second.featureId);
   if (featureA === undefined) {
-    return {
-      ok: false,
-      reason: 'missingElement',
-      message: `指した線が見つかりません: ${first.featureId}`,
-    };
+    return sketchEditFailure('missingLine', first.featureId);
   }
   if (featureB === undefined) {
-    return {
-      ok: false,
-      reason: 'missingElement',
-      message: `指した線が見つかりません: ${second.featureId}`,
-    };
+    return sketchEditFailure('missingLine', second.featureId);
   }
 
   // 同じ図形の同じ 1 本を 2 回指した場合。1 本では角にならない。
   if (first.featureId === second.featureId && first.index === second.index) {
-    return { ok: false, reason: 'sameElement', message: '別々の 2 本の線を選んでください。' };
+    return sketchEditFailure('sameElement');
   }
 
   const resolved = resolveSketch(document, options);
@@ -251,7 +234,7 @@ function prepareLines(
   if (first.featureId === second.featureId) {
     // 同じ複数曲線フィーチャーの 2 辺(矩形の角など)。1 回の分解で両方を取り出す。
     if (!isCompound(featureA)) {
-      return { ok: false, reason: 'sameElement', message: '別々の 2 本の線を選んでください。' };
+      return sketchEditFailure('sameElement');
     }
     const badA = checkCompoundPick(resolved, first.featureId, first.index);
     if (badA !== null) {
@@ -269,7 +252,7 @@ function prepareLines(
     const idA = created[first.index ?? -1];
     const idB = created[second.index ?? -1];
     if (idA === undefined || idB === undefined) {
-      return { ok: false, reason: 'missingElement', message: 'その辺は見つかりません。' };
+      return sketchEditFailure('missingEdge');
     }
     return { ok: true, document: exploded.document, featureIds: [idA, idB] };
   }
@@ -283,11 +266,7 @@ function prepareLines(
   const middle = stepA.document;
   const featureB2 = middle.features.find((feature) => feature.id === second.featureId);
   if (featureB2 === undefined) {
-    return {
-      ok: false,
-      reason: 'missingElement',
-      message: `指した線が見つかりません: ${second.featureId}`,
-    };
+    return sketchEditFailure('missingLine', second.featureId);
   }
   const stepB = prepareOne(
     middle,
@@ -316,7 +295,7 @@ function prepareOne(
 ): PrepareOneOutcome {
   if (!isCompound(feature)) {
     if (feature.kind !== 'line') {
-      return { ok: false, reason: 'unsupportedCurve', message: UNSUPPORTED_MESSAGE };
+      return sketchEditFailure('cornerCurveUnsupported');
     }
     return { ok: true, document, featureId: feature.id };
   }
@@ -331,7 +310,7 @@ function prepareOne(
   const created = createdIdsOf(document, exploded.document);
   const id = created[index ?? -1];
   if (id === undefined) {
-    return { ok: false, reason: 'missingElement', message: 'その辺は見つかりません。' };
+    return sketchEditFailure('missingEdge');
   }
   return { ok: true, document: exploded.document, featureId: id };
 }
@@ -432,23 +411,15 @@ function prepareCorner(
   const line1 = lineOf(next, resolved, prepared.featureIds[0]);
   const line2 = lineOf(next, resolved, prepared.featureIds[1]);
   if (line1 === null || line2 === null) {
-    return { ok: false, reason: 'missingElement', message: 'この線はまだ形が決まっていません。' };
+    return sketchEditFailure('unresolvedLine');
   }
   if (line1.feature.planeId !== line2.feature.planeId) {
-    return {
-      ok: false,
-      reason: 'differentPlane',
-      message: '作図面が違う 2 本では角を作れません。',
-    };
+    return sketchEditFailure('differentPlanes');
   }
 
   const shared = sharedEndpoint(line1.segment, line2.segment);
   if (shared === null) {
-    return {
-      ok: false,
-      reason: 'noSharedEndpoint',
-      message: '2 本の線が端点でつながっていません。角を作っている 2 本を選んでください。',
-    };
+    return sketchEditFailure('unjoinedEnds');
   }
 
   // なす角。0 に近ければ 2 本が重なっており、π に近ければ一直線で、
@@ -460,11 +431,7 @@ function prepareCorner(
     dotVec3(direction1, direction2),
   );
   if (angle <= MIN_CORNER_ANGLE_RAD || Math.PI - angle <= MIN_CORNER_ANGLE_RAD) {
-    return {
-      ok: false,
-      reason: 'straightCorner',
-      message: '2 本が一直線または重なっているため、丸める角がありません。',
-    };
+    return sketchEditFailure('straightCorner');
   }
 
   const planeId = line1.feature.planeId;
@@ -472,11 +439,7 @@ function prepareCorner(
   const lookupPlane = options.workPlane ?? baseWorkPlane;
   const plane = free ? null : lookupPlane(planeId);
   if (!free && plane === null) {
-    return {
-      ok: false,
-      reason: 'missingElement',
-      message: `作図面が見つかりません: ${planeId}`,
-    };
+    return sketchEditFailure('missingPlane', planeId);
   }
 
   return {
@@ -566,11 +529,9 @@ function applyTrims(
  * 「半径・距離が線の長さに収まらない」だけで、文言はカーネルのものをそのまま見せる。
  */
 function refuseFromKernel(error: unknown): SketchCornerOutcome {
-  const message =
-    error instanceof Error
-      ? error.message
-      : '丸め・面取りの大きさが線に収まりません。小さくしてください。';
-  return refuse('tooLarge', message);
+  return error instanceof Error
+    ? { ok: false, reason: 'tooLarge', message: error.message }
+    : sketchEditFailure('kernelSizeFallback');
 }
 
 /* ------------------------------------------------------------------ *
@@ -610,21 +571,18 @@ export function filletCorner(
   options: SketchResolveOptions = {},
 ): SketchCornerOutcome {
   if (!Number.isFinite(request.radius) || request.radius <= 0) {
-    return refuse('invalidValue', '丸める半径は 0 より大きい数にしてください。');
+    return sketchEditFailure('filletRadius');
   }
   const outcome = prepareCorner(document, request, options);
   if (!outcome.ok) {
-    return refuse(outcome.reason, outcome.message);
+    return outcome;
   }
   const prepared = outcome.corner;
   const plane = cornerPlaneOf(prepared);
   if (prepared.plane !== null) {
     // 作図面から浮いた線どうしの角は、円弧を作図面の上に置くと線に接しない。
     if (!isOnPlane(prepared.plane, [prepared.corner, prepared.far1, prepared.far2])) {
-      return refuse(
-        'notOnPlane',
-        '角を作る線が作図面の上に乗っていないため、丸められません。',
-      );
+      return sketchEditFailure('filletOffPlane');
     }
   }
 
@@ -698,11 +656,11 @@ export function chamferCorner(
     !Number.isFinite(request.distance2) ||
     request.distance2 <= 0
   ) {
-    return refuse('invalidValue', '面取りの距離は 0 より大きい数にしてください。');
+    return sketchEditFailure('chamferDistance');
   }
   const outcome = prepareCorner(document, request, options);
   if (!outcome.ok) {
-    return refuse(outcome.reason, outcome.message);
+    return outcome;
   }
   const prepared = outcome.corner;
 

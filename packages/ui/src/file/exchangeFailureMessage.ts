@@ -1,8 +1,8 @@
 import { DxfDataError, ThreeMfDataError, ThreeMfExportLimitError,
   THREE_MF_EXPORT_BYTE_LIMIT, THREE_MF_EXPORT_TIME_LIMIT_MS, THREE_MF_EXPORT_TRIANGLE_LIMIT,
   type DxfDataErrorCode, type ThreeMfDataErrorCode, type ThreeMfReadDiagnostic, type ThreeMfReadResult } from '@pointercad/io';
-import { DrawingDxfInputError, type ShapeExportOutcome, type ShapeImportOutcome, type SketchToDxfRefusal } from '@pointercad/model';
-import { messageText } from '../i18n/failureMessage.js';
+import { DrawingDxfInputError, failureDisplayText, type FailureText, type ShapeExportOutcome, type ShapeImportOutcome, type SketchToDxfRefusal } from '@pointercad/model';
+import { failureMessage, messageText } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { PcadSaveWorkerError } from './pcadSaveWorker.js';
 
@@ -59,9 +59,21 @@ export class ExchangeExportError extends Error {
   }
 }
 
+const exportDisplayFailures = new WeakMap<ExchangeExportError, FailureText>();
+
+export function shapeExportErrorOf(outcome: Extract<ShapeExportOutcome, { kind: 'failed' }>): ExchangeExportError {
+  const error = new ExchangeExportError(outcome.message, outcome.diagnostic);
+  const display = failureDisplayText(outcome) ?? outcome.text;
+  if (display !== undefined) exportDisplayFailures.set(error, display);
+  return error;
+}
+
 export function shapeExportFailureMessage(format: 'step' | 'iges' | 'stl' | '3mf' | 'obj' | 'gltf', error: ExchangeExportError): string {
   const diagnostic = error.diagnostic;
-  if (diagnostic === undefined) return error.message;
+  if (diagnostic === undefined) {
+    const display = exportDisplayFailures.get(error);
+    return display === undefined ? error.message : failureMessage(display);
+  }
   switch (diagnostic.code) {
     case 'internal':
       return 'cause' in error ? unexpectedExchangeFailure(format.toUpperCase(), error.cause) : t(EXPORT_KEYS.internal);

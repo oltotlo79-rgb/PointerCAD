@@ -15,6 +15,9 @@ import { FailureTextError, plainText, type FailureText } from '../failureText.js
 
 /** Shown on the point's owner when its calculation did not finish in time (not a wrong choice, range or accuracy). */
 const POINT_DEADLINE_MESSAGE: FailureText = { key: 'partError.functionPoint.recomputeDeadline', parameters: {} };
+function pointDeadlineText(completion: { readonly status: string; readonly unstarted?: true }): FailureText {
+  return completion.unstarted === true ? { key: 'math.notStarted', parameters: {} } : POINT_DEADLINE_MESSAGE;
+}
 
 export async function recomputeFunctionPoints(document:PartDocument,analysis:ParameterAnalysis|undefined,
   math:DocumentMathContext|undefined,context:FunctionRecomputeContext|undefined,
@@ -60,7 +63,7 @@ export async function recomputeFunctionPoints(document:PartDocument,analysis:Par
       if(!current() || completion.status==='cancelled') return result(true);
       // A stop by the time limit says nothing about the saved choice: the next recomputation calculates it again.
       if(completion.status==='deadline' || completion.status==='result'
-        && completion.result.status==='stopped' && completion.result.reason==='deadline') throw new FailureTextError(POINT_DEADLINE_MESSAGE);
+        && completion.result.status==='stopped' && completion.result.reason==='deadline') throw new FailureTextError(pointDeadlineText(completion));
       if (completion.status !== 'result') {
         throw new FailureTextError({ key: 'partError.functionPoint.recomputeIncomplete', parameters: {} });
       }
@@ -69,7 +72,7 @@ export async function recomputeFunctionPoints(document:PartDocument,analysis:Par
           ? completion.result.diagnostic ?? plainText(completion.result.message)
           : { key: 'partError.functionPoint.recomputeUnconfirmed', parameters: {} });
       }
-      if(direction&&!completion.result.endpoint)throw new Error('接線・法線の終点を確認できません。');
+      if(direction&&!completion.result.endpoint)throw new Error('missingDirectionEndpoint');
       points.set(key(reference,ownerId),completion.result.endpoint?.point??completion.result.candidate.point);
     } catch(error) {
       if(!current()) return result(true);

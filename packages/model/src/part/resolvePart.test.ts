@@ -2354,22 +2354,22 @@ describe('resolveSpringLength', () => {
     expect(outcome).toEqual({ ok: true, length: 495, pitch: 5, turns: 99 });
   });
 
-  it("derived: 'pitch' で巻数が 0 なら断り、文言に「巻数」を含む(0 で割れない)", () => {
+  it("derived: 'pitch' で巻数が 0 なら断り、理由の鍵は巻数(0 で割れない)", () => {
     const outcome = resolveSpringLength({ length: 20, pitch: 0, turns: 0 }, 'pitch');
     expect(outcome.ok).toBe(false);
     if (outcome.ok) {
       throw new Error('テストの前提が壊れている: 失敗するはずの呼び出しが成功した');
     }
-    expect(outcome.message).toContain('巻数');
+    expect(outcome.text).toEqual({ key: 'partError.spring.turns', parameters: {} });
   });
 
-  it("derived: 'turns' でピッチが 0 なら断り、文言に「ピッチ」を含む", () => {
+  it("derived: 'turns' でピッチが 0 なら断り、理由の鍵はピッチ", () => {
     const outcome = resolveSpringLength({ length: 20, pitch: 0, turns: 0 }, 'turns');
     expect(outcome.ok).toBe(false);
     if (outcome.ok) {
       throw new Error('テストの前提が壊れている: 失敗するはずの呼び出しが成功した');
     }
-    expect(outcome.message).toContain('ピッチ');
+    expect(outcome.text).toEqual({ key: 'partError.spring.pitch', parameters: {} });
   });
 
   it("derived: 'length' でピッチが負なら断る", () => {
@@ -2385,13 +2385,13 @@ describe('resolveSpringLength', () => {
     expect(outcome.ok).toBe(false);
   });
 
-  it("derived: 'pitch' で全長が 0 以下なら断り、文言に「全長」を含む", () => {
+  it("derived: 'pitch' で全長が 0 以下なら断り、理由の鍵は全長", () => {
     const outcome = resolveSpringLength({ length: 0, pitch: 0, turns: 4 }, 'pitch');
     expect(outcome.ok).toBe(false);
     if (outcome.ok) {
       throw new Error('テストの前提が壊れている: 失敗するはずの呼び出しが成功した');
     }
-    expect(outcome.message).toContain('全長');
+    expect(outcome.text).toEqual({ key: 'partError.spring.length', parameters: {} });
   });
 });
 
@@ -3074,7 +3074,7 @@ describe('resolvePatternTransforms', () => {
       throw new Error('テストの前提が壊れている');
     }
     expect(outcome.code).toBe('invalidValue');
-    expect(outcome.message).toContain('奇数');
+    expect(outcome.text).toEqual({ key: 'machiningError.patternSymmetricNeedsOdd', parameters: {} });
   });
 
   it('円形・全周: 個数4 → 回転角 π/2, π, 3π/2', () => {
@@ -3924,7 +3924,7 @@ describe('投影・交差の解決順序(FR-325、§0.a-0.11、タスク25)', ()
     expect(resolved.projections).toEqual([]);
     const failure = resolved.errors.find((error) => error.featureId === 'pj1');
     expect(failure?.code).toBe('missingBody');
-    expect(plainTextValue(failure?.text)).toContain('投影のもとになるソリッドが見つかりません');
+    expect(failure?.text).toEqual({ key: 'partError.projectionPlan.missingProjectionBody', parameters: {} });
     // もとの立体そのものは作れている(文書は壊れない)。
     expect(resolved.steps.map((step) => step.featureId)).toEqual(['extrude-1']);
   });
@@ -3965,7 +3965,7 @@ describe('投影・交差の解決順序(FR-325、§0.a-0.11、タスク25)', ()
     expect(resolved.projections).toEqual([]);
     const failure = resolved.errors.find((error) => error.featureId === 'pj1');
     expect(failure?.code).toBe('missingBody');
-    expect(plainTextValue(failure?.text)).toContain('このスケッチを使うソリッドより前に作られたソリッドだけ');
+    expect(failure?.text).toEqual({ key: 'partError.projectionPlan.laterProjectionBody', parameters: {} });
     // 後ろの立体そのものは作れている(FR-504「止めずに警告する」)。
     expect(resolved.steps.map((step) => step.featureId)).toEqual(['extrude-2']);
   });
@@ -4448,7 +4448,7 @@ describe('resolvePart 基本形状(FR-429、P5 タスク16)', () => {
     const document = withSolids(fixture.document, primitiveFeature('sphere-1', sphereShape('-1')));
     const result = resolvePart(document);
     expect(codesOf(result)).toEqual(['invalidValue']);
-    expect(plainTextValue(result.errors[0].text)).toContain('0 より大きい');
+    expect(result.errors[0].text).toEqual({ key: 'partError.primitive.positiveField', parameters: { field: { key: 'partError.primitive.field.radius', parameters: {} } } });
     expect(result.steps).toEqual([]);
   });
 
@@ -4460,7 +4460,7 @@ describe('resolvePart 基本形状(FR-429、P5 タスク16)', () => {
     );
     const result = resolvePart(document);
     expect(codesOf(result)).toEqual(['invalidValue']);
-    expect(plainTextValue(result.errors[0].text)).toBe('Y の長さは 0 より大きい数にしてください。');
+    expect(result.errors[0].text).toEqual({ key: 'partError.primitive.positiveField', parameters: { field: { key: 'partError.primitive.field.sizeY', parameters: {} } } });
   });
 
   it('円柱の高さが数でなければ invalidValue', () => {
@@ -4471,7 +4471,7 @@ describe('resolvePart 基本形状(FR-429、P5 タスク16)', () => {
     );
     const result = resolvePart(document);
     expect(codesOf(result)).toEqual(['invalidValue']);
-    expect(plainTextValue(result.errors[0].text)).toBe('高さは 0 より大きい数にしてください。');
+    expect(result.errors[0].text).toEqual({ key: 'partError.primitive.positiveField', parameters: { field: { key: 'partError.primitive.field.height', parameters: {} } } });
   });
 
   it('円錐の上半径 0(既定)は尖った円錐として通る', () => {
@@ -4495,7 +4495,7 @@ describe('resolvePart 基本形状(FR-429、P5 タスク16)', () => {
     );
     const result = resolvePart(document);
     expect(codesOf(result)).toEqual(['invalidValue']);
-    expect(plainTextValue(result.errors[0].text)).toContain('どちらか一方を 0 より大きく');
+    expect(result.errors[0].text).toEqual({ key: 'partError.primitive.conePositiveRadius', parameters: {} });
   });
 
   it('円錐の半径が負なら「0 以上」で断る', () => {
@@ -4506,7 +4506,7 @@ describe('resolvePart 基本形状(FR-429、P5 タスク16)', () => {
     );
     const result = resolvePart(document);
     expect(codesOf(result)).toEqual(['invalidValue']);
-    expect(plainTextValue(result.errors[0].text)).toBe('円錐の半径は 0 以上にしてください。');
+    expect(result.errors[0].text).toEqual({ key: 'partError.primitive.coneNonNegative', parameters: {} });
   });
 
   it('円錐の上下の半径が同じなら、円柱を使うよう促して断る', () => {
@@ -4517,7 +4517,7 @@ describe('resolvePart 基本形状(FR-429、P5 タスク16)', () => {
     );
     const result = resolvePart(document);
     expect(codesOf(result)).toEqual(['invalidValue']);
-    expect(plainTextValue(result.errors[0].text)).toBe('円錐の上下の半径が同じです。円柱を使ってください。');
+    expect(result.errors[0].text).toEqual({ key: 'partError.primitive.coneDistinctRadii', parameters: {} });
   });
 
   it('トーラスの管の半径が主半径以上なら invalidValue(自己交差)', () => {
@@ -4528,7 +4528,7 @@ describe('resolvePart 基本形状(FR-429、P5 タスク16)', () => {
     );
     const result = resolvePart(document);
     expect(codesOf(result)).toEqual(['invalidValue']);
-    expect(plainTextValue(result.errors[0].text)).toContain('中心までの半径より小さく');
+    expect(result.errors[0].text).toEqual({ key: 'partError.primitive.torusDistinctRadii', parameters: {} });
   });
 
   it('トーラスの既定は主半径 20・管の半径 5', () => {
@@ -5652,7 +5652,7 @@ describe('抜き勾配(FR-417)', () => {
   it('角度が 61 度なら断る(上限 60 度、§0.a-0.72)', () => {
     const result = resolvePart(draftDocument({ angle: '61' }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('60 度以下');
+    expect(result.errors[0].text).toEqual({ key: 'partError.draft.angle', parameters: {} });
   });
 
   it('角度が 0 なら断る(傾かない)', () => {
@@ -5668,19 +5668,19 @@ describe('抜き勾配(FR-417)', () => {
   it('面でないもの(辺)を指したら断る', () => {
     const result = resolvePart(draftDocument({ faces: [edgeRef('extrude-1')] }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('面だけ');
+    expect(result.errors[0].text).toEqual({ key: 'partError.draft.notFace', parameters: {} });
   });
 
   it('別の立体の面を指したら断る(カーネルは対象の中から選び直すため)', () => {
     const result = resolvePart(draftDocument({ faces: [sideFaceRef('extrude-9')] }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('もとのソリッドの面');
+    expect(result.errors[0].text).toEqual({ key: 'partError.draft.otherBody', parameters: {} });
   });
 
   it('中立面が平らでなければ断る', () => {
     const result = resolvePart(draftDocument({ neutralFace: cylinderFaceRef('extrude-1') }));
     expect(result.errors[0].code).toBe('degenerate');
-    expect(plainTextValue(result.errors[0].text)).toContain('平らな面');
+    expect(result.errors[0].text).toEqual({ key: 'partError.draft.neutralNotFlat', parameters: {} });
   });
 });
 
@@ -5841,13 +5841,13 @@ describe('移動/回転と拡大縮小(FR-424)', () => {
     const result = resolvePart(scaleDocument(uniformFactor('0')));
     expect(result.steps).toHaveLength(1);
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('0 より大きい');
+    expect(result.errors[0].text).toEqual({ key: 'partError.scale.notPositive', parameters: {} });
   });
 
   it('倍率 1001 は断る(上限 1000)', () => {
     const result = resolvePart(scaleDocument(uniformFactor('1001')));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('1000 以下');
+    expect(result.errors[0].text).toEqual({ key: 'partError.scale.tooLarge', parameters: {} });
   });
 
   it('軸ごとの倍率の 1 つが範囲の外なら断る', () => {
@@ -6063,7 +6063,7 @@ describe('スイープ(FR-409、P5 タスク46)', () => {
     );
     expect(result.steps).toEqual([]);
     expect(result.errors[0].code).toBe('missingProfile');
-    expect(plainTextValue(result.errors[0].text)).toContain('道筋');
+    expect(result.errors[0].text).toEqual({ key: 'partError.sweep.missingPath', parameters: {} });
   });
 
   it('経路の曲線が見つからなければ断る', () => {
@@ -6072,7 +6072,7 @@ describe('スイープ(FR-409、P5 タスク46)', () => {
       withSolids(fixture.document, sweepFeature('sweep-1', fixture.faceA, fixture.missing)),
     );
     expect(result.errors[0].code).toBe('missingProfile');
-    expect(plainTextValue(result.errors[0].text)).toContain('道筋');
+    expect(result.errors[0].text).toEqual({ key: 'partError.sweep.missingPath', parameters: {} });
   });
 
   it('断面が見つからなければ断る(文言は「掃くもとの面」)', () => {
@@ -6080,7 +6080,7 @@ describe('スイープ(FR-409、P5 タスク46)', () => {
     const result = resolvePart(
       withSolids(fixture.document, sweepFeature('sweep-1', fixture.brokenFace, fixture.path)),
     );
-    expect(result.errors.some((error) => plainTextValue(error.text)?.includes('掃くもとの面'))).toBe(true);
+    expect(result.errors.some((error) => error.text.key === 'partError.sweep.missingProfile')).toBe(true);
   });
 
   it('スイープは対象を取らないので、先に作った立体はそのまま残る', () => {
@@ -6192,14 +6192,14 @@ describe('リブ(FR-420、P5 タスク46)', () => {
     const result = resolvePart(ribDocument(fixture.flat, { thickness: '0' }));
     expect(result.steps).toHaveLength(1);
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('0 より大きい');
+    expect(result.errors[0].text).toEqual({ key: 'partError.rib.thickness', parameters: {} });
   });
 
   it('輪郭が見つからなければ断る', () => {
     const fixture = curveFixture();
     const result = resolvePart(ribDocument(fixture.missing));
     expect(result.errors[0].code).toBe('missingProfile');
-    expect(plainTextValue(result.errors[0].text)).toContain('リブの輪郭');
+    expect(result.errors[0].text).toEqual({ key: 'partError.rib.missingProfile', parameters: {} });
   });
 
   it('「材料まで伸ばす」を切ったリブは、段の extendToBody === false で作れる(42c でカーネルの段に欄が増えた)', () => {
@@ -6316,19 +6316,19 @@ describe('エンボス(FR-421、P5 タスク46)', () => {
   it('別のボディの面を指したら断る', () => {
     const result = resolvePart(embossDocument({ face: topFaceRef('extrude-9') }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('もとのソリッドの面');
+    expect(result.errors[0].text).toEqual({ key: 'partError.emboss.otherBody', parameters: {} });
   });
 
   it('面でないもの(辺)を指したら断る', () => {
     const result = resolvePart(embossDocument({ face: edgeRef('extrude-1') }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('面だけ');
+    expect(result.errors[0].text).toEqual({ key: 'partError.emboss.notFace', parameters: {} });
   });
 
   it('高さ 0 は断る', () => {
     const result = resolvePart(embossDocument({ height: '0' }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('0 より大きい');
+    expect(result.errors[0].text).toEqual({ key: 'partError.emboss.depth', parameters: {} });
   });
 
   it('エンボスは対象を消費するので、残るのは彫った立体だけ', () => {
@@ -6534,7 +6534,7 @@ describe('外ねじ(FR-423、P5 タスク46)', () => {
     );
     expect(result.steps).toHaveLength(1);
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('呼び径と軸の径が合いません');
+    expect(result.errors[0].text).toEqual({ key: 'partError.threadShaft.diameter', parameters: {} });
   });
 
   it('0.5mm までの差は通す(許容の境目)', () => {
@@ -6547,25 +6547,25 @@ describe('外ねじ(FR-423、P5 タスク46)', () => {
   it('平らな面にはねじを切れない', () => {
     const result = resolvePart(shaftDocument({ face: topFaceRef('extrude-1') }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('円柱の面');
+    expect(result.errors[0].text).toEqual({ key: 'partError.threadShaft.notCylinder', parameters: {} });
   });
 
   it('別のボディの面を指したら断る', () => {
     const result = resolvePart(shaftDocument({ face: threadFaceRef('extrude-9', 5) }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('もとのソリッドの面');
+    expect(result.errors[0].text).toEqual({ key: 'partError.threadShaft.otherBody', parameters: {} });
   });
 
   it('知らない呼びは断る', () => {
     const result = resolvePart(shaftDocument({ nominal: 'M99' }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('ねじの呼び');
+    expect(result.errors[0].text).toEqual({ key: 'partError.threadHole.unknownSize', parameters: {} });
   });
 
   it('ねじ部の長さ 0 は断る', () => {
     const result = resolvePart(shaftDocument({ length: '0' }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('ねじ部の長さ');
+    expect(result.errors[0].text).toEqual({ key: 'partError.threadHole.length', parameters: {} });
   });
 
   it('外ねじは対象を消費するので、残るのはねじを切った立体だけ', () => {
@@ -7018,19 +7018,19 @@ describe('くり抜き(FR-418、P5 タスク46)', () => {
     const result = resolvePart(shellDocument({ thickness: '0' }));
     expect(result.steps).toHaveLength(1);
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('壁の厚さ');
+    expect(result.errors[0].text).toEqual({ key: 'partError.shell.thickness', parameters: {} });
   });
 
   it('面でないもの(辺)を開けようとしたら断る', () => {
     const result = resolvePart(shellDocument({ openFaces: [edgeRef('extrude-1')] }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('面だけ');
+    expect(result.errors[0].text).toEqual({ key: 'partError.shell.notFace', parameters: {} });
   });
 
   it('別のボディの面を開けようとしたら断る', () => {
     const result = resolvePart(shellDocument({ openFaces: [topFaceRef('extrude-9')] }));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('もとのソリッドの面');
+    expect(result.errors[0].text).toEqual({ key: 'partError.shell.otherBody', parameters: {} });
   });
 
   it('くり抜きは対象を消費するので、残るのはくり抜いた立体だけ', () => {
@@ -7201,7 +7201,7 @@ describe('平面による切断(FR-432、P5 タスク27c)', () => {
     const result = resolvePart(withSolids(fixture.document, cutFeature('cut-1', plane)));
     expect(result.steps).toHaveLength(1);
     expect(result.errors[0].code).toBe('notPlanar');
-    expect(plainTextValue(result.errors[0].text)).toContain('一直線');
+    expect(result.errors[0].text).toEqual({ key: 'partError.plane.pointsCollinear', parameters: {} });
   });
 
   it('点+辺(垂直)は辺の向きが法線になる', () => {
@@ -7245,7 +7245,7 @@ describe('平面による切断(FR-432、P5 タスク27c)', () => {
     };
     const result = resolvePart(withSolids(fixture.document, cutFeature('cut-1', plane)));
     expect(result.steps).toHaveLength(1);
-    expect(plainTextValue(result.errors[0].text)).toContain('まっすぐな辺');
+    expect(result.errors[0].text).toEqual({ key: 'partError.plane.edgeNotStraight', parameters: {} });
   });
 
   it('点+軸(Z 軸・傾き 0)は軸そのものが法線になる', () => {
@@ -7289,7 +7289,7 @@ describe('平面による切断(FR-432、P5 タスク27c)', () => {
     };
     const result = resolvePart(withSolids(fixture.document, cutFeature('cut-1', plane)));
     expect(result.errors[0].code).toBe('invalidValue');
-    expect(plainTextValue(result.errors[0].text)).toContain('0 度以上 180 度未満');
+    expect(result.errors[0].text).toEqual({ key: 'partError.plane.tiltOutOfRange', parameters: { max: '180' } });
   });
 
   it('点を通り既存の平らな面に平行な切断面は、面の法線と指した点になる', () => {
@@ -7315,7 +7315,7 @@ describe('平面による切断(FR-432、P5 タスク27c)', () => {
     };
     const result = resolvePart(withSolids(fixture.document, cutFeature('cut-1', plane)));
     expect(result.steps).toHaveLength(1);
-    expect(plainTextValue(result.errors[0].text)).toContain('平らな面');
+    expect(result.errors[0].text).toEqual({ key: 'partError.plane.faceNotFlat', parameters: {} });
   });
 
   it('作業平面(XY)を切断面にできる', () => {
@@ -7329,7 +7329,7 @@ describe('平面による切断(FR-432、P5 タスク27c)', () => {
   it('存在しない平面 id は断る', () => {
     const result = cutStep({ kind: 'workPlane', planeId: 'plane-404', offset: expr('0') });
     expect(result.steps).toHaveLength(1);
-    expect(plainTextValue(result.errors[0].text)).toContain('平面が見つかりません');
+    expect(result.errors[0].text).toEqual({ key: 'partError.plane.workPlaneMissing', parameters: { id: 'plane-404' } });
   });
 
   it('残す側を反対にすると段の keepPositive が false になる', () => {
@@ -8359,7 +8359,7 @@ describe('surface-face sewing takes in its surface bodies (EX-18 W15c)', () => {
  * 「pairedWith は形にも鍵にも効かない」「結びの無いブーリアンは以前と同じ」から決める。
  */
 describe('EX-04 W3 閉じた輪郭の切断の残す側(差 = 外側、積 = 内側、差と積の対 = 両方)', () => {
-  const PAIR_TEXT = { key: 'partError.boolean.profileCutPair', parameters: {} };
+  const PAIR_TEXT = { key: 'partError.boolean.profileCutPair', parameters: {} } as const;
 
   /** 閉じた輪郭の切断のブーリアン(輪郭の切断の入口だけが立てる requireRemoval つき)。 */
   function profileCut(
@@ -8764,23 +8764,23 @@ describe('edge-distance hole placement (M-02)', () => {
   it('rejects competing centers/cylinder, a nonplane face, an edge of another body or a curve, the same edge twice and nonfinite or empty distances', () => {
     const good = edgeHole(); const fixture = createFixture();
     const invalid: [HoleFeature, string][] = [
-      [{ ...good, centers: [fixture.pointA] }, '辺からの距離と中心点・円筒配置は同時に指定できません。'],
+      [{ ...good, centers: [fixture.pointA] }, 'solidFailure.edgeDistance.combination'],
       [{ ...good, cylindrical: { kind: 'cylinder-face', locations: [{ height: expr('1'), angle: expr('0') }] } },
-        '辺からの距離と中心点・円筒配置は同時に指定できません。'],
+        'solidFailure.edgeDistance.combination'],
       [{ ...good, face: { ...good.face, fingerprint: { kind: 'face', surfaceKind: 'cylinder', area: 100, position: [0, 0, 0], axis: [0, 0, 1], radius: 10 } } },
-        '辺からの距離には平らな面を選んでください。'],
-      [edgeHole('8', '8', edgeRef(3, [0, 1, 0], 'line', 'other-body')), '辺からの距離には選んだ面の縁の辺を選んでください。'],
-      [edgeHole('8', '8', edgeRef(3, [0, 0, 1], 'circle')), '辺からの距離には直線の辺を選んでください。'],
-      [edgeHole('8', '8', edgeRef(3, [0, 1, 0]), edgeRef(3, [0, 1, 0])), '辺からの距離には平行でない2本の辺を選んでください。'],
+        'partError.edgeDistance.planarFace'],
+      [edgeHole('8', '8', edgeRef(3, [0, 1, 0], 'line', 'other-body')), 'solidFailure.edgeDistance.notOnFace'],
+      [edgeHole('8', '8', edgeRef(3, [0, 0, 1], 'circle')), 'solidFailure.edgeDistance.notLine'],
+      [edgeHole('8', '8', edgeRef(3, [0, 1, 0]), edgeRef(3, [0, 1, 0])), 'solidFailure.edgeDistance.parallel'],
       [{ ...good, planar: { kind: 'edge-distance', edge1: edgeRef(3, [0, 1, 0]), edge2: edgeRef(4, [1, 0, 0]), locations: [] } },
-        '辺からの距離には1つ以上の有限な距離を指定してください。'],
+        'solidFailure.edgeDistance.distance'],
       [{ ...good, planar: { kind: 'edge-distance', edge1: edgeRef(3, [0, 1, 0]), edge2: edgeRef(4, [1, 0, 0]),
-        locations: [{ distance1: notANumber('D'), distance2: expr('8') }] } }, '辺からの距離には1つ以上の有限な距離を指定してください。'],
+        locations: [{ distance1: notANumber('D'), distance2: expr('8') }] } }, 'solidFailure.edgeDistance.distance'],
     ];
-    for (const [feature, message] of invalid) {
+    for (const [feature, key] of invalid) {
       const errors = resolvePart(documentWith(feature)).errors;
       expect(errors).toHaveLength(1);
-      expect(plainTextValue(errors[0]?.text)).toBe(message);
+      expect(errors[0]?.text).toEqual({ key, parameters: {} });
     }
   });
   it('a thread hole uses the same placement path', () => {

@@ -157,7 +157,7 @@ describe('trimCurve(線分)', () => {
       return;
     }
     expect(outcome.reason).toBe('noIntersection');
-    expect(outcome.message).toContain('交わる線');
+    expect(outcome.message).toBe('noIntersection');
   });
 
   it('端でだけ触れている相手は切る場所にならない', () => {
@@ -447,7 +447,7 @@ describe('extendCurve', () => {
     expect(outcome.ok).toBe(false);
     if (!outcome.ok) {
       expect(outcome.reason).toBe('noBoundary');
-      expect(outcome.message).toContain('ぶつかる');
+      expect(outcome.message).toBe('noBoundary');
     }
   });
 

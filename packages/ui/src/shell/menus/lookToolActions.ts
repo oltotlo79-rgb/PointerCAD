@@ -13,6 +13,7 @@ import {
   type PickedCanvasImage,
 } from '../../file/canvasFile.js';
 import { t } from '../../i18n/t.js';
+import { canvasFailureMessage } from '../../sketch/canvasFailureMessage.js';
 import { beginDocumentRequest } from '../../store/documentRequest.js';
 import { useAppStore } from '../../store/useAppStore.js';
 
@@ -50,7 +51,7 @@ export async function addCanvasFromFile(): Promise<void> {
   }
   const checked = checkCanvasImage(picked.bytes);
   if (!checked.ok) {
-    store.setCanvasMessage(checked.message);
+    store.setCanvasMessage(canvasFailureMessage(checked.reason));
     return;
   }
   let image;

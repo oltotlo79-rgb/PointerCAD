@@ -31,7 +31,7 @@ interface FreezeInput {
 const THREADS = ['coarse', 'fine'] as const;
 const SAVE_OPTIONS = { savedAt: '2026-11-14T00:00:00.000Z' };
 /** 知らない族の断り(文は ui の catalog.json の catalog.rejection.unknown-family。D4)。 */
-const UNKNOWN_FAMILY_TEXT = { key: 'catalog.rejection.unknown-family', parameters: {} };
+const UNKNOWN_FAMILY_TEXT = { key: 'catalog.rejection.unknown-family', parameters: {} } as const;
 
 /** 凍結の表を作った時と同じ並べ方(model の legacySourceFreeze.test.ts と同じ)。 */
 function legacyInputs(): readonly FreezeInput[] {

@@ -17,7 +17,7 @@ export function sheetFlatDxfEntities(outline: SheetFlatOutline, bends: readonly 
       const startAngle = ((rawStart % 360) + 360) % 360;
       entities.push({ kind: 'arc', layer, color: null, center: { x: curve.center[0], y: curve.center[1] },
         radius: curve.radius, startAngle, endAngle: startAngle + sign * (curve.endAngle - curve.startAngle) * 180 / Math.PI });
-    } else return sheetGeometryFailure('sheetMetal.flatDxfCurveKind', '精密断面以外の曲線は板金DXFへ書き出せません。');
+    } else return sheetGeometryFailure('sheetMetal.flatDxfCurveKind');
   }
   for (const bend of bends) entities.push({ kind: 'line', layer: bend.direction === 'up' ? 'BEND_UP' : 'BEND_DOWN', color: null,
     start: { x: bend.from[0], y: bend.from[1] }, end: { x: bend.to[0], y: bend.to[1] } });

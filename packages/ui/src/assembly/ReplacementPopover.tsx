@@ -50,6 +50,7 @@ export function ReplacementPopover(): React.JSX.Element | null {
   useDialogFocus(() => root.current, preview !== null);
   if (preview === null) return null;
   const plan = preview.prepared?.plan;
+  const outer = preview.prepared?.outerReferences;
   const endCapLengthChange = preview.prepared?.endCapLengthChange;
   const catalogBatchCount = preview.prepared?.catalogBatchCount;
   const blocked = preview.refusal !== undefined;
@@ -60,7 +61,8 @@ export function ReplacementPopover(): React.JSX.Element | null {
     : t('assembly.replace.catalogBatchPreview').replace('{count}', String(catalogBatchCount))
       .replace('{target}', catalogSourceLabel(plan.nextSource));
   const description = preview.refusal !== undefined ? t(preview.refusal.key) : batchDescription ?? (endCapLengthChange === undefined
-    ? replacementPreviewText(plan?.affectedCount ?? 0, plan?.unmatchedCount ?? 0, keys.unmatched)
+    ? replacementPreviewText((plan?.affectedCount ?? 0) + (outer?.affectedCount ?? 0),
+      (plan?.unmatchedCount ?? 0) + (outer?.unmatchedCount ?? 0), keys.unmatched)
     : t('assembly.replace.endCapPreview')
       .replace('{before}', expressionValueFromNumber(endCapLengthChange.before).display)
       .replace('{after}', expressionValueFromNumber(endCapLengthChange.after).display));

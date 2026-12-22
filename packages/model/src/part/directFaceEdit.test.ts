@@ -14,11 +14,11 @@ import {
   type FaceOffsetFeature, type FaceOffsetKeyMaterial, type FaceOffsetPlan,
 } from './directFaceEdit.js';
 
-/** Pinned expected values: the same literals as the product constants, kept independent of them. */
-const FACE_OFFSET_DISTANCE_MESSAGE = '面を動かす距離は 0 でない数で指定してください。';
-const FACE_OFFSET_NOT_FACE_MESSAGE = '動かせるのはソリッドの面だけです。平らな面を選び直してください。';
-const FACE_OFFSET_NOT_PLANAR_MESSAGE = '動かせるのは平らな面だけです。';
-const FACE_OFFSET_OTHER_BODY_MESSAGE = '動かす面は、編集するもとのソリッドの面にしてください。';
+/** 期待する文言の鍵。製品の側の値を読まずに、ここに字で書く。 */
+const FACE_OFFSET_DISTANCE_KEY = 'directEditError.faceOffset.distance';
+const FACE_OFFSET_NOT_FACE_KEY = 'directEditError.faceOffset.notFace';
+const FACE_OFFSET_NOT_PLANAR_KEY = 'directEditError.faceOffset.notPlanar';
+const FACE_OFFSET_OTHER_BODY_KEY = 'directEditError.faceOffset.otherBody';
 
 /** 鍵の材料。指紋の鍵文字列への直し方は呼び出し側(solidPlanKeyMaterial)の既存の関数を渡す。 */
 function faceOffsetKeyMaterial(
@@ -89,24 +89,24 @@ describe('平らな面の移動(EX-18、model の保存形と解決前の検査)
 
   it.each(['0', '0.0000000001'])('距離 %s は動かさないので断る', (source) => {
     expect(checkFaceOffset(feature(source), plane))
-      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_DISTANCE_MESSAGE });
+      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_DISTANCE_KEY });
   });
 
   it('評価できなかった式(値が NaN)は断る', () => {
     const broken = withFaceOffsetDistance(feature(), { source: '幅 +', value: Number.NaN, display: '' });
     expect(checkFaceOffset(broken, plane))
-      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_DISTANCE_MESSAGE });
+      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_DISTANCE_KEY });
   });
 
   it('平らでない面(穴の円柱面)、面でない参照、別の立体の面は断る', () => {
     expect(checkFaceOffset(withFaceOffsetFace(feature(), HOLE_FACE), plane))
-      .toEqual({ ok: false, code: 'degenerate', message: FACE_OFFSET_NOT_PLANAR_MESSAGE });
+      .toEqual({ ok: false, code: 'degenerate', message: FACE_OFFSET_NOT_PLANAR_KEY });
     const vertex: SubShapeRef = { bodyFeatureId: 'imported-bracket', index: 0,
       fingerprint: { kind: 'vertex', position: [0, 0, 0] } };
     expect(checkFaceOffset(withFaceOffsetFace(feature(), vertex), plane))
-      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_NOT_FACE_MESSAGE });
+      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_NOT_FACE_KEY });
     expect(checkFaceOffset(withFaceOffsetFace(feature(), { ...TOP_FACE, bodyFeatureId: 'other' }), plane))
-      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_OTHER_BODY_MESSAGE });
+      .toEqual({ ok: false, code: 'invalidValue', message: FACE_OFFSET_OTHER_BODY_KEY });
   });
 
   it('今の形で選び直せない参照はここでは通し、カーネルの「見つかりません」に任せる', () => {

@@ -46,15 +46,8 @@ export const MAX_ASSEMBLY_VARIABLES = 600;
 /** 上限を「部品」の数で言う(変数は 1 部品につき 6 つ)。 */
 export const MAX_MOVABLE_COMPONENTS = MAX_ASSEMBLY_VARIABLES / MATE_VARIABLES_PER_COMPONENT;
 
-/**
- * 動かせる部品が多すぎる(断りの文言)。**1 字も変えない。**
- *
- * 置き場をここにしたのは、上限そのもの(`MAX_ASSEMBLY_VARIABLES`)と同じファイルに
- * 数と文を並べておくためである(2D は `diagnose.ts` に文を置くが、そちらは上限を
- * 「点」の数へ言い換える計算がもう 1 つ挟まる)。診断はここから読む。
- */
-export const TOO_MANY_COMPONENTS_MESSAGE =
-  `組める部品が多すぎます(上限 ${MAX_MOVABLE_COMPONENTS} 個)。組を入れ子にして分けてください。`;
+/** 動かせる部品が多すぎる時の理由の名(上限は `MAX_MOVABLE_COMPONENTS`)。画面には出さない。 */
+export const TOO_MANY_COMPONENTS_MESSAGE = 'tooManyMovableComponents';
 
 /* ------------------------------------------------------------------ *
  * 2. 変数

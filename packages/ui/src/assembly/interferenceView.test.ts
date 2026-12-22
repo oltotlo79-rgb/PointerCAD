@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AssemblyInterferencePair, AssemblyInterferenceReport } from '@pointercad/model';
 import {
-  formatInterferenceVolume, interferencePairKey, interferenceRows,
+  formatInterferenceVolume, interferencePairFailureText, interferencePairKey, interferenceRows,
 } from './interferenceView.js';
 
 function selectedInterferencePair(
@@ -24,6 +24,25 @@ function pair(a: string, b: string, volume: number): AssemblyInterferencePair {
 function report(pairs: readonly AssemblyInterferencePair[]): Pick<AssemblyInterferenceReport, 'pairs'> {
   return { pairs };
 }
+
+describe('干渉の入力の断り', () => {
+  const failure = (message: string): AssemblyInterferenceReport['failures'][number] =>
+    ({ pair: ['a', 'b'], stage: 'input', code: 'missingBody', message });
+
+  it.each([
+    ['unresolvedPart', '部品の計算結果がありません。'],
+    ['invalidPlacement', '部品の現在の位置がありません。'],
+    ['bodyPending', '部品のソリッドの計算が完了していません。'],
+    ['unsupportedBody', '面や三角形だけの部品は調べられません。'],
+    ['solidUnavailable', '部品のソリッドを取得できません。'],
+  ])('橋の理由の名 %s は文言の表の文になる', (reason, text) => {
+    expect(interferencePairFailureText(failure(reason))).toBe(text);
+  });
+
+  it('計算部が作った文は、そのまま出す', () => {
+    expect(interferencePairFailureText(failure('計算部の文'))).toBe('計算部の文');
+  });
+});
 
 describe('P7-26 干渉一覧', () => {
   it('体積の大きい順に並べる', () => {

@@ -9,7 +9,6 @@ import {
   createDirectKernelBridge,
   createEmptyPartDocument,
   createPrimitiveFeature,
-  KERNEL_BROKEN_MESSAGE,
   recomputePart,
 } from '@pointercad/model';
 import type { SolidFailureReason } from '@pointercad/model';
@@ -39,12 +38,37 @@ const STAGED_FAILURE_TEXTS: readonly (readonly [SolidFailureReason, string])[] =
   ['parallel', '辺からの距離には平行でない2本の辺を選んでください。'],
 ];
 
+/** 計算部(Worker)が止まった時の画面の文の鍵と値。 */
+const WORKER_BROKEN_TEXT = { key: 'partError.sketchKernel.workerBroken', parameters: {} } as const;
+
 beforeEach(() => {
   resetTestStore();
   useAppStore.setState({
     requestedGeneration: 0,
     completedGeneration: 0,
     lastOutcome: 'idle',
+  });
+});
+
+describe('計算部との境で断った時の画面の文', () => {
+  const cases: readonly (readonly [string, Parameters<typeof failureMessage>[0]['parameters'], string])[] = [
+    ['partError.sketchKernel.workerBroken', {}, 'カーネルが止まりました。値を元に戻してから、もう一度お試しください。'],
+    ['partError.meshReservation.timeout', {}, '表示メッシュの空きを待つ時間が上限を超えました。再度操作してください。'],
+    ['partError.meshReservation.unavailable', {}, '表示メッシュの空き容量を確認できません。'],
+    ['partError.solidKernel.missingBody', {}, 'カーネルからソリッドが返りませんでした。'],
+    ['partError.projectionFailedWithReason', { reason: { key: 'partError.projectionKernel.missingResult', parameters: {} } },
+      '投影・交差を作れませんでした: カーネルから投影・交差の結果が返りませんでした。'],
+    ['partError.solidInvocation.occtLoad', { reason: { key: 'partError.solidKernel.blendEdges', parameters: {} }, retried: '' },
+      'ソリッドを作れませんでした: つなぎには境界辺が必要です。'],
+    ['partError.plane.pointsCollinear', {}, '3 点が一直線に並んでいるため、平面が決まりません。3 点目を線から外してください。'],
+    ['partError.plane.edgeNotStraight', {}, 'まっすぐな辺を選んでください。円や曲がった辺では平面が決まりません。'],
+    ['partError.plane.faceNotFlat', {}, '平らな面を選んでください。曲がった面では平面が決まりません。'],
+    ['partError.plane.tiltOutOfRange', { max: '180' }, '傾き角は 0 度以上 180 度未満にしてください。'],
+    ['partError.plane.workPlaneMissing', { id: 'plane-404' }, '基準にする平面が見つかりません: plane-404'],
+  ];
+
+  it.each(cases)('%s', (key, parameters, text) => {
+    expect(failureMessage({ key, parameters })).toBe(text);
   });
 });
 
@@ -246,7 +270,7 @@ describe('新しい文書による実行中の再計算の取消(R-7b、NFR-PF-4
     const detach = attachPartRecompute(fake.recompute);
     fake.calls[0].settle({
       ...resultFor(fake.calls[0].document),
-      errors: [{ featureId: 'solid-1', code: 'workerBroken', text: plainText(KERNEL_BROKEN_MESSAGE) }],
+      errors: [{ featureId: 'solid-1', code: 'workerBroken', text: WORKER_BROKEN_TEXT }],
     });
     await tick();
 
@@ -261,7 +285,7 @@ describe('新しい文書による実行中の再計算の取消(R-7b、NFR-PF-4
     const detach = attachPartRecompute(fake.recompute);
     fake.calls[0].settle({
       ...resultFor(fake.calls[0].document),
-      errors: [{ featureId: 'face-1', code: 'workerBroken', text: plainText(`面を作れませんでした: ${KERNEL_BROKEN_MESSAGE}`) }],
+      errors: [{ featureId: 'face-1', code: 'workerBroken', text: { key: 'partError.sketchKernel.face', parameters: { reason: WORKER_BROKEN_TEXT } } }],
     });
     await tick();
 
@@ -274,7 +298,7 @@ describe('新しい文書による実行中の再計算の取消(R-7b、NFR-PF-4
     const detach = attachPartRecompute(fake.recompute);
     fake.calls[0].settle({
       ...resultFor(fake.calls[0].document),
-      errors: [{ featureId: 'solid-1', code: 'kernelFailed', text: plainText(KERNEL_BROKEN_MESSAGE) }],
+      errors: [{ featureId: 'solid-1', code: 'kernelFailed', text: WORKER_BROKEN_TEXT }],
     });
     await tick();
 

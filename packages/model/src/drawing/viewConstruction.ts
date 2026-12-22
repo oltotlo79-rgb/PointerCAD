@@ -1,4 +1,4 @@
-import { drawingViewFailure, type DrawingViewFailure, type DrawingViewFailureText } from './drawingViewFailure.js';
+import { drawingPolygonFailure, drawingViewFailure, type DrawingViewFailure, type DrawingViewFailureText } from './drawingViewFailure.js';
 import { dotVec3 as dot } from '../sketch/vec3.js';
 import { drawingViewBasis, type DimensionTarget, invalidBreakInterval, validateDrawingPolygon, type BreakSpec, type ClipRegion, type DrawingDocument, type DrawingExpressionValue,
   type DrawingLayoutFailure, type DrawingLayoutFailureText,
@@ -6,6 +6,7 @@ import { drawingViewBasis, type DimensionTarget, invalidBreakInterval, validateD
 import { evaluateExpression } from '@pointercad/expression';
 import { analyzeParameters } from '../parameters/parameterTable.js';
 import type { ResolvedPlane } from '../geometry/planeSpec.js';
+import type { FailureText } from '../failureText.js';
 import { drawingShapeInstance, resolveDimensionTarget, type DimensionResolveContext, type DrawingDimensionInstance } from './dimensionTarget.js';
 import { resolveDrawingPlane } from './resolveDrawingPlane.js';
 import { auxiliaryDirectionFromPlane } from './viewDirection.js';
@@ -30,7 +31,7 @@ export interface ThreadReferenceRepairPlan {
 }
 
 export type DrawingConstructionResult = { readonly ok: true; readonly views: ReadonlyMap<string, ConstructedDrawingView> }
-  | { readonly ok: false; readonly viewId: string; readonly message: string; readonly text?: DrawingLayoutFailureText | DrawingViewFailureText;
+  | { readonly ok: false; readonly viewId: string; readonly message: string; readonly text?: DrawingLayoutFailureText | DrawingViewFailureText | FailureText;
       readonly threadReferenceRepair?: ThreadReferenceRepairPlan };
 
 const planeDependencies = (plane: DrawingPlaneDefinition): readonly string[] => plane.kind === 'viewLine' ? [plane.sourceViewId]
@@ -124,14 +125,14 @@ function threadReferenceRepairPlan(document: DrawingDocument, view: DrawingView,
 /** 保存した作成条件を親図から順に解く。座標・投影・寸法で同じ結果を共有する。 */
 export function resolveViewConstructions(document: DrawingDocument, source: DrawingSourceResolution): DrawingConstructionResult {
   if (new Set(document.views.map((view) => view.id)).size !== document.views.length) {
-    return { ...drawingViewFailure('drawing.error.duplicateViewId', '図の識別が重複しています。図面を確認してください。'), viewId: '' };
+    return { ...drawingViewFailure('drawing.error.duplicateViewId', 'drawing.error.duplicateViewId'), viewId: '' };
   }
   const complete = new Map<string, ConstructedDrawingView>();
   const visiting = new Set<string>();
   let failure: Extract<DrawingConstructionResult, { ok: false }> | null = null;
-  const fail = (viewId: string, cause: string | DrawingLayoutFailure | DrawingViewFailure, repair?: ThreadReferenceRepairPlan): null => {
-    const detail = typeof cause === 'string' ? { ok: false as const, message: cause } : cause;
-    failure ??= { ...detail, viewId, ...(repair === undefined ? {} : { threadReferenceRepair: repair }) };
+  const fail = (viewId: string, cause: DrawingLayoutFailure | DrawingViewFailure
+    | { readonly ok: false; readonly message: string; readonly text: FailureText }, repair?: ThreadReferenceRepairPlan): null => {
+    failure ??= { ...cause, viewId, ...(repair === undefined ? {} : { threadReferenceRepair: repair }) };
     return null;
   };
   const scalar = (input: DrawingExpressionValue): number | null => {
@@ -141,11 +142,11 @@ export function resolveViewConstructions(document: DrawingDocument, source: Draw
   function visit(id: string): ConstructedDrawingView | null {
     const cached = complete.get(id); if (cached !== undefined) return cached;
     const original = document.views.find((view) => view.id === id);
-    if (original === undefined) return fail(id, drawingViewFailure('drawing.error.missingParentView', 'もとにする図が見つかりません。図を選び直してください。'));
-    if (visiting.has(id)) return fail(id, drawingViewFailure('drawing.error.cyclicParentView', '図どうしの参照が循環しています。もとの図を選び直してください。'));
+    if (original === undefined) return fail(id, drawingViewFailure('drawing.error.missingParentView', 'drawing.error.missingParentView'));
+    if (visiting.has(id)) return fail(id, drawingViewFailure('drawing.error.cyclicParentView', 'drawing.error.cyclicParentView'));
     visiting.add(id);
     const definition = original.construction;
-    if (definition !== undefined && original.kind !== definition.kind) return fail(id, drawingViewFailure('drawing.error.viewConstructionKind', '図の種類と作成条件が一致しません。'));
+    if (definition !== undefined && original.kind !== definition.kind) return fail(id, drawingViewFailure('drawing.error.viewConstructionKind', 'drawing.error.viewConstructionKind'));
     for (const dependency of viewDependencies(original)) if (visit(dependency) === null) return null;
     const explosion = original.explodedStepId === undefined ? undefined : source.explosionForStep?.(original.explodedStepId);
     let frame: ConstructedDrawingView = { view: original, modelCenter: explosion?.center ?? source.center,
@@ -165,17 +166,17 @@ export function resolveViewConstructions(document: DrawingDocument, source: Draw
       const contextCenter = definition.plane.kind === 'viewLine' ? complete.get(definition.plane.sourceViewId)?.modelCenter ?? source.center : source.center;
       const resolvedDocument = { ...document, views };
       const context = { instances: source.dimensionInstances ?? [], modelCenter: contextCenter, viewFrames: complete };
-      const plane = resolveDrawingPlane(definition.plane, resolvedDocument, context, true);
+      const plane = resolveDrawingPlane(definition.plane, resolvedDocument, context);
       if (!plane.ok) {
         const missingReference = definition.plane.kind === 'threePoints' && plane.reason === 'missingPoint'
           || definition.plane.kind === 'face' && plane.reason === 'missingSubShape';
         const repair = missingReference ? threadReferenceRepairPlan(resolvedDocument, original, context) : null;
-        return fail(id, 'text' in plane ? plane : plane.message, repair ?? undefined);
+        return fail(id, { ok: false, message: plane.message, text: plane.text }, repair ?? undefined);
       }
       if (definition.kind === 'section') {
         // 境界の個数・切り方は既存の切断契約で検証する。面の値は既に上で再評価済み。
         const invalid = sectionBoundaryIssue({ kind: definition.mode, boundary: definition.boundary });
-        if (invalid !== null || definition.label.trim() === '') return fail(id, invalid ?? drawingViewFailure('drawing.error.sectionLabel', '断面の符号を入力してください。'));
+        if (invalid !== null || definition.label.trim() === '') return fail(id, invalid ?? drawingViewFailure('drawing.error.sectionLabel', 'drawing.error.sectionLabel'));
         // 正側を残した切り口は負側から正側へ見る。directionはカメラ位置ではなく視線の向き。
         const sign = (definition.keepSide === 'positive' ? 1 : -1) * (definition.reversed ? -1 : 1);
         const direction: Vector3 = [plane.plane.normal[0] * sign, plane.plane.normal[1] * sign, plane.plane.normal[2] * sign];
@@ -183,20 +184,20 @@ export function resolveViewConstructions(document: DrawingDocument, source: Draw
           section: { plane: plane.plane, kind: definition.mode, keepSide: definition.keepSide, boundary: definition.boundary } };
       } else {
         const basis = parent === undefined ? null : drawingViewBasis({ normal: parent.view.direction, xDir: parent.view.xDir });
-        if (basis === null) return fail(id, drawingViewFailure('drawing.error.auxiliaryParentDirection', '補助投影図のもとの向きを決められません。'));
+        if (basis === null) return fail(id, drawingViewFailure('drawing.error.auxiliaryParentDirection', 'drawing.error.auxiliaryParentDirection'));
         const direction = auxiliaryDirectionFromPlane(plane.plane, basis.y);
-        if (!direction.ok) return fail(id, drawingViewFailure('drawing.error.auxiliaryDirection', direction.message));
+        if (!direction.ok) return fail(id, direction);
         frame = { ...frame, view: { ...original, direction: direction.direction.normal, xDir: direction.direction.xDir } };
       }
     } else if (definition !== undefined && parent !== undefined) {
       const basis = drawingViewBasis({ normal: parent.view.direction, xDir: parent.view.xDir });
-      if (basis === null) return fail(id, drawingViewFailure('drawing.error.parentViewDirection', 'もとの図の向きを決められません。'));
+      if (basis === null) return fail(id, drawingViewFailure('drawing.error.parentViewDirection', 'drawing.error.parentViewDirection'));
       const rawCenter: Point2 = [dot(parent.modelCenter, basis.x), dot(parent.modelCenter, basis.y)];
       const rawPoint = (point: Point2): Point2 => [rawCenter[0] + point[0], rawCenter[1] + point[1]];
       if (definition.kind === 'detail') {
         const radius = scalar(definition.radius), scale = scalar(definition.scale);
         if (radius === null || radius <= 0 || scale === null || scale <= 0 || !definition.center.every(Number.isFinite)
-          || definition.label.trim() === '') return fail(id, drawingViewFailure('drawing.error.detailConstructionValues', '詳細図の中心・半径・縮尺・符号を確認してください。'));
+          || definition.label.trim() === '') return fail(id, drawingViewFailure('drawing.error.detailConstructionValues', 'drawing.error.detailConstructionValues'));
         const coordinate = (axis: number): number => parent.modelCenter[axis] + basis.x[axis] * definition.center[0] + basis.y[axis] * definition.center[1];
         const center: Vector3 = [coordinate(0), coordinate(1), coordinate(2)];
         frame = { ...frame, modelCenter: center, view: { ...frame.view, scale }, clips: [...(frame.clips ?? []), { kind: 'circle', center: rawPoint(definition.center), radius }] };
@@ -204,11 +205,11 @@ export function resolveViewConstructions(document: DrawingDocument, source: Draw
         const region = definition.region;
         if (region.kind === 'circle') {
           const radius = scalar(region.radius);
-          if (radius === null || radius <= 0 || !region.center.every(Number.isFinite)) return fail(id, drawingViewFailure('drawing.error.partialCircleValues', '表示する円の中心と半径を確認してください。'));
+          if (radius === null || radius <= 0 || !region.center.every(Number.isFinite)) return fail(id, drawingViewFailure('drawing.error.partialCircleValues', 'drawing.error.partialCircleValues'));
           frame = { ...frame, clips: [...(frame.clips ?? []), { kind: 'circle', center: rawPoint(region.center), radius }] };
         } else {
           const invalid = validateDrawingPolygon(region.points);
-          if (invalid !== null) return fail(id, invalid);
+          if (invalid !== null) return fail(id, drawingPolygonFailure(invalid));
           frame = { ...frame, clips: [...(frame.clips ?? []), { kind: 'polygon', points: region.points.map(rawPoint) }] };
         }
       } else if (definition.kind === 'broken') {
@@ -219,7 +220,7 @@ export function resolveViewConstructions(document: DrawingDocument, source: Draw
         frame = { ...frame, breakSpec: { axis: definition.axis, from: origin + from * scale, to: origin + to * scale, keepGap: gap } };
       }
     }
-    if (drawingViewBasis({ normal: frame.view.direction, xDir: frame.view.xDir }) === null) return fail(id, drawingViewFailure('drawing.error.projectionDirection', 'この向きでは図を作れません。'));
+    if (drawingViewBasis({ normal: frame.view.direction, xDir: frame.view.xDir }) === null) return fail(id, drawingViewFailure('drawing.error.projectionDirection', 'drawing.error.projectionDirection'));
     visiting.delete(id); complete.set(id, frame); return frame;
   }
   for (const view of document.views) if (visit(view.id) === null) break;

@@ -23,7 +23,7 @@ export function applyScriptFunctionCommand(
   compiled: CompiledScriptFunction | undefined,
 ): ScriptCommandChange {
   if (!compiled || compiled.document.id !== context.document.id) {
-    throw new Error('関数の数学計算部を準備できません。');
+    throw new Error('missingCompiledFunction');
   }
   const { document, definition } = compiled;
   if (command.kind === 'function.surface') {

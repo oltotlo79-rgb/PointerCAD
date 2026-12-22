@@ -198,10 +198,9 @@ describe('collectMateVariables', () => {
     expect(set.tooMany).toBe(true);
   });
 
-  it('多すぎるときの文言は §2.12 のまま', () => {
-    expect(TOO_MANY_COMPONENTS_MESSAGE).toBe(
-      '組める部品が多すぎます(上限 100 個)。組を入れ子にして分けてください。',
-    );
+  it('多すぎるときの理由の名と上限', () => {
+    expect(TOO_MANY_COMPONENTS_MESSAGE).toBe('tooManyMovableComponents');
+    expect(MAX_MOVABLE_COMPONENTS).toBe(100);
   });
 
   it('2 回呼んでも変数の並びが同じ(決定性)', () => {

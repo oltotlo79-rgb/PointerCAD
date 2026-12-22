@@ -211,9 +211,19 @@ export type OriginElement = 'origin' | 'x' | 'y' | 'z' | 'xy' | 'xz' | 'yz';
  * 部分形状は部品の指紋(`SubShapeRef`)で指す。指紋なら部品を作り直しても選び直せ、
  * 部品の置換(FR-614)も同じ仕組みに乗る。`componentId` と組にして初めて
  * アセンブリの中で一意に決まる(`SubShapeRef.bodyFeatureId` は部品の中の id のため)。
+ *
+ * 部分組立の中の部品を指す時は、`componentId` を根の部品(動く主。部分組立は 1 つの剛体として動く)のままにし、
+ * その下から部品までの部品の id の列を `path` に持つ(id は '/' を含み得るので、つないだ文字列にしない)。
+ * `path` を持てるのは合致と 3D の寸法記入だけで、ジョイントと駆動の軸は持たない(io が断る)。
  */
 export type MateTarget =
-  | { readonly kind: 'subShape'; readonly componentId: string; readonly ref: SubShapeRef }
+  | {
+      readonly kind: 'subShape';
+      readonly componentId: string;
+      /** 部分組立の中の部品を指す時だけ持つ。根の部品を指す相手は欄ごと持たない。 */
+      readonly path?: readonly [string, ...string[]];
+      readonly ref: SubShapeRef;
+    }
   /** 部品の原点・3 軸・3 平面(基準ジオメトリ、FR-329)。 */
   | { readonly kind: 'origin'; readonly componentId: string; readonly element: OriginElement };
 
@@ -295,6 +305,8 @@ export const ASSEMBLY_EXTENSION_SCHEMAS = Object.freeze({
   // 10 巻を超えるらせんの立体を指す名前の無い参照か選び直しの印を持つ組立(io の helixSplitReselect.ts)。30〜33 は
   // 分けて作る前のアプリも書くので、分けた形で選んだ参照の組立はこの版で見分ける。
   helixSplit: 34,
+  // 部分組立の中の部品を指す合致・寸法の相手(MateTarget.path)を持つ組立。
+  nestedMateTarget: 35,
 });
 
 /** 作業員を配置した組立だけが名乗る封筒の版。 */

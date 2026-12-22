@@ -91,9 +91,9 @@ describe('KernelBridge.measure', () => {
 
     expect(result).toEqual({
       kind: 'failed',
-      // kernelBridge.ts の MEASURE_MISSING_SHAPE_MESSAGE と同じ文言(kernel の
-      // kernelApi.ts の MEASURE_MISSING_SHAPE_MESSAGE をそのまま複製したもの)。
-      message: '測れませんでした。もう一度お試しください。',
+      // 橋が自分で断るので、理由の名と画面の文の鍵(kernelBridge.ts の MEASURE_MISSING_SHAPE)で返る。
+      message: 'missingShape',
+      text: { key: 'measureError.failed', parameters: {} },
     });
     expect(measureImpl).not.toHaveBeenCalled();
   });

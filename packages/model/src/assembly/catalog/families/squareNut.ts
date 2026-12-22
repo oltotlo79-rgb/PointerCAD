@@ -19,7 +19,7 @@ const SOURCE_ROWS: readonly (readonly [designation: string, acrossFlats: number,
 
 const rows: readonly CatalogItemRow[] = SOURCE_ROWS.map(([size, acrossFlats, height, sourceRow]) => {
   const thread = findMetricThread(size);
-  if (thread === undefined) throw new Error(`未登録のメートルねじの呼び: ${size}`);
+  if (thread === undefined) throw new Error(`unknownMetricThread: ${size}`);
   return {
     key: size, size, standardLabel: STANDARD, verified: true, verification: 'final-standard', note: '',
     dims: { nominalDiameter: thread.diameter, pitch: thread.coarsePitch, acrossFlats, height },

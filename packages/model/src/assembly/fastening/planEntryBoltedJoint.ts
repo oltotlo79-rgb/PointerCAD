@@ -7,11 +7,11 @@ import { scaleVec3 } from '../../sketch/vec3.js';
 import { withinMagnitude } from '../../numericTolerance.js';
 import type { EntryBoltedJointRequest, EntryBoltedJointResult, EntryHoleSelection, FasteningExtensionRejection } from './holeEntryTypes.js';
 import { entryHeadRejections, entryHeadSpec, fastenerHeadForEntry, type EntryHeadSpec } from './holeEntry.js';
-import { isRejection, washerFor, type WasherChoice } from './selectFastener.js';
+import { isRejection, washersFor, type WasherChoice } from './selectFastener.js';
 import { planBoltedJoint, planBoltedJointForHead, threadForSelections } from './planBoltedJoint.js';
 import { localSelectionRejections, resolveWorldHole } from './frames.js';
 import { placementOnAxis } from './fastenerPlacements.js';
-import { FASTENING_LENGTH_TOLERANCE_MM, type BoltedJointPlan, type BoltedJointRejection, type FasteningWasherKind } from './types.js';
+import { FASTENING_LENGTH_TOLERANCE_MM, type BoltedJointPlan, type BoltedJointRejection } from './types.js';
 
 function rejected(rejections: readonly BoltedJointRejection[], entryRejections: readonly FasteningExtensionRejection[] = []): EntryBoltedJointResult {
   return { ok: false, rejections, entryRejections };
@@ -22,16 +22,6 @@ function entryDimensionsValid(selection: EntryHoleSelection): boolean {
   return entry === undefined || (Number.isFinite(entry.diameter) && entry.diameter > 0
     && Number.isFinite(entry.depth) && entry.depth > 0
     && (entry.kind !== 'countersink' || (Number.isFinite(entry.angle) && entry.angle > 0 && entry.angle < 180)));
-}
-
-function headWashers(kinds: readonly FasteningWasherKind[], nominal: string): WasherChoice[] | BoltedJointRejection {
-  const out: WasherChoice[] = [];
-  for (const kind of kinds) {
-    const choice = washerFor(kind, nominal);
-    if (isRejection(choice)) return choice;
-    out.push(choice);
-  }
-  return out;
 }
 
 /** 頭付きボルトを置く時に計画の外から来る値: 部品の版の表と、形の表し方(X-15e。実際の形の時だけ欄に書く)。 */
@@ -82,7 +72,7 @@ export function planEntryBoltedJoint(document: AssemblyDocument, request: EntryB
   if (isRejection(thread)) return rejected([thread]);
   const spec = entryHeadSpec(head.entry, thread.nominal, thread.pitch);
   if (isRejection(spec)) return rejected([spec]);
-  const washers = headWashers(request.headWashers, thread.nominal);
+  const washers = washersFor(request.headWashers, thread.nominal, request.headWasherVariant);
   if (isRejection(washers)) return rejected([washers]);
   if (head.entry.kind === 'countersink' && washers.length > 0) {
     return rejected([{ code: 'washerDoesNotFit', detail: { componentId: head.componentId, reason: 'countersunkHeadWasher' } }]);

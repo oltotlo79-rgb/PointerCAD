@@ -1,4 +1,4 @@
-import { plainText, plainTextValue } from '../failureText.js';
+import { plainText } from '../failureText.js';
 import { evaluateExpression, type ExpressionValue } from '@pointercad/expression';
 import { createKernelApi, OCCT_LOAD_ERROR_NAME } from '@pointercad/kernel';
 import { describe, expect, it, vi, type Mock } from 'vitest';
@@ -6,7 +6,6 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import {
   createDirectKernelBridge,
   createKernelHealth,
-  KERNEL_BROKEN_MESSAGE,
   toAppearanceMatches,
   toAppearanceQueries,
   toSolidOutcome,
@@ -646,7 +645,8 @@ describe('部品の再計算(要件§6.3)', () => {
     expect(result.errors).toHaveLength(2);
     expect(result.errors.map((error) => error.featureId)).toEqual(['extrude-1', 'extrude-2']);
     expect(result.errors[0].code).toBe('kernelFailed');
-    expect(plainTextValue(result.errors[0].text)).toBe('ソリッドを作れませんでした: Worker が落ちました');
+    expect(result.errors[0].text).toEqual({ key: 'partError.solidInvocation.occtLoad',
+      parameters: { reason: 'Worker が落ちました', retried: '' } });
   });
 
   it('Worker の例外の種類が素の Error でなければ、種類と文の両方を失敗の文に残し、頼み直さない(FR-504)', async () => {
@@ -657,7 +657,8 @@ describe('部品の再計算(要件§6.3)', () => {
 
     expect(recomputeSolids).toHaveBeenCalledTimes(1);
     expect(result.cancelled).toBe(false);
-    expect(result.errors.map((error) => plainTextValue(error.text))).toEqual(['ソリッドを作れませんでした: RangeError: unreachable']);
+    expect(result.errors.map((error) => error.text)).toEqual([{ key: 'partError.solidInvocation.occtLoad',
+      parameters: { reason: 'RangeError: unreachable', retried: '' } }]);
   });
 
   it('実物の窓口が OCCT を読み込めなければ同じ世代で 1 回だけ頼み直し、理由と頼み直した事実を失敗の文に残す(NFR-RE-1)', async () => {
@@ -1406,7 +1407,7 @@ describe('結果の詰め替え', () => {
     });
 
     expect(outcome.failures).toEqual([
-      { featureId: 'extrude-1', message: 'カーネルからソリッドが返りませんでした。' },
+      { featureId: 'extrude-1', message: 'missingBodyResult', text: { key: 'partError.solidKernel.missingBody', parameters: {} } },
     ]);
   });
 
@@ -1471,15 +1472,18 @@ describe('createKernelHealth(Worker が壊れたかどうかの状態機械)', (
 // missingSubShape への詰め替え(recomputePart.ts の solidKernelFailed、§0.a-0.5、§2.2.5)。
 // ---------------------------------------------------------------------------
 
+/** 橋が、計算部(Worker)が止まった時に返す理由の名と、画面の文の鍵と値。 */
+const WORKER_BROKEN = { message: 'workerBroken', text: { key: 'partError.sketchKernel.workerBroken', parameters: {} } } as const;
+
 describe('missingSubShape への詰め替え(加工するもとの面・辺が見つからない失敗)', () => {
   it('Worker の破損の文でも、橋の符号が無ければ kernelFailed のまま(0b-1b。文では見分けない)', async () => {
     const { document } = oneExtrude();
     const result = await recomputePart(document, fakeBridge({
       recomputeSolids: () => Promise.resolve({
-        bodies: [], failures: [{ featureId: 'extrude-1', message: KERNEL_BROKEN_MESSAGE }], cacheHits: 0, cancelled: false,
+        bodies: [], failures: [{ featureId: 'extrude-1', ...WORKER_BROKEN }], cacheHits: 0, cancelled: false,
       }),
     }));
-    expect(result.errors).toEqual([{ featureId: 'extrude-1', code: 'kernelFailed', text: plainText(KERNEL_BROKEN_MESSAGE) }]);
+    expect(result.errors).toEqual([{ featureId: 'extrude-1', code: 'kernelFailed', text: WORKER_BROKEN.text }]);
   });
 
   it('語尾が「選び直してください」の文でも、符号が無ければ kernelFailed のまま(0b-1。文では見分けない)', async () => {
@@ -1617,7 +1621,7 @@ describe('missingSubShape への詰め替え(加工するもとの面・辺が�
         recomputeSolids: () =>
           Promise.resolve({
             bodies: [],
-            failures: [{ featureId: 'extrude-1', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }],
+            failures: [{ featureId: 'extrude-1', ...WORKER_BROKEN, code: 'workerBroken' }],
             cacheHits: 0,
             cancelled: false,
           }),
@@ -1625,7 +1629,7 @@ describe('missingSubShape への詰め替え(加工するもとの面・辺が�
     );
 
     expect(result.errors).toEqual([
-      { featureId: 'extrude-1', code: 'workerBroken', text: plainText(KERNEL_BROKEN_MESSAGE) },
+      { featureId: 'extrude-1', code: 'workerBroken', text: WORKER_BROKEN.text },
     ]);
   });
 });

@@ -28,6 +28,6 @@ describe('M-08 変換した板金を展開の条件と図面の参照の元に�
     if (!saved.ok) throw new Error(saved.message);
     expect(saved.value.sheetUnfolds).toEqual([{ sourceFeatureId: 'convert-1', fixedPanelId, seamConnectionIds: [] }]);
     expect(sheetFlatReferenceIssue(document, { partId: document.id, sourceFeatureId: 'box-1', fixedPanelId, seamConnectionIds: [] }))
-      .toBe('展開図の元になる板金フィーチャーが見つかりません。');
+      .toBe('sheetMetal.flatReferenceFeature');
   });
 });

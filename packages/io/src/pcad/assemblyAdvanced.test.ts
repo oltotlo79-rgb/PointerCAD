@@ -191,7 +191,7 @@ describe('.pcadaのサブアセンブリ', () => {
     const result = await readPcadaFile(await writePcadaFile(assembly([sub('assembly-a')]), {
       savedAt: SAVED_AT, assemblies: new Map([['assembly-a', nested]]),
     }));
-    expect(result.ok ? '' : result.error.message).toContain('自分自身');
+    expect(result.ok ? '' : result.error.reason).toBe('subAssemblyCycle');
     expect(result.ok ? null : result.error.code).toBe('subAssemblyCycle');
   });
 
@@ -207,7 +207,7 @@ describe('.pcadaのサブアセンブリ', () => {
     const result = await readPcadaFile(await writePcadaFile(fixture.root, {
       savedAt: SAVED_AT, assemblies: fixture.documents,
     }));
-    expect(result.ok ? '' : result.error.message).toContain('8 段まで');
+    expect(result.ok ? '' : result.error.message).toBe('subAssemblyDepth(8)');
     expect(result.ok ? null : result.error.code).toBe('subAssemblyDepth');
   });
 

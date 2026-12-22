@@ -38,6 +38,6 @@ export function readFeatureNotes(value: unknown, path: string): Checked<readonly
 
 export function serializeFeatureNotes(notes: readonly FeatureNote[]): readonly FeatureNote[] {
   const checked = readFeatureNotes(notes, 'featureNotes');
-  if (!checked.ok) throw pcadWriteInputError('featureNotes', new RangeError('設計メモの内容を保存できません。'));
+  if (!checked.ok) throw pcadWriteInputError('featureNotes', new RangeError('featureNotes'));
   return checked.value;
 }

@@ -10,17 +10,13 @@ export type ParseDrawingTemplateResult =
   | { readonly ok: false; readonly error: { readonly code: 'invalidJson' | 'invalidTemplate' | 'unsupportedKind' | 'unsupportedVersion'; readonly message: string } };
 
 function failure(code: Extract<ParseDrawingTemplateResult, { readonly ok: false }>['error']['code']): ParseDrawingTemplateResult {
-  return { ok: false, error: { code, message: code === 'unsupportedKind'
-    ? '図面用のひな形ではありません。図面用の .pcadt ファイルを選んでください。'
-    : code === 'unsupportedVersion' ? '対応していない版の図面ひな形です。'
-      : '図面ひな形の中身を読み取れませんでした。' } };
+  return { ok: false, error: { code, message: code } };
 }
 
 export function serializeDrawingTemplate(template: DrawingTemplate, savedAt: string): string {
   const checked = validateDrawingTemplate(template);
-  const message = '図面ひな形の設定に誤りがあるため保存できません。';
-  if (!hasOnlyFiniteJsonNumbers(template)) throw pcadWriteErrorFromDiagnostic({ code: 'drawingNonFinite' }, message);
-  if (!checked.ok) throw pcadWriteErrorFromDiagnostic({ code: 'drawingTemplateInvalid' }, message);
+  if (!hasOnlyFiniteJsonNumbers(template)) throw pcadWriteErrorFromDiagnostic({ code: 'drawingNonFinite' }, 'drawingNonFinite');
+  if (!checked.ok) throw pcadWriteErrorFromDiagnostic({ code: 'drawingTemplateInvalid' }, 'drawingTemplateInvalid');
   const clean: DrawingTemplate = { name: template.name, sheet: preserveDrawingJsonFields(template.sheet, cleanSheet(template.sheet)),
     layers: template.layers.map((layer) => ({ ...layer })) };
   return `${JSON.stringify({ schema: clean.sheet.projectionMethod === 'first' ? FIRST_ANGLE_DRAWING_SCHEMA : PCAD_SCHEMA_VERSION, kind: PCAD_DRAWING_TEMPLATE_KIND, app: PCAD_APP_NAME, savedAt, template: clean }, null, 2)}\n`;

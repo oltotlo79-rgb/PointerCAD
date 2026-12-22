@@ -7,9 +7,9 @@
  */
 
 import { hexBoltMainEvidence } from '../standard/hexBoltEvidence.js';
-import type { HexBoltRow, HexNutRow } from '../standard/types.js';
+import type { HexBoltRow } from '../standard/types.js';
 import type { WorldHole } from './frames.js';
-import type { LengthLimits, ThreadChoice, WasherChoice } from './selectFastener.js';
+import type { LengthLimits, NutChoice, ThreadChoice, WasherChoice } from './selectFastener.js';
 import {
   type BoltedJointRejection, type BoltedJointRequest, FASTENING_LENGTH_TOLERANCE_MM, type FasteningMissingFact,
 } from './types.js';
@@ -18,7 +18,7 @@ export interface ClearanceInput {
   readonly thread: ThreadChoice;
   readonly bolt: HexBoltRow | null;
   readonly headBearing?: { readonly value: number; readonly verified: boolean };
-  readonly nut: HexNutRow | null;
+  readonly nut: NutChoice | null;
   readonly head: WorldHole;
   readonly far: WorldHole;
   readonly headStack: readonly WasherChoice[];
@@ -83,7 +83,7 @@ export function clearanceRejections(input: ClearanceInput): BoltedJointRejection
   }
   const farDiameter = holeDiameter(input.far);
   if (farDiameter !== null && input.nut !== null) {
-    // ナットの座面径の根拠はまだ無い。二面幅を上限に使い、未確認として残す。
+    // ナットの座面径の根拠はまだ無い。二面幅を上限に使い、未確認として残す(フランジ付きも、資料の径は最大値だけなので二面幅で見る)。
     out.push(...bearingRejections(input.far, farDiameter, input.nutStack, input.nut.s, false, input));
   }
   return out;
@@ -101,7 +101,7 @@ function measured(value: number | undefined, allowZero: boolean): number | null 
  * - ねじ穴: 締め付け厚さ＋指定したねじ込み長さ。止まり穴は有効なねじ部の底から指定のすきまを残す。
  */
 export function lengthLimits(
-  request: BoltedJointRequest, far: WorldHole, grip: number, nut: HexNutRow | null,
+  request: BoltedJointRequest, far: WorldHole, grip: number, nut: NutChoice | null,
 ): LengthLimits | BoltedJointRejection {
   const hole = far.selection.hole;
   if (hole.kind === 'clearance') {

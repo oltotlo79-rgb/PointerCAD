@@ -90,8 +90,8 @@ describe('addMathGeometryDefinition', () => {
     const document = createEmptyPartDocument();
     const result = addMathGeometryDefinition(document, input({ name }), 'def-1');
     expect(result).toMatchObject({ ok: false, reason });
-    if (result.ok || result.reason === 'invalidTolerance') throw new Error('unreachable');
-    expect(result.message.length).toBeGreaterThan(0);
+    if (result.ok) throw new Error('unreachable');
+    expect(result.text).toEqual({ key: `parameter.error.${reason}`, parameters: {} });
   });
 
   it('既存の係数と同じ名前は duplicateName で拒否し、文書を変えない', () => {
@@ -200,7 +200,7 @@ describe('removeMathGeometryDefinition', () => {
     const result = removeMathGeometryDefinition(document, 'def-1');
     expect(result).toMatchObject({ ok: false, reason: 'inUse' });
     if (result.ok) throw new Error('unreachable');
-    expect(result.message).toContain('幅B');
+    expect(result.text).toEqual({ key: 'mathGeometry.error.definitionInUse', parameters: { names: '幅B' } });
     expect(document.mathGeometry).toHaveLength(1);
   });
 
@@ -213,7 +213,7 @@ describe('removeMathGeometryDefinition', () => {
     const result = removeMathGeometryDefinition(document, 'def-1');
     expect(result).toMatchObject({ ok: false, reason: 'inUse' });
     if (result.ok) throw new Error('unreachable');
-    expect(result.message).toContain('サイズ違い');
+    expect(result.text).toEqual({ key: 'mathGeometry.error.definitionInUse', parameters: { names: 'サイズ違い' } });
   });
 
   it('未解決の式から使われていても inUse で拒否する', () => {
@@ -225,7 +225,7 @@ describe('removeMathGeometryDefinition', () => {
     const result = removeMathGeometryDefinition(document, 'def-1');
     expect(result).toMatchObject({ ok: false, reason: 'inUse' });
     if (result.ok) throw new Error('unreachable');
-    expect(result.message).toContain('解けない式');
+    expect(result.text).toEqual({ key: 'mathGeometry.error.definitionInUse', parameters: { names: '解けない式' } });
   });
 
   it('存在しないIDは notFound で拒否する', () => {
@@ -315,8 +315,8 @@ describe('validateMathGeometryTolerance(GR-03b、比べる幅の欄ごとの検�
 });
 
 describe('比べる幅の拒否文(付録C、GR-03b。角度は45度と書く)', () => {
-  const LINEAR_TEXT = { key: 'mathGeometry.error.definitionTolerance.linear', parameters: {} };
-  const ANGULAR_TEXT = { key: 'mathGeometry.error.definitionTolerance.angular', parameters: {} };
+  const LINEAR_TEXT = { key: 'mathGeometry.error.definitionTolerance.linear', parameters: {} } as const;
+  const ANGULAR_TEXT = { key: 'mathGeometry.error.definitionTolerance.angular', parameters: {} } as const;
 
   it('setMathGeometryTolerance は長さの欄の誤りを長さの文で断る', () => {
     const document = documentWith({ mathGeometry: [definition('def-1', '体積1')] });
@@ -354,18 +354,18 @@ describe('GR-10 新しい角度の単位の共通判定', () => {
     it('単位を往復変更しても識別子・参照・名前・比べる幅を保持する', () => {
       const existing = definition('angle', '測定角', quantity), document = documentWith({ mathGeometry: [existing] });
       const switched = setMathGeometryAngleUnit(document, existing.id, 'radian');
-      if (!switched.ok) throw new Error(switched.message);
+      if (!switched.ok) throw new Error(switched.reason);
       expect(switched.document).not.toBe(document);
       expect(switched.document.mathGeometry).toEqual([{ ...existing, quantity: { ...quantity, unit: 'radian' } }]);
       const returned = setMathGeometryAngleUnit(switched.document, existing.id, 'degree');
-      if (!returned.ok) throw new Error(returned.message);
+      if (!returned.ok) throw new Error(returned.reason);
       expect(returned.document).toEqual(document);
       expect(document.mathGeometry?.[0]).toBe(existing);
     });
     it.each(['degree', 'radian'] as const)('同じ単位%sの指定は同じ文書参照を返す', unit => {
       const document = documentWith({ mathGeometry: [definition('angle', '測定角', { ...quantity, unit })] });
       const result = setMathGeometryAngleUnit(document, 'angle', unit);
-      if (!result.ok) throw new Error(result.message);
+      if (!result.ok) throw new Error(result.reason);
       expect(result.document).toBe(document);
     });
     it('単位が違う選び直しはunitMismatch', () => {

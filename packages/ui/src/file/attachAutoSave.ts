@@ -1,5 +1,5 @@
 import { messageText } from '../i18n/failureMessage.js';
-import { drawingSaveInputFailure } from './saveWriteFailure.js';
+import { autoSaveFailureDetail, autoSaveVersionAction, drawingSaveInputFailure } from './saveWriteFailure.js';
 import { PcadSaveWorkerError } from './pcadSaveWorker.js';
 /**
  * 自動保存の見張りとクラッシュ復元。
@@ -42,6 +42,7 @@ import { createSecureUuid, prepareDocumentSession, SecurePartIdentityError,
   type PreparedDocumentSession } from '../store/fileSlice.js';
 import { saveFileAsThrough, withPcadExtension, withPcadaExtension, withPcaddExtension } from './fileGateway.js';
 import { openErrorReason } from './partFile.js';
+import { showPlaneLinkNotice } from './planeLinkNotice.js';
 import { readPcadInWorker } from './pcadReadWorker.js';
 import { cancelOpenReads } from './documentOpenGuard.js';
 import { activeHasUnsavedChanges } from './assemblyFile.js';
@@ -380,6 +381,7 @@ export async function restoreAutoSave(saver: AutoSaver): Promise<void> {
     before.setRestorePrompt(null);
     // 空の用紙設定だけを復元した場合も、新規の未変更図面とは区別する。
     useAppStore.setState({ recoveryRecord: record, drawingInitialName: null });
+    showPlaneLinkNotice(outcome.droppedPlaneLinks);
     return;
   }
   if (record.kind === 'assembly') {
@@ -401,6 +403,7 @@ export async function restoreAutoSave(saver: AutoSaver): Promise<void> {
     if (record.documentId !== undefined) useAppStore.setState({ activeDocumentId: record.documentId });
     state.setRestorePrompt(null);
     useAppStore.setState({ recoveryRecord: null });
+    showPlaneLinkNotice(outcome.droppedPlaneLinks);
     return;
   }
   const outcome = await readPcadInWorker('part', record.bytes, read.control);
@@ -497,11 +500,16 @@ export function reportAutoSaveFailure(error?: unknown): void {
     ...(error instanceof Error ? { detail: error.message } : typeof error === 'string' ? { detail: error } : {}) });
 }
 
+/** 例外が運ぶ符号を画面の文にする。例外でない値はそのまま。 */
+function autoSaveDetail(error: unknown, kind?: 'drawing'): unknown {
+  return error instanceof Error ? autoSaveFailureDetail(error) + autoSaveVersionAction(error, kind) : error;
+}
+
 function drawingAutoSaveDetail(error: unknown): unknown {
   const failure = drawingSaveInputFailure(error);
   if (failure !== undefined) return messageText(failure);
   if (import.meta.env.DEV) console.error('PointerCAD drawing autosave', error);
-  return error instanceof PcadSaveWorkerError && error.internal ? undefined : error;
+  return error instanceof PcadSaveWorkerError && error.internal ? undefined : autoSaveDetail(error, 'drawing');
 }
 
 /** 次の自動保存が成功したら、自動保存由来の古い失敗だけを状態欄から消す。 */
@@ -580,7 +588,7 @@ function startDocumentAutoSave(options: StartAutoSaveOptions): () => void {
       onWriting: () => { reportState('writing'); },
       onError: error => {
         if (detached || currentRevision !== revision) return;
-        const detail = active.kind === 'drawing' ? drawingAutoSaveDetail(error) : error;
+        const detail = active.kind === 'drawing' ? drawingAutoSaveDetail(error) : autoSaveDetail(error);
         reportAutoSaveFailure(detail);
         reportState('failed', detail);
       },

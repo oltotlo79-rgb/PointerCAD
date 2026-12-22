@@ -1,5 +1,6 @@
 /** solid data exchanged through the model's kernel bridge. Types only; no Worker lifetime. */
 import type { EdgeTreatmentFailureCode, KernelStepFailureCode, SolidStepFailure, SolidSweepFailureCode } from '@pointercad/kernel';
+import type { FailureText } from '../failureText.js';
 import type { SolidFailureReason } from '../part/surfaceBodyPlan.js';
 import type { WorkerBrokenCode } from './bridgeContracts.js';
 import type {
@@ -228,7 +229,7 @@ export interface SolidBody {
   readonly origins?: CurrentOriginIndex;
 }
 
-/** 立体を 1 つ作れなかった理由。カーネルが日本語で返したものをそのまま持ち回る(FR-504)。 */
+/** 立体を 1 つ作れなかった理由。カーネルが返した文(message)はそのまま持ち回る(FR-504)。 */
 export interface SolidBodyFailure {
   readonly code?: SolidFailureReason | EdgeTreatmentFailureCode | KernelStepFailureCode | SolidSweepFailureCode | WorkerBrokenCode;
   readonly parameters?: Readonly<Record<string, string>> & {
@@ -237,6 +238,8 @@ export interface SolidBodyFailure {
   /** 作れなかったフィーチャーの id。 */
   readonly featureId: string;
   readonly message: string;
+  /** 橋が自分で断った時だけ持つ、画面の文の鍵と値。message は理由の名。 */
+  readonly text?: FailureText;
 }
 
 /**

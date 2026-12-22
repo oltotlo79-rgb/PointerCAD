@@ -14,8 +14,9 @@ import { joinRigidGroup } from '../rigidGroups.js';
 import { buildStandardPartFromSource, createStandardPartSource } from '../standard/buildStandardPart.js';
 import type { AssemblyDocument } from '../types.js';
 import { cleanZeroVec3 } from '../../sketch/vec3.js';
+import { buildFastenerItem } from './fastenerFamilies.js';
 import { componentSourceKey, placementFingerprint, rigidPlacementOf } from './frames.js';
-import type { BoltedJointPlan, BoltedJointRejection } from './types.js';
+import type { BoltedJointPlan, BoltedJointRejection, FastenerOperation } from './types.js';
 
 export type ApplyBoltedJointResult =
   | { readonly ok: true; readonly document: AssemblyDocument; readonly componentIds: readonly string[] }
@@ -67,6 +68,14 @@ function alignedDocument(document: AssemblyDocument, plan: BoltedJointPlan): Ass
   };
 }
 
+/** 操作の部品の出どころと形。種類を選んだナット・座金は、締結の対応表の族から組む(登録口の読み込みを待たない)。 */
+function hardwareFor(operation: FastenerOperation): ReturnType<typeof buildFastenerItem> {
+  if (operation.catalog === 'catalogItem') return buildFastenerItem(operation.size, operation.options);
+  const source = createStandardPartSource(operation.catalog, operation.size, operation.options);
+  const part = buildStandardPartFromSource(source);
+  return part === null ? null : { source, part };
+}
+
 /**
  * 整列・規格部品の追加・互いの固定を 1 つの新しい文書で行う(Undo 1段)。
  * 板と足した部品は同じ組(`rigidGroupId`)に入り、組ごと動く。全体の固定(`fixed`)は変えない。
@@ -81,13 +90,12 @@ export function applyBoltedJoint(
   let next = alignedDocument(document, plan);
   const componentIds: string[] = [];
   for (const operation of plan.operations) {
-    const source = createStandardPartSource(operation.catalog, operation.size, operation.options);
-    const part = buildStandardPartFromSource(source);
-    if (part === null) {
+    const hardware = hardwareFor(operation);
+    if (hardware === null) {
       const code = operation.role === 'nut' ? 'nutRowMissing' : operation.role === 'bolt' ? 'boltRowMissing' : 'washerRowMissing';
       return { ok: false, document, rejections: [{ code, detail: { rowKey: operation.rowKey } }] };
     }
-    const component = createComponentFor(next, source, { partName: part.name, placement: operation.placement });
+    const component = createComponentFor(next, hardware.source, { partName: hardware.part.name, placement: operation.placement });
     next = addComponent(next, component);
     componentIds.push(component.id);
   }

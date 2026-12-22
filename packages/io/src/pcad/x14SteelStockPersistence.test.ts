@@ -2,6 +2,7 @@ import { expressionValueFromNumber as expression } from '@pointercad/expression'
 import { createKernelApi } from '@pointercad/kernel';
 import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
 import {
+  assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA,
   addComponent, buildBom, buildStandardPartFromSource, buildSteelStockList, catalogItemRejection, createAssemblyDocument,
   createCatalogItemSource, createComponentFor, createDirectKernelBridge, PRODUCT_CATALOG_REGISTRY, recomputePart, resolveAssembly,
   type AssemblyDocument, type BomRow, type SolidBody, type SteelStockList,
@@ -173,6 +174,94 @@ it('実測鋼材を実形へ復元し、丸鋼だけを切断に、全品を部�
     itemKey: round.item, materialLabel: 'SS400', lengthMm: 300, quantity: 1, totalLengthMm: 300,
   } satisfies Pick<SteelStockList['catalogRows'][number],
     'itemKey' | 'materialLabel' | 'lengthMm' | 'quantity' | 'totalLengthMm'>);
+}, 180_000);
+
+const referenceTube: Specimen = { family: 'steel-stock-rect-tubes', item: 'd-ff49790053f16b56', input: { length: '50' } };
+const measuredTube: Specimen = { ...referenceTube, input: { ...referenceTube.input, measurements: '[4,2]' } };
+const otherTube: Specimen = { ...referenceTube, item: 'd-5f19ca7c2a0482f7' };
+
+async function reopened(document: AssemblyDocument): Promise<AssemblyDocument> {
+  const opened = await readPcadaFile(await writePcadaFile(document, options));
+  if (!opened.ok) throw new Error(opened.error.code);
+  return opened.document;
+}
+
+function buildTube(component: AssemblyDocument['components'][number] | undefined) {
+  if (component?.source.kind !== 'standardPart') throw new Error('Expected the saved tube catalog source');
+  const part = buildStandardPartFromSource(component.source);
+  if (part === null) throw new Error('Could not rebuild the saved tube');
+  return { source: component.source, part };
+}
+
+it('角鋼管の角の実測値の有無を、開き直した部品・部品表・切断の一覧で分けて保つ（X-14）', async () => {
+  await PRODUCT_CATALOG_REGISTRY.ensure([referenceTube.family]);
+  const document = [referenceTube, measuredTube, otherTube].reduce(placeSpecimen, createAssemblyDocument('角鋼管の角半径'));
+  const opened = await reopened(document);
+  // 実測値を保存した文書だけ、書く時に版が上がる(次の検査)。ほかの中身は書く前と同じ。
+  expect(opened).toEqual({ ...document, schemaVersion: DRIVE_RECORDS_SCHEMA });
+  expect(await writePcadaFile(opened, options)).toEqual(await writePcadaFile(document, options));
+
+  const [savedReference, savedMeasurement, savedOtherSize] = opened.components.map(buildTube);
+  expect(savedReference).toEqual(buildTube(document.components[0]));
+  expect(savedReference.source.options).not.toHaveProperty('measurements');
+  expect(savedMeasurement.source.options.measurements).toBe('[4,2]');
+  expect(savedMeasurement).toEqual(buildTube(document.components[1]));
+  expect(savedMeasurement.part.sketches).not.toEqual(savedReference.part.sketches);
+  expect(savedOtherSize.source.options).toMatchObject({ item: otherTube.item, length: referenceTube.input.length });
+  expect(savedOtherSize.source.options).not.toHaveProperty('measurements');
+
+  const { family, row } = specimenRow(measuredTube);
+  const edited = createCatalogItemSource(family, row, { ...savedMeasurement.source.options, measurements: '[5,2]' });
+  expect(catalogItemRejection(edited, PRODUCT_CATALOG_REGISTRY)).toBeNull();
+  expect(edited.options).toEqual({ ...savedMeasurement.source.options, measurements: '[5,2]' });
+  expect(buildStandardPartFromSource(edited)?.sketches).not.toEqual(savedMeasurement.part.sketches);
+
+  const referenceGeometry = row.steelStock?.geometry;
+  const otherGeometry = specimenRow(otherTube).row.steelStock?.geometry;
+  expect(referenceGeometry).not.toBe('measured');
+  const assembly = resolveAssembly(opened, { standardPart: buildStandardPartFromSource });
+  expect(assembly.errors).toEqual([]);
+  const bom = buildBom(opened, { partKeys: assembly.partKeys, bodies: new Map<string, readonly SolidBody[]>() });
+  expect(bom.map(({ quantity, standardDetails }) => [quantity, standardDetails?.steelStock?.stock.geometry,
+    standardDetails?.steelStock?.sectionOptions.map(({ key, value }) => [key, value])])).toEqual([
+    [1, referenceGeometry, []], [1, 'measured', [['measurements', '[4,2]']]], [1, otherGeometry, []],
+  ]);
+  const cutting = buildSteelStockList(opened).catalogRows;
+  expect(cutting).toHaveLength(3);
+  expect(cutting.filter(({ itemKey }) => itemKey === referenceTube.item)
+    .map(({ steelStock, lengthMm, quantity }) => [steelStock?.stock.geometry, lengthMm, quantity])
+    .sort(([left], [right]) => String(left).localeCompare(String(right))))
+    .toEqual([['measured', 50, 1], [referenceGeometry, 50, 1]]);
+  expect(cutting.find(({ itemKey }) => itemKey === otherTube.item)?.lengthMm).toBe(50);
+});
+
+it('角の実測値を使った組立だけを新しい版で書き、使っていない組立の版は変えない（X-14）', async () => {
+  await PRODUCT_CATALOG_REGISTRY.ensure([referenceTube.family]);
+  const plain = [referenceTube, otherTube].reduce(placeSpecimen, createAssemblyDocument('角鋼管'));
+  const measured = placeSpecimen(plain, measuredTube, 2);
+  expect(plain.schemaVersion).toBeLessThan(DRIVE_RECORDS_SCHEMA);
+  expect(measured.schemaVersion).toBe(plain.schemaVersion);
+  expect(await reopened(plain)).toEqual(plain);
+  expect((await reopened(measured)).schemaVersion).toBe(DRIVE_RECORDS_SCHEMA);
+  expect([plain, measured].map(assemblySchemaWithoutWorkerPoses)).toEqual([plain.schemaVersion, DRIVE_RECORDS_SCHEMA]);
+});
+
+it('角の実測値を入れた角鋼管が、入れた角の肉どおりの体積の立体 1 つになる（X-14）', async () => {
+  await PRODUCT_CATALOG_REGISTRY.ensure([measuredTube.family]);
+  const { part } = buildTube(placeSpecimen(createAssemblyDocument('角鋼管の立体'), measuredTube, 0).components[0]);
+  const partId = 'measured-rect-tube';
+  try {
+    const result = await recomputePart(part, bridge, { partId });
+    expect(result.errors).toEqual([]);
+    expect(result.bodies).toHaveLength(1);
+    const [body] = result.bodies;
+    expect([body.isValid, body.bodyKind]).toEqual([true, 'solid']);
+    expect([extent(body, 0), extent(body, 1), extent(body, 2)].map((size) => Number(size.toFixed(3)))).toEqual([30, 50, 50]);
+    // 外 30×50、板厚 1.6 の中空の四角から、外側 R4 と内側 R2 の角の分の差を引いた断面 × 長さ 50。
+    expect(body.volume).toBeCloseTo((30 * 50 - 26.8 * 46.8 - (4 - Math.PI) * (4 ** 2 - 2 ** 2)) * 50, 3);
+  } finally {
+    await bridge.releasePart(partId);
+  }
 }, 180_000);
 
 it('板端が公差内の縞と、位相が欠けた金網を確定前に拒否する（X-14）', async () => {

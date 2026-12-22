@@ -3,7 +3,7 @@ import { DxfDataError, ThreeMfDataError, ThreeMfExportLimitError, type DxfDataEr
 import { DrawingDxfInputError, type SketchToDxfRefusal } from '@pointercad/model';
 import { describe, expect, it } from 'vitest';
 
-import { dxfFailureMessage, sketchDxfRefusalMessage, threeMfFailureMessage, threeMfImportFailureMessage } from './exchangeFailureMessage.js';
+import { dxfFailureMessage, shapeExportErrorOf, shapeExportFailureMessage, sketchDxfRefusalMessage, threeMfFailureMessage, threeMfImportFailureMessage } from './exchangeFailureMessage.js';
 
 /**
  * 計算の層(io・model)は DXF と 3MF の断りを理由の符号だけで返し、画面の側が符号ごとの文を 1 つの一覧で持つ(rules/04)。
@@ -49,6 +49,15 @@ describe('DXF の断りの符号から画面の文を引く', () => {
     for (const [reason, text] of SKETCH_REFUSAL_TEXT) {
       expect(sketchDxfRefusalMessage(reason), reason).toBe(text);
     }
+  });
+});
+
+describe('立体の書き出しの断り', () => {
+  it('橋が付けた鍵と値(text)が在ればその文を出し、無ければ計算部の文をそのまま出す', () => {
+    const shown = (outcome: Parameters<typeof shapeExportErrorOf>[0]): string => shapeExportFailureMessage('3mf', shapeExportErrorOf(outcome));
+    expect(shown({ kind: 'failed', message: 'deadline', text: { key: 'exchangeError.export.deadline', parameters: { seconds: '25' } } }))
+      .toBe('書き出しが25秒を超えたため中止しました。形を確認してから、もう一度お試しください。');
+    expect(shown({ kind: 'failed', message: '計算部の文' })).toBe('計算部の文');
   });
 });
 

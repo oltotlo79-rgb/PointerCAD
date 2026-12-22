@@ -1,10 +1,11 @@
 import type { MaterialComparisonOutcome } from '@pointercad/kernel';
+import type { FailureText } from '../failureText.js';
 import { withinMagnitude } from '../numericTolerance.js';
 import { isRecord as record } from '../valueGuards.js';
 import type { MaterialComparisonResult, MaterialDifferenceRegion } from './materialComparisonContracts.js';
 
 type Diagnostic = NonNullable<Extract<MaterialComparisonOutcome, { kind: 'failed' }>['diagnostic']>;
-const keys: Readonly<Record<Diagnostic, string>> = {
+const keys: Readonly<Record<Diagnostic, FailureText['key']>> = {
   invalidRequest: 'materialDiff.invalidRequest',
   solidLimit: 'materialDiff.solidLimit',
   triangleLimit: 'materialDiff.triangleLimit',
@@ -12,9 +13,9 @@ const keys: Readonly<Record<Diagnostic, string>> = {
   requiresSolid: 'materialDiff.requiresSolid',
   internal: 'assembly.error.internal',
 };
-const diagnosticKeys = new Map<string, string>(Object.entries(keys));
+const diagnosticKeys = new Map<string, FailureText['key']>(Object.entries(keys));
 export const internalMaterialComparisonFailure = (): Extract<MaterialComparisonResult, { kind: 'failed' }> => ({
-  kind: 'failed', message: '形の比較結果を確認できませんでした。再度お試しください。',
+  kind: 'failed', message: 'internal',
   text: { key: keys.internal, parameters: {} },
 });
 

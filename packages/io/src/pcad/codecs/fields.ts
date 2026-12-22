@@ -44,7 +44,7 @@ import {
  */
 export function serializeExpression(value: ExpressionValueJson): ExpressionValueJson {
   if (value.mathDefinition !== undefined) {
-    if (!Number.isFinite(value.value)) throw pcadWriteInputError('mathValue', new Error('数学入力の計算値を有限の数で保存できません。'));
+    if (!Number.isFinite(value.value)) throw pcadWriteInputError('mathValue', new Error('mathValue'));
     return { source: value.source, value: value.value, display: value.display,
       mathDefinition: decodeMathExpressionStorage(value.mathDefinition, value.source) };
   }

@@ -345,3 +345,16 @@ describe('数学係数の改名はIDと束縛変数と全構成を保つ', () =>
     expect((await renameDocumentMathParameter(original, 'missing', '幅', ctx)).ok).toBe(false);
   });
 });
+
+describe('計算部が期限内に答えなかった式の理由', () => {
+  it.each([
+    ['始まらなかった時', { unstarted: true as const }, 'math.notStarted'],
+    ['始まった後の時', {}, 'math.deadline'],
+  ])('%sの理由は、もう一方と別の鍵にする', async (_name, mark, key) => {
+    const document = part([], math('1+1'));
+    const result = await evaluateDocumentMath(document, context(document, { client: {
+      evaluate: request => Promise.resolve({ status: 'deadline', identity: request.identity, ...mark }) } }));
+    if (result.ok || result.cancelled) throw new Error('Expected a failure');
+    expect(result.failures.map(failure => failure.text)).toEqual([{ key, parameters: {} }]);
+  });
+});

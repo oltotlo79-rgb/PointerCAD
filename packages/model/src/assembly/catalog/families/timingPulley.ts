@@ -222,4 +222,10 @@ export const TIMING_PULLEY_FAMILY: CatalogFamily = {
     return isSimplifiedRepresentation(values) ? timingPulleyEnvelopeVolume(dims) : timingPulleyVolume(dims);
   },
   partName: (row, values) => pulleyName(row, values),
+  mechanicalBomDetails: (row, values) => {
+    const dims = dimensionsOf(row, values);
+    return dims === null || timingPulleyEnvelopeVolume(dims) === null ? null : {
+      kind: 'catalogTimingPulley', form: 'trapezoidal', designation: row.size, faceWidthMm: dims.faceWidth, boreMm: dims.boreDiameter,
+    };
+  },
 };

@@ -225,8 +225,8 @@ export function resolvePointReference(
         return failureWith(featureId, 'missingBase', MISSING_SPHERE_TEXT);
       }
       const invalid = checkFinite(featureId, [
-        ['緯度', reference.latitude.value],
-        ['経度', reference.longitude.value],
+        [{ key: 'numericInput.field.latitude', parameters: {} }, reference.latitude.value],
+        [{ key: 'numericInput.field.longitude', parameters: {} }, reference.longitude.value],
       ]);
       if (invalid !== null) {
         return { ok: false, error: invalid };
@@ -247,7 +247,7 @@ export function resolvePointReference(
 /** 値が数になっているか。式が 1/0 や 0/0 を返した場合をここで捕まえる。 */
 function checkFinite(
   featureId: string,
-  labeled: readonly (readonly [string, number])[],
+  labeled: readonly (readonly [string | FailureText, number])[],
 ): SketchError | null {
   for (const [label, value] of labeled) {
     if (!Number.isFinite(value)) {
@@ -307,9 +307,9 @@ export function resolveCoordinate(
   }
 
   const invalid = checkFinite(featureId, [
-    ['距離', input.distance.value],
-    ['角度', input.azimuth.value],
-    ['仰角', input.elevation.value],
+    [{ key: 'numericInput.field.distance', parameters: {} }, input.distance.value],
+    [{ key: 'numericInput.field.azimuth', parameters: {} }, input.azimuth.value],
+    [{ key: 'numericInput.field.elevation', parameters: {} }, input.elevation.value],
   ]);
   if (invalid !== null) {
     return { ok: false, error: invalid };

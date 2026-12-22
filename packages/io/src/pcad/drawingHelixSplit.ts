@@ -8,10 +8,11 @@
 import { countHelixSplitMarks, DRAWING_FEATURE_SCHEMA, type AssemblyDocument, type DrawingDocument,
   type DrawingSourceInput } from '@pointercad/model';
 
+import { parseFailure } from './codedFailure.js';
 import { parseDrawingWithDiagnostic, serializeDrawing } from './drawingJson.js';
 import { isRecord } from './guards.js';
 import { assemblyHelixSplitIndex, hasUnnamedReference, HELIX_SPLIT_SCHEMA, indexHasHelix, loadHelixSplitFamilies,
-  markHelixSplitReferences, MARKS_NEED_SCHEMA_MESSAGE, partHelixSplitIndex, referencesHelixSplitBody,
+  markHelixSplitReferences, partHelixSplitIndex, referencesHelixSplitBody,
   type HelixSplitIndex } from './helixSplitReselect.js';
 import type { ReadPcadFileError } from './pcadFile.js';
 import { PCAD_SCHEMA_VERSION } from './schema.js';
@@ -43,7 +44,7 @@ type DrawingMarkResult =
  */
 export async function helixSplitMarkedDrawing(document: DrawingDocument, source: DrawingSourceInput): Promise<DrawingMarkResult> {
   if (drawingFieldSchema(document) >= HELIX_SPLIT_SCHEMA) return { ok: true, document };
-  if (countHelixSplitMarks(document) > 0) return { ok: false, error: { code: 'notPcad', message: MARKS_NEED_SCHEMA_MESSAGE } };
+  if (countHelixSplitMarks(document) > 0) return parseFailure('notPcad', 'selectionMarksNeedVersion30');
   if (!hasUnnamedReference(document)) return { ok: true, document };
   const { index, document: assembly } = await sourceIndex(source);
   if (!indexHasHelix(index)) return { ok: true, document };

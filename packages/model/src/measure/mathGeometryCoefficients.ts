@@ -228,7 +228,7 @@ export function mathGeometryCoefficientValue(document: PartDocument, definition:
 
 /* ---------------------------------------------------------------------------
  * Reasons shown to the user (the model keeps its own Japanese text because it cannot read
- * the UI's message files, like `LENGTH_UNIT_NAME_MESSAGE`)
+ * the UI's message files)
  * ------------------------------------------------------------------------- */
 
 /** 「参照先の不一致」: the definition is missing, renamed without this reference, or ambiguous. */

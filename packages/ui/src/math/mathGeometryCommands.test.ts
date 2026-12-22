@@ -11,7 +11,6 @@ import {
   DEFAULT_MATH_GEOMETRY_TOLERANCE,
   mathGeometryParameterDraft,
   removeMathGeometryDefinition,
-  setMathGeometryAngleUnit,
   setMathGeometryTolerance,
   synchronizeConfigurations,
   type MathGeometryDefinition,
@@ -133,7 +132,7 @@ function transport(hold = false) {
 function referencedPart(): PartDocument {
   const document = part();
   const draft = mathGeometryParameterDraft(document, 'g1', { name: 'P', value: 999, unit: 'mm', description: '' });
-  if (!draft.ok) throw new Error(draft.message);
+  if (!draft.ok) throw new Error(draft.reason);
   const parameter: Parameter = { ...draft.parameter, mathId: 'coefficient:1' };
   const formula = parameter.value.mathDefinition;
   if (formula === undefined) throw new Error('Expected a stored formula');
@@ -271,7 +270,9 @@ describe('GR-16: default names and refusals', () => {
 
   it('keeps the model refusal for angle-unit edits of non-angle definitions', () => {
     const owner = open(), state = commandState();
-    expect(changeMathGeometryAngleUnit(state, owner, 'g1', 'radian')).toEqual(setMathGeometryAngleUnit(owner, 'g1', 'radian'));
+    expect(changeMathGeometryAngleUnit(state, owner, 'g1', 'radian')).toEqual({
+      ok: false, reason: 'notAngle', message: '角度の単位は、角度を測る定義にだけ設定できます。',
+    });
     expect(state.applyDocument).not.toHaveBeenCalled();
     expectUnchanged(state);
   });
@@ -326,8 +327,9 @@ describe('GR-16: default names and refusals', () => {
   it('refuses deletion and names all referencing parameters, configurations and unresolved problems', () => {
     const owner = open(referencedPart()), state = commandState();
     const result = removeMathGeometry(state, owner, 'g1');
-    expect(result).toEqual(removeMathGeometryDefinition(owner, 'g1'));
-    if (result.ok) throw new Error('Expected in-use refusal');
+    const refusal = removeMathGeometryDefinition(owner, 'g1');
+    if (result.ok || refusal.ok) throw new Error('Expected in-use refusal');
+    expect(result.message).toBe(failureMessage(refusal.text));
     expect(result.reason).toBe('inUse');
     for (const name of ['P', '別案', '残した式']) expect(result.message).toContain(name);
     expect(state.applyDocument).not.toHaveBeenCalled();

@@ -36,6 +36,7 @@ import {
   assignBodyAppearance,
   DEFAULT_APPEARANCE,
   carriesColor,
+  dxfSketchNoticeText,
   dxfToSketch,
   nextSolidId,
   nextSolidName,
@@ -62,7 +63,9 @@ import {
   type WorkPlane,
 } from '@pointercad/model';
 
+import { failureMessage } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import { dxfFailureMessage, ExchangeExportError, ExchangeImportError, shapeExportFailureMessage, shapeImportFailureMessage, sketchDxfRefusalMessage, threeMfFailureMessage, threeMfImportFailureMessage } from './exchangeFailureMessage.js';
 import { hasSaveRecoveryCopy } from './saveFailure.js';
 import type { ThreeMfWorkControl } from './pcadSaveWorker.js';
@@ -491,9 +494,9 @@ export interface ExchangeDeps {
   readonly now?: () => string;
 }
 
-/** 例外の中身を利用者へ見せる 1 行にする(理由はカーネル / io が日本語で持っている)。 */
+/** 例外の中身を利用者へ見せる 1 行にする(鍵と値を運ぶ例外は文言の表から、ほかはカーネル / io の文のまま)。 */
 function messageOfError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return error instanceof Error ? thrownFailureMessage(error, 'assembly.error.internal') : String(error);
 }
 
 /** Keep the kernel wait inside the same computation deadline as 3MF serialization. */
@@ -1087,7 +1090,11 @@ export async function importPickedDxf(
     for (const feature of written.features) {
       next = appendFeature(next, feature);
     }
-    return { ok: true, sketch: next, notices: written.notices };
+    const notices = written.notices.map(notice => {
+      const display = dxfSketchNoticeText(written, notice);
+      return display === undefined ? notice : failureMessage(display);
+    });
+    return { ok: true, sketch: next, notices };
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') return { ok: false, cancelled: true };
     return { ok: false, message: dxfFailureMessage(error) };

@@ -1,6 +1,7 @@
-import type {
-  AssemblyComponent, BoltedJointRecord, BoltedJointRecordedPick, BoltedJointUserChoices, FastenerDimensionSeries,
-  FasteningWasherKind, ThreadSeries,
+import {
+  fastenerKindChoices, FASTENING_NUT_KINDS, FASTENING_WASHER_VARIANTS, usesFastenerKinds,
+  type AssemblyComponent, type BoltedJointRecord, type BoltedJointRecordedPick, type BoltedJointUserChoices,
+  type FastenerDimensionSeries, type FasteningWasherKind, type ThreadSeries,
 } from '@pointercad/model';
 import {
   checkRecord, fieldProblem, indexPath, isUnknownArray, joinPath, readArray, readLiteral, readNumber, readString,
@@ -11,7 +12,10 @@ import { readSubShapeRef, serializeSubShapeRef } from './shapeReferences.js';
 /*
  * Flat bolted-joint records : the user's picks and choices and the generated part ids. Inputs only; the
  * planner recomputes sizes, lengths and placements from the current parts and catalogue. Readers that do not know this
- * field ignore it (the joint still exists; only editing is unavailable), so no schema bump is needed.
+ * field ignore it (the joint still exists; only editing is unavailable), so the records themselves need no schema bump.
+ * The nut and washer kinds (P-11) are optional choices written only when selected: a joint without them keeps its exact
+ * bytes. A file that uses them is written at DRIVE_RECORDS_SCHEMA or later (assemblyJson.ts), so a released reader refuses
+ * it instead of dropping them. If a development build dropped them, editing is refused because parts and record differ.
  */
 
 const DIMENSION_SERIES: readonly FastenerDimensionSeries[] = ['main', 'annexJA'];
@@ -54,6 +58,13 @@ function readOptionalMeasure(source: Record<string, unknown>, key: string, path:
   return value.value < 0 ? fieldProblem(joinPath(path, key), 'type') : value;
 }
 
+/** Optional kind: absent means the ordinary hexagon nut / washer; an unknown name is refused like an unknown washer. */
+function readOptionalKind<T extends string>(
+  source: Record<string, unknown>, key: string, path: string, allowed: readonly T[],
+): Checked<T | undefined> {
+  return Object.hasOwn(source, key) ? readLiteral(source, key, path, allowed) : { ok: true, value: undefined };
+}
+
 function readChoices(value: unknown, path: string): Checked<BoltedJointUserChoices> {
   const record = checkRecord(value, path);
   if (!record.ok) return record;
@@ -79,6 +90,12 @@ function readChoices(value: unknown, path: string): Checked<BoltedJointUserChoic
   if (!headWashers.ok) return headWashers;
   const nutWashers = readWashers(record.value, 'nutWashers', path);
   if (!nutWashers.ok) return nutWashers;
+  const nutKind = readOptionalKind(record.value, 'nutKind', path, FASTENING_NUT_KINDS);
+  if (!nutKind.ok) return nutKind;
+  const headWasherVariant = readOptionalKind(record.value, 'headWasherVariant', path, FASTENING_WASHER_VARIANTS);
+  if (!headWasherVariant.ok) return headWasherVariant;
+  const nutWasherVariant = readOptionalKind(record.value, 'nutWasherVariant', path, FASTENING_WASHER_VARIANTS);
+  if (!nutWasherVariant.ok) return nutWasherVariant;
   return { ok: true, value: {
     dimensionSeries: dimensionSeries.value,
     ...(explicitBolt === undefined ? {} : { explicitBolt }),
@@ -86,6 +103,9 @@ function readChoices(value: unknown, path: string): Checked<BoltedJointUserChoic
     ...(blindBottomClearance.value === undefined ? {} : { blindBottomClearance: blindBottomClearance.value }),
     ...(minimumProtrusion.value === undefined ? {} : { minimumProtrusion: minimumProtrusion.value }),
     headWashers: headWashers.value, nutWashers: nutWashers.value,
+    ...fastenerKindChoices({
+      nutKind: nutKind.value, headWasherVariant: headWasherVariant.value, nutWasherVariant: nutWasherVariant.value,
+    }),
   } };
 }
 
@@ -154,5 +174,6 @@ export function serializeBoltedJointRecords(
       ...(record.choices.blindBottomClearance === undefined ? {} : { blindBottomClearance: record.choices.blindBottomClearance }),
       ...(record.choices.minimumProtrusion === undefined ? {} : { minimumProtrusion: record.choices.minimumProtrusion }),
       headWashers: [...record.choices.headWashers], nutWashers: [...record.choices.nutWashers],
+      ...(usesFastenerKinds(record.choices) ? fastenerKindChoices(record.choices) : {}),
     }, componentIds: [...record.componentIds] }));
 }

@@ -30,7 +30,7 @@ describe('P10 任意輪郭の基準縁・剛体配置・更新', () => {
     const result = sheetFlangeProfileEdges({ ...outline, holes: [[hole]] });
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('穴つきの面を断る必要があります');
-    expect(result.message).toContain('穴つき');
+    expect(result.text?.key).toBe('sheetMetal.flangeOuterWithHoles');
   });
   it.each(['outline', 'hole'])('穴つきの面をフランジの%sとして使うと理由つきで断る', selected => {
     const result = profileFlangePanel('flange', 'top', profile, ref => {
@@ -39,7 +39,7 @@ describe('P10 任意輪郭の基準縁・剛体配置・更新', () => {
     }, frame, 50, 2, 3, 90);
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('穴つきの面を断る必要があります');
-    expect(result.message).toContain('穴つき');
+    expect(result.text?.key).toBe(selected === 'outline' ? 'sheetMetal.flangeOuterWithHoles' : 'sheetMetal.flangeNestedHole');
   });
   it.each([90, -90, 0])('%d°でも台形の各頂点・穴の半径と位置を厳密な曲線として保つ', (angle) => {
     const result = profileFlangePanel('flange', 'top', profile, face, frame, 50, 2, 3, angle);
@@ -56,7 +56,7 @@ describe('P10 任意輪郭の基準縁・剛体配置・更新', () => {
   it('基準縁の欠落・幅の不一致・穴の欠落を断り、寸法を黙って合わせない', () => {
     const mismatch = profileFlangePanel('f', 'e', profile, face, frame, 49, 2, 3, 90);
     expect(mismatch.ok).toBe(false); if (mismatch.ok) throw new Error('幅の不一致を断る必要があります');
-    expect(mismatch.message).toContain('拡縮');
+    expect(mismatch.text?.key).toBe('sheetMetal.flangeBaselineWidth');
     expect(profileFlangePanel('f', 'e', { ...profile, baselineId: 'missing' }, face, frame, 50, 2, 3, 90).ok).toBe(false);
     expect(profileFlangePanel('f', 'e', profile, (ref) => ref.faceFeatureId === 'hole' ? undefined : face(ref), frame, 50, 2, 3, 90).ok).toBe(false);
   });

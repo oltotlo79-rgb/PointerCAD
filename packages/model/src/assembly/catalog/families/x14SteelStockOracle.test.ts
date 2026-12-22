@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 
+import { PRODUCT_CATALOG_REGISTRY } from '../registry.js';
+import { buildCatalogItemPart, catalogItemRejection, catalogSteelStockUse, createCatalogItemSource } from '../source.js';
 import type { CatalogFamily } from '../types.js';
 import { STEEL_CHECKER_PLATE_FAMILY } from './steelCheckerPlate.js';
 import { STEEL_PLATE_STOCK_FAMILY } from './steelPlateStock.js';
@@ -90,5 +92,81 @@ it('keeps measured and reference profiles explicit instead of inventing dimensio
     expect(row.steelStock?.geometry, key).toBe(classification);
     expect(family.options.find(option => option.key === dimension)?.defaultValue, key).toBe('');
     expect(family.build(row, { length: '50' }), key).toBeNull();
+  }
+});
+
+type Part = NonNullable<ReturnType<typeof buildCatalogItemPart>>;
+
+/** 断面の直線の端が通る範囲。角の半径だけを変えた断面なら、管の外形の位置と同じになる。 */
+function sectionBounds(part: Part): readonly number[] {
+  const ends = part.sketches.flatMap(({ features }) => features)
+    .flatMap((feature) => feature.kind === 'line' ? [feature.from, feature.to] : [])
+    .flatMap((end) => end.mode === 'absolute' ? [[end.x.value, end.y.value] as const] : []);
+  const across = ends.map(([x]) => x);
+  const along = ends.map(([, y]) => y);
+  return [Math.min(...across), Math.max(...across), Math.min(...along), Math.max(...along)];
+}
+
+function builtPart(source: Parameters<typeof buildCatalogItemPart>[0]): Part {
+  const part = buildCatalogItemPart(source);
+  if (part === null) throw new Error(`Could not build ${JSON.stringify(source.options)}`);
+  return part;
+}
+
+it('keeps old rectangular tube options and separates measured corners in rebuilt parts and stock rows', async () => {
+  const family = RECT_TUBE_STOCK_FAMILY;
+  await PRODUCT_CATALOG_REGISTRY.ensure([family.id]);
+  const row = rowOf(family, 'd-ff49790053f16b56', { width: 30, height: 50, wallThickness: 1.6 });
+  const base = { length: '50' };
+  const original = createCatalogItemSource(family, row, base);
+  const reference = createCatalogItemSource(family, row, { ...base, measurements: '[]' });
+  const measured = createCatalogItemSource(family, row, { ...base, measurements: '[4,2]' });
+  expect(reference).toEqual(original);
+  expect(Object.keys(original.options)).toEqual(['family', 'item', 'length']);
+  expect(builtPart(measured)).not.toEqual(builtPart(original));
+  expect(family.nominalVolume(row, measured.options))
+    .toBeCloseTo((30 * 50 - 26.8 * 46.8 - (4 - Math.PI) * (4 ** 2 - 2 ** 2)) * 50, 6);
+  expect(family.dimensionsFor?.(row, measured.options)).toEqual({ outerCornerRadius: 4, innerCornerRadius: 2 });
+  expect(family.dimensionsFor?.(row, original.options)).toEqual({});
+
+  const originalUse = catalogSteelStockUse(original);
+  expect(originalUse?.stock).toEqual(row.steelStock);
+  expect(originalUse?.sectionOptions).toEqual([]);
+  expect(originalUse?.sectionKey).toBe(JSON.stringify([
+    family.id, family.catalogRevision, family.generatorRevision, row.key, row.steelStock?.geometry, [],
+  ]));
+  const measuredUse = catalogSteelStockUse(measured);
+  expect(measuredUse?.stock).toEqual({ ...row.steelStock, geometry: 'measured' });
+  expect(measuredUse?.sectionOptions.map(({ key }) => key)).toEqual(['measurements']);
+  expect(measuredUse?.sectionKey).not.toBe(originalUse?.sectionKey);
+  expect(measuredUse?.pieceKey).not.toBe(originalUse?.pieceKey);
+
+  // 空白の入れ方は形・切断の区分に影響しない。空の並びは実測なしと同じ保存になる。
+  expect(createCatalogItemSource(family, row, { ...base, measurements: ' [ ] ' })).toEqual(original);
+  const spaced = createCatalogItemSource(family, row, { ...base, measurements: ' [ 4 , 2 ] ' });
+  expect(builtPart(spaced)).toEqual(builtPart(measured));
+  expect(catalogSteelStockUse(spaced)?.sectionKey).toBe(measuredUse?.sectionKey);
+
+  // 短い辺の直線が消えるまで丸い管も、角に肉が残れば作る。
+  expect(catalogItemRejection(createCatalogItemSource(family, row, { ...base, measurements: '[15,13.4]' }))).toBeNull();
+  for (const measurements of ['', '{}', '[4]', '[4,2,1]', '[4,null]', '["4","2"]', '[-4,2]', '[16,2]', '[4,14]', '[10,0]', '[1e-9,0]']) {
+    const invalid = createCatalogItemSource(family, row, { ...base, measurements });
+    expect(catalogItemRejection(invalid)?.fields, measurements).toEqual(['measurements']);
+    expect(buildCatalogItemPart(invalid), measurements).toBeNull();
+  }
+});
+
+it('keeps the tube outline in place when measured corners replace each kind of reference section', async () => {
+  const family = RECT_TUBE_STOCK_FAMILY;
+  await PRODUCT_CATALOG_REGISTRY.ensure([family.id]);
+  // 規格の断面・同じ寸法の規格を参照する断面・参照の半径だけの断面。原点の置き方が違う 3 通り。
+  for (const key of ['d-ff49790053f16b56', 'd-5f19ca7c2a0482f7', 'd-d2efa0a70be6bc4f']) {
+    const row = rowOf(family, key, {});
+    const { width, height } = row.dims;
+    const original = sectionBounds(builtPart(createCatalogItemSource(family, row, { length: '50' })));
+    const measured = sectionBounds(builtPart(createCatalogItemSource(family, row, { length: '50', measurements: '[4,2]' })));
+    expect(original[1] - original[0], key).toBeCloseTo(width, 6);
+    expect(original[3] - original[2], key).toBeCloseTo(height, 6);
+    measured.forEach((edge, index) => { expect(edge, `${key} ${String(index)}`).toBeCloseTo(original[index], 6); });
   }
 });

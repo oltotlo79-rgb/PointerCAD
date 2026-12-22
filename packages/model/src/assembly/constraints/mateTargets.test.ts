@@ -22,17 +22,15 @@ import type { Vec3 } from '../../sketch/vec3.js';
 import { createAssemblyDocument, DEFAULT_COMPONENT_PLACEMENT } from '../createAssemblyDocument.js';
 import { embedPart, EMPTY_PART_LIBRARY, type PartLibrary } from '../partLibrary.js';
 import { IDENTITY_QUATERNION, type Quaternion, quaternionFromAxisAngle, type RigidPlacement } from '../placementMath.js';
-import { MISSING_PART_MESSAGE, resolveAssembly, type ResolvedAssembly } from '../resolveAssembly.js';
+import { resolveAssembly, type ResolvedAssembly } from '../resolveAssembly.js';
 import type { AssemblyComponent, Mate, MateTarget, OriginElement, Placement } from '../types.js';
 import { prepareMateResiduals } from './mateResiduals.js';
 import {
-  MISSING_AXIS_MESSAGE,
-  MISSING_MATE_TARGET_MESSAGE,
+  mateTargetFailureText,
   type MateTargetErrorCode,
   type MateTargetOutcome,
   resolveMateTarget,
   type ResolvedMateTarget,
-  UNUSABLE_FACE_MESSAGE,
 } from './mateTargets.js';
 
 /** 取り込みの時刻を固定して、抱き込みの結果を決定的にする。 */
@@ -167,13 +165,14 @@ function accepted(outcome: MateTargetOutcome): ResolvedMateTarget {
 function expectRefused(
   outcome: MateTargetOutcome,
   code: MateTargetErrorCode,
-  message: string,
+  key: string,
 ): void {
   if (outcome.ok) {
     throw new Error('断られるはずの対象が解決した');
   }
   expect(outcome.code).toBe(code);
-  expect(outcome.message).toBe(message);
+  expect(outcome.message).toBe(code);
+  expect(mateTargetFailureText(outcome.code)).toEqual({ key, parameters: {} });
 }
 
 function expectClose(actual: Vec3 | null, expected: Vec3, tolerance = TOLERANCE): void {
@@ -240,7 +239,7 @@ describe('平らな面(計画書 タスク12 の検証表)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(reference), resolvedWith()),
       'unusableFace',
-      UNUSABLE_FACE_MESSAGE,
+      'assemblyError.curvedFace',
     );
   });
 });
@@ -262,7 +261,7 @@ describe('曲がった面(§0.a-0.13、§2.12)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(reference), resolvedWith()),
       'unusableFace',
-      UNUSABLE_FACE_MESSAGE,
+      'assemblyError.curvedFace',
     );
   });
 
@@ -272,7 +271,7 @@ describe('曲がった面(§0.a-0.13、§2.12)', () => {
       expectRefused(
         resolveMateTarget(subShapeTarget(reference), resolvedWith()),
         'unusableFace',
-        UNUSABLE_FACE_MESSAGE,
+        'assemblyError.curvedFace',
       );
     }
   });
@@ -293,7 +292,7 @@ describe('曲がった面(§0.a-0.13、§2.12)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(reference), resolvedWith()),
       'unusableFace',
-      UNUSABLE_FACE_MESSAGE,
+      'assemblyError.curvedFace',
     );
   });
 });
@@ -327,7 +326,7 @@ describe('辺と頂点(FR-609)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(reference), resolvedWith()),
       'missingAxis',
-      MISSING_AXIS_MESSAGE,
+      'assemblyError.noAxis',
     );
   });
 
@@ -337,7 +336,7 @@ describe('辺と頂点(FR-609)', () => {
       expectRefused(
         resolveMateTarget(subShapeTarget(reference), resolvedWith()),
         'missingAxis',
-        MISSING_AXIS_MESSAGE,
+        'assemblyError.noAxis',
       );
     }
   });
@@ -413,7 +412,7 @@ describe('見つからないもの(FR-504、NFR-RE-1)', () => {
     expectRefused(
       resolveMateTarget(target, resolvedWith()),
       'missingComponent',
-      MISSING_PART_MESSAGE,
+      'assembly.error.missingPart',
     );
   });
 
@@ -423,7 +422,7 @@ describe('見つからないもの(FR-504、NFR-RE-1)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(TOP_FACE), resolved),
       'missingComponent',
-      MISSING_PART_MESSAGE,
+      'assembly.error.missingPart',
     );
   });
 
@@ -433,7 +432,7 @@ describe('見つからないもの(FR-504、NFR-RE-1)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(TOP_FACE), resolved),
       'missingComponent',
-      MISSING_PART_MESSAGE,
+      'assembly.error.missingPart',
     );
   });
 
@@ -444,7 +443,7 @@ describe('見つからないもの(FR-504、NFR-RE-1)', () => {
     expectRefused(
       resolveMateTarget(target, resolvedWith()),
       'missingSubShape',
-      MISSING_MATE_TARGET_MESSAGE,
+      'assembly.failure.missingMateTarget',
     );
     // 断っても引数の対象は変わらない(呼び出し側が持っている合致は残る)。
     expect(target.kind === 'subShape' && target.ref.bodyFeatureId).toBe('solid-9');
@@ -456,7 +455,7 @@ describe('見つからないもの(FR-504、NFR-RE-1)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(reference), resolvedWith()),
       'missingSubShape',
-      MISSING_MATE_TARGET_MESSAGE,
+      'assembly.failure.missingMateTarget',
     );
   });
 });
@@ -500,7 +499,7 @@ describe('選び直し(P4 の流儀)', () => {
     expectRefused(
       resolveMateTarget(subShapeTarget(TOP_FACE), resolvedWith(), { subShape: () => null }),
       'missingSubShape',
-      MISSING_MATE_TARGET_MESSAGE,
+      'assembly.failure.missingMateTarget',
     );
   });
 });
@@ -578,7 +577,7 @@ describe('解析軸上点の世界座標化(P7-14b)', () => {
   it('解析点の選び直しがnullなら旧円筒の重心へ後退しない', () => {
     const ref = faceRef('cylinder', [0, 0, 5], [0, 0, 1], 5);
     expectRefused(resolveMateTarget(subShapeTarget(ref), resolvedWith(), { subShape: () => null }),
-      'missingSubShape', MISSING_MATE_TARGET_MESSAGE);
+      'missingSubShape', 'assembly.failure.missingMateTarget');
   });
 
   it('解析点のNaNと正負の無限大は理由つきで断る', () => {
@@ -586,7 +585,7 @@ describe('解析軸上点の世界座標化(P7-14b)', () => {
       const ref = faceRef('cylinder', [0, 0, 5], [0, 0, 1], 5);
       expectRefused(resolveMateTarget(subShapeTarget(ref), resolvedWith(), {
         subShape: () => ({ ...ref.fingerprint, axisOrigin: [value, 0, 0] }),
-      }), 'missingAxis', MISSING_AXIS_MESSAGE);
+      }), 'missingAxis', 'assemblyError.noAxis');
     }
   });
 
@@ -609,7 +608,7 @@ describe('解析軸上点の世界座標化(P7-14b)', () => {
   it('同じ半円の指紋でも再計算から解析中心が届いた場合だけ軸を返す', () => {
     const ref = edgeRef('circle', 5 * Math.PI, [0, 10 / Math.PI, 10], [0, 0, 1], 5);
     const resolved = resolvedWith();
-    expectRefused(resolveMateTarget(subShapeTarget(ref), resolved), 'missingAxis', MISSING_AXIS_MESSAGE);
+    expectRefused(resolveMateTarget(subShapeTarget(ref), resolved), 'missingAxis', 'assemblyError.noAxis');
     const target = accepted(resolveMateTarget(subShapeTarget(ref), resolved, {
       subShape: () => ({ ...ref.fingerprint, axisOrigin: [0, 0, 10] }),
     }));

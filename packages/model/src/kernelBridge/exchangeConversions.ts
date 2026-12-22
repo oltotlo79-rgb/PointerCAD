@@ -1,5 +1,6 @@
 /** Pure file-exchange conversion. Transport and cancellation remain at the bridge. */
 import type { ShapeExportItem, ShapeExportDiagnosticRequest, ShapeExportReply, ShapeExportRequest, ShapeImportBody, ShapeImportReply, ShapeImportRequest } from '@pointercad/kernel';
+import { withFailureDisplayText } from '../failureText.js';
 import { EXPORT_MESH_QUALITY, type ExportMeshQuality } from '../exchange/types.js';
 import { importedShapeOf } from '../part/types.js';
 import type { ResolvedSolidStep } from '../part/resolvePart.js';
@@ -8,9 +9,9 @@ import type { ShapeExportBody, ShapeExportOptions, ShapeExportOutcome, ShapeImpo
 /**
  * 頼んでいない形式が返ったとき。**この橋は `'brep'` を頼まない**(`.pcad` へ抱き込む
  * バイト列は読み込みの経路で得る)ので起こらないが、網羅 `switch` の枝を黙って落とさない
- * ために断りを 1 つ置く。エラーコードは増やしていない(日本語の 1 行だけ)。
+ * ために断りを 1 つ置く。画面の文は鍵(`file.exportUnexpectedFormat`)で運び、ここは理由の名だけを持つ。
  */
-const EXPORT_UNEXPECTED_FORMAT_MESSAGE = '書き出せませんでした。もう一度お試しください。';
+const EXPORT_UNEXPECTED_FORMAT_REASON = 'unexpectedFormat';
 
 /** STEP のファイル名に付ける拡張子。ほかの 3 形式の名前は幾何カーネルが組んで返す。 */
 const STEP_FILE_EXTENSION = '.step';
@@ -150,7 +151,8 @@ export function toShapeExportOutcome(
         }),
       };
     case 'brep':
-      return { kind: 'failed', message: EXPORT_UNEXPECTED_FORMAT_MESSAGE };
+      return withFailureDisplayText({ kind: 'failed' as const, message: EXPORT_UNEXPECTED_FORMAT_REASON },
+        { key: 'file.exportUnexpectedFormat', parameters: {} });
   }
 }
 

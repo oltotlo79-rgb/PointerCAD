@@ -5,6 +5,7 @@ import { FUNCTION_DEFINITION_FORMAT, FunctionPlotBounds, checkGeometryDerivedFun
   type MathGeometryOutcome, type PartDocument, type SketchFunctionCurveFeature, type FunctionSurfaceFeature } from '@pointercad/model';
 import { MathInputProblem, type MathEvaluation } from '@pointercad/expression/math/contracts';
 import type { MathWorkerClient } from '@pointercad/expression/math/client';
+import { mathCompletionFailureText } from '../math/mathScalarIssueText.js';
 import { prepareDocumentMathEnvironment } from '../math/prepareDocumentMathEditor.js';
 import { t } from '../i18n/t.js';
 import { failureMessage } from '../i18n/failureMessage.js';
@@ -120,7 +121,7 @@ export async function evaluateFunctionPlotDraft(document: PartDocument, document
         source, notation: definition?.inputNotation ?? 'text', angleUnit,
         coefficients: environment.coefficients, ...(definition ? { definition } : {}), ...(formula ? { functionScope: scope } : {}) }, 5_000, signal);
       if (!current()) return null;
-      if (result.status !== 'result') { fields.set(field, t('math.workerFailed')); return null; }
+      if (result.status !== 'result') { fields.set(field, mathCompletionFailureText(result)); return null; }
       return result.result;
     } catch (error) {
       if (!current()) return null;

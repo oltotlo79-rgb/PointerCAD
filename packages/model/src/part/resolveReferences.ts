@@ -20,7 +20,7 @@ import type { PointPlacementSourceAnchor } from '../geometry/subShapeOrigin.js';
  */
 
 import {
-  resolvePlaneSpec,
+  resolvePlaneSpecWithDetail,
   subShapeFromFingerprint,
   type AxisFrame,
   type AxisSpec,
@@ -54,7 +54,7 @@ import {
   subVec3,
   type Vec3,
 } from '../sketch/vec3.js';
-import { createReferenceMemo, failed, failedWith, type ReferenceOutcome } from './referenceResolverMemo.js';
+import { createReferenceMemo, failedWith, referenceFailure, type ReferenceOutcome } from './referenceResolverMemo.js';
 import {
   createSphereLookup,
   pointResolutionAt,
@@ -280,9 +280,9 @@ function resolvePlaneFeature(
   feature: ReferencePlaneFeature,
   limit: number,
 ): ReferenceOutcome {
-  const outcome = resolvePlaneSpec(feature.plane, planeContext(lookups, limit));
+  const outcome = resolvePlaneSpecWithDetail(feature.plane, planeContext(lookups, limit));
   if (!outcome.ok) {
-    return failed(feature.id, outcome.reason, outcome.message);
+    return failedWith(feature.id, outcome.reason, outcome.text);
   }
   return { ok: true, value: { kind: 'referencePlane', plane: outcome.plane } };
 }
@@ -299,15 +299,11 @@ function axisFromDefinition(
       const from = lookups.point(definition.from, limit);
       const to = lookups.point(definition.to, limit);
       if (from === null || to === null) {
-        return failed(
-          featureId,
-          'missingPoint',
-          '基準軸の 2 点が見つかりません。点を選び直してください。',
-        );
+        return referenceFailure(featureId, { key: 'partError.reference.axisPointsMissing' });
       }
       const direction = subVec3(to, from);
       if (lengthVec3(direction) <= DIRECTION_EPSILON) {
-        return failed(featureId, 'degenerate', '2 点が同じ位置のため、軸の向きが決まりません。');
+        return referenceFailure(featureId, { key: 'partError.reference.axisPointsCoincident' });
       }
       return {
         ok: true,
@@ -320,14 +316,10 @@ function axisFromDefinition(
     case 'edge': {
       const edge = lookups.subShape(definition.edge);
       if (edge === null) {
-        return failed(
-          featureId,
-          'missingSubShape',
-          '基準にする辺が見つかりません。形が大きく変わったため、選び直してください。',
-        );
+        return referenceFailure(featureId, { key: 'partError.reference.axisEdgeMissing' });
       }
       if (edge.kind !== 'edge' || edge.curveKind !== 'line' || edge.axis === null) {
-        return failed(featureId, 'notStraightEdge', 'まっすぐな辺を選んでください。');
+        return referenceFailure(featureId, { key: 'partError.reference.axisEdgeNotStraight' });
       }
       return {
         ok: true,
@@ -340,14 +332,10 @@ function axisFromDefinition(
     case 'faceNormal': {
       const face = lookups.subShape(definition.face);
       if (face === null) {
-        return failed(
-          featureId,
-          'missingSubShape',
-          '基準にする面が見つかりません。形が大きく変わったため、選び直してください。',
-        );
+        return referenceFailure(featureId, { key: 'partError.reference.axisFaceMissing' });
       }
       if (face.kind !== 'face' || face.surfaceKind !== 'plane' || face.axis === null) {
-        return failed(featureId, 'notFlatFace', '平らな面を選んでください。');
+        return referenceFailure(featureId, { key: 'partError.reference.axisFaceNotFlat' });
       }
       return {
         ok: true,
@@ -373,11 +361,7 @@ function axisFromFaceIntersection(
   face2: ResolvedSubShape | null,
 ): ReferenceOutcome {
   if (face1 === null || face2 === null) {
-    return failed(
-      featureId,
-      'missingSubShape',
-      '交線にする 2 つの面が見つかりません。形が大きく変わったため、選び直してください。',
-    );
+    return referenceFailure(featureId, { key: 'partError.reference.axisIntersectionFacesMissing' });
   }
   if (
     face1.kind !== 'face' ||
@@ -387,16 +371,12 @@ function axisFromFaceIntersection(
     face1.axis === null ||
     face2.axis === null
   ) {
-    return failed(featureId, 'notFlatFace', '平らな面を 2 つ選んでください。');
+    return referenceFailure(featureId, { key: 'partError.reference.axisIntersectionFacesNotFlat' });
   }
   // 交線の向きは 2 面の法線の外積。平行な 2 面では長さ 0 になり交わらない。
   const direction = crossVec3(face1.axis, face2.axis);
   if (lengthVec3(direction) <= DIRECTION_EPSILON) {
-    return failed(
-      featureId,
-      'degenerate',
-      '2 つの面が平行なので交線がありません。向きの違う面を選んでください。',
-    );
+    return referenceFailure(featureId, { key: 'partError.reference.axisIntersectionFacesParallel' });
   }
   const unit = normalizeVec3(direction);
   // 交線上の 1 点を求める。面1 の重心から、面1 の中で交線に垂直な向き `inFace1` へ
@@ -407,7 +387,7 @@ function axisFromFaceIntersection(
   const inFace1 = crossVec3(unit, normalizeVec3(face1.axis));
   const slope = dotVec3(inFace1, normal2);
   if (withinMagnitude(slope, DIRECTION_EPSILON)) {
-    return failed(featureId, 'degenerate', '2 つの面の交線が決まりません。');
+    return referenceFailure(featureId, { key: 'partError.reference.axisIntersectionUndefined' });
   }
   const gap = subVec3(face1.position, face2.position);
   const origin = addVec3(face1.position, scaleVec3(inFace1, -dotVec3(gap, normal2) / slope));
@@ -442,7 +422,7 @@ function pointFromDefinition(
       }
       const base = lookups.point(at.base, limit);
       if (base === null) {
-        return failed(featureId, 'missingPoint', '基準の点が見つかりません。');
+        return referenceFailure(featureId, { key: 'partError.reference.pointBaseMissing' });
       }
       const rebased: CoordinateInput =
         at.mode === 'relative'
@@ -472,11 +452,7 @@ function pointFromDefinition(
             : definition.face;
       const found = lookups.subShape(reference);
       if (found === null) {
-        return failed(
-          featureId,
-          'missingSubShape',
-          '基準にする形が見つかりません。形が大きく変わったため、選び直してください。',
-        );
+        return referenceFailure(featureId, { key: 'partError.reference.pointShapeMissing' });
       }
       // 指紋の position は、頂点はその位置、辺は中点、面は重心なのでそのまま使える。
       return { ok: true, value: { kind: 'referencePoint', position: found.position } };
@@ -492,20 +468,16 @@ function coordinateSystemFrom(
 ): ReferenceOutcome {
   const origin = lookups.point(feature.origin, limit);
   if (origin === null) {
-    return failed(feature.id, 'missingPoint', '座標系の原点が見つかりません。');
+    return referenceFailure(feature.id, { key: 'partError.reference.systemOriginMissing' });
   }
   const xFrame = lookups.axis(feature.xAxis, limit);
   const yFrame = lookups.axis(feature.yAxis, limit);
   if (xFrame === null || yFrame === null) {
-    return failed(feature.id, 'missingAxis', '座標系の軸が見つかりません。軸を選び直してください。');
+    return referenceFailure(feature.id, { key: 'partError.reference.systemAxisMissing' });
   }
   const zAxis = crossVec3(xFrame.direction, yFrame.direction);
   if (lengthVec3(zAxis) <= DIRECTION_EPSILON) {
-    return failed(
-      feature.id,
-      'degenerate',
-      '2 つの軸が平行なので座標系が決まりません。向きの違う軸を選んでください。',
-    );
+    return referenceFailure(feature.id, { key: 'partError.reference.systemAxesParallel' });
   }
   const unitZ = normalizeVec3(zAxis);
   const unitX = normalizeVec3(xFrame.direction);

@@ -18,7 +18,7 @@ function hasNativeLimitExport(value: unknown): value is NativeLimitExport {
 /** One isolated VM per transaction. Fail closed if the unpatched npm binary is supplied. */
 export function nativeResourceLimit(vm: NativeScriptVm, sources: ReadonlyMap<string, string>): () => ScriptReasonFailure | null {
   const native: unknown = vm._getExports();
-  if (!hasNativeLimitExport(native)) throw new Error('必要な資源制限付き実行器がありません。');
+  if (!hasNativeLimitExport(native)) throw new Error('missingResourceLimitExport');
   let unknownLimit: ScriptReasonFailure | null = null;
   return () => {
     const code = native.pointercad_resource_failure();

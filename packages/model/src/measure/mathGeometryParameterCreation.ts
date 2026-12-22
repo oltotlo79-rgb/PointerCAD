@@ -13,7 +13,6 @@ import { CANDIDATE_MATH_BY_ID, formatMathText, MATH_INPUT_FORMAT, type MathNode,
   type StoredMathExpression } from '@pointercad/expression/math/contracts';
 import type { Parameter, ParameterUnit } from '../parameters/types.js';
 import type { PartDocument } from '../part/types.js';
-import { MATH_GEOMETRY_NOT_FOUND_MESSAGE } from './mathGeometryDefinitions.js';
 import { mathGeometryCoefficientId } from './mathGeometryIdentity.js';
 import type { MathGeometryOutcome } from './mathGeometryTypes.js';
 
@@ -42,10 +41,7 @@ export type MathGeometryParameterDraftReason = 'notFound' | 'noValue';
 
 export type MathGeometryParameterDraftResult =
   | { readonly ok: true; readonly parameter: Parameter }
-  | { readonly ok: false; readonly reason: MathGeometryParameterDraftReason; readonly message: string };
-
-/** 「係数の下書き・値なし」; the screen's own text is `mathGeometry.createParameter.disabled.noValue`. */
-const NO_VALUE_MESSAGE = '値が決まっていないため、係数を作れません。';
+  | { readonly ok: false; readonly reason: MathGeometryParameterDraftReason };
 
 /**
  * Measured unit → coefficient unit. Only millimetres and degrees have a `ParameterUnit` of their own;
@@ -78,8 +74,8 @@ const PARAMETER_UNIT_OF: Readonly<Record<MathGeometryValueUnit, ParameterUnit>> 
 export function mathGeometryParameterDraft(document: PartDocument, definitionId: string,
   input: MathGeometryParameterDraftInput): MathGeometryParameterDraftResult {
   const definition = (document.mathGeometry ?? []).find((item) => item.id === definitionId);
-  if (definition === undefined) return { ok: false, reason: 'notFound', message: MATH_GEOMETRY_NOT_FOUND_MESSAGE };
-  if (!Number.isFinite(input.value)) return { ok: false, reason: 'noValue', message: NO_VALUE_MESSAGE };
+  if (definition === undefined) return { ok: false, reason: 'notFound' };
+  if (!Number.isFinite(input.value)) return { ok: false, reason: 'noValue' };
   const expression: MathNode = {
     kind: 'symbol',
     reference: { role: 'coefficient', id: mathGeometryCoefficientId(definition.id), label: definition.name },

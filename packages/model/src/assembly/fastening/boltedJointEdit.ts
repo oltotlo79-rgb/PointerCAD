@@ -19,6 +19,7 @@ import type { FasteningGeometryContext } from './bindHoleSelection.js';
 import { commitBoltedJoint, previewBoltedJoint, type BoltedJointChoices } from './boltedJointCommand.js';
 import { boltedJointRecords, boltedJointUserChoices, withBoltedJointRecord } from './boltedJointRecord.js';
 import { commitEntryBoltedJoint, previewEntryBoltedJoint } from './entryBoltedJointCommand.js';
+import { isFastenerSource, unselectedFastenerFamilies } from './fastenerFamilies.js';
 import type { EntryBoltedJointPlan, FasteningExtensionRejection } from './holeEntryTypes.js';
 import type { BoltedJointPlan, BoltedJointRejection } from './types.js';
 
@@ -31,7 +32,7 @@ export { boltedJointRecords, boltedJointUserChoices, withBoltedJointRecord };
  */
 export type BoltedJointCatalogChoices = Pick<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability' | 'representation'>;
 
-/** 利用者が決めた指定だけ(寸法系列・呼び・ねじ込み・底のすきま・突き出し・座金)。 */
+/** 利用者が決めた指定だけ(寸法系列・呼び・ねじ込み・底のすきま・突き出し・座金・ナットと座金の種類)。 */
 export type BoltedJointUserChoices = Omit<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability' | 'representation'>;
 
 /** 面で選んだ穴。実らせんの組の選び方は記録しない(その締結は直せないと断る)。 */
@@ -79,8 +80,6 @@ export type BoltedJointEditResult =
   | { readonly ok: false; readonly document: AssemblyDocument; readonly reason: BoltedJointEditFailure;
       readonly rejections: readonly BoltedJointRejection[]; readonly entryRejections?: readonly FasteningExtensionRejection[] };
 
-const FASTENER_CATALOGS: ReadonlySet<string> = new Set(['hexBolt', 'hexNut', 'plainWasher', 'springWasher']);
-
 function entryBoltFamily(part: AssemblyComponent | undefined): string | undefined {
   const source = part?.source;
   if (source?.kind !== 'standardPart' || source.catalog !== 'catalogItem') return undefined;
@@ -115,7 +114,7 @@ function jointPartsIssue(document: AssemblyDocument, record: BoltedJointRecord):
     return 'jointPartsChanged';
   }
   const intact = (part: AssemblyComponent | undefined): boolean => part !== undefined && !part.suppressed
-    && part.source.kind === 'standardPart' && (FASTENER_CATALOGS.has(part.source.catalog) || entryBoltFamily(part) !== undefined)
+    && (isFastenerSource(part.source) || entryBoltFamily(part) !== undefined)
     && part.rigidGroupId === group;
   if (record.componentIds.length === 0 || !record.componentIds.map(find).every(intact)) return 'jointPartsChanged';
   const ids = new Set(record.componentIds);
@@ -151,8 +150,15 @@ export function previewBoltedJointEdit(
   if (record === undefined) return { ok: false, reason: 'jointRecordMissing', rejections: [] };
   const issue = jointPartsIssue(context.document, record);
   if (issue !== null) return { ok: false, reason: issue, rejections: [] };
-  const families = context.document.components.filter(part => record.componentIds.includes(part.id))
-    .flatMap(part => entryBoltFamily(part) ?? []);
+  const parts = context.document.components.filter(part => record.componentIds.includes(part.id));
+  // 記録に無い種類の部品が在る締結(種類の欄を知らない版で保存し直した文書)は、別の種類へ黙って作り替えずに断る。
+  // 置いてある部品と同じ種類を欄で選び直した時は直せる。
+  const unselected = unselectedFastenerFamilies(parts.map(part => part.source), [record.choices, choices]);
+  if (unselected.length > 0) {
+    return { ok: false, reason: 'planRejected',
+      rejections: [{ code: 'staleSource', detail: { reason: 'hardwareKindMismatch', families: unselected.join(',') } }] };
+  }
+  const families = parts.flatMap(part => entryBoltFamily(part) ?? []);
   if (families.length > 0) return previewRecordedEntry(context, record, { ...choices, ...catalog }, families);
   const result = previewBoltedJoint(context, record.first, record.second, { ...choices, ...catalog });
   if (!result.ok) return { ok: false, reason: 'planRejected', rejections: result.rejections };
@@ -186,7 +192,8 @@ export function commitBoltedJointEdit(
   // 古い部品は公開の削除で外す(分解のステップ・入れ子の結び付けからも抜ける)。合致・ジョイントは付いていないと確かめ済み。
   let next = committed.document;
   for (const id of preview.record.componentIds) next = removeComponent(next, id);
-  const record: BoltedJointRecord = { ...preview.record, choices, componentIds: committed.componentIds };
+  // 新しい締結の記録と同じ写しを通す(種類を元へ戻した時の undefined の欄を記録に残すと、保存が断る)。
+  const record: BoltedJointRecord = { ...preview.record, choices: boltedJointUserChoices(choices), componentIds: committed.componentIds };
   // 記録の並びの位置を保つ(保存の並びが直すたびに入れ替わらない)。
   const records = boltedJointRecords(original).map((entry) => (entry.id === recordId ? record : entry));
   return { ok: true, document: { ...next, boltedJoints: records }, record };

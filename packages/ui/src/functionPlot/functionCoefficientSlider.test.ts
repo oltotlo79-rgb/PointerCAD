@@ -103,7 +103,7 @@ function geometryDerivedFixture() {
     quantity: { kind: 'length', curve: { kind: 'sketch-curve', sketchId: 'sketch-x', featureId: 'line-x' } } };
   const withGeometry = { ...base, mathGeometry: [geometryDefinition] };
   const draft = mathGeometryParameterDraft(withGeometry, 'g1', { name: 'R', value: 2, unit: 'mm', description: '' });
-  if (!draft.ok) throw new Error(draft.message);
+  if (!draft.ok) throw new Error(draft.reason);
   const derived: Parameter = { ...draft.parameter, mathId: DERIVED_ID };
   const plain: Parameter = { name: 'A', mathId: PLAIN_ID, unit: 'none', description: '', value: number(2.5) };
   const document = { ...withGeometry, parameters: [derived, plain] };

@@ -16,12 +16,12 @@ interface SurfacePlanContext extends CurveProfileContext {
   readonly direction: (direction: Vec3, reversed: boolean) => Vec3;
 }
 
-function surfaceError(featureId: string, code: PartErrorCode, key: string,
+function surfaceError(featureId: string, code: PartErrorCode, key: FailureText['key'],
   parameters: FailureText['parameters'] = {}): PartError {
   return partErrorWith(featureId, code, { key, parameters });
 }
 
-function surfaceFail(featureId: string, code: PartErrorCode, key: string,
+function surfaceFail(featureId: string, code: PartErrorCode, key: FailureText['key'],
   parameters: FailureText['parameters'] = {}): PlanOutcome {
   return failWith(featureId, code, { key, parameters });
 }

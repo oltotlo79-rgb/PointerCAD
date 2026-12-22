@@ -25,6 +25,9 @@ export function interferenceRootFailureKey(code: InterferenceRootCode): MessageK
 export function emptyInterferenceMessageKey(result: AssemblyInterferenceResult): MessageKey | null {
   if (result.cancelled) return 'assembly.interference.cancelled';
   if (result.kind === 'failed') return null;
+  // 掛けたベルトとその輪だけを選んだ時など、無視した組しか無い。測れなかった組とは別の文にする。
+  if (result.totalPairCount > 0 && result.skips.length === result.totalPairCount
+    && result.skips.every(({ reason }) => reason === 'ignored')) return 'assembly.interference.onlyIgnored';
   const incomplete = result.failures.length > 0 || result.pendingPairCount > 0 || result.checkedPairCount === 0;
   if (result.pairs.length > 0) return incomplete ? 'assembly.interference.partial' : null;
   return incomplete ? 'assembly.interference.incomplete' : 'assembly.interference.none';
@@ -47,8 +50,23 @@ const PAIR_FAILURE_STAGE_KEYS: Readonly<Record<PairFailure['stage'], MessageKey>
   release: 'assembly.interference.failureRelease',
 };
 
+/** 橋が入力を断った理由の名(failure.message)ごとの文。表に無い物は kernel が作った文なので、そのまま見せる。 */
+const INPUT_REFUSAL_KEYS = {
+  unresolvedPart: 'assembly.interference.input.unresolvedPart',
+  invalidPlacement: 'assembly.interference.input.invalidPlacement',
+  bodyPending: 'assembly.interference.input.bodyPending',
+  unsupportedBody: 'assembly.interference.input.unsupportedBody',
+  solidUnavailable: 'assembly.interference.input.solidUnavailable',
+} as const satisfies Readonly<Record<string, MessageKey>>;
+
+function isInputRefusal(reason: string): reason is keyof typeof INPUT_REFUSAL_KEYS {
+  return Object.hasOwn(INPUT_REFUSAL_KEYS, reason);
+}
+
 export function interferencePairFailureText(failure: PairFailure): string {
-  if (failure.stage === 'input' && failure.message !== '') return failure.message;
+  if (failure.stage === 'input' && failure.message !== '') {
+    return isInputRefusal(failure.message) ? t(INPUT_REFUSAL_KEYS[failure.message]) : failure.message;
+  }
   return t(PAIR_FAILURE_STAGE_KEYS[failure.stage]);
 }
 

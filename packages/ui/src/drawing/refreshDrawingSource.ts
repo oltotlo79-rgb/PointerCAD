@@ -3,6 +3,7 @@ import { originDrawingHash, rememberOrigin } from '../file/selectedOrigin.js';
 import { readDocumentBundle } from '@pointercad/io';
 import { partLibraryOfBundle, replaceSource, type DrawingSourceInput } from '@pointercad/model';
 import { openErrorMessage } from '../file/partFile.js';
+import { planeLinkNotice } from '../file/planeLinkNotice.js';
 import { messageText } from '../i18n/failureMessage.js';
 import { t } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -42,7 +43,8 @@ export async function refreshDrawingSource(): Promise<boolean> {
     rememberOrigin(before.fileGateway, { kind: input.sourceKind, documentId: input.document.id, metadata }, picked.origin ?? null, baseline);
     before.applyDrawing({ ...next.document, source: metadata }, { sources: next.library.sources.map((entry) =>
       entry.metadata.sourceRef === metadata.sourceRef ? { ...entry, metadata } : entry) });
-    before.selectDrawingIds([]); before.setDrawingMessage(t('drawing.sourceRefresh.updated')); return true;
+    const notice = planeLinkNotice(read.droppedPlaneLinks), updated = t('drawing.sourceRefresh.updated');
+    before.selectDrawingIds([]); before.setDrawingMessage(notice === null ? updated : `${updated} ${messageText(notice)}`); return true;
   } catch {
     if (current()) before.setDrawingMessage(t('file.openFailed'));
     return false;

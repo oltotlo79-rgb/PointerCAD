@@ -9,7 +9,10 @@ import type { PartDocument } from '../part/types.js';
 import type { FunctionDefinition } from './functionDefinitionTypes.js';
 import { mapFunctionDefinition } from './mapFunctionDefinition.js';
 import { resolveFunctionRanges } from './resolveFunctionRanges.js';
-import { FailureTextError, plainText, type FailureText } from '../failureText.js';
+import { FailureTextError, type FailureText } from '../failureText.js';
+
+/** 範囲の値の元が、今の計算ではまだ使えない。 */
+const RANGE_SOURCE_UNAVAILABLE: FailureText = { key: 'functionPlot.range.sourceUnavailable', parameters: {} };
 
 /**
  * The calculation tape (`scalarMathTape.ts`) has no `equal` outside a `which` condition, so only
@@ -20,9 +23,6 @@ import { FailureTextError, plainText, type FailureText } from '../failureText.js
  * the draft editor shows before confirming, instead of silently rewriting to "A-(B)": which side becomes F is a
  * modeling choice the user makes, not one this fix can guess.
  */
-const IMPLICIT_EQUATION_EQUALS_MESSAGE =
-  '陰関数は「=」を含む式を計算できません。F=0の左辺Fだけを入力してください。例: X^2+Y^2=1ではなく、X^2+Y^2-1と入力します。';
-
 function implicitEquationRootHasEquals(definition: FunctionDefinition): boolean {
   const formula = definition.formula;
   if (formula.kind !== 'implicit-curve' && formula.kind !== 'implicit-surface') return false;
@@ -35,9 +35,7 @@ export async function resolveFunctionInputs(document: PartDocument, definition: 
   // Unconditional and checked first, so an old file's "=" form always explains what to type
   // instead of reaching the tape's own unclear error further down (sampling, after this function returns).
   if (implicitEquationRootHasEquals(definition)) {
-    const failure = new FailureTextError({ key: 'functionPlot.implicitEqualsNotSupported', parameters: {} });
-    failure.message = IMPLICIT_EQUATION_EQUALS_MESSAGE;
-    throw failure;
+    throw new FailureTextError({ key: 'functionPlot.implicitEqualsNotSupported', parameters: {} });
   }
   // No plot formula may feed a geometry-derived coefficient into an operation that jumps at a value boundary.
   // The rule is static, so it runs before any range or coefficient value is looked up (a refusal never reads as
@@ -49,7 +47,7 @@ export async function resolveFunctionInputs(document: PartDocument, definition: 
   }
   const ranges = await resolveFunctionRanges(definition, { isCurrent, evaluate: value => {
     const evaluated = evaluatedDocumentMathValue(document, value);
-    return Promise.resolve(evaluated === null ? { ok: false, message: '描画範囲の原式を再計算できません。', text: { key: 'functionPlot.range.sourceUnavailable', parameters: {} } }
+    return Promise.resolve(evaluated === null ? { ok: false, text: RANGE_SOURCE_UNAVAILABLE }
       : { ok: true, value: evaluated.value });
   } });
   if (!isCurrent() || ranges.status === 'cancelled') return { status: 'cancelled' } as const;
@@ -57,7 +55,7 @@ export async function resolveFunctionInputs(document: PartDocument, definition: 
     let text: FailureText | undefined;
     for (const issue of ranges.issues) {
       const line: FailureText = { key: 'functionPlot.range.fieldIssue',
-        parameters: { field: issue.field, reason: issue.text ?? plainText(issue.message) } };
+        parameters: { field: issue.field, reason: issue.text } };
       text = text === undefined ? line : { key: 'math.error.lines', parameters: { first: text, rest: line } };
     }
     throw new FailureTextError(text ?? { key: 'assembly.error.internal', parameters: {} });
@@ -65,7 +63,7 @@ export async function resolveFunctionInputs(document: PartDocument, definition: 
   const references = new Map<string, string>();
   mapFunctionDefinition(definition, value => value, expression => {
     for (const reference of collectMathCoefficients(expression.expression)) {
-      if (references.has(reference.id) && references.get(reference.id) !== reference.label) throw new Error('係数の参照名が一致しません。');
+      if (references.has(reference.id) && references.get(reference.id) !== reference.label) throw new Error('coefficientLabelMismatch');
       references.set(reference.id, reference.label);
     }
     return expression;

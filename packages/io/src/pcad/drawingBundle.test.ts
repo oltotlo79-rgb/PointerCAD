@@ -8,7 +8,7 @@ import { IO_LIMITS } from '../limits.js';
 import { readDrawingBundle, writeDrawingBundle } from './drawingBundle.js';
 import { FIXED_ENTRY_MTIME, PCAD_DOCUMENT_ENTRY, readDocumentBundle, readPcaddFile, writeDocumentBundle,
   writePcaddFile, type ReadPcaddFileResult, type WritePcaddFileOptions } from './pcadFile.js';
-import { ARCHIVE_TOO_LARGE_MESSAGE, readArchive, type ArchiveReadLimits } from './readArchive.js';
+import { readArchive, type ArchiveReadLimits } from './readArchive.js';
 
 const savedAt = '2026-09-10T00:00:00.000Z';
 async function fixture(source: DrawingSourceInput) {
@@ -150,7 +150,7 @@ async function legacyReadDrawingBundle(bytes: Uint8Array): Promise<ReadPcaddFile
   const ref = drawing.document.source.sourceRef;
   const prefix = `source/${ref}/`;
   const archive = readArchive(bytes, { shouldExtract: (name) => name === `source/${ref}.json` || name.startsWith(prefix) });
-  if (!archive.ok) return { ok: false, error: { code: 'notZip', message: archive.error.reason } };
+  if (!archive.ok) return { ok: false, error: { code: 'notZip', message: archive.error.reason, reason: archive.error.reason, parameters: {} } };
   const entries: Zippable = {};
   for (const [name, value] of archive.entries) {
     legacyAdd(entries, name === `source/${ref}.json` ? PCAD_DOCUMENT_ENTRY : name.slice(prefix.length), value, 0);
@@ -264,8 +264,8 @@ describe('図面の束の保存・読込で結合のための往復をしない(
     expect(await readDrawingBundle(bytes, { limits: exact })).toMatchObject({ ok: true, source: input.source });
     for (const key of Object.keys(exact) as (keyof ArchiveReadLimits)[]) {
       const tight = { ...exact, [key]: exact[key] - 1 };
-      await expect(writeDrawingBundle(input.document, { source: input.source, savedAt }, tight)).rejects.toThrow(ARCHIVE_TOO_LARGE_MESSAGE);
-      expect(await readDrawingBundle(bytes, { limits: tight })).toMatchObject({ ok: false, error: { message: ARCHIVE_TOO_LARGE_MESSAGE } });
+      await expect(writeDrawingBundle(input.document, { source: input.source, savedAt }, tight)).rejects.toThrow('archiveTooLarge');
+      expect(await readDrawingBundle(bytes, { limits: tight })).toMatchObject({ ok: false, error: { reason: 'archiveTooLarge' } });
     }
     expect(await readDrawingBundle(bytes)).toMatchObject({ ok: true });
     expect(IO_LIMITS.archiveEntryCount).toBe(4_096);

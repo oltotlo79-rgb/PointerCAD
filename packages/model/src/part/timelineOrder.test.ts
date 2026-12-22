@@ -477,8 +477,7 @@ describe('並べ替えの妥当性(FR-507、FR-504)', () => {
       return;
     }
     expect(outcome.blockingFeatureId).toBe('fillet-1');
-    expect(outcome.reason).toContain('R面取り1');
-    expect(outcome.reason).toContain('穴1');
+    expect(outcome.text).toEqual({ key: 'featureTree.historyRefusal.dependency', parameters: { dependent: 'R面取り1', dependency: '穴1' } });
   });
 
   it('押し出し2 は穴1 の前へ動かせる(独立している)', () => {
@@ -513,7 +512,7 @@ describe('並べ替えの妥当性(FR-507、FR-504)', () => {
       return;
     }
     expect(outcome.blockingFeatureId).toBe('hole-1');
-    expect(outcome.reason).toContain('押し出し1');
+    expect(outcome.text).toMatchObject({ key: 'featureTree.historyRefusal.dependency', parameters: { dependency: '押し出し1' } });
   });
 
   it('作業平面1 を押し出し1 の後ろへは動かせない(スケッチ1 がその上にある)', () => {
@@ -524,7 +523,7 @@ describe('並べ替えの妥当性(FR-507、FR-504)', () => {
       return;
     }
     expect(outcome.blockingFeatureId).toBe('extrude-1');
-    expect(outcome.reason).toContain('作業平面1');
+    expect(outcome.text).toMatchObject({ key: 'featureTree.historyRefusal.dependency', parameters: { dependency: '作業平面1' } });
   });
 
   it('ブーリアンの相手をブーリアンの後ろへは動かせない', () => {
@@ -535,7 +534,7 @@ describe('並べ替えの妥当性(FR-507、FR-504)', () => {
       return;
     }
     expect(outcome.blockingFeatureId).toBe('boolean-1');
-    expect(outcome.reason).toContain('押し出し2');
+    expect(outcome.text).toMatchObject({ key: 'featureTree.historyRefusal.dependency', parameters: { dependency: '押し出し2' } });
   });
 
   it('投影のもとより前へは、その投影を使う立体を動かせない(立体 → スケッチ → 立体)', () => {
@@ -546,7 +545,7 @@ describe('並べ替えの妥当性(FR-507、FR-504)', () => {
       return;
     }
     expect(outcome.blockingFeatureId).toBe('extrude-3');
-    expect(outcome.reason).toContain('押し出し1');
+    expect(outcome.text).toMatchObject({ key: 'featureTree.historyRefusal.dependency', parameters: { dependency: '押し出し1' } });
   });
 
   it('同じ位置への移動は文書をそのまま返す(形状キャッシュの鍵を変えない)', () => {
@@ -584,7 +583,7 @@ describe('並べ替えの妥当性(FR-507、FR-504)', () => {
       return;
     }
     expect(outcome.blockingFeatureId).toBe('extrude-1');
-    expect(outcome.reason).toContain('基準ジオメトリ');
+    expect(outcome.text.key).toBe('featureTree.historyRefusal.solidIntoReferences');
   });
 
   it('基準ジオメトリは立体の区間へは動かせない', () => {
@@ -595,7 +594,7 @@ describe('並べ替えの妥当性(FR-507、FR-504)', () => {
       return;
     }
     expect(outcome.blockingFeatureId).toBe('referencePoint-1');
-    expect(outcome.reason).toContain('ソリッド');
+    expect(outcome.text.key).toBe('featureTree.historyRefusal.referenceIntoSolids');
   });
 
   it('基準ジオメトリどうしは並べ替えられる', () => {
@@ -693,7 +692,7 @@ describe('図形経由の追加の依存(GR-07。計画書 §4(d)、Q7=O1「測�
     }
     // 理由の書式は既存の構造的な依存の断り(§0.a-0.20 の例文)と同じ組み立て。
     expect(outcome.blockingFeatureId).toBe('extrude-2');
-    expect(outcome.reason).toBe('押し出し2は穴1を使っているので、穴1より後ろでなければなりません。');
+    expect(outcome.text).toEqual({ key: 'featureTree.historyRefusal.dependency', parameters: { dependent: '押し出し2', dependency: '穴1' } });
   });
 
   it('canMoveHistoryItem も同じ判定を返す(文書を作らない可否だけの経路)', () => {
@@ -706,7 +705,7 @@ describe('図形経由の追加の依存(GR-07。計画書 §4(d)、Q7=O1「測�
       return;
     }
     expect(check.blockingFeatureId).toBe(outcome.blockingFeatureId);
-    expect(check.reason).toBe(outcome.reason);
+    expect(check.text).toEqual(outcome.text);
   });
 
   it('moveHistoryItem(id 版)も同じ追加の辺で断る', () => {
@@ -815,7 +814,7 @@ describe('基準ジオメトリが立体に依存する文書の並べ替え(TL-
     const document = withPlaneUser();
     expect(canMoveHistoryItem(document, 'referencePlane-2', 0)).toEqual({
       ok: false, blockingFeatureId: 'referencePlane-2',
-      reason: '作業平面2は押し出し1を使っているので、押し出し1より後ろでなければなりません。',
+      text: { key: 'featureTree.historyRefusal.dependency', parameters: { dependent: '作業平面2', dependency: '押し出し1' } },
     });
   });
 
@@ -823,7 +822,7 @@ describe('基準ジオメトリが立体に依存する文書の並べ替え(TL-
     const document = withPlaneUser();
     expect(canMoveHistoryItem(document, 'referencePlane-2', 2)).toEqual({
       ok: false, blockingFeatureId: 'referencePlane-2',
-      reason: '作業平面2は基準ジオメトリなので、ソリッドの間へは動かせません。',
+      text: { key: 'featureTree.historyRefusal.referenceIntoSolids', parameters: { name: '作業平面2' } },
     });
   });
 
@@ -835,14 +834,13 @@ describe('基準ジオメトリが立体に依存する文書の並べ替え(TL-
     const outcome = moveHistoryItem(document, 'extrude-1', 5);
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
-    expect(outcome.reason).toContain('押し出し1');
-    expect(outcome.reason).toContain('作業平面2');
+    expect(outcome.text).toEqual({ key: 'featureTree.historyRefusal.dependency', parameters: { dependent: '作業平面2', dependency: '押し出し1' } });
   });
 
   it('作業平面を介して親立体に依存する押し出しも、親立体を追い越せない', () => {
     expect(canMoveHistoryItem(withPlaneUser(), 'extrude-3', 2)).toEqual({
       ok: false, blockingFeatureId: 'extrude-3',
-      reason: '押し出し3は押し出し1を使っているので、押し出し1より後ろでなければなりません。',
+      text: { key: 'featureTree.historyRefusal.dependency', parameters: { dependent: '押し出し3', dependency: '押し出し1' } },
     });
   });
 
@@ -860,7 +858,7 @@ describe('基準ジオメトリが立体に依存する文書の並べ替え(TL-
     const extra = new Map([['primitive-b', ['primitive-a']]]);
     expect(canMoveHistoryItem(document, 'primitive-b', 2, extra)).toEqual({
       ok: false, blockingFeatureId: 'primitive-b',
-      reason: 'primitive-bはprimitive-aを使っているので、primitive-aより後ろでなければなりません。',
+      text: { key: 'featureTree.historyRefusal.dependency', parameters: { dependent: 'primitive-b', dependency: 'primitive-a' } },
     });
   });
 
@@ -1338,8 +1336,8 @@ describe('押し出しの「対象を貫く」終端の依存(EX04)', () => {
     expect(refused.ok).toBe(false);
     // blockingFeatureId identifies the dependent whose ordering would be invalid, not its target dependency.
     expect(refused.ok ? null : refused.blockingFeatureId).toBe('extrude-2');
-    expect(refused.ok ? null : refused.reason).toBe(
-      '押し出し2は押し出し1を使っているので、押し出し1より後ろでなければなりません。',
+    expect(refused.ok ? null : refused.text).toEqual(
+      { key: 'featureTree.historyRefusal.dependency', parameters: { dependent: '押し出し2', dependency: '押し出し1' } },
     );
     expect(moveHistoryItem(through, 'extrude-2', targetIndex).ok).toBe(false);
 
@@ -1425,7 +1423,7 @@ describe('閉じた輪郭の切断の対の依存(EX-04 W3)', () => {
     const toolIndex = timelineIndexOf(document, 'extrude-2');
     if (outsideIndex === null || toolIndex === null) throw new Error('帯に段がありません');
     const moved = moveHistoryItem(document, 'intersect-1', outsideIndex);
-    if (!moved.ok) throw new Error(`動かせませんでした: ${moved.reason}`);
+    if (!moved.ok) throw new Error(`動かせませんでした: ${moved.text.key}`);
     expect(moved.document.solids.map((feature) => feature.id))
       .toEqual(['extrude-1', 'extrude-2', 'intersect-1', 'subtract-1']);
     expect(canMoveHistoryItem(document, 'intersect-1', toolIndex).ok).toBe(false);

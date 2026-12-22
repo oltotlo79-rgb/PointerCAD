@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA } from '@pointercad/model';
+import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA, ASSEMBLY_EXTENSION_SCHEMAS } from '@pointercad/model';
 import { readDocumentBundle } from '@pointercad/io';
 import { openAssemblyFixtureCapture, selectComponent, treeSectionRows } from './assemblyCaptureSupport.js';
-import { resetAssemblyFileGateway, twoBoxAssemblyFile } from './assemblyTestSupport.js';
+import { chooseToolMenuItem, nestedBoxAssemblyFile, resetAssemblyFileGateway, twoBoxAssemblyFile } from './assemblyTestSupport.js';
 import { disableFilePickers } from './filePickers.js';
 import { clickWorldPoint } from './homeViewProjection.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -124,5 +124,57 @@ test.describe('組立の 3D の寸法記入', () => {
     ]);
     await openAssemblyFixtureCapture(page, saved, 'dimension3d-picks-saved.pcada');
     await expect(values).toHaveText(expected);
+  });
+
+  test('部分組立の中の箱の面どうしを寸法と距離の合致の相手に選び、保存・再読込しても同じ部品を指す', async ({ page }, info) => {
+    await disableFilePickers(page);
+    await page.goto('/');
+    await waitForStartupReady(page);
+    await openAssemblyFixtureCapture(page, await nestedBoxAssemblyFile(), 'dimension3d-nested.pcada');
+    await resetAssemblyFileGateway(page);
+    await page.locator('canvas.pcad-viewport__canvas').press('Home');
+
+    // 固定の組の箱の +X の面は x=10、動く組の箱の +X の面は x=-30。間は 40。画面の右上には窓が出るので、動く組は左に置く。
+    const dialog = await openDimensionDialog(page);
+    await dialog.getByRole('combobox').selectOption('planeDistance');
+    await clickWorldPoint(page, [10, 0, 0]);
+    await clickWorldPoint(page, [-30, 0, 0]);
+    await expect(dialog).toContainText('固定の組 / 箱');
+    await expect(dialog).toContainText('動く組 / 箱');
+    const keep = dialog.getByRole('button', { name: uiMessage('view', 'measure.dimension3d.keep') });
+    await expect(keep).toHaveAttribute('aria-disabled', 'false');
+    const kept = await beginRecompute(page);
+    await keep.click();
+    await waitForRecompute(page, kept);
+    const value = treeSectionRows(page, uiMessage('view', 'measure.dimension3d.section')).locator('.pcad-tree__count');
+    const unit = uiMessage('numericInput', 'numericInput.unit.mm');
+    await expect(value).toHaveText(`40 ${unit}`);
+
+    // 同じ 2 面を距離 60 の合致にすると、固定していない動く組が部分組立ごと動き、残した寸法も 60 になる。
+    await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.mate'), '距離');
+    const mate = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.mate.title') });
+    await expect(mate).toBeVisible();
+    await clickWorldPoint(page, [10, 0, 0]);
+    await clickWorldPoint(page, [-30, 0, 0]);
+    await expect(mate).toContainText('固定の組 / 箱');
+    await expect(mate).toContainText('動く組 / 箱');
+    await mate.getByTitle(uiMessage('assembly', 'assembly.guide.mateDistance'), { exact: true }).fill('60');
+    const solved = await beginRecompute(page);
+    await mate.getByRole('button', { name: uiMessage('assembly', 'assembly.mate.commit'), exact: true }).click();
+    await expect(mate).toHaveCount(0);
+    await waitForRecompute(page, solved);
+    await expect(value).toHaveText(`60 ${unit}`);
+
+    const saved = await saveFlowFile(page, info.outputPath('dimension3d-nested-saved.pcada'));
+    const read = await readDocumentBundle(saved, 'assembly');
+    if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('保存した組立を読めませんでした。');
+    const { document } = read.bundle;
+    expect(document.schemaVersion).toBe(ASSEMBLY_EXTENSION_SCHEMAS.nestedMateTarget);
+    const targets = { a: { kind: 'subShape', componentId: 'component-1', path: ['component-1'] },
+      b: { kind: 'subShape', componentId: 'component-2', path: ['component-1'] } };
+    expect(document.assemblyDimensions).toMatchObject([{ kind: 'planeDistance', ...targets }]);
+    expect(document.mates).toMatchObject([{ kind: 'distance', ...targets }]);
+    await openAssemblyFixtureCapture(page, saved, 'dimension3d-nested-saved.pcada');
+    await expect(value).toHaveText(`60 ${unit}`);
   });
 });

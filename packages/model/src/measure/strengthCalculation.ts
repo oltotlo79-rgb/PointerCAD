@@ -46,21 +46,21 @@ export function calculateStrength(input: StrengthCalculationInput): StrengthCalc
   const fields: StrengthInputField[] = [];
   for (const [name, quantity, allowZero] of requiredFields(input.calculation)) {
     const source = input.sources.get(name);
-    if (source === undefined) return strengthInputFailure(name, '必要な入力欄に式を入力してください。', 'strength.error.required');
+    if (source === undefined) return strengthInputFailure(name, 'strength.error.required');
     fields.push({ name, quantity, source, ...(allowZero === true ? { allowZero: true } : {}) });
   }
   const read = readStrengthInputs(fields, input.parameters, input.lengthUnit);
   if (!read.ok) return read;
   const canonical = new Map(Array.from(read.values, ([name, value]) => [name, value.canonical.exact]));
-  let gap: { field: string; source: string; message: string; key: string } | null = null;
+  let gap: { field: string; source: string; key: 'strength.error.innerDiameter' | 'strength.error.wallThickness' } | null = null;
   if (input.calculation.kind === 'shaft') gap = { field: 'innerDiameter', source: 'outerDiameter-innerDiameter',
-    key: 'strength.error.innerDiameter', message: '内径は0以上で、外径より小さくしてください。' };
+    key: 'strength.error.innerDiameter' };
   if (input.calculation.kind === 'beam' && input.calculation.section === 'tube') gap = {
-    field: 'thickness', source: 'diameter-2*thickness', key: 'strength.error.wallThickness', message: '肉厚は0より大きく、外径の半分より小さくしてください。' };
+    field: 'thickness', source: 'diameter-2*thickness', key: 'strength.error.wallThickness' };
   if (gap !== null) {
     const evaluated = evaluateExpressionExact(gap.source, { exactVariables: canonical });
     if (!evaluated.ok || !Number.isFinite(evaluated.value.value) || evaluated.value.value <= 0) {
-      return strengthInputFailure(gap.field, gap.message, gap.key);
+      return strengthInputFailure(gap.field, gap.key);
     }
   }
   const result = calculateExactStrength(input.calculation, canonical);

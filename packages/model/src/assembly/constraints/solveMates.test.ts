@@ -399,7 +399,8 @@ describe('P7-19 jointとmateの同一ソルバー・同一診断', () => {
     expect(old.converged).toBe(false);
     expect(opted.converged).toBe(false);
     expect(diagnoseMates(data.assembly, opted).messages).toContainEqual({ code: 'skippedTarget', severity: 'warning',
-      mateIds: [], jointIds: ['j'], text: 'ジョイントの取り付け位置と向きがまだ指定されていません。' });
+      mateIds: [], jointIds: ['j'], text: 'missingFrame',
+      translation: { key: 'assembly.failure.jointResidual.missingFrame', parameters: {} } });
   });
   it('固定同士のjoint残差は構造的矛盾、mateのIDへ混ぜない', () => {
     const data = jointFixture();
@@ -1288,9 +1289,10 @@ describe('成分・gauge・上限・診断', () => {
     expect(result.diagnosis.components.map((c) => c.componentIds)).toEqual([chain.map((c) => c.id)]);
     const warning = diagnoseMates(assembly, result).messages.find((message) => message.code === 'variableLimit');
     expect(warning).toMatchObject({ severity: 'warning', jointIds: joints.map((joint) => joint.id) });
-    expect(warning?.text).toContain('606 個あり、上限 600 個');
-    expect(warning?.text).toContain(chain.map((component) => component.id).join('、'));
-    expect(warning?.text).toContain('サブアセンブリに分けてください');
+    expect(warning?.translation).toEqual({ key: 'assembly.failure.diagnosis.variableLimit', parameters: {
+      scope: { key: 'assembly.failure.diagnosis.scopeComponent', parameters: {} },
+      variables: '606', maximum: '600', ids: chain.map((component) => component.id).join('、'),
+    } });
     expect(result.placements).toEqual(placements);
     expect(result.iterations).toBe(0);
   });

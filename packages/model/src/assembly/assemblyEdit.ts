@@ -184,6 +184,13 @@ function stepWithoutComponent(
   return componentIds.length === 0 ? null : { ...step, body: { ...step.body, componentIds } };
 }
 
+/** 組立の文脈の参照が、消える部品を先か元にしているか。 */
+function usesRemoved(
+  link: NonNullable<AssemblyDocument['contextReferences']>[number], removedComponentIds: ReadonlySet<string>,
+): boolean {
+  return removedComponentIds.has(link.targetComponentId) || removedComponentIds.has(link.sourceComponentId);
+}
+
 /**
  * 置いた部品を 1 つ取り除く(FR-601)。
  *
@@ -263,6 +270,10 @@ export function removeComponent(
       jointDatums: document.jointDatums.filter(({ id }) => joints.some(({ fixedDatumId }) => fixedDatumId === id)),
     }),
     presentation,
+    // 組立の文脈の参照は、先か元の部品と一緒に消す(指し先の無い参照が残ると、保存したファイルが読込の確かめで開けなくなる)。
+    ...(document.contextReferences?.some((link) => usesRemoved(link, removedComponentIds)) !== true ? {} : {
+      contextReferences: document.contextReferences.filter((link) => !usesRemoved(link, removedComponentIds)),
+    }),
     ...(removedConnections.size === 0 ? {} : {
       jointOccurrenceConnections: connections.filter((_connection, index) => !removedConnections.has(index)),
     }),

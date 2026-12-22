@@ -22,7 +22,7 @@ export async function recomputeImplicitFunctionSurface(formula:Extract<FunctionF
       maximumTriangles:Math.min(FUNCTION_SURFACE_LIMITS.maximumTriangles,MAX_FUNCTION_SURFACE_FACES)}});
   const completion=await client.evaluate(request,5000,signal);
   if(!isCurrent() || completion.status==='cancelled') return null;
-  if(completion.status!=='result') throw functionPlotWorkerFailure('implicitSurface', completion.status);
+  if(completion.status!=='result') throw functionPlotWorkerFailure('implicitSurface', completion);
   const result=completion.result;
   const inputSignature=JSON.stringify({algorithm:'function-implicit-surface/2',expression:request.expression,coefficients:request.coefficients,
     minimum:request.minimum,maximum:request.maximum,tolerance:request.tolerance,budget:request.budget,nativePrimitives:request.nativePrimitives===true});

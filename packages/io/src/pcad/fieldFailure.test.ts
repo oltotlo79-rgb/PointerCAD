@@ -6,13 +6,15 @@ type FieldProblem = Parameters<typeof fieldFailure>[0];
 describe('persisted part and assembly field failures', () => {
   it('retains the missing-field code and exact nested path message', () => {
     expect(fieldFailure({ reason: 'missing', path: 'partFiles[0].path' })).toEqual({
-      ok: false, error: { code: 'missingField', message: 'ファイルの中身が壊れています(partFiles[0].path が見つかりません)。' },
+      ok: false, error: { code: 'missingField', message: 'missingField(partFiles[0].path)', reason: 'missingField',
+        parameters: { path: 'partFiles[0].path' } },
     });
   });
 
   it('retains the invalid-field code and does not normalize the supplied path', () => {
     expect(fieldFailure({ reason: 'type', path: 'document.図形[2].値' })).toEqual({
-      ok: false, error: { code: 'invalidField', message: 'ファイルの中身が壊れています(document.図形[2].値 の形が違います)。' },
+      ok: false, error: { code: 'invalidField', message: 'invalidField(document.図形[2].値)', reason: 'invalidField',
+        parameters: { path: 'document.図形[2].値' } },
     });
   });
 

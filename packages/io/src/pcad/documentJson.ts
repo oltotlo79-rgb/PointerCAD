@@ -1,5 +1,6 @@
 import { PcadWriteError, pcadVersionError } from './writeDiagnostic.js';
 import { partEnvelopeFailure, type Version24ReadReason } from './partEnvelopeFailure.js';
+import type { PartReadReason, ReadFailureDetail, ReadFailureReason } from './readDiagnostics.js';
 import { readOptionalBeamAnalysisInputs, serializeBeamAnalysisInputs } from './codecs/beamAnalysis.js';
 import { readComponentSource } from './codecs/componentSource.js';
 import { curvePatternInnerSchema, packCurvePattern, PART_CURVE_PATTERN_SCHEMA, unpackCurvePattern } from './codecs/curvePatternSchema.js';
@@ -151,29 +152,23 @@ function version24ReadReason(document: unknown): Version24ReadReason | null {
 function assertVersion24Fields(document: PartDocument): void {
   if (document.schemaVersion >= 24) return;
   if (document.solids.some(feature => (feature.kind === 'hole' || feature.kind === 'threadHole') && feature.planar?.kind === 'edge-distance')) {
-    throw pcadVersionError('edgeDistanceHole', document,
-      '辺からの距離の穴を保存するには保存形式の版24が必要です。');
+    throw pcadVersionError('edgeDistanceHole', document, 'edgeDistanceHole');
   }
   if (document.solids.some(feature => feature.kind === 'sweep'
     && (feature.twistDegrees !== undefined || feature.endScale !== undefined || feature.wallThickness !== undefined))) {
-    throw pcadVersionError('sweepShape', document,
-      'スイープのねじれ・終わりの大きさ・肉厚を保存するには保存形式の版24が必要です。');
+    throw pcadVersionError('sweepShape', document, 'sweepShape');
   }
   if (document.solids.some(feature => feature.kind === 'surface' && feature.operation.kind === 'blend')) {
-    throw pcadVersionError('surfaceBlend', document,
-      '滑らかなつなぎを保存するには保存形式の版24が必要です。');
+    throw pcadVersionError('surfaceBlend', document, 'surfaceBlend');
   }
   if (document.solids.some(feature => feature.kind === 'thicken')) {
-    throw pcadVersionError('thicken', document,
-      '厚み付けを保存するには保存形式の版24が必要です。');
+    throw pcadVersionError('thicken', document, 'thicken');
   }
   if (document.solids.some(feature => feature.kind === 'sheetConvert')) {
-    throw pcadVersionError('sheetConvert', document,
-      '板金への変換を保存するには保存形式の版24が必要です。');
+    throw pcadVersionError('sheetConvert', document, 'sheetConvert');
   }
   if (document.solids.some(feature => feature.kind === 'surface' && feature.operation.kind === 'offsetBody')) {
-    throw pcadVersionError('surfaceOffset', document,
-      '面全体のオフセットを保存するには保存形式の版24が必要です。');
+    throw pcadVersionError('surfaceOffset', document, 'surfaceOffset');
   }
 }
 
@@ -181,9 +176,9 @@ function assertPlanarHoleVersion(document: PartDocument): void {
   const hole = document.solids.find(feature =>
     (feature.kind === 'hole' || feature.kind === 'threadHole') && feature.planar !== undefined);
   if (hole?.kind !== 'hole' && hole?.kind !== 'threadHole') return;
-  // Preserve the old exception text for API callers. The actual placement decides the required version.
-  throw pcadVersionError(hole.planar?.kind === 'edge-distance' ? 'edgeDistanceHole' : 'planarHole', document,
-    '面内X・Yの穴を保存するには保存形式の版22が必要です。');
+  // The actual placement decides the required version.
+  const field = hole.planar?.kind === 'edge-distance' ? 'edgeDistanceHole' : 'planarHole';
+  throw pcadVersionError(field, document, field);
 }
 
 function serializePartDocument(document: PartDocument): PartDocument {
@@ -214,15 +209,13 @@ function serializePartDocument(document: PartDocument): PartDocument {
       'Point-slot issuance requires document schema 18');
   }
   if (document.mathGeometry !== undefined && document.schemaVersion < 17) {
-    throw pcadVersionError('mathGeometry', document,
-      '図形を測る定義を保存するには保存形式の版17が必要です。');
+    throw pcadVersionError('mathGeometry', document, 'mathGeometry');
   }
   if (document.unresolvedMathProblems !== undefined && document.schemaVersion < 16) {
-    throw pcadVersionError('unresolvedMath', document,
-      '未解決の式を保存するには保存形式の版16が必要です。');
+    throw pcadVersionError('unresolvedMath', document, 'unresolvedMath');
   }
   if (document.mathParameterSerial !== undefined && (!Number.isSafeInteger(document.mathParameterSerial) || document.mathParameterSerial < 0)) {
-    throw new PcadWriteError({ code: 'internal', field: 'mathParameterSerial' }, '係数の参照番号が不正です。');
+    throw new PcadWriteError({ code: 'internal', field: 'mathParameterSerial' }, 'mathParameterSerial');
   }
   if (document.beamAnalysisInputs !== undefined && document.schemaVersion < 20) {
     throw pcadVersionError('beamInputs', document,
@@ -232,8 +225,7 @@ function serializePartDocument(document: PartDocument): PartDocument {
   // 欄を捨てて高さ・角度を失うので書かない。読むときは断らない(移行した古い入力の既知の欄は保つ)。
   if (document.schemaVersion < 20
     && document.solids.some((feature) => (feature.kind === 'hole' || feature.kind === 'threadHole') && feature.cylindrical !== undefined)) {
-    throw pcadVersionError('cylindricalHole', document,
-      '円筒の側面の穴を保存するには保存形式の版20が必要です。');
+    throw pcadVersionError('cylindricalHole', document, 'cylindricalHole');
   }
   // 新しい任意配置を、対応前の文書版を名乗って書き出さない。
   if (document.schemaVersion < 22) assertPlanarHoleVersion(document);
@@ -271,7 +263,7 @@ function serializePartDocument(document: PartDocument): PartDocument {
   const missingTarget = missingHistoryTarget(serialized, 'document');
   if (missingTarget !== null) {
     throw new PcadWriteError({ code: 'internal', field: 'historyTarget', location: missingTarget },
-      '設計メモまたはフォルダの対象が見つからないため保存できません。');
+      'historyTarget');
   }
   return retainPatternSlotHighWater(serialized);
 }
@@ -492,8 +484,8 @@ export type ParseErrorCode =
   /** 欄はあるが型が違う。 */
   | 'invalidField';
 
-/** 読み込めなかった理由。`message` はそのまま利用者へ見せる日本語(NFR-UX-5)。 */
-export interface ParseError {
+/** 読み込めなかった理由。`message` は理由の名と値(開発者の記録用)で、画面の文は `reason` と `parameters` から画面の側が作る(NFR-UX-5)。 */
+export interface ParseError<Reason extends ReadFailureReason = ReadFailureReason> extends ReadFailureDetail<Reason> {
   readonly code: ParseErrorCode;
   readonly message: string;
 }
@@ -518,7 +510,7 @@ export type ParseDocumentResult =
       /** 封筒に書かれていた道具の既定値(FR-814)。`lengthUnit` と同じく、無ければ `undefined`。 */
       readonly toolDefaults?: PcadToolDefaults;
     }
-  | { readonly ok: false; readonly error: ParseError };
+  | { readonly ok: false; readonly error: ParseError<PartReadReason> };
 
 
 function parseJsonText(text: string): Checked<unknown> {

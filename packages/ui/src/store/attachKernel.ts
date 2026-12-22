@@ -15,6 +15,7 @@ import {
 import type { ExchangeKernel } from '../file/exchangeFile.js';
 import { referencedPartAttachments } from '../file/referencedPartAttachments.js';
 import type { PartMeasurer } from '../solid/measureCommands.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import type { PartInspector } from '../solid/printCheckCommands.js';
 import { localizedPartErrors } from '../solid/surfaceBodyFailureText.js';
 import type { AppState } from './appState.js';
@@ -314,7 +315,7 @@ function createPartRecomputeQueue(recompute: PartRecomputer, disconnected: () =>
           start(next);
           return;
         }
-        useAppStore.getState().setError(error instanceof Error ? error.message : String(error));
+        useAppStore.getState().setError(error instanceof Error ? thrownFailureMessage(error, 'assembly.error.internal') : String(error));
         useAppStore.getState().recordRecomputeCompletion(current, 'failed');
         resumeStaged();
       },
@@ -399,7 +400,8 @@ async function runPartStage(job: StagedJob, run: PartStageRun): Promise<void> {
       job.ownership.activeDocumentId, shown.result, receipt);
     publish(job, Object.freeze({ ...job.state, status: 'ready', result: shown.result, accounting, wholeGeneration }));
   } catch (error: unknown) {
-    if (ownedBy(job)) publishStagedFailure(job, 'thrown', [], error instanceof Error ? error.message : String(error), publish);
+    if (ownedBy(job)) publishStagedFailure(job, 'thrown', [],
+      error instanceof Error ? thrownFailureMessage(error, 'assembly.error.internal') : String(error), publish);
   } finally {
     queue.running = false;
     const next = queue.queued;

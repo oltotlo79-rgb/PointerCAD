@@ -8,6 +8,7 @@ export function browserMathWorker(worker:Worker):MathWorkerPort {
   let terminated=false, received=false, retire=false;
   const port:MathWorkerPort={onmessage:null,onerror:null,onmessageerror:null,
     get startupTimeoutMs(){return received ? 0 : MATH_WORKER_STARTUP_TIMEOUT_MS;},
+    get restartable(){return received;},
     get retireAfterReply(){return retire;},
     postMessage(value){if(terminated)throw new Error('Math Worker is closed');worker.postMessage(value);},
     terminate(){

@@ -224,13 +224,13 @@ describe('図面 document.json', () => {
     expect(result.ok && result.kind).toBe('drawingTemplate');
   });
 
-  it('part は図面として読まず日本語の理由を返す', () => {
+  it('part は図面として読まず理由の符号を返す', () => {
     const text = serializeDrawing(populatedDrawing(), { savedAt: SAVED_AT })
       .replace('"kind": "drawing"', '"kind": "part"');
     const result = parseDrawing(text);
     expect(result).toEqual({
       ok: false,
-      error: { code: 'unsupportedKind', message: 'この形式の図面ではありません。' },
+      error: { code: 'unsupportedKind', message: 'wrongDrawingKind', reason: 'wrongDrawingKind', parameters: {} },
     });
   });
 
@@ -266,7 +266,7 @@ describe('図面 document.json', () => {
     expect(parseDrawing(text)).toMatchObject({ ok: false, error: { code: 'invalidField' } });
     const valid = serializeDrawing(populatedDrawing(), { savedAt: SAVED_AT }).trimEnd();
     const malformed = valid.slice(0, -1) + ', "overflow": 1e999}';
-    const error = { code: 'invalidField', message: '図面に有限でない数値が含まれています。' };
+    const error = { code: 'invalidField', message: 'drawingReadNonFinite', reason: 'drawingReadNonFinite', parameters: {} };
     expect(parseDrawing(malformed)).toEqual({ ok: false, error });
     expect(parseDrawingWithDiagnostic(malformed)).toEqual({ ok: false, error: { ...error, diagnostic: 'drawingReadNonFinite' } });
   });
@@ -384,7 +384,7 @@ it.each(['taper', 'slope', 'symmetricHalf', 'keyway', 'keywayDepth'] as const)(
     }
     const legacyWithNewDimension = { ...old, document: { ...old['document'], dimensions: upgraded['document']['dimensions'] } };
     expect(parseDrawing(JSON.stringify(legacyWithNewDimension))).toMatchObject({
-      ok: false, error: { code: 'invalidField', message: 'Drawing schema32 requires a supported new drawing feature' },
+      ok: false, error: { code: 'invalidField', reason: 'drawingFeatureVersion' },
     });
   },
 );

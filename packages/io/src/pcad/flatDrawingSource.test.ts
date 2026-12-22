@@ -54,8 +54,8 @@ describe('P10 元部品の履歴と展開条件を持つ図面source', () => {
   });
   it('誤った元部品・フィーチャーや別の展開条件の混入を保存前に拒否する', async () => {
     const { source, drawing } = await fixture();
-    await expect(drawingSourceInputHash({ ...source, document: { ...source.document, id: 'different-part' } })).rejects.toThrow('元部品');
-    await expect(drawingSourceInputHash({ ...source, flatSheet: { ...source.flatSheet, sourceFeatureId: 'missing' } })).rejects.toThrow('見つかりません');
+    await expect(drawingSourceInputHash({ ...source, document: { ...source.document, id: 'different-part' } })).rejects.toMatchObject({ text: { key: 'sheetMetal.flatReferencePart' } });
+    await expect(drawingSourceInputHash({ ...source, flatSheet: { ...source.flatSheet, sourceFeatureId: 'missing' } })).rejects.toMatchObject({ text: { key: 'sheetMetal.flatReferenceFeature' } });
     expect(() => writePcaddFile(drawing, { source: { ...source, flatSheet: { ...source.flatSheet, fixedPanelId: 'other' } }, savedAt })).toThrow('mismatch');
   });
   it('破損した参照、重複継ぎ目、組立の展開指定を読込時に拒否する', async () => {

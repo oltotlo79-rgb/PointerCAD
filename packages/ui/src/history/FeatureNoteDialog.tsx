@@ -1,6 +1,6 @@
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useEffect, useId, useRef, useState } from 'react';
-import { FEATURE_NOTE_MAX_LENGTH, featureNoteOf, featureNoteTargetExists, setFeatureNote, type FeatureNoteTarget } from '@pointercad/model';
+import { FEATURE_NOTE_MAX_LENGTH, featureNoteInputIssue, featureNoteOf, featureNoteTextTooLong, setFeatureNote, type FeatureNoteTarget } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { rememberDialogOpener } from '../shell/dialogFocus.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -19,7 +19,7 @@ export function FeatureNoteDialog({ draft, onClose }: { readonly draft: FeatureN
   const element = useRef<HTMLDialogElement>(null), input = useRef<HTMLTextAreaElement>(null);
   const titleId = useId(), inputId = useId(), helpId = useId();
   const [text, setText] = useState(draft.original), [conflict, setConflict] = useState(false);
-  const tooLong = text.length > FEATURE_NOTE_MAX_LENGTH;
+  const tooLong = featureNoteTextTooLong(text);
   useEffect(() => {
     // 右クリックの一覧の項目から開いた時は、項目が消えるので、一覧を開いた釦を戻り先の代わりにする(C-03)。
     const dialog = element.current, restoreFocus = rememberDialogOpener(dialog);
@@ -28,10 +28,11 @@ export function FeatureNoteDialog({ draft, onClose }: { readonly draft: FeatureN
   }, []);
   const commit = (value: string): void => {
     const state = useAppStore.getState();
-    if (state.document.id !== draft.documentId || state.documentVersion !== draft.documentVersion
-      || !featureNoteTargetExists(state.document, draft.target)) { onClose(); return; }
+    if (state.document.id !== draft.documentId || state.documentVersion !== draft.documentVersion) { onClose(); return; }
+    const issue = featureNoteInputIssue(state.document, draft.target, value);
+    if (issue === 'missingTarget') { onClose(); return; }
     if (featureNoteOf(state.document, draft.target) !== draft.original) { setConflict(true); return; }
-    if (value.length > FEATURE_NOTE_MAX_LENGTH) return;
+    if (issue === 'tooLong') return;
     const next = setFeatureNote(state.document, draft.target, value);
     if (next !== state.document) state.applyDocument(next);
     onClose();

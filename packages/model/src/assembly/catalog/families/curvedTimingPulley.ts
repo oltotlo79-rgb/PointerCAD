@@ -127,6 +127,12 @@ export const CURVED_TIMING_PULLEY: CatalogFamily = {
     representationOptionSpec('catalog.mechanical.timingPulley.representationGuide'),
   ],
   partName: curvedPulleyName,
+  mechanicalBomDetails: (row, values) => {
+    const { faceWidth: faceWidthMm, boreDiameter: boreMm } = grooveDimensions(row, values);
+    // 部品表は行と欄の値だけで足りる。歯の輪郭は計算しない。
+    return [faceWidthMm, boreMm].every((value) => Number.isFinite(value) && value > 0)
+      ? { kind: 'catalogTimingPulley', form: 'curved', designation: row.size, faceWidthMm, boreMm } : null;
+  },
   build: (row, values) => buildCurvedTimingPulley(grooveDimensions(row, values), curvedPulleyName(row), representationOf(values)),
   // 実際の形の体積の式は持たない。省いた形(外径の円柱 − 穴)だけ式で出す。
   nominalVolume: (row, values) => isSimplifiedRepresentation(values)

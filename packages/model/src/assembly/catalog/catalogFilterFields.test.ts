@@ -232,18 +232,18 @@ describe('寸法の欄の宣言', () => {
     expect(families.filter((family) => listedCount(family) >= 2 && family.filterFields === undefined).map((family) => family.id))
       .toEqual(['fixed-flanged-coupling-measured', 'flexible-flanged-coupling-measured']);
     expect(families.filter((family) => listedCount(family) < 2 && family.filterFields !== undefined).map((family) => family.id)).toEqual([]);
-    // 宣言しないのは 20 族。行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
+    // 宣言しないのは 22 族。行が 1 つの寸法指定の圧縮コイルばね(compressionSpring.ts:29)・オイルシール(oilSeal.ts:24)・
     // 軸用カラー(shaftCollar.ts:24)・リニアシャフト(linearShaft.ts:26)・段付き軸(keywaySteppedShaft.ts:60)・
     // 寸法指定の歯車 3 族(involuteGear.ts の ROW)と、出す行が無い(listed: false)命令だけの歯付きベルト(driveFamilies.ts:166)・
     // 従来の深溝玉軸受(legacyDeepGrooveBearing.ts:30)に、P-14 の寸法指定シャフトホルダーとボールねじを加えた 12 族と、
     // 行が 1 つの寸法指定の Vリブドプーリー(measuredRibbedPulley.ts:24)・スプロケット(measuredSprocket.ts:36)・引張と
     // ねじりのコイルばね(measuredSpring.ts:118)の 4 族と、行が 1 つの止め輪の溝つき軸(retainingGrooveShaft.ts:24)の 1 族と、
-    // 部位を行に持つ寸法指定の軸継手 2 族(上の名指し)と、出す行が無い命令だけの曲線歯形の歯付きベルト 1 族。
+    // 部位を行に持つ寸法指定の軸継手 2 族(上の名指し)と、出す行が無い命令だけの曲線歯形の歯付きベルト・Vベルト・ローラチェーンの 3 族。
     expect(families.filter((family) => family.filterFields !== undefined)).toHaveLength(74);
     const withoutFilters = families.filter((family) => family.filterFields === undefined);
     expect(withoutFilters.find((family) => family.id === 'retaining-groove-shaft')?.rows.map((row) => row.key))
       .toEqual(['shaft-ring-groove-001']);
-    expect(withoutFilters).toHaveLength(20);
+    expect(withoutFilters).toHaveLength(22);
     const curvedTimingBelt = withoutFilters.find((family) => family.id === 'drive-timing-belt-jis-h');
     expect(curvedTimingBelt?.rows.filter((row) => row.listed !== false)).toEqual([]);
     const flangedBush = families.find((family) => family.id === 'sintered-bush-flanged-metric');

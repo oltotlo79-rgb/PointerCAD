@@ -28,10 +28,9 @@ import {
 import { historyGrew, historySize, isTimelineAtEnd } from './timelineRail.js';
 
 /**
- * 断りの中身(FR-504)。理由の文は model の日本語をそのまま使う。
- * `ja.json` に置くのは入れ物の文言(「順序を変えられません:」等)だけで、
- * 「R面取り1は穴1を使っているので…」のように相手の名前が入る文は model が組み立てる
- * (同じ文言を 2 か所に書かない。NFR-MA-5 の分離は入れ物の側で守る)。
+ * 断りの中身(FR-504)。model は理由の鍵と相手の名前だけを返し、
+ * 「R面取り1は穴1を使っているので…」の文は文言の表に名前を差し込んで作る
+ * (同じ文言を 2 か所に書かない。NFR-MA-5)。
  */
 export interface TimelineRefusal {
   readonly message: string;
@@ -195,7 +194,7 @@ export function timelineDropCheck(
   const check = canMoveHistoryItem(document, featureId, toIndex, geometryEdgesForDrag(document));
   return check.ok
     ? null
-    : { message: check.text === undefined ? check.reason : failureMessage(check.text), blockingFeatureId: check.blockingFeatureId };
+    : { message: failureMessage(check.text), blockingFeatureId: check.blockingFeatureId };
 }
 
 /** ドラッグを始める(掴んだだけの状態)。履歴に無い行は掴めないので null を返す。 */

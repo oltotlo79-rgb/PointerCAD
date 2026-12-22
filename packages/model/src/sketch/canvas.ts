@@ -14,10 +14,8 @@
  * 文書(`part/types.ts` の `SketchCanvas`)が持つのは id と寸法だけで、バイト列は
  * ZIP の別エントリ(`canvases/<imageId>.png`)へ入れる。
  *
- * **断りの文言をこの層に置く理由**(「文言の正本の層」):
- * 上限の 8MB を知っているのはこの層だけなので、文言を `packages/ui` の `ja.json` へ
- * 写すと、上限を変えたときに数字が 2 か所で食い違う。読み込んだ形の「大きすぎる」
- * (kernel / io が組み立てて返す文)と同じ扱いにそろえてある。
+ * **断る時は理由の符号だけを返す。** 画面に出す文は `packages/ui` の一覧が持ち、
+ * 上限の数はそこから `MAX_CANVAS_IMAGE_BYTES` を読んで差し込む(数を 2 か所に書かない)。
  */
 
 import { startsWithBytes } from '@pointercad/kernel';
@@ -35,24 +33,6 @@ export type CanvasImageFormat = 'png' | 'jpeg';
  * ファイルの増分の上限になる。
  */
 export const MAX_CANVAS_IMAGE_BYTES = 8 * 1024 * 1024;
-
-/** 上の値を MB で表した数(文言に埋め込むためだけに使う。数の正本は上の定数)。 */
-const MAX_CANVAS_IMAGE_MEGABYTES = MAX_CANVAS_IMAGE_BYTES / 1024 / 1024;
-
-/** PNG / JPEG のどちらでもない画像を渡されたときの断り。 */
-export const CANVAS_UNSUPPORTED_FORMAT_MESSAGE = '対応していない画像です。';
-
-/** 上限を超えた画像を渡されたときの断り。上限の数は定数から埋める。 */
-export const CANVAS_TOO_LARGE_MESSAGE = `画像が大きすぎます。${String(
-  MAX_CANVAS_IMAGE_MEGABYTES,
-)}MB までにしてください。`;
-
-/** 2 点の寸法合わせで、2 点が同じ位置だったときの断り(0 除算の防止)。 */
-export const CANVAS_SAME_POINT_MESSAGE =
-  '2 つの点が同じ位置です。離れた 2 点を指してください。';
-
-/** 同じく、実寸に 0 以下や数でないものが入ったときの断り。 */
-export const CANVAS_INVALID_LENGTH_MESSAGE = '実寸は 0 より大きい長さを入れてください。';
 
 /**
  * PNG の署名(8 バイト、PNG の仕様)。`89 50 4E 47 0D 0A 1A 0A`。
@@ -87,13 +67,12 @@ export function detectImageFormat(bytes: Uint8Array): CanvasImageFormat | null {
 /** 下絵の画像を受け付けられない理由。 */
 export type CanvasImageRefusal = 'unsupportedFormat' | 'tooLarge';
 
-/** 下絵の画像を確かめた結果。断るときは理由と、そのまま見せられる日本語を返す。 */
+/** 下絵の画像を確かめた結果。断るときは理由の符号を返す。 */
 export type CheckCanvasImageResult =
   | { readonly ok: true; readonly format: CanvasImageFormat }
   | {
       readonly ok: false;
       readonly reason: CanvasImageRefusal;
-      readonly message: string;
     };
 
 /**
@@ -106,14 +85,10 @@ export type CheckCanvasImageResult =
 export function checkCanvasImage(bytes: Uint8Array): CheckCanvasImageResult {
   const format = detectImageFormat(bytes);
   if (format === null) {
-    return {
-      ok: false,
-      reason: 'unsupportedFormat',
-      message: CANVAS_UNSUPPORTED_FORMAT_MESSAGE,
-    };
+    return { ok: false, reason: 'unsupportedFormat' };
   }
   if (bytes.length > MAX_CANVAS_IMAGE_BYTES) {
-    return { ok: false, reason: 'tooLarge', message: CANVAS_TOO_LARGE_MESSAGE };
+    return { ok: false, reason: 'tooLarge' };
   }
   return { ok: true, format };
 }
@@ -121,7 +96,7 @@ export function checkCanvasImage(bytes: Uint8Array): CheckCanvasImageResult {
 /** 画像の上の 1 点(画素。左上が原点で、`u` が右、`v` が下)。 */
 export type CanvasPixelPoint = readonly [number, number];
 
-/** 寸法合わせができなかった理由。 */
+/** 寸法合わせができなかった理由(同じ位置の 2 点・0 以下や数でない実寸)。 */
 export type CanvasScaleRefusal = 'samePoint' | 'invalidLength';
 
 /** 寸法合わせの結果。 */
@@ -136,7 +111,6 @@ export type ScaleFromTwoPointsResult =
   | {
       readonly ok: false;
       readonly reason: CanvasScaleRefusal;
-      readonly message: string;
     };
 
 /**
@@ -162,10 +136,10 @@ export function scaleFromTwoPoints(
   const dv = p2[1] - p1[1];
   const pixelDistance = Math.hypot(du, dv);
   if (!Number.isFinite(pixelDistance) || pixelDistance === 0) {
-    return { ok: false, reason: 'samePoint', message: CANVAS_SAME_POINT_MESSAGE };
+    return { ok: false, reason: 'samePoint' };
   }
   if (!Number.isFinite(realLengthMm) || realLengthMm <= 0) {
-    return { ok: false, reason: 'invalidLength', message: CANVAS_INVALID_LENGTH_MESSAGE };
+    return { ok: false, reason: 'invalidLength' };
   }
   return { ok: true, scale: realLengthMm / pixelDistance, pixelDistance };
 }

@@ -1,3 +1,6 @@
+import type { AssemblyDrawingReadReason } from './assemblyDrawingReadFailure.js';
+import type { PartEnvelopeReason } from './partEnvelopeFailure.js';
+
 type FormattedArchiveDocumentDiagnostic =
   | 'embeddedDocument'
   | 'partAttachmentInvalid'
@@ -21,23 +24,27 @@ export type ArchiveDocumentDiagnostic = FormattedArchiveDocumentDiagnostic | Dra
   | 'drawingSourceFlatReference'
   | 'drawingSourceInternal';
 
-type ReadDiagnostic = FormattedArchiveDocumentDiagnostic | 'missingField' | 'invalidField'
-  | 'drawingTemplateMissingDocument' | 'drawingTemplateInvalidUtf8';
+/** 部品の読み込みを断る理由。画面の文は、この型の全部を並べた画面の側の表が選ぶ。 */
+export type PartReadReason = PartEnvelopeReason
+  | 'missingField'
+  | 'invalidField'
+  | 'selectionMarksNeedVersion30'
+  | 'archiveTooLarge'
+  | 'archiveUnreadable'
+  | 'documentEntryMissing';
 
-/** Legacy message for API callers and developer records. UI text is selected by the reason code. */
-export function readDiagnosticMessage(reason: ReadDiagnostic, path = '', cause = ''): string {
-  switch (reason) {
-    case 'missingField': case 'partAttachmentMissing': case 'partAttachmentDigestMissing':
-      return `ファイルの中身が壊れています(${path} が見つかりません)。`;
-    case 'invalidField': case 'partAttachmentInvalid':
-      return `ファイルの中身が壊れています(${path} の形が違います)。`;
-    case 'embeddedDocument':
-      return `抱き込んだ文書を読めませんでした(${path})。${cause}`;
-    case 'partAttachmentDigestMismatch':
-      return `ファイルの中身が壊れています(${path} の添付ダイジェストが一致しません)。`;
-    case 'drawingTemplateMissingDocument':
-      return '図面ひな形の設定が見つかりません。';
-    case 'drawingTemplateInvalidUtf8':
-      return '図面ひな形の文字を読み取れませんでした。';
-  }
+/** 部品・組立・図面の読み込みを断る理由の全部。 */
+export type ReadFailureReason = PartReadReason | AssemblyDrawingReadReason | ArchiveDocumentDiagnostic
+  | 'archiveBroken'
+  | 'assemblyDimensionsVersion'
+  | 'assemblySelectionMarksVersion'
+  | 'subAssemblyCycle'
+  | 'subAssemblyDepth'
+  | 'crossLevelCoupling'
+  | 'embeddedPartMissing';
+
+/** 断りの理由と、文に差し込む値(場所・版・id)。計算部は文を持たない。 */
+export interface ReadFailureDetail<Reason extends ReadFailureReason = ReadFailureReason> {
+  readonly reason: Reason;
+  readonly parameters: Readonly<Record<string, string>>;
 }

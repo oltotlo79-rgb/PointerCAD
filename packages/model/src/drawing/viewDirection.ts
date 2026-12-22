@@ -1,12 +1,13 @@
 import { clipCurves, type ClipCurve, type ClipRegion } from '@pointercad/drawing';
 
 import {
-  resolvePlaneSpec,
+  resolvePlaneSpecWithDetail,
   type PlaneResolveContext,
   type PlaneSpec,
   type ResolvedPlane,
 } from '../geometry/planeSpec.js';
 import { crossVec3, dotVec3, type Vec3 } from '../sketch/vec3.js';
+import { drawingViewFailure, type DrawingViewFailure } from './drawingViewFailure.js';
 
 export interface DrawingDirection {
   readonly normal: Vec3;
@@ -15,7 +16,11 @@ export interface DrawingDirection {
 
 export type AuxiliaryDirectionOutcome =
   | { readonly ok: true; readonly direction: DrawingDirection }
-  | { readonly ok: false; readonly message: string };
+  | DrawingViewFailure;
+
+function undeterminedDirection(): DrawingViewFailure {
+  return drawingViewFailure('drawing.error.auxiliaryDirection', 'drawing.error.auxiliaryDirection');
+}
 
 function normalize(value: Vec3): Vec3 | null {
   const length = Math.hypot(value[0], value[1], value[2]);
@@ -37,9 +42,9 @@ export function auxiliaryDirectionFromPlane(
   originalViewV: Vec3,
 ): AuxiliaryDirectionOutcome {
   const normal = normalize(plane.normal);
-  if (normal === null) return { ok: false, message: 'この面からは向きが決まりません。' };
+  if (normal === null) return undeterminedDirection();
   const xDir = projectedDirection(originalViewV, normal);
-  if (xDir === null) return { ok: false, message: 'この面からは向きが決まりません。' };
+  if (xDir === null) return undeterminedDirection();
   return { ok: true, direction: { normal, xDir } };
 }
 
@@ -49,10 +54,10 @@ export function resolveAuxiliaryDirection(
   context: PlaneResolveContext,
   originalViewV: Vec3,
 ): AuxiliaryDirectionOutcome {
-  const resolved = resolvePlaneSpec(spec, context);
+  const resolved = resolvePlaneSpecWithDetail(spec, context);
   return resolved.ok
     ? auxiliaryDirectionFromPlane(resolved.plane, originalViewV)
-    : { ok: false, message: 'この面からは向きが決まりません。' };
+    : undeterminedDirection();
 }
 
 /** 部分投影図は既存の切り取り契約で閉じた輪郭の内側だけを残す。 */

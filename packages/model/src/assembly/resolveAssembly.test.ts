@@ -29,9 +29,9 @@ import {
 import type { AssemblyComponent, AssemblyDocument, ComponentSource, Placement } from './types.js';
 
 /** 組立の誤りの文の鍵(文は ui の文言の表。作った文は ui の failureMessage.test.ts と assemblyTreeRows.test.ts が見る)。 */
-const MISSING_PART = { key: 'assembly.error.missingPart', parameters: {} };
-const MISSING_STANDARD_SIZE = { key: 'assembly.error.missingStandardSize', parameters: {} };
-const INVALID_PLACEMENT = { key: 'assembly.error.invalidPlacement', parameters: {} };
+const MISSING_PART = { key: 'assembly.error.missingPart', parameters: {} } as const;
+const MISSING_STANDARD_SIZE = { key: 'assembly.error.missingStandardSize', parameters: {} } as const;
+const INVALID_PLACEMENT = { key: 'assembly.error.invalidPlacement', parameters: {} } as const;
 import { buildStandardPartFromSource, createStandardPartSource } from './standard/buildStandardPart.js';
 import { STEEL_PRODUCTS, steelProductOptions } from './standard/steelCatalog.js';
 

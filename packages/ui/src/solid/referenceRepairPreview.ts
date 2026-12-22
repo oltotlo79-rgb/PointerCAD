@@ -1,6 +1,7 @@
 import type { KernelBridge, SolidBody, RigidPlacement } from '@pointercad/model';
 import type { AppState } from '../store/appState.js';
 import { activeDocument } from '../store/documentKind.js';
+import { assemblyOccurrenceAt } from '../assembly/mateTargetOccurrence.js';
 import type { ReferenceRepairSession } from './referenceRepair.js';
 import type { RepairCandidate } from './referenceRepairCandidates.js';
 import { subShapeElementId } from './subShapeSelection.js';
@@ -85,13 +86,16 @@ function borrowSource(state: AppState, session: ReferenceRepairSession, body: So
   if (session.slot.componentId === undefined) return recordReferenceRepairRejection('borrow-mode:2');
   if (state.assemblyDragOverlay !== null) return recordReferenceRepairRejection('borrow-mode:3');
   if (state.assemblyMotionPlacements !== null) return recordReferenceRepairRejection('borrow-mode:4');
+  // 中のジョイントを仮に動かしている間、中の部品の表示は解いた配置と違うので、仮の表示を重ねない。
+  if (session.slot.occurrencePath !== undefined && state.assemblyOccurrenceDrives.size > 0) return recordReferenceRepairRejection('borrow-mode:5');
   const view = state.assemblyView, owner = view?.meshOwnership;
-  const component = document.document.components.find(item => item.id === session.slot.componentId);
-  const key = view?.resolved.partKeys.get(session.slot.componentId);
+  const occurrence = assemblyOccurrenceAt(document.document, view?.resolved, session.slot.occurrencePath ?? [session.slot.componentId]);
+  const component = occurrence?.component;
+  const key = occurrence?.partKey;
   const source = key === undefined ? undefined : owner?.sources.get(key);
-  const placement = view?.resolved.placements.get(session.slot.componentId);
+  const placement = occurrence?.placement;
   const scope = source?.result.referenceMeshScope;
-  if (component === undefined) return recordReferenceRepairRejection('borrow-assembly:1');
+  if (occurrence === null || component === undefined) return recordReferenceRepairRejection('borrow-assembly:1');
   if (component.suppressed) return recordReferenceRepairRejection('borrow-assembly:2');
   if (view?.sourceDocument !== document.document) return recordReferenceRepairRejection('borrow-assembly:3');
   if (owner === undefined) return recordReferenceRepairRejection('borrow-assembly:4');
@@ -113,7 +117,7 @@ function borrowSource(state: AppState, session: ReferenceRepairSession, body: So
   if (scope.referenceBodyCurrent?.(body) !== true) return recordReferenceRepairRejection('borrow-assembly:20');
   if (!source.result.referenceBodies?.includes(body)) return recordReferenceRepairRejection('borrow-assembly:21');
   if (placement === undefined) return recordReferenceRepairRejection('borrow-assembly:22');
-  if (component.visible && source.bodies.includes(body)) return recordReferenceRepairRejection('borrow-assembly:23');
+  if (occurrence.visible && source.bodies.includes(body)) return recordReferenceRepairRejection('borrow-assembly:23');
   const additionalOwners: Owner[] = [];
   for (const [partKey, member] of owner.sources) {
     if (!member.current()) return recordReferenceRepairRejection('borrow-member-current');

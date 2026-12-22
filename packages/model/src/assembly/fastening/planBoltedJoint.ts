@@ -5,7 +5,7 @@
  * 出どころと配置を照合し直してから、1回の新しい文書として足す(Undo 1段)。
  *
  * 扱う組合せ:
- * - 通し穴＋通し穴: 六角ボルト＋同じ呼び・系列・寸法系列の六角ナットで共締めする。
+ * - 通し穴＋通し穴: 六角ボルト＋同じ呼び・系列・寸法系列の六角ナットで共締めする。ナット・座金の種類を選んだ時は、その族の行を使う。
  * - 通し穴＋ねじ穴(貫通・止まり): 頭を通し穴の側に置き、ナットは足さない。
  * - ねじ穴＋ねじ穴: 頭の側の板もねじに掛かって板を引き寄せられないため断る(植込みボルト等は未対応)。
  */
@@ -15,13 +15,14 @@ import { modeledRepresentationField } from '../catalog/lengthOption.js';
 import type { AssemblyDocument } from '../types.js';
 import { scaleVec3 } from '../../sketch/vec3.js';
 import { planAlignment, type AlignmentPlan } from './alignment.js';
+import { fastenerItemSource, type FastenerItem } from './fastenerFamilies.js';
 import { placementOnAxis } from './fastenerPlacements.js';
 import {
   contactRejections, localSelectionRejections, placementFingerprint, resolveWorldHole, type WorldHole,
 } from './frames.js';
 import {
-  boltRowFor, explicitThreadChoice, isRejection, nutRowFor, selectBoltLength, threadChoiceFor,
-  type ThreadChoice, washerFor, type WasherChoice,
+  boltRowFor, explicitThreadChoice, isRejection, type NutChoice, nutRowFor, selectBoltLength, threadChoiceFor,
+  type ThreadChoice, type WasherChoice, washersFor,
 } from './selectFastener.js';
 import {
   type BoltedJointPlan, type BoltedJointPlanResult, type BoltedJointRejection, type BoltedJointRequest,
@@ -80,14 +81,23 @@ export function threadForSelections(request: BoltedJointRequest, head: Fastening
   return explicitThreadChoice(only.nominal, 'coarse');
 }
 
-function washers(kinds: BoltedJointRequest['headWashers'], nominal: string): WasherChoice[] | BoltedJointRejection {
-  const out: WasherChoice[] = [];
-  for (const kind of kinds) {
-    const washer = washerFor(kind, nominal);
-    if (isRejection(washer)) return washer;
-    out.push(washer);
-  }
-  return out;
+/** 種類を選んだナット・座金の操作の欄。出どころの欄をそのまま写す。 */
+function itemFields(
+  item: FastenerItem, representation?: BoltedJointRequest['representation'],
+): Pick<FastenerOperation, 'catalog' | 'size' | 'options'> {
+  const source = fastenerItemSource(item, representation);
+  return { catalog: 'catalogItem', size: source.size, options: source.options };
+}
+
+/** ナットの操作。欄の並びは種類を選ばない締結の今までの計画と同じにする(計画は JSON の文字列でも照らす)。 */
+function nutOperation(
+  nut: NutChoice, thread: ThreadChoice, request: BoltedJointRequest, placement: FastenerOperation['placement'],
+): FastenerOperation {
+  const { catalog, size, options } = nut.item === undefined
+    ? { catalog: 'hexNut' as const, size: thread.nominal, options: { dimensionSeries: request.dimensionSeries,
+      threadSeries: thread.series, ...modeledRepresentationField(request.representation) } }
+    : itemFields(nut.item, request.representation);
+  return { role: 'nut', catalog, size, rowKey: nut.key, rowVerified: nut.verified, options, placement };
 }
 
 function sumThickness(stack: readonly WasherChoice[]): number {
@@ -100,7 +110,8 @@ function washerOperations(
   let offset = plateLength;
   return stack.map((washer) => {
     const operation: FastenerOperation = {
-      role, catalog: washer.kind, size: nominal, options: {}, rowKey: washer.rowKey, rowVerified: washer.verified,
+      role, ...(washer.item === undefined ? { catalog: washer.kind, size: nominal, options: {} } : itemFields(washer.item)),
+      rowKey: washer.rowKey, rowVerified: washer.verified,
       placement: placementOnAxis(hole.matingPoint, hole.into, offset, hole.into),
     };
     offset += washer.thickness;
@@ -183,13 +194,13 @@ function planOrdered(
   const bolt = entryHead === undefined ? boltRowFor(thread, request.dimensionSeries) : null;
   if (bolt !== null && isRejection(bolt)) return failed([bolt]);
   const withNut = far.selection.hole.kind === 'clearance';
-  const nut = withNut ? nutRowFor(thread, request.dimensionSeries) : null;
+  const nut = withNut ? nutRowFor(thread, request.dimensionSeries, request.nutKind) : null;
   if (nut !== null && isRejection(nut)) return failed([nut]);
   if (!withNut && request.nutWashers.length > 0) {
     return failed([{ code: 'washerOnTappedSide', detail: { componentId: far.component.id } }]);
   }
-  const headStack = washers(request.headWashers, thread.nominal);
-  const nutStack = washers(request.nutWashers, thread.nominal);
+  const headStack = washersFor(request.headWashers, thread.nominal, request.headWasherVariant);
+  const nutStack = washersFor(request.nutWashers, thread.nominal, request.nutWasherVariant);
   if (isRejection(headStack)) return failed([headStack]);
   if (isRejection(nutStack)) return failed([nutStack]);
   const missing = new Set<FasteningMissingFact>();
@@ -222,11 +233,8 @@ function planOrdered(
       placement: placementOnAxis(head.matingPoint, head.into, headLength + sumThickness(headStack), towardFar),
     }]),
     ...washerOperations('nutWasher', far, farLength, nutStack, thread.nominal),
-    ...(nut === null ? [] : [{
-      role: 'nut' as const, catalog: 'hexNut' as const, size: thread.nominal, rowKey: nut.key, rowVerified: nut.verified,
-      options: { dimensionSeries: request.dimensionSeries, threadSeries: thread.series, ...representation },
-      placement: placementOnAxis(far.matingPoint, far.into, farLength + sumThickness(nutStack), far.into),
-    }]),
+    ...(nut === null ? [] : [nutOperation(nut, thread, request,
+      placementOnAxis(far.matingPoint, far.into, farLength + sumThickness(nutStack), far.into))]),
   ];
   const identity = (hole: WorldHole): string => `${hole.selection.sourceKey}|${placementFingerprint(hole.component.placement)}`;
   // 動かす組の他の部品も、計画の後に動いていないことを足す前に確かめる。
@@ -240,6 +248,7 @@ function planOrdered(
       configuration: withNut ? 'throughBoltWithNut' : far.selection.hole.kind === 'blindThreaded' ? 'tappedBlind' : 'tappedThrough',
       headSideComponentId: head.component.id, farSideComponentId: far.component.id,
       nominal: thread.nominal, pitch: thread.pitch, threadSeries: thread.series,
+      ...(nut?.item === undefined || request.nutKind === undefined ? {} : { nutKind: request.nutKind }),
       gripLength: grip, boltLength: length.length,
       ...tipMeasures(far, grip, length.length - (entryHead?.includesHead === true ? entryHead.seatDepth : 0), length.threadLength, nut?.mMax ?? null),
       lengthBasis: length.basis, lengthVerified: length.verified,

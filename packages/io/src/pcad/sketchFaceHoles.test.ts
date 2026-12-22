@@ -5,6 +5,7 @@ import { readAssemblyDocument, writeAssemblyDocument } from './assemblyJson.js';
 import { parseDocument, serializeDocument } from './documentJson.js';
 import { parseDrawing, serializeDrawing } from './drawingJson.js';
 import { PCAD_MAX_ASSEMBLY_SCHEMA_VERSION, PCAD_MAX_SCHEMA_VERSION, SCHEMA_MIGRATIONS } from './schema.js';
+import { pcadWriteDiagnosticOf } from './writeDiagnostic.js';
 
 const savedAt = '2026-09-03T01:23:45.678Z';
 const holes: readonly (readonly SketchElementRef[])[] = [[{ featureId: 'inner' }]];
@@ -43,7 +44,9 @@ describe('穴つきの面の保存形式23', () => {
     if (!reopened.ok) throw new Error(reopened.error.message);
     expect(reopened.document.sketches[0].features.at(-1)).toMatchObject({ holes });
     expect(serializeDocument(reopened.document, { savedAt })).toBe(encoded);
-    expect(() => serializeDocument(faceDocument(holes), { savedAt })).toThrow(/23/);
+    let caught: unknown;
+    try { serializeDocument(faceDocument(holes), { savedAt }); } catch (error) { caught = error; }
+    expect(pcadWriteDiagnosticOf(caught)).toMatchObject({ code: 'requiresVersion', field: 'sketchFaceHoles', requiredVersion: 23 });
   });
 
   it('版22を名乗る穴つきの入力を、欄を捨てる前に断る', () => {
@@ -51,7 +54,7 @@ describe('穴つきの面の保存形式23', () => {
     const result = parseDocument(JSON.stringify({ schema: 22, kind: 'part', app: 'PointerCAD', savedAt, document }));
     expect(result).toMatchObject({ ok: false, error: { code: 'notPcad' } });
     if (result.ok) throw new Error('穴が黙って捨てられました');
-    expect(result.error.message).toContain('23');
+    expect(result.error.reason).toBe('sketchFaceHolesNeedsVersion23');
   });
 
   it('版24は従来どおり読み、読める上限の1つ上の版は更新を促して断る', () => {
@@ -60,7 +63,7 @@ describe('穴つきの面の保存形式23', () => {
     const result = parseDocument(serializeDocument({ ...faceDocument(), schemaVersion: PCAD_MAX_SCHEMA_VERSION + 1 }, { savedAt }));
     expect(result).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
     if (result.ok) throw new Error('新しい版が読めました');
-    expect(result.error.message).toContain('アプリを更新');
+    expect(result.error.reason).toBe('partVersionTooNew');
   });
 
   it('移行表は2から読める上限の1つ前まで揃い、22以降の移行は番号以外を変えない', () => {

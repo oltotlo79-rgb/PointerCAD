@@ -13,7 +13,7 @@ export function prepareDocumentMathIdentity(document: PartDocument): PartDocumen
     const match = /^coefficient:([1-9][0-9]*)$/u.exec(id);
     if (match === null) return;
     const value = Number(match[1]);
-    if (!Number.isSafeInteger(value)) throw new ParameterInputError('係数の参照番号が上限を超えています。', 'parameter.identity.serialRange');
+    if (!Number.isSafeInteger(value)) throw new ParameterInputError('parameter.identity.serialRange', 'parameter.identity.serialRange');
     serial = Math.max(serial, value);
   };
   mapDocumentExpressions(document, value => {

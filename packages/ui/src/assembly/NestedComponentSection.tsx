@@ -30,6 +30,7 @@ export function NestedComponentSection(props: { readonly path: readonly string[]
     <section className="pcad-section" data-testid="assembly-nested-component" data-nested-path={props.path.join('/')}>
       <h3 className="pcad-section__title">{t('assembly.property.componentSection')}</h3>
       <p>{t('propertyPanel.assemblyNested.scope')}</p>
+      <p>{t('propertyPanel.assemblyNested.openGuide')}</p>
       <dl className="pcad-property-list">
         <dt>{t('assembly.property.name')}</dt><dd>{component.name}</dd>
         <dt>{t('assembly.property.visible')}</dt><dd>{t(component.visible ? 'assembly.property.yes' : 'assembly.property.no')}</dd>

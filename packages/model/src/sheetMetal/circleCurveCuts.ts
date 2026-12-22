@@ -1,11 +1,12 @@
 /** 板金の長穴先端と輪郭の交差。円弧/楕円/スプラインを折線へ置き換えない。 */
+import { sheetPlanFailure } from './sheetPlanFailure.js';
 import { exceedsMagnitude, withinMagnitude } from '../numericTolerance.js';
 import { arcPointAt, ellipsePointAt } from '../sketch/intersectionMath.js';
 import type { ResolvedCurve } from '../sketch/types.js';
 import { addVec3, crossVec3, dotVec3, lengthVec3, scaleVec3, subVec3, type Vec3 } from '../sketch/vec3.js';
 import { bernsteinRoots, bernsteinValue, multiplyBernstein } from './bernsteinRoots.js';
 import { sheetBezierSpans } from './bezierSpans.js';
-import { sheetGeometryFailure, type SheetGeometryResult } from './panelGeometry.js';
+import type { SheetGeometryResult } from './panelGeometry.js';
 
 interface RationalSpan { readonly poles: readonly Vec3[]; readonly weights: readonly number[]; readonly parameter: (at: number) => number }
 function spans(curve: ResolvedCurve): readonly RationalSpan[] | null {
@@ -33,20 +34,20 @@ function spans(curve: ResolvedCurve): readonly RationalSpan[] | null {
 
 export function sheetCurveCircleCuts(curve: ResolvedCurve, center: Vec3, radius: number, normal: Vec3): SheetGeometryResult<readonly number[]> {
   if (![...center, radius, ...normal].every(Number.isFinite) || radius <= 1e-7 || exceedsMagnitude(lengthVec3(normal) - 1, 1e-10))
-    return sheetGeometryFailure('sheetMetal.reliefCircleInputs', '切欠きの円の位置・半径・平面を確認してください。');
+    return sheetPlanFailure('sheetMetal.reliefCircleInputs');
   if (curve.kind === 'arc' && lengthVec3(subVec3(curve.center, center)) <= 1e-7 && withinMagnitude(curve.radius - radius, 1e-7))
-    return sheetGeometryFailure('sheetMetal.reliefCircleOverlap', '切欠きの円と輪郭が重なっています。位置か寸法を変更してください。');
-  const pieces = spans(curve); if (pieces === null) return sheetGeometryFailure('sheetMetal.reliefCurveUnsupported', '切欠きと交差する輪郭の形を解決できません。');
+    return sheetPlanFailure('sheetMetal.reliefCircleOverlap');
+  const pieces = spans(curve); if (pieces === null) return sheetPlanFailure('sheetMetal.reliefCurveUnsupported');
   const result: number[] = [];
   for (const span of pieces) {
     const relative = span.poles.map((point, i) => scaleVec3(subVec3(point, center), span.weights[i] / radius));
     if (span.poles.some((point) => exceedsMagnitude(dotVec3(subVec3(point, center), normal), 1e-7)))
-      return sheetGeometryFailure('sheetMetal.reliefCurvePlane', '切欠きと輪郭を同じ平面に置いてください。');
+      return sheetPlanFailure('sheetMetal.reliefCurvePlane');
     const components = [0, 1, 2].map((axis) => relative.map((point) => point[axis]));
     const squares = components.map((component) => multiplyBernstein(component, component)), weights = multiplyBernstein(span.weights, span.weights);
     const polynomial = weights.map((value, i) => squares[0][i] + squares[1][i] + squares[2][i] - value);
     const roots = bernsteinRoots(polynomial);
-    if (roots === null) return sheetGeometryFailure('sheetMetal.reliefCircleOverlap', '切欠きの円と輪郭が重なっています。位置か寸法を変更してください。');
+    if (roots === null) return sheetPlanFailure('sheetMetal.reliefCircleOverlap');
     result.push(...roots.map(span.parameter));
   }
   return { ok: true, value: result.filter((value) => value >= -1e-12 && value <= 1 + 1e-12).map((value) => Math.max(0, Math.min(1, value)))

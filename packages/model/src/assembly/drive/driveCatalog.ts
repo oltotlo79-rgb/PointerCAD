@@ -1,14 +1,16 @@
 /**
- * ベルト・チェーンの命令(Q-04)が規格の表から寸法を受ける口。製品の口 `PRODUCT_DRIVE_CATALOG` の 2 か所が置き換え所。
- * 族の輪(`wheel`)は、歯付きプーリー(台形歯形)の族(P-07)の部品を返す。掛ける物の呼び(`profiles`)はまだ無い(歯付きベルトの行は
- * 規格の読みが揃っていない)ので、呼びが入るまで命令は押せない。
+ * ベルト・チェーンの命令が規格の表から寸法を受ける口。製品の口 `PRODUCT_DRIVE_CATALOG` の 2 か所が置き換え所。
+ * 族の輪(`wheel`)は、歯付きプーリー(台形歯形・H 歯形)・V プーリー・寸法指定のスプロケットの部品を返す。掛ける物の呼び(`profiles`)は、
+ * 歯付きベルトの 6 つ(XL・L・H・H3M・H5M・H8M)・V ベルトの 4 つ・ローラチェーンの 7 つが在る。V リブドベルトの呼びは無い(規格にリブの高さと
+ * 背の厚さが無い)。
  *
  * - 呼び 1 つ = 掛ける物の族 1 つの行 1 つ(`DriveProfile`)。記録の designation.profile は行の鍵。
  * - 寸法は行の `dims` の鍵で受け取る。鍵の名前を読むのはこのファイルだけ(`driveRowSpec`・`driveRowPitch`。族の歯付きプーリーの
  *   歯数 `teeth` だけは、族の約束のファイル `timingPulleyWheel.ts` が読む)。単位は mm、角は度。
  *   歯付きベルト: pitch・backOffset・landOffset・toothBaseWidth・toothHeight・toothAngle(幅は呼びの `widths`)。
  *   V ベルト: topWidth・height・angle・lineDepth。V リブドベルト: ribPitch・ribHeight・backThickness・angle・lineDepth(リブの数は命令の欄)。
- *   ローラチェーン: pitch・rollerDiameter・innerWidth・pinDiameter・bushingBore・plateHeight・innerPlateThickness・outerPlateThickness・pinLength。
+ *   ローラチェーン: pitch・rollerDiameter・innerWidth・pinDiameter・bushingBore・innerPlateThickness・outerPlateThickness・pinLength と、
+ *   プレートの高さ(内外で同じ時は plateHeight、違う時は innerPlateHeight・outerPlateHeight)。
  * - 族のプーリー・スプロケットの部品は `wheel` が、部品の座標の中心・軸と大きさを返す(輪でない部品は null)。
  * 値は持たない(規格の値・製造元の名前を書かない)。欠けた鍵・有限でない値は形を作らない(null)。
  */
@@ -27,6 +29,8 @@ import type { DriveWheelSize } from './driveTypes.js';
 import { driveRowPitch } from './driveRowGeometry.js';
 import { DRIVE_TIMING_PROFILES } from '../catalog/families/timingBeltProfiles.js';
 import { DRIVE_CURVED_TIMING_PROFILES } from '../catalog/families/curvedTimingBeltProfiles.js';
+import { DRIVE_CLASSICAL_V_PROFILES } from '../catalog/families/classicalVBeltProfiles.js';
+import { DRIVE_ROLLER_CHAIN_PROFILES } from '../catalog/families/rollerChainProfiles.js';
 import type { TimingBeltLengthCallouts } from '../catalog/families/timingBeltLengthCallouts.js';
 
 export { driveRowPitch, driveRowSpec } from './driveRowGeometry.js';
@@ -59,6 +63,7 @@ interface DriveCatalogWheel {
   readonly axis: Vec3;
   readonly catalogFaceWidthMm?: number;
   readonly catalogTimingProfile?: string;
+  readonly catalogBeltSection?: string;
 }
 
 export interface DriveCatalog {
@@ -68,7 +73,8 @@ export interface DriveCatalog {
 }
 
 /**
- * 族の歯付きプーリーの部品の輪(R3)。大きさは 歯数とピッチ(どちらも行)、中心と軸は族の約束(部品の原点・+Z)。
+ * 族のプーリー・スプロケットの部品の輪(R3)。歯付きは 歯数とピッチ(どちらも行)で、中心と軸は族の約束(部品の原点・+Z)。
+ * V ベルトの溝を持つ族は、族が返す径と、掛ける溝の中央の面(beltSheave)。
  * 族が読み込まれていない・行が無い・ほかの族・歯数が 1 以上の整数でない・ピッチが正でない時は null。
  */
 function catalogPulleyWheel(source: ComponentSource): DriveCatalogWheel | null {
@@ -81,6 +87,12 @@ function catalogPulleyWheel(source: ComponentSource): DriveCatalogWheel | null {
     return teeth === undefined || pitch === undefined || faceWidth === undefined ? null
       : { size: { type: 'sprocket', toothCount: teeth, pitch }, ...TIMING_PULLEY_WHEEL_FRAME, catalogFaceWidthMm: faceWidth };
   }
+  const sheave = host.family.beltSheave?.(host.row, host.values) ?? null;
+  if (sheave !== null) {
+    const { section, diameter, grooveCenterZ, lineOffset } = sheave;
+    return { size: { type: 'referenceDiameter', diameter, ...(lineOffset === undefined ? {} : { lineOffset }) },
+      center: [0, 0, grooveCenterZ], axis: TIMING_PULLEY_WHEEL_FRAME.axis, catalogBeltSection: section };
+  }
   if (host.family.id !== TIMING_PULLEY_FAMILY_ID && host.family.id !== CATALOG_FAMILY_ID.timingPulleyJisH) return null;
   const pitch = driveRowPitch(host.row);
   const toothCount = timingPulleyToothCount(host.row);
@@ -92,9 +104,10 @@ function catalogPulleyWheel(source: ComponentSource): DriveCatalogWheel | null {
       ? { catalogTimingProfile: host.row.key.split('-')[0] } : {}) };
 }
 
-/** 製品の口。呼びは歯付きベルトの行が入るまで 0(design.md §9 の R1)。族の輪は P-07 の歯付きプーリー(R3)。 */
+/** 製品の口。呼びは歯付きベルト(台形歯形と H 歯形)・V ベルト・ローラチェーン。族の輪は歯付きプーリー・V プーリー・寸法指定のスプロケット。 */
 export const PRODUCT_DRIVE_CATALOG: DriveCatalog = {
-  profiles: [...DRIVE_TIMING_PROFILES, ...DRIVE_CURVED_TIMING_PROFILES], wheel: catalogPulleyWheel,
+  profiles: [...DRIVE_TIMING_PROFILES, ...DRIVE_CURVED_TIMING_PROFILES, ...DRIVE_CLASSICAL_V_PROFILES,
+    ...DRIVE_ROLLER_CHAIN_PROFILES], wheel: catalogPulleyWheel,
 };
 
 /** 種類と行の鍵で呼びを引く。無ければ null。 */

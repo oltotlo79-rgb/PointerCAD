@@ -76,6 +76,10 @@
   "mathGeometry.disabled.computing": "形の計算が終わってから追加してください。",
   "mathGeometry.disabled.notPart": "部品を開いているときだけ使えます。",
   "mathGeometry.disabled.reselectKind": "同じ種類・同じ単位の量を測れるものを選んでください。",
+  "mathGeometry.error.definitionLengthUnitName": "この名前は長さの単位と紛らわしいため使えません。",
+  "mathGeometry.error.definitionNameTooLong": "名前が長すぎます。",
+  "mathGeometry.error.definitionNotFound": "指定した図形の測定値が見つかりません。",
+  "mathGeometry.error.definitionInUse": "この測定値は{names}で使われています。先にそちらを直してください。",
   "mathGeometry.error.referencedBy": "この測定値は {names} で使われています。先にそちらを直してください。",
   "mathGeometry.rename.busy": "名前を変更しています…",
   "mathGeometry.rename.cancel": "取消",
@@ -155,5 +159,9 @@
   "mathGeometry.error.cycle": "係数「{coefficient}」は図形の測定値「{definition}」を使っていますが、その測る形「{shape}」が「{coefficient}」を使って作られているため循環しています。",
   "mathGeometry.error.order": "「{feature}」は、後ろにある「{target}」を測った値（図形の測定値「{definition}」）を係数「{coefficient}」から使っています。「{target}」より後ろへ移してください。",
   "mathGeometry.error.tooDeep": "図形の測定値を使う係数の連なりが上限（{limit}段）を超えています。",
-  "mathGeometry.error.measurementUnavailable": "図形を測定できませんでした。"
+  "mathGeometry.error.measurementUnavailable": "図形を測定できませんでした。",
+  "mathGeometry.error.definitionDuplicateId": "同じ識別番号の図形の測定値が既にあります。",
+  "mathGeometry.error.definitionKindMismatch": "選び直しでは、同じ種類の量だけを選べます。",
+  "mathGeometry.error.definitionUnitMismatch": "選び直しでは、角度の単位が同じ量だけを選べます。",
+  "mathGeometry.error.definitionNotAngle": "角度の単位は、角度を測る定義にだけ設定できます。"
 }

@@ -5,7 +5,11 @@ import {
   applyReplacement,
   createComponentFor,
   detectSubAssemblyProblem,
+  jointOccurrencePath,
+  nestedComponentEditScope,
   planReplacement,
+  rematchReplacedOccurrence,
+  usesNestedMateTarget,
   type AssemblyComponent,
   type AssemblyDocument,
   type AssemblyDocumentBundle,
@@ -47,8 +51,15 @@ function remapDocument(
   partRefs: ReadonlyMap<string, string>,
   assemblyRefs: ReadonlyMap<string, string>,
 ): AssemblyDocument {
+  // 組立の文脈の平面の結び付けも部品の参照を持つ。古い参照が残ると、保存したファイルが読込の確かめで開けなくなる。
+  const contextReferences = document.contextReferences?.map((link) => link.plane === undefined ? link : { ...link, plane: {
+    ...link.plane,
+    targetPartRef: partRefs.get(link.plane.targetPartRef) ?? link.plane.targetPartRef,
+    sourcePartRef: partRefs.get(link.plane.sourcePartRef) ?? link.plane.sourcePartRef,
+  } });
   return {
     ...document,
+    ...(contextReferences === undefined ? {} : { contextReferences }),
     components: document.components.map((component) => {
       const source = component.source;
       if (source.kind === 'part') {
@@ -132,6 +143,8 @@ export interface PreparedReplacement {
   readonly endCapLengthChange?: { readonly before: number; readonly after: number };
   /** 形の表し方を替えた部品の全部(X-15c。確定の後の締結の作り直しの知らせに使う)。無ければ `plan.componentId` の 1 つ。 */
   readonly changedComponentIds?: readonly string[];
+  /** 部分組立の中の部品の差し替えで、外側の組立がその部品を指す合致の数(`plan` は部品を持つ組立の数だけ)。無ければ 0。 */
+  readonly outerReferences?: { readonly affectedCount: number; readonly unmatchedCount: number };
 }
 
 /**
@@ -141,6 +154,33 @@ export interface PreparedReplacement {
 export interface NestedReplacement {
   readonly root: AssemblyDocument;
   readonly path: readonly string[];
+  /** 新しい部品の形。外側の組立の合致・寸法を選び直す。 */
+  readonly bodies: readonly SolidBody[];
+}
+
+/**
+ * 部分組立の中の部品 `path` を差し替えて書いた文書で、根と道の途中の部分組立が、その部品を指す合致・寸法を新しい形の上で
+ * 選び直す(部品を直接持つ組立の分は差し替えの計画が済ませている)。選び直せない相手は古い指紋のまま残す。
+ */
+export function rematchOuterReferences(
+  written: { readonly document: AssemblyDocument; readonly library: PartLibrary },
+  path: readonly string[], bodies: readonly SolidBody[],
+): { readonly document: AssemblyDocument; readonly library: PartLibrary; readonly affectedCount: number; readonly unmatchedCount: number } {
+  let { document, library } = written;
+  let affectedCount = 0;
+  let unmatchedCount = 0;
+  for (let depth = 0; depth < path.length - 1; depth += 1) {
+    const replaced = jointOccurrencePath(path.slice(depth));
+    const scope = depth === 0 ? null : nestedComponentEditScope(document, library, path.slice(0, depth + 1));
+    const owner = depth === 0 ? document : scope?.owner;
+    if (replaced === null || owner === undefined || !usesNestedMateTarget(owner)) continue;
+    const rematch = rematchReplacedOccurrence(owner, replaced, { bodies });
+    affectedCount += rematch.matchedCount + rematch.unmatchedCount;
+    unmatchedCount += rematch.unmatchedCount;
+    const next = scope === null ? { document: rematch.document, library } : scope.commit(rematch.document);
+    if (next !== null) ({ document, library } = next);
+  }
+  return { document, library, affectedCount, unmatchedCount };
 }
 
 export type AssemblyReplacementPreview = { readonly documentId: string; readonly library: PartLibrary;

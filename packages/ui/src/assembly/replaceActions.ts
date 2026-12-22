@@ -32,6 +32,7 @@ import {
   type PickedTypedFile,
 } from '../file/fileGateway.js';
 import { openErrorMessage } from '../file/partFile.js';
+import { showPlaneLinkNotice } from '../file/planeLinkNotice.js';
 import type { AppState } from '../store/appState.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { boltedJointRebuildNotice, componentsUsingPart } from './boltedJointRebuild.js';
@@ -43,6 +44,7 @@ import {
   confirmComponentReplacement,
   placeSubAssemblyBundle,
   prepareComponentReplacement,
+  rematchOuterReferences,
   type NestedReplacement,
   type PreparedReplacement,
 } from './replaceCommands.js';
@@ -141,6 +143,7 @@ export async function startPlaceSubAssembly(
     const current = useAppStore.getState();
     current.applyAssembly(placed.document, placed.library);
     current.setSelection([placed.component.id]);
+    showPlaneLinkNotice(read.droppedPlaneLinks);
   } catch {
     if (currentRequest(requestId, documentId, assembly, library)) {
       useAppStore.getState().setFileMessage({ key: 'file.openFailed', failed: true });
@@ -157,7 +160,7 @@ export async function startPlaceSubAssembly(
 interface ReplaceTarget {
   readonly owner: AssemblyDocument;
   readonly component: AssemblyComponent;
-  readonly nested: NestedReplacement | undefined;
+  readonly nested: Omit<NestedReplacement, 'bodies'> | undefined;
 }
 
 function replaceTargetOf(state: AppState, assembly: AssemblyDocument): ReplaceTarget | null {
@@ -168,6 +171,27 @@ function replaceTargetOf(state: AppState, assembly: AssemblyDocument): ReplaceTa
   const path = rowId === undefined ? null : nestedComponentPathOf(assembly, state.assemblyView, rowId);
   const scope = path === null ? null : nestedComponentEditScope(assembly, state.assemblyLibrary, path);
   return path === null || scope === null ? null : { owner: scope.owner, component: scope.component, nested: { root: assembly, path } };
+}
+
+/**
+ * 部分組立の中の部品の差し替えを、根の文書まで書いた結果(店は変えない)。その部品を指す外側の合致・寸法も選び直す。
+ * 道を辿れない・計画を立てた下の組立が変わった時は null。
+ */
+function writeNestedReplacement(prepared: PreparedReplacement, library: PartLibrary, nested: NestedReplacement):
+  ReturnType<typeof rematchOuterReferences> | null {
+  const scope = nestedComponentEditScope(nested.root, library, nested.path);
+  if (scope === null || scope.owner !== prepared.plan.before) return null;
+  const written = scope.commit(confirmComponentReplacement(prepared));
+  return written === null ? null : rematchOuterReferences(written, nested.path, nested.bodies);
+}
+
+/** 外側の組立の合致も選び直せない時は確認を求め、その数を予告に足す。 */
+function withOuterReferences(prepared: PreparedReplacement, library: PartLibrary, nested: NestedReplacement | undefined): PreparedReplacement {
+  const outer = nested === undefined ? null : writeNestedReplacement(prepared, library, nested);
+  if (outer === null || outer.affectedCount === 0) return prepared;
+  const { affectedCount, unmatchedCount } = outer;
+  return { ...prepared, requiresConfirmation: prepared.requiresConfirmation || unmatchedCount > 0,
+    outerReferences: { affectedCount, unmatchedCount } };
 }
 
 /**
@@ -182,9 +206,7 @@ function applyPreparedReplacement(prepared: PreparedReplacement, library: PartLi
     useAppStore.getState().setSelection([prepared.plan.componentId]);
     return true;
   }
-  const scope = nestedComponentEditScope(nested.root, library, nested.path);
-  if (scope === null || scope.owner !== prepared.plan.before) return false;
-  const next = scope.commit(confirmComponentReplacement(prepared));
+  const next = writeNestedReplacement(prepared, library, nested);
   if (next === null) return false;
   state.applyAssembly(next.document, next.library);
   useAppStore.getState().setSelection([nested.path.join('/')]);
@@ -203,7 +225,7 @@ export async function startReplaceSelectedComponent(
   if (assembly === null || before.assemblyReplacementBusy || before.assemblyReplacementRunner === null) return;
   const target = replaceTargetOf(before, assembly);
   if (target === null) return;
-  const { component, nested } = target;
+  const { component } = target;
   const componentId = component.id;
   cancelMate();
   const library = before.assemblyLibrary;
@@ -227,7 +249,8 @@ export async function startReplaceSelectedComponent(
     if (!currentRequest(requestId, documentId, assembly, library)) return;
     const bodies = await runner.resolve(read.bundle.document, read.bundle.attachments, requestId);
     if (!currentRequest(requestId, documentId, assembly, library)) return;
-    const prepared = prepareComponentReplacement(
+    const nested = target.nested === undefined ? undefined : { ...target.nested, bodies };
+    const planned = prepareComponentReplacement(
       target.owner,
       componentId,
       { kind: 'part', partRef: embedded.partRef },
@@ -237,7 +260,8 @@ export async function startReplaceSelectedComponent(
         after: read.bundle.document.name,
       },
     );
-    if (prepared === null) return;
+    if (planned === null) return;
+    const prepared = withOuterReferences(planned, embedded.library, nested);
     if (!prepared.requiresConfirmation) {
       if (applyPreparedReplacement(prepared, embedded.library, nested) && nested === undefined) noticeBoltedJointRebuild([componentId]);
       return;

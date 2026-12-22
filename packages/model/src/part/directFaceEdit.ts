@@ -59,19 +59,19 @@ export interface FaceOffsetKeyMaterial {
   readonly offset: number;
 }
 
+/** 断る理由と、その符号。文は画面の側の一覧が鍵ごとに持つ。 */
 const OFFSET_FAILURES = {
-  notFace: ['invalidValue', '動かせるのはソリッドの面だけです。平らな面を選び直してください。'],
-  otherBody: ['invalidValue', '動かす面は、編集するもとのソリッドの面にしてください。'],
-  notPlanar: ['degenerate', '動かせるのは平らな面だけです。'],
-  distance: ['invalidValue', '面を動かす距離は 0 でない数で指定してください。'],
+  notFace: 'invalidValue',
+  otherBody: 'invalidValue',
+  notPlanar: 'degenerate',
+  distance: 'invalidValue',
 } as const;
 
 type OffsetFailureReason = keyof typeof OFFSET_FAILURES;
 
 function offsetFailure(reason: OffsetFailureReason) {
-  const [code, message] = OFFSET_FAILURES[reason];
   const key = `directEditError.faceOffset.${reason}` as const;
-  return { ok: false as const, code, message, text: { key, parameters: {} } };
+  return { ok: false as const, code: OFFSET_FAILURES[reason], message: key, text: { key, parameters: {} } };
 }
 
 /** 解決の前に model だけで確かめられる条件の結果。code は resolvePart の PartErrorCode の部分集合。 */

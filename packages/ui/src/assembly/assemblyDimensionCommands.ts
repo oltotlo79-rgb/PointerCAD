@@ -1,5 +1,6 @@
 import {
-  applyPlacementToPoint, assemblyDimensionRequiredSchema, componentRepresentation, resolveUnchangedAssemblyDimensionReference,
+  applyPlacementToPoint, assemblyDimensionRequiredSchema, componentRepresentation, mateTargetForOccurrence, mateTargetOccurrencePath,
+  resolveUnchangedAssemblyDimensionReference,
   type AssemblyDimension, type AssemblyDocument, type MateTarget,
   type resolveMateTarget, type Vec3,
 } from '@pointercad/model';
@@ -11,6 +12,7 @@ import { angleDegreesBetween, parallelPlaneDistance, pointPairDistance, type Dis
 import type { AssemblyView } from '../store/assemblySlice.js';
 import type { MeasureAngleSpec, MeasureLayerInput } from '../viewport/createMeasureLayer.js';
 import { assemblyTargetId, resolveCurrentMateTarget } from './mateCommands.js';
+import { assemblyOccurrenceAt } from './mateTargetOccurrence.js';
 
 type TargetOutcome = ReturnType<typeof resolveMateTarget>;
 type DimensionKind = AssemblyDimension['kind'];
@@ -64,8 +66,10 @@ export const ASSEMBLY_DIMENSION_KIND_KEYS: Readonly<Record<DimensionKind, Messag
 
 export function resolveAssemblyDimensionTarget(document: AssemblyDocument, view: AssemblyView, target: MateTarget,
   saved = false): DimensionTarget {
-  const placement = view.resolved.placements.get(target.componentId);
-  const component = saved ? document.components.find(({ id }) => id === target.componentId) : undefined;
+  const path = mateTargetOccurrencePath(target);
+  const occurrence = assemblyOccurrenceAt(document, view.resolved, path);
+  const placement = occurrence?.placement;
+  const component = saved ? occurrence?.component : undefined;
   const resolveReference = component !== undefined && componentRepresentation(component) !== null
     ? resolveUnchangedAssemblyDimensionReference : undefined;
   let id = assemblyTargetId(target);
@@ -73,7 +77,7 @@ export function resolveAssemblyDimensionTarget(document: AssemblyDocument, view:
   let validBody = true;
   const resolved = resolveCurrentMateTarget(document, view, target, (reference, body) => {
     validBody = body.isValid;
-    id = assemblyTargetId({ kind: 'subShape', componentId: target.componentId, ref: reference });
+    id = assemblyTargetId(mateTargetForOccurrence(path, reference));
     if (reference.fingerprint.kind !== 'edge' || placement === undefined) return;
     const current = body.edges.find((entry) => entry.index === reference.index);
     if (current === undefined || (current.curveKind !== 'line' && current.curveKind !== 'circle')) return;

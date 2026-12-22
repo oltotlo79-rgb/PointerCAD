@@ -17,7 +17,7 @@ export function sheetFlatBendLines(flat: SheetFlatGeometry): SheetGeometryResult
   for (const bend of flat.bends) {
     if (bend.panel === null || bend.angle === 0) continue;
     const length = Math.hypot(...subVec3(bend.to, bend.from));
-    if (!Number.isFinite(length) || length <= EPSILON) return sheetGeometryFailure('sheetMetal.flatBendLineLength', '曲げ中心線の長さが不正です。');
+    if (!Number.isFinite(length) || length <= EPSILON) return sheetGeometryFailure('sheetMetal.flatBendLineLength');
     const ray = normalizeVec3(subVec3(bend.to, bend.from)), up: Vec3 = [-ray[1], ray[0], 0];
     const cuts = [0, length], allLoops = [bend.panel.outer, ...bend.panel.holes];
     for (const loop of allLoops) for (const curve of loop) {

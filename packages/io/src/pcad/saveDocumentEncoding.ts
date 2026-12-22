@@ -8,7 +8,6 @@ import { bundleEntriesWithMeshes, documentBundleEntries, dropAssemblySaveExtras,
   partEntriesWithMeshes, pcadEntries, PCAD_MESH_ENTRY_PREFIX, PCAD_MESH_ENTRY_SUFFIX, streamedMeshEntryBytes, zipPcadEntriesPartsAsync,
   type ImportedMeshBytes, type PcadZipEntries, type WriteDocumentBundleOptions, type WritePcadFileOptions, type WritePcaddFileOptions } from './pcadFile.js';
 import { concatZipParts, hasSteppedZipEntry, packOwnedZipEntries, zipEntriesWithOwnedBuffersPartsAsync, type ZipChunkedBytes, type ZipStepEntry } from './zipSteps.js';
-import { ARCHIVE_TOO_LARGE_MESSAGE } from './readArchive.js';
 import type { AnalysisResultIssue } from './codecs/analysisResult.js';
 
 export type SaveDocumentInput =
@@ -155,7 +154,7 @@ async function encodeSaveParts(input: SaveDocumentInput, control: SaveEncodingCo
     }
   }
   if ((input.kind === 'drawing' || input.kind === 'assembly') && compressedSize() > IO_LIMITS.archiveCompressedBytes) {
-    throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, ARCHIVE_TOO_LARGE_MESSAGE);
+    throw pcadWriteErrorFromDiagnostic({ code: 'archiveTooLarge' }, 'archiveTooLarge');
   }
   return parts;
 }

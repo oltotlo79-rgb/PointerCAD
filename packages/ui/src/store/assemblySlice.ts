@@ -55,7 +55,7 @@ import type { AssemblyDimensionDraft } from '../assembly/assemblyDimensionComman
 import type { AssemblyDragState, AssemblyDragOverlay, AssemblyDragNotice } from '../assembly/dragComponentActions.js';
 import type { AssemblyExplodeDraft } from '../assembly/explodeCommands.js';
 import type { AssemblyInterferenceRunner } from '../assembly/interferenceActions.js';
-import { interferenceGeometry, interferenceSelection, sameInterferenceInputs,
+import { drivenInterferencePairs, interferenceGeometry, interferenceSelection, sameInterferenceInputs,
   type InterferenceScope, type InterferenceTarget } from '../assembly/assemblyInterferenceInput.js';
 import { interferencePairKey, interferenceRootFailureKey } from '../assembly/interferenceView.js';
 import { t, type MessageKey } from '../i18n/t.js';
@@ -349,8 +349,9 @@ function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: (
   const selection = scope === 'selection' ? interferenceSelection(state.selection, getGeometry) : null;
   if (selection?.reasonKey != null) return selection.reasonKey;
   const pair = selection?.pair ?? null;
-  const { components: all, placements, partKeys, displayIds } = getGeometry();
+  const { components: all, placements, partKeys, displayIds, exactOccurrencePaths } = getGeometry();
   const components = pair === null ? all : all.filter((component) => pair.includes(component.id));
+  const ignoredPairs = drivenInterferencePairs(document, view.resolved, components, exactOccurrencePaths);
   const requestId = crypto.randomUUID();
   const inputsCurrent = (current: AppState): boolean => sameInterferenceInputs(state, current);
   const input = { requestId, components: [...components], resolved: { ...view.resolved, partKeys },
@@ -380,6 +381,7 @@ function runAssemblyInterference(set: (patch: Partial<AppState>) => void, get: (
   try {
     pending = runner.check(input, {
       ...(pair === null ? {} : { pairs: [pair] }),
+      ignoredPairs,
       onProgress: (progress) => {
         const current = get();
         if (current.assemblyInterferenceRequestId === requestId && inputsCurrent(current)) {

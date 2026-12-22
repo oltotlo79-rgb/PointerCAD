@@ -94,6 +94,7 @@ const DIAGNOSTIC_FIELDS = {
   'math.input.unsupportedOperation': ['name'],
   'math.input.unsupportedSymbol': ['position', 'value'],
   'math.input.vectorAtArguments': ['position', 'name'],
+  'math.notStartedInEditor': [],
 } as const;
 
 export type MathInputDiagnosticKey = keyof typeof DIAGNOSTIC_FIELDS;

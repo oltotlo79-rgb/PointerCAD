@@ -23,10 +23,10 @@ export function subtractSheetRelief(panel: SheetPanelGeometry, tool: readonly Re
   const outer = orientSheetLoop(panel.outer, panel.normal), holes = panel.holes.map((loop) => orientSheetLoop(loop, panel.normal, true));
   const toolLoop = orientSheetLoop(tool, panel.normal);
   if (outer === null || holes.some((loop) => loop === null) || toolLoop === null)
-    return sheetGeometryFailure('sheetMetal.reliefUnclosedInput', '切欠きの形か元の板金輪郭が閉じていません。');
+    return sheetGeometryFailure('sheetMetal.reliefUnclosedInput');
   const cutter: ReliefBoundary[] = [];
   for (const curve of toolLoop) {
-    if (curve.kind !== 'segment' && curve.kind !== 'arc') return sheetGeometryFailure('sheetMetal.reliefUnsupportedTool', '切欠きには矩形か長穴を指定してください。');
+    if (curve.kind !== 'segment' && curve.kind !== 'arc') return sheetGeometryFailure('sheetMetal.reliefUnsupportedTool');
     cutter.push(curve);
   }
   const source = [outer, ...holes].flatMap((loop) => loop ?? []);

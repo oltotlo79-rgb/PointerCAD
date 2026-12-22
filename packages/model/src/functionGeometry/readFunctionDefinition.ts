@@ -18,31 +18,40 @@ interface FunctionDefinitionReader {
 export class FunctionDefinitionProblem extends Error {
   constructor(readonly field: string, message: string) { super(message); this.name = 'FunctionDefinitionProblem'; }
 }
+/** 断る条件の名。画面は field ごとの文を持つので、ここは文を持たない。保存の時は画面の側が理由の名から文を引く。 */
+type FunctionDefinitionProblemReason = 'expectedRecord' | 'unsupportedFields' | 'invalidAxis' | 'expressionTooComplex'
+  | 'outsideIndependentScope' | 'unsupportedFormat' | 'nonFiniteScalar' | 'invalidRange'
+  | 'invalidPlotBounds' | 'invalidTolerance' | 'unsupportedFormula';
+
+function functionDefinitionProblem(field: string, reason: FunctionDefinitionProblemReason): FunctionDefinitionProblem {
+  return new FunctionDefinitionProblem(field, reason);
+}
+
 function record(input: unknown, field: string): Record<string, unknown> {
   if (!isRecord(input)) {
-    throw new FunctionDefinitionProblem(field, '関数の定義に必要な項目を入力してください。');
+    throw functionDefinitionProblem(field, 'expectedRecord');
   }
   return input;
 }
 function exactKeys(value: Record<string, unknown>, expected: readonly string[], field: string): void {
   if (Object.keys(value).length !== expected.length || expected.some(key => !Object.hasOwn(value, key))) {
-    throw new FunctionDefinitionProblem(field, '関数の定義に必要な項目が不足しているか、未対応の項目があります。');
+    throw functionDefinitionProblem(field, 'unsupportedFields');
   }
 }
 function axis(input: unknown, field: string): FunctionPlotAxis {
   if (input === 'X' || input === 'Y' || input === 'Z') return input;
-  throw new FunctionDefinitionProblem(field, '座標軸X・Y・Zから選んでください。');
+  throw functionDefinitionProblem(field, 'invalidAxis');
 }
 function assertScope(node: MathNode, scope: FunctionExpressionScope, field: string): void {
   const pending = [node]; let remaining = 4096;
   while (pending.length > 0) {
     const current = pending.pop(); if (current === undefined) break;
-    if (--remaining < 0) throw new FunctionDefinitionProblem(field, '関数の式が複雑すぎます。');
+    if (--remaining < 0) throw functionDefinitionProblem(field, 'expressionTooComplex');
     if (current.kind === 'symbol') {
       const ref = current.reference;
       if ((ref.role === 'axis' && !scope.axes.includes(ref.name))
         || (ref.role === 'parameter' && !scope.parameters.includes(ref.name))) {
-        throw new FunctionDefinitionProblem(field, 'この形式の独立変数ではない軸・媒介変数が使われています。');
+        throw functionDefinitionProblem(field, 'outsideIndependentScope');
       }
     } else if (current.kind === 'operation') pending.push(...current.operands);
     else if (current.kind === 'binder') {
@@ -61,10 +70,10 @@ function assertScope(node: MathNode, scope: FunctionExpressionScope, field: stri
 /** Structural validation is separate from resolving expressions against the current coefficient generation. */
 export function readFunctionDefinition(input: unknown, reader: FunctionDefinitionReader): FunctionDefinition {
   const value = record(input, 'definition'); exactKeys(value, ['format', 'bounds', 'formula', 'tolerance'], 'definition');
-  if (value.format !== FUNCTION_DEFINITION_FORMAT) throw new FunctionDefinitionProblem('format', '関数定義の版に対応していません。');
+  if (value.format !== FUNCTION_DEFINITION_FORMAT) throw functionDefinitionProblem('format', 'unsupportedFormat');
   const readScalar = (input: unknown, field: string): ExpressionValue => {
     const scalar = reader.scalar(input, field);
-    if (!Number.isFinite(scalar.value)) throw new FunctionDefinitionProblem(field, '有限な実数を入力してください。');
+    if (!Number.isFinite(scalar.value)) throw functionDefinitionProblem(field, 'nonFiniteScalar');
     if (scalar.mathDefinition !== undefined) assertScope(scalar.mathDefinition.expression, { axes: [], parameters: [] }, field);
     return scalar;
   };
@@ -72,7 +81,7 @@ export function readFunctionDefinition(input: unknown, reader: FunctionDefinitio
     const limits = record(input, field); exactKeys(limits, ['min', 'max'], field);
     const min = readScalar(limits.min, `${field}.min`), max = readScalar(limits.max, `${field}.max`);
     if (!(min.value < max.value) || !Number.isFinite(max.value - min.value)) {
-      throw new FunctionDefinitionProblem(field, '範囲は有限の最小値 < 最大値にしてください。');
+      throw functionDefinitionProblem(field, 'invalidRange');
     }
     return { min, max };
   };
@@ -81,9 +90,9 @@ export function readFunctionDefinition(input: unknown, reader: FunctionDefinitio
   // Use the same all-axis contract at file, editor, and later recomputation boundaries.
   const checked = FunctionPlotBounds.read(Object.fromEntries(FUNCTION_PLOT_AXES.map(axis =>
     [axis, { min: bounds[axis].min.value, max: bounds[axis].max.value }])));
-  if (!checked.ok) throw new FunctionDefinitionProblem('bounds', 'XYZの描画範囲を確認してください。');
+  if (!checked.ok) throw functionDefinitionProblem('bounds', 'invalidPlotBounds');
   const tolerance = readScalar(value.tolerance, 'tolerance');
-  if (!(tolerance.value > 0)) throw new FunctionDefinitionProblem('tolerance', '精度は0より大きい長さで指定してください。');
+  if (!(tolerance.value > 0)) throw functionDefinitionProblem('tolerance', 'invalidTolerance');
   const readMath = (input: unknown, field: string, axes: readonly FunctionPlotAxis[], parameters: readonly MathParameter[] = []) => {
     const scope = { axes, parameters }, math = reader.math(input, field, scope);
     assertScope(math.expression, scope, field);
@@ -127,7 +136,7 @@ export function readFunctionDefinition(input: unknown, reader: FunctionDefinitio
     case 'implicit-surface':
       exactKeys(raw, ['kind', 'expression'], 'formula');
       formula = { kind: raw.kind, expression: readMath(raw.expression, 'formula.expression', FUNCTION_PLOT_AXES) }; break;
-    default: throw new FunctionDefinitionProblem('formula.kind', '関数の形式に対応していません。');
+    default: throw functionDefinitionProblem('formula.kind', 'unsupportedFormula');
   }
   return { format: FUNCTION_DEFINITION_FORMAT, bounds, formula, tolerance };
 }

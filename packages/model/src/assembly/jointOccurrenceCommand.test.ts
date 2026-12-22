@@ -167,6 +167,44 @@ describe('nested joint commands: zero-motion adapter', () => {
     expect(FRAME_MATE.suppressed).toBe(false);
   });
 
+  it('穴がずれた入れ子の部品は、固定でなく入れ子が理由の印で断る(根の部品との組・同じ部分組立の中も。X-07)', async () => {
+    const f = await boltFixture();
+    const plateRef = f.child.components[0]?.source;
+    if (plateRef?.kind !== 'part') throw new Error('plate');
+    const blocked = (context: JointOccurrenceCommandContext, first: OccurrenceHolePick, second: OccurrenceHolePick) => {
+      const before = JSON.stringify(context.inputs.document);
+      const result = previewOccurrenceBoltedJoint(context, first, second, f.choices);
+      if (result.ok) throw new Error('shifted holes must be refused');
+      expect(JSON.stringify(context.inputs.document)).toBe(before);
+      return result.rejections.map(rejection => [rejection.code, rejection.alignmentBlockedBy]);
+    };
+    const expected = [['alignmentBlocked', 'nestedComponent'], ['axesNotCoaxial', undefined]];
+    const shifted = weldTestPlacement([1, 20, 0], [1, 0, 0, 0]);
+    const separate = replaceRoot(f.context, { ...f.document, components: f.document.components.map(component =>
+      component.id === B ? { ...component, placement: shifted } : component) });
+    expect(blocked(separate, f.first, f.second)).toEqual(expected);
+    const withRootPlate = replaceRoot(f.context, { ...f.document, components: [
+      ...f.document.components.filter(component => component.id === A), leaf('plate', plateRef.partRef, shifted)] });
+    expect(blocked(withRootPlate, f.first, { ...f.second, path: ['plate'] })).toEqual(expected);
+    // 同じ部分組立の中の 2 枚。
+    const pair: AssemblyDocument = { ...f.child, components: [...f.child.components, leaf('plate-2', plateRef.partRef, shifted)] };
+    const subAssemblies = new Map([['child', pair]]);
+    const inputs = { ...f.context.inputs, subAssemblies, library: { ...f.context.inputs.library, assemblies: subAssemblies } };
+    const together: JointOccurrenceCommandContext = { ...f.context, inputs, view: { source: inputs,
+      resolved: resolveAssembly(inputs.document, { library: inputs.library, subAssemblies }) } };
+    expect(blocked(together, f.first, { path: [A, 'plate-2'], pick: { ...f.second.pick, componentId: 'plate-2' } })).toEqual(expected);
+  });
+
+  it('持ち主を利用者が両方固定している時は、今までの固定の断りのまま(入れ子の印を付けない)', async () => {
+    const f = await boltFixture();
+    const fixed = replaceRoot(f.context, { ...f.document, components: f.document.components.map(component => ({ ...component, fixed: true,
+      placement: component.id === B ? weldTestPlacement([1, 20, 0], [1, 0, 0, 0]) : component.placement })) });
+    const result = previewOccurrenceBoltedJoint(fixed, f.first, f.second, f.choices);
+    if (result.ok) throw new Error('shifted holes must be refused');
+    expect(result.rejections.map(rejection => rejection.code)).toEqual(['alignmentBlocked', 'axesNotCoaxial']);
+    expect(result.rejections.every(rejection => rejection.alignmentBlockedBy === undefined)).toBe(true);
+  });
+
   it('composes noncommuting ancestor rotations in order before committing the world-space bead', async () => {
     const f = await fixture(weldTestPlacement([5, -7, 3], [0, 0, Math.SQRT1_2, Math.SQRT1_2]));
     const turn: AssemblyComponent = { id: 'turn', name: 'turn', source: { kind: 'subAssembly', assemblyRef: 'inner' },

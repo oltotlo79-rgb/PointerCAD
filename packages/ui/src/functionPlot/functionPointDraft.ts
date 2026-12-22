@@ -17,9 +17,10 @@ import {
 } from '@pointercad/expression/math/contracts';
 
 import {prepareDocumentMathEnvironment,waitForMathEditorGeometry} from '../math/prepareDocumentMathEditor.js';
-import { readFunctionFormScalar } from '../math/mathScalarIssueText.js';
+import { mathCompletionFailureText, readFunctionFormScalar } from '../math/mathScalarIssueText.js';
 import {evaluateFunctionPlotDraft,functionPlotDraft,type FunctionScalarDraft,FUNCTION_AXES} from './functionPlotDraft.js';
 import {t} from '../i18n/t.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 
 export type FunctionPointFields=Readonly<Record<typeof FUNCTION_AXES[number],FunctionScalarDraft|null>>;
 export interface FunctionPointSearch {
@@ -48,7 +49,7 @@ export async function searchFunctionPoints(document:PartDocument,documentVersion
   // look like a syntax error.
   let geometry:ReadonlyMap<string,MathGeometryOutcome>;
   try { geometry=await waitForMathEditorGeometry(document,signal,current,()=>undefined); }
-  catch(error) { return current()?{status:'failed',message:error instanceof Error?error.message:t('math.workerFailed')}:{status:'cancelled'}; }
+  catch(error) { return current()?{status:'failed',message:thrownFailureMessage(error,'math.workerFailed')}:{status:'cancelled'}; }
   if(!current()) return {status:'cancelled'};
   const evaluated=await evaluateFunctionPlotDraft(document,documentVersion,functionPlotDraft(feature),client,signal,current,geometry);
   if(!current() || (!evaluated.ok && evaluated.cancelled)) return {status:'cancelled'};
@@ -65,7 +66,7 @@ export async function searchFunctionPoints(document:PartDocument,documentVersion
       notation:input.accepted?.mathDefinition?.inputNotation??'text',angleUnit:input.angleUnit,coefficients:environment.coefficients,
       ...(input.accepted?.mathDefinition?{definition:input.accepted.mathDefinition}:{})},5_000,signal);
     if(!current() || completion.status==='cancelled') return {status:'cancelled'};
-    if(completion.status!=='result') return {status:'failed',message:t('math.workerFailed')};
+    if(completion.status!=='result') return {status:'failed',message:mathCompletionFailureText(completion)};
     const scalar=readFunctionFormScalar(completion.result, 'point');
     if(!scalar.ok) return {status:'failed',message:`${axis}: ${scalar.message}`};
     known.push({axis,value:scalar.value});
@@ -84,7 +85,8 @@ export async function searchFunctionPoints(document:PartDocument,documentVersion
     {identity:{...identity,inputRevision:known.length+1},coefficients:environment.coefficients.filter(item=>used.has(item.id))});
   const completion=await points.evaluate(request,5_000,signal);
   if(!current() || completion.status==='cancelled') return {status:'cancelled'};
-  if(completion.status!=='result') return {status:'failed',message:completion.status==='deadline'?t('functionPoint.deadline'):t('math.workerFailed')};
+  if(completion.status!=='result') return {status:'failed',message:mathCompletionFailureText(completion,
+    completion.status==='deadline'?'functionPoint.deadline':'math.workerFailed')};
   const result=completion.result;
   if (result.status === 'invalid') return {
     status: 'failed', message: 'diagnostic' in result && result.diagnostic !== undefined

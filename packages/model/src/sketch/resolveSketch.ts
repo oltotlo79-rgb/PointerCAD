@@ -60,7 +60,6 @@ import {
   recordCurve,
   recordCurveGroup,
   recordPoints,
-  sketchError as error,
   sketchErrorWith as errorWith,
   sketchResultOf,
   type SketchFeatureStep,
@@ -70,13 +69,9 @@ import {
 import {
   hasDuplicateSplinePoint,
   MAX_SPLINE_POINTS,
-  MIN_CLOSED_SPLINE_POINTS,
-  MIN_SPLINE_POINTS,
-  SPLINE_DUPLICATE_POINT_MESSAGE,
-  SPLINE_TOO_FEW_CLOSED_MESSAGE,
-  SPLINE_TOO_FEW_OPEN_MESSAGE,
-  SPLINE_TOO_MANY_MESSAGE,
+  SPLINE_INPUT_ISSUES,
   splineCurveData,
+  splinePointCountIssue,
 } from './splineMath.js';
 import type {
   FreeArcOrientation,
@@ -516,7 +511,7 @@ function resolveCircularPointArray(
 }
 
 /** 行・列いずれかの個数の妥当性(グリッド、FR-327)。1 以上の整数であることだけを見る。 */
-function checkGridAxisCount(featureId: string, label: string, count: number): SketchError | null {
+function checkGridAxisCount(featureId: string, label: FailureText, count: number): SketchError | null {
   if (!Number.isInteger(count) || count < MIN_POINT_ARRAY_COUNT) {
     return errorWith(featureId, 'invalidValue', { key: 'partError.sketchGrid.axisCount', parameters: { label } });
   }
@@ -538,12 +533,12 @@ function resolveGridPointArray(
     return { ok: false, error: base.error };
   }
   const rowCount = layout.rowCount.value;
-  const rowCountError = checkGridAxisCount(featureId, '行', rowCount);
+  const rowCountError = checkGridAxisCount(featureId, { key: 'math.palette.component.keyword1', parameters: {} }, rowCount);
   if (rowCountError !== null) {
     return { ok: false, error: rowCountError };
   }
   const colCount = layout.colCount.value;
-  const colCountError = checkGridAxisCount(featureId, '列', colCount);
+  const colCountError = checkGridAxisCount(featureId, { key: 'math.palette.component.keyword2', parameters: {} }, colCount);
   if (colCountError !== null) {
     return { ok: false, error: colCountError };
   }
@@ -1063,7 +1058,7 @@ function resolveArcStep(feature: SketchArcFeature, step: SketchFeatureStep): voi
 function resolvePointArrayStep(feature: SketchPointArrayFeature, step: SketchFeatureStep): void {
   const { plane, state } = step;
   if (plane === null) {
-    state.errors.push(needsWorkPlane(feature.id, '点列'));
+    state.errors.push(needsWorkPlane(feature.id, { key: 'toolbar.tool.pointArray', parameters: {} }));
     return;
   }
   const outcome = resolvePointArrayFeature(feature.id, feature.layout, plane, step.context);
@@ -1078,7 +1073,7 @@ function resolvePointArrayStep(feature: SketchPointArrayFeature, step: SketchFea
 function resolveRectangleStep(feature: SketchRectangleFeature, step: SketchFeatureStep): void {
   const { plane, context, state } = step;
   if (plane === null) {
-    state.errors.push(needsWorkPlane(feature.id, '矩形'));
+    state.errors.push(needsWorkPlane(feature.id, { key: 'toolbar.tool.rectangle', parameters: {} }));
     return;
   }
   const corner1 = resolveCoordinate(feature.corner1, context, feature.id);
@@ -1108,7 +1103,7 @@ function resolveRectangleStep(feature: SketchRectangleFeature, step: SketchFeatu
 function resolvePolygonStep(feature: SketchPolygonFeature, step: SketchFeatureStep): void {
   const { plane, state } = step;
   if (plane === null) {
-    state.errors.push(needsWorkPlane(feature.id, '正多角形'));
+    state.errors.push(needsWorkPlane(feature.id, { key: 'toolbar.tool.polygon', parameters: {} }));
     return;
   }
   const center = resolveCoordinate(feature.center, step.context, feature.id);
@@ -1118,16 +1113,16 @@ function resolvePolygonStep(feature: SketchPolygonFeature, step: SketchFeatureSt
   }
   const sides = feature.sides.value;
   if (!Number.isFinite(sides) || !Number.isInteger(sides) || sides < 3) {
-    state.errors.push(error(feature.id, 'invalidValue', '辺の数は 3 以上にしてください。'));
+    state.errors.push(errorWith(feature.id, 'invalidValue', { key: 'sketch.error.polygonSides', parameters: {} }));
     return;
   }
   const radius = feature.radius.value;
   if (!Number.isFinite(radius) || radius < 0) {
-    state.errors.push(error(feature.id, 'invalidValue', '半径は 0 より大きい必要があります。'));
+    state.errors.push(errorWith(feature.id, 'invalidValue', { key: 'partError.sketchShape.radiusPositive', parameters: {} }));
     return;
   }
   if (radius <= SKETCH_TOLERANCE_MM) {
-    state.errors.push(error(feature.id, 'degenerate', '半径が小さすぎて正多角形になりません。'));
+    state.errors.push(errorWith(feature.id, 'degenerate', { key: 'sketch.error.polygonTooSmall', parameters: {} }));
     return;
   }
   const polygon = resolvePolygonCurves(
@@ -1150,7 +1145,7 @@ function resolvePolygonStep(feature: SketchPolygonFeature, step: SketchFeatureSt
 function resolveSlotStep(feature: SketchSlotFeature, step: SketchFeatureStep): void {
   const { plane, context, state } = step;
   if (plane === null) {
-    state.errors.push(needsWorkPlane(feature.id, '長穴'));
+    state.errors.push(needsWorkPlane(feature.id, { key: 'toolbar.tool.slot', parameters: {} }));
     return;
   }
   const center1 = resolveCoordinate(feature.center1, context, feature.id);
@@ -1169,7 +1164,7 @@ function resolveSlotStep(feature: SketchSlotFeature, step: SketchFeatureStep): v
   }
   const width = feature.width.value;
   if (!Number.isFinite(width) || width < 0) {
-    state.errors.push(error(feature.id, 'invalidValue', '幅は 0 より大きい必要があります。'));
+    state.errors.push(errorWith(feature.id, 'invalidValue', { key: 'sketch.error.slotWidth', parameters: {} }));
     return;
   }
   const slot = resolveSlotCurves(feature.id, plane, center1.value, center2.value, width);
@@ -1184,7 +1179,7 @@ function resolveSlotStep(feature: SketchSlotFeature, step: SketchFeatureStep): v
 function resolveEllipseStep(feature: SketchEllipseFeature, step: SketchFeatureStep): void {
   const { plane, state, lookups } = step;
   if (plane === null) {
-    state.errors.push(needsWorkPlane(feature.id, '楕円'));
+    state.errors.push(needsWorkPlane(feature.id, { key: 'toolbar.tool.ellipse', parameters: {} }));
     return;
   }
   const center = resolveCoordinate(feature.center, step.context, feature.id);
@@ -1207,18 +1202,18 @@ function resolveEllipseStep(feature: SketchEllipseFeature, step: SketchFeatureSt
     majorRadius < 0 ||
     minorRadius < 0
   ) {
-    state.errors.push(error(feature.id, 'invalidValue', '半径は 0 より大きい必要があります。'));
+    state.errors.push(errorWith(feature.id, 'invalidValue', { key: 'partError.sketchShape.radiusPositive', parameters: {} }));
     return;
   }
   // 半径 0(と許容誤差に埋もれる大きさ)は楕円として成り立たない(円弧と同じ扱い)。
   if (majorRadius <= SKETCH_TOLERANCE_MM || minorRadius <= SKETCH_TOLERANCE_MM) {
-    state.errors.push(error(feature.id, 'degenerate', '半径が小さすぎて楕円になりません。'));
+    state.errors.push(errorWith(feature.id, 'degenerate', { key: 'sketch.error.ellipseTooSmall', parameters: {} }));
     return;
   }
   // 長軸と短軸が入れ替わっているとカーネルが断る(makeEllipseEdge.ts)ので、ここで先に伝える。
   if (majorRadius < minorRadius) {
     state.errors.push(
-      error(feature.id, 'invalidValue', '長軸の半径は短軸の半径より大きくしてください。'),
+      errorWith(feature.id, 'invalidValue', { key: 'sketch.error.ellipseRadiiOrder', parameters: {} }),
     );
     return;
   }
@@ -1227,13 +1222,13 @@ function resolveEllipseStep(feature: SketchEllipseFeature, step: SketchFeatureSt
     !Number.isFinite(feature.startAngle.value) ||
     !Number.isFinite(feature.endAngle.value)
   ) {
-    state.errors.push(error(feature.id, 'invalidValue', '角度の値が数になっていません。'));
+    state.errors.push(errorWith(feature.id, 'invalidValue', { key: 'partError.sketchShape.angleNotNumber', parameters: {} }));
     return;
   }
   const startAzimuth = degreesToRadians(feature.startAngle.value);
   const endAzimuth = degreesToRadians(feature.endAngle.value);
   if (withinMagnitude(endAzimuth - startAzimuth, FULL_TURN_EPSILON)) {
-    state.errors.push(error(feature.id, 'degenerate', '開始角と終了角が同じです。'));
+    state.errors.push(errorWith(feature.id, 'degenerate', { key: 'partError.sketchShape.sameAngles', parameters: {} }));
     return;
   }
   const ellipse: ResolvedEllipse = {
@@ -1286,14 +1281,10 @@ function resolveSplineFeature(
   /** 拘束を解いた位置の差し込み。鍵はスプラインの n 番目の点(`featureId#n`)。 */
   overridePoint: (key: string, value: Vec3) => Vec3,
 ): SplineOutcome {
-  const count = feature.points.length;
-  const minimum = feature.closed ? MIN_CLOSED_SPLINE_POINTS : MIN_SPLINE_POINTS;
-  if (count < minimum) {
-    const message = feature.closed ? SPLINE_TOO_FEW_CLOSED_MESSAGE : SPLINE_TOO_FEW_OPEN_MESSAGE;
-    return { ok: false, error: error(feature.id, 'tooFewPoints', message) };
-  }
-  if (count > MAX_SPLINE_POINTS) {
-    return { ok: false, error: error(feature.id, 'invalidValue', SPLINE_TOO_MANY_MESSAGE) };
+  const countIssue = splinePointCountIssue(feature.points.length, feature.closed);
+  if (countIssue !== null) {
+    const code = feature.points.length > MAX_SPLINE_POINTS ? 'invalidValue' : 'tooFewPoints';
+    return { ok: false, error: errorWith(feature.id, code, countIssue.text) };
   }
 
   const positions: Vec3[] = [];
@@ -1310,7 +1301,7 @@ function resolveSplineFeature(
   // 通過点方式は弦の長さでパラメータを決めるので、重なった点があると曲線が定まらない。
   // 制御点方式は重なっていても構わない(カーネルと同じ扱い)。
   if (feature.mode === 'interpolate' && hasDuplicateSplinePoint(positions, feature.closed)) {
-    return { ok: false, error: error(feature.id, 'degenerate', SPLINE_DUPLICATE_POINT_MESSAGE) };
+    return { ok: false, error: errorWith(feature.id, 'degenerate', SPLINE_INPUT_ISSUES.duplicate.text) };
   }
 
   return {
@@ -1348,7 +1339,7 @@ function resolveFace(
   constructionFeatureIds: ReadonlySet<string>,
 ): FaceOutcome {
   if (feature.boundary.length === 0) {
-    return { ok: false, error: error(feature.id, 'tooFewPoints', '面の境界が選ばれていません。') };
+    return { ok: false, error: errorWith(feature.id, 'tooFewPoints', { key: 'sketch.error.faceNoBoundary', parameters: {} }) };
   }
 
   const pickedPoints: Vec3[] = [];
@@ -1358,7 +1349,7 @@ function resolveFace(
     if (constructionFeatureIds.has(reference.featureId)) {
       return {
         ok: false,
-        error: error(feature.id, 'constructionElement', '構築線は面の境界に使えません。'),
+        error: errorWith(feature.id, 'constructionElement', { key: 'sketch.error.faceConstruction', parameters: {} }),
       };
     }
     const curve = curveByFeature.get(reference.featureId);
@@ -1376,10 +1367,10 @@ function resolveFace(
       if (selected === undefined) {
         return {
           ok: false,
-          error: error(
+          error: errorWith(
             feature.id,
             'missingBase',
-            `境界の曲線が見つかりません: ${reference.featureId}#${String(reference.index)}`,
+            { key: 'sketch.error.boundaryCurveMissing', parameters: { id: `${reference.featureId}#${String(reference.index)}` } },
           ),
         };
       }
@@ -1390,10 +1381,10 @@ function resolveFace(
     if (group === undefined) {
       return {
         ok: false,
-        error: error(
+        error: errorWith(
           feature.id,
           'missingBase',
-          `境界の要素が見つかりません: ${reference.featureId}`,
+          { key: 'sketch.error.boundaryElementMissing', parameters: { id: reference.featureId } },
         ),
       };
     }
@@ -1402,7 +1393,7 @@ function resolveFace(
     if (point === undefined) {
       return {
         ok: false,
-        error: error(feature.id, 'missingBase', `境界の点が見つかりません: ${reference.featureId}`),
+        error: errorWith(feature.id, 'missingBase', { key: 'sketch.error.boundaryPointMissing', parameters: { id: reference.featureId } }),
       };
     }
     pickedPoints.push(point.position);
@@ -1411,7 +1402,7 @@ function resolveFace(
   if (pickedPoints.length > 0 && pickedCurves.length > 0) {
     return {
       ok: false,
-      error: error(feature.id, 'mixedBoundary', '点と線を混ぜて面を張ることはできません。'),
+      error: errorWith(feature.id, 'mixedBoundary', { key: 'sketch.error.faceMixed', parameters: {} }),
     };
   }
 
@@ -1422,7 +1413,7 @@ function resolveFace(
   if (pickedPoints.length < 3) {
     return {
       ok: false,
-      error: error(feature.id, 'tooFewPoints', '面を張るには点が 3 個以上必要です。'),
+      error: errorWith(feature.id, 'tooFewPoints', { key: 'face.error.tooFewPoints', parameters: {} }),
     };
   }
 
@@ -1432,7 +1423,7 @@ function resolveFace(
     const from = pickedPoints[index];
     const to = pickedPoints[(index + 1) % pickedPoints.length];
     if (isSamePoint(from, to)) {
-      return { ok: false, error: error(feature.id, 'degenerate', '同じ点が続いています。') };
+      return { ok: false, error: errorWith(feature.id, 'degenerate', { key: 'sketch.error.faceRepeatedPoint', parameters: {} }) };
     }
     curves.push({ kind: 'segment', featureId: feature.id, from, to });
   }
@@ -1440,17 +1431,17 @@ function resolveFace(
   if (fitPlaneNormal(pickedPoints) === null) {
     return {
       ok: false,
-      error: error(
+      error: errorWith(
         feature.id,
         'collinear',
-        '選んだ点が一直線に並んでいるため、面を張れませんでした。3 点目を線から外してください。',
+        { key: 'sketch.error.faceCollinear', parameters: {} },
       ),
     };
   }
   if (!isPlanar(pickedPoints)) {
     return {
       ok: false,
-      error: error(feature.id, 'notPlanar', '選んだ点が同じ平面に乗っていません。'),
+      error: errorWith(feature.id, 'notPlanar', { key: 'sketch.error.facePointsNotPlanar', parameters: {} }),
     };
   }
   return { ok: true, value: { featureId: feature.id, color: feature.color, curves } };
@@ -1486,12 +1477,12 @@ function resolveCurveLoop(
       if (!isPlanar(curveSamplePoints(first))) {
         return {
           ok: false,
-          error: error(feature.id, 'notPlanar', '選んだ線が同じ平面に乗っていません。'),
+          error: errorWith(feature.id, 'notPlanar', { key: 'sketch.error.faceLinesNotPlanar', parameters: {} }),
         };
       }
       return { ok: true, value: { featureId: feature.id, color: feature.color, curves } };
     }
-    return { ok: false, error: error(feature.id, 'notClosed', '1 本では閉じた形になりません。') };
+    return { ok: false, error: errorWith(feature.id, 'notClosed', { key: 'sketch.error.faceSingleCurveOpen', parameters: {} }) };
   }
 
   // 2 本目以降は選んだ向きが逆でもつながっていれば受け入れる。1 本目は選んだ向きのまま
@@ -1500,20 +1491,20 @@ function resolveCurveLoop(
   if (!traced.ok) {
     return {
       ok: false,
-      error: error(feature.id, 'notClosed', '選んだ線・円弧の端がつながっていません。'),
+      error: errorWith(feature.id, 'notClosed', { key: 'partError.sketchOffset.notClosed', parameters: {} }),
     };
   }
   if (!traced.chain.closed) {
     return {
       ok: false,
-      error: error(feature.id, 'notClosed', '最後の端が最初の端に戻っていません。'),
+      error: errorWith(feature.id, 'notClosed', { key: 'sketch.error.faceNotReturned', parameters: {} }),
     };
   }
   const samples = curves.flatMap((curve) => curveSamplePoints(curve));
   if (!isPlanar(samples)) {
     return {
       ok: false,
-      error: error(feature.id, 'notPlanar', '選んだ線が同じ平面に乗っていません。'),
+      error: errorWith(feature.id, 'notPlanar', { key: 'sketch.error.faceLinesNotPlanar', parameters: {} }),
     };
   }
   return { ok: true, value: { featureId: feature.id, color: feature.color, curves } };

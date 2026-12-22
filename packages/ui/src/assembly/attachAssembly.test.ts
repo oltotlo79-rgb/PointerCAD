@@ -7,9 +7,9 @@ import * as THREE from 'three';
 import {
   addComponent, createAssemblyDocument, createComponentFor, createEmptyPartDocument,
   createStandardPartSource,
-  embedPart, emptyEmbeddedPartAttachments, EMPTY_PART_LIBRARY, KERNEL_BROKEN_MESSAGE,
+  embedPart, emptyEmbeddedPartAttachments, EMPTY_PART_LIBRARY,
   applyPlacementToDirection, moveComponent, quaternionFromAxisAngle, removeComponent, resolvePart,
-  partKeyOf, WORK_PLANES, type SubShapeRef,
+  mateTargetForOccurrence, partKeyOf, WORK_PLANES, type SubShapeRef,
   type AssemblyDocument, type AssemblyKernelBridge, type Mate, type PartDocument, type SolidBody, type Vec3,
 } from '@pointercad/model';
 import { expressionValueFromNumber } from '@pointercad/expression';
@@ -25,6 +25,7 @@ import { assemblyMateStatus } from '../shell/statusText.js';
 import { beginComponentDrag, cancelComponentDrag, finishComponentDrag, moveComponentDrag } from './dragComponentActions.js';
 import { componentDragPlane } from '../viewport/dragComponent.js';
 import { resolveCurrentMateTarget } from './mateCommands.js';
+import { mateDiagnosisText } from './mateTargetMessage.js';
 import { saveAssembly } from '../file/assemblyFile.js';
 import type { FileGateway } from '../file/fileGateway.js';
 
@@ -726,7 +727,7 @@ describe('アセンブリの実経路', () => {
       expect(warnings).toHaveLength(1);
       expect(warnings[0]?.severity).toBe('warning');
       expect(warnings[0]?.mateIds).toEqual(chainMates.map((mate) => mate.id));
-      expect(warnings[0]?.text).toContain(`対象の配置ID: ${oversizedIds.join('、')}。`);
+      expect(warnings[0] === undefined ? '' : mateDiagnosisText(warnings[0])).toContain(`対象の配置ID: ${oversizedIds.join('、')}。`);
       const status = assemblyMateStatus(null, diagnosis, mateTargetErrors);
       expect(status?.failed).toBe(true);
       expect(status?.text).toContain('606 個あり、上限 600 個');
@@ -1066,13 +1067,14 @@ describe('アセンブリの実経路', () => {
     const fake = fakeBridge();
     // 本物の橋は、Worker が壊れても拒否せず、画面に出る段ぶんの失敗(符号 workerBroken)で解決する(bridgeContracts.ts の recomputeSolids の注)。
     fake.recomputeSolids.mockImplementation((steps) => Promise.resolve({ bodies: [], cacheHits: 0, cancelled: false, appearanceMatches: [],
-      failures: steps.filter((step) => step.visible).map((step) => ({ featureId: step.featureId, message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' as const })) }));
+      failures: steps.filter((step) => step.visible).map((step) => ({ featureId: step.featureId, message: 'workerBroken',
+        text: { key: 'partError.sketchKernel.workerBroken' as const, parameters: {} }, code: 'workerBroken' as const })) }));
     const detach = attachAssembly(fake.bridge);
     await settle();
     expect(useAppStore.getState().lastOutcome).toBe('workerBroken');
     expect(useAppStore.getState().completedGeneration).toBe(useAppStore.getState().requestedGeneration);
     expect(fake.recomputeSolids.mock.calls.length).toBeGreaterThan(0);
-    expect(useAppStore.getState().errorMessage).toContain(KERNEL_BROKEN_MESSAGE);
+    expect(useAppStore.getState().errorMessage).toContain(t('partError.sketchKernel.workerBroken'));
     expect(useAppStore.getState().isComputing).toBe(false);
     detach();
   });
@@ -1793,6 +1795,28 @@ describe('child assembly mates are solved in each parent occurrence frame', () =
       expect(state.assembly).toBe(document);
       expect(state.assemblyLibrary.assemblies?.get('child-ref')).toBe(child);
       expect(child.components[1].placement.position[0].value).toBe(5);
+    } finally { detach(); }
+  });
+
+  it('solves a mate on a face of a nested part against the solved child, not its authored place', async () => {
+    const { f, child, library, document: units } = await nested(false);
+    const added = createComponentFor(units, { kind: 'part', partRef: f.a });
+    const face = subShapeRefOf([body('imported-1', 20)], 'imported-1#face:0');
+    if (face === null) throw new Error('fixture face');
+    // Occurrence 1 is fixed at (100, 0, 0) turned Rz(90). The +x face of b (x = 20) is the world plane y = 20 once b is solved
+    // onto the child origin; at the authored (5, 0, 0) it would be y = 25. The origin of the added part must land on it.
+    const document: AssemblyDocument = { ...addComponent(units, added), mates: [{ id: 'mate-1', name: '合致1', kind: 'coincident',
+      a: { kind: 'origin', componentId: added.id, element: 'origin' },
+      b: mateTargetForOccurrence([units.components[0].id, child.components[1].id], face), flipped: false, suppressed: false }] };
+    useAppStore.getState().openAssembly(document, library);
+    const detach = attachAssembly(fakeBridge().bridge);
+    try {
+      await settle();
+      const state = useAppStore.getState();
+      expect(state.lastOutcome).toBe('success');
+      expect(state.assemblyView?.resolved.placements.get(added.id)?.position[1]).toBeCloseTo(20, 6);
+      expectNear(state.assemblyView?.resolved.placements.get(units.components[0].id)?.position, [100, 0, 0]);
+      expect(state.assembly).toBe(document);
     } finally { detach(); }
   });
 

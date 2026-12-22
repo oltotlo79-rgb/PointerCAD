@@ -18,7 +18,7 @@ import { createKernelApi } from '@pointercad/kernel';
 import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
 import { FUNCTION_DEFINITION_FORMAT } from '../functionGeometry/functionDefinitionTypes.js';
 import type { FunctionRecomputeContext } from '../functionGeometry/recomputeFunctionCurves.js';
-import { createDirectKernelBridge, KERNEL_BROKEN_MESSAGE } from '../kernelBridge.js';
+import { createDirectKernelBridge } from '../kernelBridge.js';
 import type { Parameter } from '../parameters/types.js';
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../part/createPartDocument.js';
 import type { DocumentMathContext } from '../part/evaluateDocumentMath.js';
@@ -325,14 +325,15 @@ describe('段階再計算(実際の OCCT と数学の計算部)', () => {
     const document: PartDocument = { ...boxes,
       parameters: [coefficient('幅B', 1, math('coef("箱1面積")/520', [measuredInput('g-area', '箱1面積', '5200')]))],
       mathGeometry: [definition('g-area', '箱1面積', { kind: 'area', shape: { kind: 'body', featureId: 'box-1' } })] };
-    const measure = vi.spyOn(bridge, 'measure').mockResolvedValue({ kind: 'failed', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' });
+    const text = { key: 'partError.sketchKernel.workerBroken', parameters: {} } as const;
+    const measure = vi.spyOn(bridge, 'measure').mockResolvedValue({ kind: 'failed', message: 'workerBroken', text, code: 'workerBroken' });
     try {
       const result = await recomputePart(document, bridge, { math: mathContext(document).context });
       expect(measure).toHaveBeenCalled();
       const broken = result.errors.filter(error => error.code === 'workerBroken');
       expect(broken.map(error => error.featureId)).toContain('幅B');
-      for (const error of broken) expect(JSON.stringify(error.text)).toContain(KERNEL_BROKEN_MESSAGE);
-      expect(textOf(result, '幅B')).toEqual(mathGeometryUnresolvedMessage('箱1面積', '幅B', plainText(KERNEL_BROKEN_MESSAGE)));
+      for (const error of broken) expect(JSON.stringify(error.text)).toContain(text.key);
+      expect(textOf(result, '幅B')).toEqual(mathGeometryUnresolvedMessage('箱1面積', '幅B', text));
     } finally { measure.mockRestore(); }
   });
 
@@ -449,7 +450,8 @@ describe('段階再計算(実際の OCCT と数学の計算部)', () => {
     spy.mockRejectedValueOnce(new Error('計算部との通信が切れました。'));
     const result = await recomputePart(document, bridge, { math: mathContext(document).context });
     expect(result.cancelled).toBe(false);
-    expect(textOf(result, '幅B')).toEqual(mathGeometryUnresolvedMessage('箱1体積', '幅B', plainText('ソリッドを作れませんでした: 計算部との通信が切れました。')));
+    expect(textOf(result, '幅B')).toEqual(mathGeometryUnresolvedMessage('箱1体積', '幅B', { key: 'partError.solidInvocation.occtLoad',
+      parameters: { reason: '計算部との通信が切れました。', retried: '' } }));
     expect(textOf(result, 'box-2')).toBeDefined();
     expect(result.bodies.map(body => body.featureId)).toEqual(['box-1']);
     expect(numberOf(measured(result).get('g-box1'))).toBeCloseTo(24_000, 6);

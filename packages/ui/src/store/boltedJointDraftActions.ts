@@ -1,4 +1,4 @@
-import { boltedJointRecordForComponent } from '@pointercad/model';
+import { boltedJointRecordForComponent, isFastenerSource } from '@pointercad/model';
 import { createBoltedJointDraft, createBoltedJointEditDraft, type BoltedJointDraftPatch } from '../assembly/boltedJointDraft.js';
 import { nestedBoltedJointDisplayPreview, rootBoltedJointPicks } from '../assembly/nestedBoltedJointDisplay.js';
 import {
@@ -34,8 +34,7 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
       const selectedPart = record === undefined && selected !== undefined
         ? state.assembly.components.find((component) => component.id === selected) : undefined;
       const recordless = selectedPart !== undefined && selectedPart.rigidGroupId !== undefined
-        && selectedPart.source.kind === 'standardPart'
-        && ['hexBolt', 'hexNut', 'plainWasher', 'springWasher'].includes(selectedPart.source.catalog);
+        && isFastenerSource(selectedPart.source);
       // 置くボルト・ナットの形の表し方は、開いた時の置く時の設定(X-15e。記録には残さない)。直す時も新しく出来る部品だけがこの
       // 表し方で、前に在った部品の表し方は確定の時に戻す(boltedJointActions.ts の withKeptRepresentations。入れ子と同じ決まり)。
       const opened = record === undefined ? createBoltedJointDraft(state.activeDocumentId)

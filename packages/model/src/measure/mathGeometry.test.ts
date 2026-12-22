@@ -840,7 +840,7 @@ describe('GR-10b 現在の座標系で測る座標', () => {
   it('基準ジオメトリの誤りが文をそのまま出す鍵でない時も、測りの理由はその鍵と値のまま運ぶ(0b-3h2。一般の文へ替えない)', async () => {
     const { document, frame, quantities } = coordinateFramePart(), current = resolvePart(document);
     const resolved = { ...current, references: { ...current.references,
-      errors: [{ featureId: frame.id, code: 'missingAxis' as const, text: { key: 'partError.reselectionStopped', parameters: { id: frame.id } } }] } };
+      errors: [{ featureId: frame.id, code: 'missingAxis' as const, text: { key: 'partError.reselectionStopped' as const, parameters: { id: frame.id } } }] } };
     const outcomes = await evaluateMathGeometry(requests(document, ...quantities), { documentId: document.id, generation: 9,
       resolved, bodies: [], failedIds: new Set(), bridge: kernel(), shouldCancel: () => false });
     expect(outcomes).toHaveLength(3);

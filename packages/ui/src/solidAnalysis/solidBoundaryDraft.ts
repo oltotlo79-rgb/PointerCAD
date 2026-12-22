@@ -3,7 +3,7 @@ import type { SolidCadSavedInput } from '@pointercad/model/beam-analysis';
 import type { FemRefusalCode } from '@pointercad/fem';
 import { beamExpressionField, plasticBarExpressionField } from '../beam/beamFields.js';
 import { t, type MessageKey } from '../i18n/t.js';
-import { femRuntimeFailureText } from '../femFailureMessage.js';
+import { femMeshFailureMessage, femRuntimeFailureText } from '../femFailureMessage.js';
 
 export const SOLID_BOUNDARY_AXES = ['x', 'y', 'z'] as const;
 export type SolidBoundaryAxis = typeof SOLID_BOUNDARY_AXES[number];
@@ -103,5 +103,5 @@ export function solidBoundaryFailure(failure: SolidFailure): string {
  * 計算部の code でない断り(形状や入力の断り)は今のまま message を出す。種類は code と refusal で決め、文は読まない(0b-4)。 */
 export function solidRunFailure(failure: SolidFailure & { readonly code: string }): string {
   const key = supportRefusalKey(failure);
-  return key !== null ? t(key) : femRuntimeFailureText(failure.code) ?? failure.message;
+  return key !== null ? t(key) : femRuntimeFailureText(failure.code) ?? femMeshFailureMessage(failure.message);
 }

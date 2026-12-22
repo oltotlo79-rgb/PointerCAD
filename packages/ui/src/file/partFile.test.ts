@@ -2308,7 +2308,7 @@ describe('E04 open lifecycle through the real asynchronous host', () => {
           }
           if (event === 'error') probe.port.onmessageerror?.(new MessageEvent('messageerror'));
           else if (event === 'failure') probe.port.onmessage?.(new MessageEvent('message', { data: {
-            id: probe.request.id, kind, result: { ok: false, error: { code: 'notZip', message: 'broken ZIP' } },
+            id: probe.request.id, kind, result: { ok: false, error: { code: 'notZip', message: 'archiveUnreadable', reason: 'archiveUnreadable', parameters: {} } },
           } }));
           else if (event === 'terminate') {
             probe.terminate.mockImplementation(() => { throw new Error('termination failed'); });

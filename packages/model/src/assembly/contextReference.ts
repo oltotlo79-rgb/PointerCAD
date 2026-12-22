@@ -75,23 +75,50 @@ function planePointIds(part: PartDocument, link: ContextReferenceLink): ContextP
     && findReference(part, point.pointId)?.kind === 'referencePoint') ? binding.pointIds : null;
 }
 
-/** Deleting an owner or a generated element removes the relation in the same parent edit. */
+/** The plane link after the edit: null when its target is gone, marked when its source shape is gone. */
+function currentPlaneLink(library: PartLibrary, target: AssemblyComponent, source: AssemblyComponent | undefined,
+  link: ContextReferenceLink): ContextReferenceLink | null {
+  const binding = link.plane;
+  if (binding === undefined) return link;
+  if (source === undefined || partRefOf(target) !== binding.targetPartRef) return null;
+  const part = library.parts.get(binding.targetPartRef);
+  if (part === undefined || planePointIds(part, link) === null) return null;
+  return binding.sourceInvalidated === true || planeSourceExists(library, source, link) ? link
+    : { ...link, plane: { ...binding, sourceInvalidated: true } };
+}
+
+/**
+ * Deleting an owner or a generated element removes the relation in the same parent edit. A replaced part also removes the
+ * links that the reader refuses (target is no longer a part, the same target twice, a cycle of parts; the earlier link stays),
+ * so that the saved file opens again. A deleted source of a point link is removed by `removeComponent`.
+ */
 export function pruneContextPlaneLinks(document: AssemblyDocument, library: PartLibrary): AssemblyDocument {
   const links = document.contextReferences;
-  if (links === undefined || !links.some(link => link.plane !== undefined)) return document;
+  if (links === undefined) return document;
   const components = new Map(document.components.map(component => [component.id, component]));
-  const kept = links.flatMap((link): ContextReferenceLink[] => {
-    if (link.plane === undefined) return [link];
-    const target = components.get(link.targetComponentId), source = components.get(link.sourceComponentId);
-    if (target?.source.kind !== 'part' || target.source.partRef !== link.plane.targetPartRef
-      || source === undefined) return [];
-    const part = library.parts.get(target.source.partRef);
-    if (part === undefined || planePointIds(part, link) === null) return [];
-    return link.plane.sourceInvalidated === true || planeSourceExists(library, source, link) ? [link]
-      : [{ ...link, plane: { ...link.plane, sourceInvalidated: true } }];
+  const targets = new Set<string>();
+  const current = links.flatMap((link): ContextReferenceLink[] => {
+    const target = components.get(link.targetComponentId);
+    if (target?.source.kind !== 'part') return [];
+    const partRef = target.source.partRef;
+    const keys = contextReferenceTargetIds(link).map(id => JSON.stringify([partRef, id]));
+    const next = currentPlaneLink(library, target, components.get(link.sourceComponentId), link);
+    if (next === null || keys.some(key => targets.has(key))) return [];
+    for (const key of keys) targets.add(key);
+    return [next];
   });
+  const kept = !contextReferencesHaveCycle(document, current) ? current
+    : current.reduce<readonly ContextReferenceLink[]>((open, link) =>
+      contextReferencesHaveCycle(document, [...open, link]) ? open : [...open, link], []);
   return kept.length === links.length && kept.every((link, index) => link === links[index])
     ? document : { ...document, contextReferences: kept };
+}
+
+/** The same for every embedded subassembly. The same library when nothing changes. */
+export function pruneLibraryContextLinks(library: PartLibrary): PartLibrary {
+  const before = [...library.assemblies ?? []];
+  const after = before.map(([ref, document]) => [ref, pruneContextPlaneLinks(document, library)] as const);
+  return after.every(([, document], index) => document === before[index]?.[1]) ? library : { ...library, assemblies: new Map(after) };
 }
 
 interface ContextReferenceContext {

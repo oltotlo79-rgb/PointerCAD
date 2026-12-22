@@ -11,7 +11,6 @@ import {
 import type { AssemblyComponent, Mate, MateKind } from '../types.js';
 import {
   buildMateResidualReport, buildMateResiduals, prepareMateResiduals,
-  MATE_ANGLE_REFUSAL_MESSAGE, MATE_DISTANCE_REFUSAL_MESSAGE,
   type MateResidualInput, type MateResidualPreparationInput, type MateResidualTarget,
 } from './mateResiduals.js';
 import { collectMateVariables } from './mateVariables.js';
@@ -328,29 +327,28 @@ describe('解析ヤコビアンと中心差分(6種・全派生、固定5配置�
 });
 
 describe('断り・尺度・試行の純粋性', () => {
-  it.each([0, 0.1, 0.499, 0.5, 1, 179, 179.5, 180])('角度%s°を正本の文言で断る', (angle) => {
+  it.each([0, 0.1, 0.499, 0.5, 1, 179, 179.5, 180])('角度%s°を理由の符号で断る', (angle) => {
     const report = prepareMateResiduals(preparation(mate('angle', angle), plane(), plane()));
     expect(report.mates).toEqual([]);
-    expect(report.skipped).toEqual([{ mateId: 'mate-1', reason: 'angleNearParallel', message: MATE_ANGLE_REFUSAL_MESSAGE }]);
+    expect(report.skipped).toEqual([{ mateId: 'mate-1', reason: 'angleNearParallel' }]);
   });
   it.each([1.001, 90, 178.999])('許容範囲の角度%s°は受ける', (angle) => {
     expect(prepareMateResiduals(preparation(mate('angle', angle), plane(), plane())).skipped).toEqual([]);
   });
-  it('距離−1を正本の文言で断る', () => {
+  it('距離−1を理由の符号で断る', () => {
     const report = prepareMateResiduals(preparation(mate('distance', -1), point(), plane()));
     expect(report.mates).toEqual([]);
-    expect(report.skipped).toEqual([{ mateId: 'mate-1', reason: 'negativeDistance', message: MATE_DISTANCE_REFUSAL_MESSAGE }]);
+    expect(report.skipped).toEqual([{ mateId: 'mate-1', reason: 'negativeDistance' }]);
   });
   it('法線ゼロを理由つきで断る', () => {
     const report = prepareMateResiduals(preparation(mate('parallel'), plane(O, O), plane()));
     expect(report.mates).toEqual([]);
-    expect(report.skipped[0].reason).toBe('degenerate');
-    expect(report.skipped[0].message.length).toBeGreaterThan(0);
+    expect(report.skipped).toEqual([{ mateId: 'mate-1', reason: 'degenerate' }]);
   });
   it('軸が定義できなければ理由つきで断る', () => {
     const report = prepareMateResiduals(preparation(mate('concentric'), cylinder(O, O), cylinder()));
     expect(report.mates).toEqual([]);
-    expect(report.skipped[0].message).toBe('この形からは軸が決まりません。');
+    expect(report.skipped).toEqual([{ mateId: 'mate-1', reason: 'missingAxis' }]);
   });
   it('解析軸の原点が無ければ面重心へ後退せず断る', () => {
     const target: MateResidualTarget = { kind: 'cylinder', point: [2, 3, 4], direction: Z, radius: 2 };

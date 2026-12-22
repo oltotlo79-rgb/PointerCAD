@@ -31,7 +31,7 @@ export function hasDriveRecordsField(document: unknown): boolean {
 /** 記録を使った文書は、保存形式の版 30 以上でしか保存しない(古い読み手が記録を捨てないよう、保存の境界で断る)。 */
 export function assertDriveRecordsVersion(document: AssemblyDocument): void {
   if (document.schemaVersion >= DRIVE_RECORDS_SCHEMA || (document.drives?.length ?? 0) === 0) return;
-  throw pcadVersionError('drives', document, `ベルト・チェーンの記録を保存するには保存形式の版${String(DRIVE_RECORDS_SCHEMA)}が必要です。`);
+  throw pcadVersionError('drives', document, 'drives');
 }
 
 /** 正の有限の数の欄。 */

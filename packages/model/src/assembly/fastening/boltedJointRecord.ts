@@ -7,20 +7,21 @@ import type { AssemblyDocument } from '../types.js';
 import type { FasteningHolePick } from './bindHoleSelection.js';
 import type { BoltedJointChoices } from './boltedJointCommand.js';
 import type { BoltedJointRecord, BoltedJointRecordedPick, BoltedJointUserChoices } from './boltedJointEdit.js';
+import { fastenerKindChoices } from './fastenerFamilies.js';
 
 export function boltedJointRecords(document: AssemblyDocument): readonly BoltedJointRecord[] {
   return document.boltedJoints ?? [];
 }
 
-/** 利用者の指定だけを写す(寸法表から作る指定は落とす)。 */
-export function boltedJointUserChoices(choices: BoltedJointChoices): BoltedJointUserChoices {
+/** 利用者の指定だけを写す(寸法表から作る指定と、値の無い欄は落とす)。 */
+export function boltedJointUserChoices(choices: BoltedJointUserChoices): BoltedJointUserChoices {
   return {
     dimensionSeries: choices.dimensionSeries,
     ...(choices.explicitBolt === undefined ? {} : { explicitBolt: choices.explicitBolt }),
     ...(choices.engagement === undefined ? {} : { engagement: choices.engagement }),
     ...(choices.blindBottomClearance === undefined ? {} : { blindBottomClearance: choices.blindBottomClearance }),
     ...(choices.minimumProtrusion === undefined ? {} : { minimumProtrusion: choices.minimumProtrusion }),
-    headWashers: choices.headWashers, nutWashers: choices.nutWashers,
+    headWashers: choices.headWashers, nutWashers: choices.nutWashers, ...fastenerKindChoices(choices),
   };
 }
 

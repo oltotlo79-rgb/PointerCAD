@@ -34,10 +34,12 @@ interface DimensionRow {
 
 /**
  * 表の下の印(族の行だけ。今の 8 分類と鋼材の窓は要確認の 1 行を窓が出しているので重ねない)。要確認は理由の文、簡略は簡略にした所の一覧、
+ * 寸法を確かめた鋼材の行は、寸法の要確認だけを外し、行の但し書き(角部・現物・供給・溶接ビード・実測値の入力など)をそのまま、
+ * 角の実測値で描いている鋼材の行は、その事と、参考の角の文を除いた但し書き、
  * 道具の画面の値は、資料に記入が無く参考にした組立用の道具の画面の値で入れた寸法の名前の鍵の一覧。
  */
 type DimensionMark =
-  | { readonly kind: 'unverified' | 'simplified'; readonly parts: readonly string[] }
+  | { readonly kind: 'unverified' | 'confirmed' | 'measuredCorners' | 'simplified'; readonly parts: readonly string[] }
   | { readonly kind: 'toolScreen'; readonly parts: readonly MessageKey[] };
 
 export type DimensionFigureAxis = 'width' | 'height';
@@ -76,6 +78,9 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
   ['mountingHoleDiameter', L('catalog.dimension.mountingHoleDiameter')],
   ['grooveLength', L('catalog.mechanical.keywayShaft.length')],
   ['grooveDiameter', L('catalog.dimension.grooveShaftDiameter')], ['grooveWidth', L('catalog.dimension.grooveShaftWidth')],
+  ['openingWidth', L('catalog.dimension.openingWidth')], ['openingAngle', L('catalog.dimension.openingAngle', '°')],
+  ['grooveBottomDiameter', L('catalog.dimension.grooveBottomDiameter')],
+  ['grooveOuterEdgeSpan', L('catalog.dimension.grooveOuterEdgeSpan')],
   ['width', L('catalog.dimension.width')], ['height', L('catalog.dimension.height')], ['depth', L('catalog.dimension.depth')],
   ['datumWidth', L('catalog.dimension.datumWidth')],
   ['faceWidth', L('catalog.dimension.faceWidth')],
@@ -110,6 +115,7 @@ const DIMENSION_LABELS: ReadonlyMap<string, { readonly label: MessageKey; readon
   ['studDiameter', L('catalog.dimension.studDiameter')], ['studLength', L('catalog.dimension.studLength')],
   ['legA', L('catalog.dimension.legA')], ['legB', L('catalog.dimension.legB')],
   ['innerRadius', L('catalog.dimension.innerRadius')], ['tipRadius', L('catalog.dimension.tipRadius')],
+  ['outerCornerRadius', L('catalog.dimension.outerCornerRadius')], ['innerCornerRadius', L('catalog.dimension.innerCornerRadius')],
   ['cornerRadius', L('catalog.dimension.cornerRadius')], ['largeRadius', L('catalog.dimension.largeRadius')],
   ['centerHole', L('catalog.dimension.centerHole')],
   ['capLockBoltDiameter', L('catalog.dimension.capLockBoltDiameter')], ['capLockBoltLength', L('catalog.dimension.capLockBoltLength')],
@@ -265,8 +271,14 @@ export function standardFigurePart(category: StandardPartCategory, choice: Stand
  * 表の下に、行の要確認の理由と、簡略にした所を出す。
  */
 export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: Readonly<Record<string, string>>): DimensionFigurePart {
+  const selected = createCatalogItemSource(family, row, values);
+  // 角の実測値で描いている時は、参考の角の文を除いた但し書きに替え、「確認済み」とは出さない。未確認の行の印は残す。
+  const cornerNote = family.measuredCornerNote?.(row, selected.options);
+  const note = cornerNote ?? row.note;
   const marks: DimensionMark[] = [];
-  if (!row.verified) marks.push({ kind: 'unverified', parts: [row.note] });
+  if (cornerNote !== undefined) marks.push({ kind: 'measuredCorners', parts: row.verified ? [note] : [] });
+  if (!row.verified) marks.push({ kind: 'unverified', parts: [note] });
+  else if (cornerNote === undefined && row.steelStock !== undefined) marks.push({ kind: 'confirmed', parts: [note] });
   // 簡略にした所は選んだ形で当たる物だけ(X-15f: 実際の形ではねじ山を省いていない)。
   const simplified = simplifiedPartsOf(row, values);
   if (simplified.length > 0) marks.push({ kind: 'simplified', parts: simplified });
@@ -274,7 +286,6 @@ export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: R
   if (source !== undefined) {
     marks.push({ kind: 'toolScreen', parts: source.fields.flatMap((key) => DIMENSION_LABELS.get(key)?.label ?? []) });
   }
-  const selected = createCatalogItemSource(family, row, values);
   const dims = dimensionRows({ ...row.dims, ...family.dimensionsFor?.(row, selected.options) }, family.id);
   const entered = family.options.flatMap((option): DimensionRow[] => {
     if (option.kind !== 'lengthExpression' || option.optional === true || dims.some(dimension => dimension.key === option.key)) return [];

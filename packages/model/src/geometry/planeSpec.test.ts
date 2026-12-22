@@ -7,6 +7,7 @@ import type { Vec3 } from '../sketch/vec3.js';
 import {
   planeSpecKeyText,
   resolvePlaneSpec,
+  resolvePlaneSpecWithDetail,
   subShapeFromFingerprint,
   type AxisFrame,
   type AxisSpec,
@@ -159,7 +160,7 @@ describe('平面の指定(FR-328、P5 の切断 FR-432 と共有)', () => {
       return;
     }
     expect(outcome.reason).toBe('collinear');
-    expect(outcome.message).toContain('一直線');
+    expect(outcome.message).toBe('partError.plane.pointsCollinear');
   });
 
   it('点が見つからなければ missingPoint で断る(止めずに理由を出す、FR-504)', () => {
@@ -240,7 +241,7 @@ describe('平面の指定(FR-328、P5 の切断 FR-432 と共有)', () => {
       return;
     }
     expect(outcome.reason).toBe('notStraightEdge');
-    expect(outcome.message).toContain('まっすぐな辺');
+    expect(outcome.message).toBe('partError.plane.edgeNotStraight');
   });
 
   it('点+軸(傾き 0)は軸に垂直な平面になる', () => {
@@ -293,7 +294,9 @@ describe('平面の指定(FR-328、P5 の切断 FR-432 と共有)', () => {
       return;
     }
     expect(outcome.reason).toBe('invalidValue');
-    expect(outcome.message).toContain('180');
+    expect(outcome.message).toBe('partError.plane.tiltOutOfRange');
+    expect(resolvePlaneSpecWithDetail(spec, context())).toMatchObject({
+      ok: false, text: { key: 'partError.plane.tiltOutOfRange', parameters: { max: '180' } } });
   });
 
   it('軸が見つからなければ missingAxis で断る', () => {
@@ -339,7 +342,7 @@ describe('平面の指定(FR-328、P5 の切断 FR-432 と共有)', () => {
       return;
     }
     expect(outcome.reason).toBe('notFlatFace');
-    expect(outcome.message).toContain('平らな面');
+    expect(outcome.message).toBe('partError.plane.faceNotFlat');
   });
 
   it('既存の面そのもの(オフセット 0)は面の重心と法線になる', () => {

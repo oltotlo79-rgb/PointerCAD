@@ -50,12 +50,16 @@ async function runRequest(value: unknown, kind: unknown): Promise<void> {
   const requestStarted = performance.now();
   const diagnosticEnvelope = diagnose ? observedEnvelope(value) : null;
   if (diagnose) trace('request-received', { ...diagnosticEnvelope, kind });
+  const receivedTraced = performance.now();
   try {
     // Measured (or reused) before the request's own clocks start; the host stretches its deadline by the same pace.
-    const requestPace = pace.current();
+    const requestPace = pace.current(), paceMeasured = performance.now();
     setCalculationPace(requestPace);
     self.postMessage(createCalculationPaceMessage(requestPace));
-    if (diagnose) trace('request-start', { ...diagnosticEnvelope, kind, pace: requestPace, referenceMs: pace.elapsedMs });
+    const paceAnnounced = performance.now();
+    if (diagnose) trace('request-start', { ...diagnosticEnvelope, kind, pace: requestPace, referenceMs: pace.elapsedMs,
+      receivedTraceMs: receivedTraced - requestStarted, paceMeasureMs: paceMeasured - receivedTraced,
+      paceAnnounceMs: paceAnnounced - paceMeasured });
     const options = { backend, engine: exactEngine,
       // The window's bounded client terminates this entire Worker, including Python.
       // A timer in this same thread could not interrupt a synchronous calculation.

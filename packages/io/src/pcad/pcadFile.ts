@@ -1,4 +1,5 @@
-import { PcadWriteError } from './writeDiagnostic.js';
+import { writeBoundaryError } from './writeBoundaryDiagnostic.js';
+import { PcadWriteError, pcadWriteErrorFromDiagnostic } from './writeDiagnostic.js';
 import type { ArchiveReadSource } from './archiveReadSource.js';
 import { fileFailure as fail } from './codedFailure.js';
 import { sheetFlatReferenceIssue, canonicalDrawingSourceText, crossLevelGearTreeFailure, crossLevelCamTreeFailure } from '@pointercad/model';
@@ -78,13 +79,14 @@ import {
 import {
   readAssemblyDocument,
   writeAssemblyDocument,
+  type DetachedPlaneLink,
   type ReadAssemblyDocumentResult,
 } from './assemblyJson.js';
 import { parseDocument, serializeDocument, type ParseError, type ParseErrorCode } from './documentJson.js';
 import { parseDrawingWithDiagnostic, serializeDrawing } from './drawingJson.js';
 import { assemblyHelixSplitIndex, loadHelixSplitFamilies, readAssembliesHelixSplitMarked,
   type HelixSplitIndex } from './helixSplitReselect.js';
-import { readDiagnosticMessage, type ArchiveDocumentDiagnostic } from './readDiagnostics.js';
+import type { ArchiveDocumentDiagnostic, PartReadReason, ReadFailureDetail, ReadFailureReason } from './readDiagnostics.js';
 import {
   PCAD_TEMPLATE_KIND,
   type PcadDocumentKind,
@@ -92,7 +94,6 @@ import {
   type PcadToolDefaults,
 } from './schema.js';
 import {
-  ARCHIVE_TOO_LARGE_MESSAGE,
   openArchiveSource,
   readArchive,
   type ArchiveReadError,
@@ -317,10 +318,18 @@ export async function bundleEntriesWithMeshes<Extra extends ZipChunkedBytes>(
   return entries;
 }
 
+/** 読む時に外した平面の結び付け(先の配置の名と、引けた時は作図面の名)。画面が 1 回知らせる。 */
+interface DroppedPlaneLink {
+  readonly componentName: string;
+  readonly planeName?: string;
+}
+
 export type ReadDocumentBundleResult =
   | {
       readonly ok: true;
       readonly bundle: DocumentBundle;
+      /** 本体と抱き込んだ部分組立で外した平面の結び付け。外した物が在る時だけ付く。 */
+      readonly droppedPlaneLinks?: readonly DroppedPlaneLink[];
       readonly analysisResultIssue?: AnalysisResultIssue;
       readonly savedAt: string;
       readonly thumbnailPng?: Uint8Array;
@@ -406,7 +415,7 @@ export async function readDocumentBundleEntries(
   kind: DocumentBundle['kind'],
 ): Promise<ReadDocumentBundleResult> {
   for (const name of entries.keys()) {
-    if (!isSafeZipEntryName(name)) return { ok: false, error: { code: 'notZip', message: NOT_ZIP_MESSAGE } };
+    if (!isSafeZipEntryName(name)) return fail('notZip', 'archiveUnreadable');
   }
   if (kind === 'part') return partBundleResult(readPcadEntries(pickEntries(entries, isPcadArchiveEntry)));
   const result = await readPcadaEntries(pickEntries(entries, isPcadaArchiveEntry));
@@ -461,6 +470,7 @@ function assemblyBundleOf(
       attachments: result.partAttachments,
       assemblies: result.assemblies,
     }, result.analysisResults),
+    ...(result.droppedPlaneLinks === undefined ? {} : { droppedPlaneLinks: result.droppedPlaneLinks }),
     ...(result.analysisResultIssue === undefined ? {} : { analysisResultIssue: result.analysisResultIssue }),
     savedAt: result.savedAt,
     thumbnailPng: result.thumbnailPng,
@@ -607,7 +617,7 @@ function* encodeImportedMeshChunks(mesh: ImportedMeshBytes, counts: NonNullable<
     onComponentWritten?.(component);
   }
   if (cursor.allocated !== cursor.total || cursor.at !== cursor.view.byteLength) {
-    throw new Error('三角形の区切りの長さが合いません。');
+    throw writeBoundaryError('meshChunkLength');
   }
   yield new Uint8Array(cursor.view.buffer);
 }
@@ -858,12 +868,14 @@ export function partEntriesWithMeshes<Extra extends ZipChunkedBytes>(document: P
  */
 export type ReadPcadFileErrorCode = ParseErrorCode | 'notZip' | 'archiveExpansionLimit' | 'missingDocument' | 'subAssemblyCycle' | 'subAssemblyDepth';
 
-/** 読み込みに失敗した理由。message は従来APIと開発者の診断用。画面はコードを翻訳する。 */
-export interface ReadPcadFileError {
+/** 読み込みに失敗した理由。message は理由の名と値(開発者の診断用)。画面は符号を翻訳する。 */
+export interface ReadPcadFileError<Reason extends ReadFailureReason = ReadFailureReason> extends ReadFailureDetail<Reason> {
   readonly code: ReadPcadFileErrorCode;
   readonly message: string;
   readonly diagnostic?: ArchiveDocumentDiagnostic;
   readonly drawingField?: string;
+  /** 抱き込んだ文書を読めない時の、中の文書の理由。 */
+  readonly cause?: ReadFailureDetail;
 }
 
 export type ReadPcadFileResult =
@@ -889,25 +901,25 @@ export type ReadPcadFileResult =
       /** サムネイルが入っていたときだけ付く。 */
       readonly thumbnailPng?: Uint8Array;
     })
-  | { readonly ok: false; readonly error: ReadPcadFileError };
+  | { readonly ok: false; readonly error: ReadPcadFileError<PartReadReason> };
 
-const NOT_ZIP_MESSAGE = 'ファイルを開けませんでした。壊れているかもしれません。';
 /**
  * 抱き込んだ組の入れ子が成り立たない時の読み取りの断り。理由は model の detectSubAssemblyProblem の kind。
- * 画面の開く流れは、符号(SUB_ASSEMBLY_READ_CODES)から ui の assembly.json の文を出す(ui の file/documentReadError.ts)。
- * ここの日本語は、ほかの読み取りの理由と同じく io の message(文書の比べなど、message をそのまま出す所が読む)。
+ * 画面の開く流れは、この符号から ui の文を出す(ui の file/documentReadError.ts)。
  */
-const SUB_ASSEMBLY_READ_MESSAGES: Readonly<Record<SubAssemblyProblem['kind'], string>> = {
-  cycle: 'このアセンブリは自分自身を含んでいます。',
-  depth: `組の入れ子が深すぎます(${String(MAX_SUB_ASSEMBLY_DEPTH)} 段まで)。`,
-};
-/** 抱き込んだ組の入れ子の断りの理由の符号。 */
-const SUB_ASSEMBLY_READ_CODES: Readonly<Record<SubAssemblyProblem['kind'], ReadPcadFileErrorCode>> = {
+const SUB_ASSEMBLY_READ_CODES = {
   cycle: 'subAssemblyCycle',
   depth: 'subAssemblyDepth',
-};
-const MISSING_DOCUMENT_MESSAGE =
-  'PointerCAD のファイルではないようです(document.json が入っていません)。';
+} as const satisfies Readonly<Record<SubAssemblyProblem['kind'], ReadPcadFileErrorCode>>;
+
+/** 画面が符号(diagnostic)で文を選ぶ断り。理由の名は符号と同じにする。 */
+function diagnosticError(code: ReadPcadFileErrorCode, diagnostic: ArchiveDocumentDiagnostic, path: string,
+  cause?: ParseError): ReadPcadFileError {
+  const { error } = fail(code, diagnostic, { path });
+  if (cause === undefined) return { ...error, diagnostic };
+  const { reason, parameters } = cause;
+  return { ...error, message: `${error.message}: ${cause.message}`, diagnostic, cause: { reason, parameters } };
+}
 
 /**
  * エントリを取り出す。共通入口は Map へ安全な名前だけを入れるので、値の有無だけを見る。
@@ -1169,23 +1181,14 @@ export interface ReadPcadFileOptions { readonly limits?: ArchiveReadLimits }
 export function readPcadFile(bytes: Uint8Array, options: ReadPcadFileOptions = {}): ReadPcadFileResult {
   const archive = readArchive(bytes, { shouldExtract: isPcadArchiveEntry, optionalEntry: isResultEntry, optionalEntryLimit: resultEntryLimit, limits: options.limits });
   if (!archive.ok) {
-    return fail('notZip', archiveFailureMessage(archive.error));
+    return fail('notZip', archiveFailureReason(archive.error));
   }
   return readPcadEntriesInternal(archive.entries, true, archive.omittedOptional === true);
 }
 
-function archiveFailureCode(error: ArchiveReadError): 'notZip' | 'archiveExpansionLimit' {
-  return error.kind === 'compressedInput' ||
-    error.kind === 'entryCount' ||
-    error.kind === 'entryExpanded' ||
-    error.kind === 'totalExpanded'
-    ? 'archiveExpansionLimit'
-    : 'notZip';
-}
-
-/** 全体バイトの読み手は従来のエラーコードと上限の案内を保つ。 */
-function archiveFailureMessage(error: ArchiveReadError): string {
-  return archiveFailureCode(error) === 'archiveExpansionLimit' ? error.reason : NOT_ZIP_MESSAGE;
+/** 大きすぎる時だけ上限の案内を選び、ほかは開けない事だけを知らせる。 */
+function archiveFailureReason(error: ArchiveReadError): 'archiveTooLarge' | 'archiveUnreadable' {
+  return error.reason === 'archiveTooLarge' ? error.reason : 'archiveUnreadable';
 }
 
 /**
@@ -1200,11 +1203,11 @@ export function readPcadEntries(entries: ReadonlyMap<string, Uint8Array>): ReadP
 function readPcadEntriesInternal(entries: ReadonlyMap<string, Uint8Array>, ownedArchive: boolean, omitted = false): ReadPcadFileResult {
   const documentEntry = findEntry(entries, PCAD_DOCUMENT_ENTRY);
   if (documentEntry === null) {
-    return fail('missingDocument', MISSING_DOCUMENT_MESSAGE);
+    return fail('missingDocument', 'documentEntryMissing');
   }
   const text = decodeUtf8(documentEntry);
   if (text === null) {
-    return fail('notZip', NOT_ZIP_MESSAGE);
+    return fail('notZip', 'archiveUnreadable');
   }
   const parsed = parseDocument(text);
   if (!parsed.ok) {
@@ -1213,17 +1216,14 @@ function readPcadEntriesInternal(entries: ReadonlyMap<string, Uint8Array>, owned
   }
   const collected = collectAttachments(entries, IO_LIMITS.meshAllocationBytes, ownedArchive);
   if (collected.tooLargeMeshEntry !== null) {
-    return fail('invalidField', ARCHIVE_TOO_LARGE_MESSAGE);
+    return fail('invalidField', 'archiveTooLarge');
   }
   if (collected.brokenMeshEntry !== null) {
-    return fail(
-      'invalidField',
-      `ファイルの中身が壊れています(${collected.brokenMeshEntry} の形が違います)。`,
-    );
+    return fail('invalidField', 'invalidField', { path: collected.brokenMeshEntry });
   }
   const missing = findMissingAttachment(parsed.document, collected.attachments);
   if (missing !== null) {
-    return fail('missingField', `ファイルの中身が壊れています(${missing} が見つかりません)。`);
+    return fail('missingField', 'missingField', { path: missing });
   }
   const thumbnail = findEntry(entries, PCAD_THUMBNAIL_ENTRY);
   return {
@@ -1524,6 +1524,7 @@ export type ReadPcadaFileResult =
       readonly partAttachments: ReadonlyMap<string, PcadAttachments>;
       /** 読み込み時に照合済みの添付 SHA-256。古いファイルでは内容から補う。 */
       readonly partAttachmentDigests: ReadonlyMap<string, string>;
+      readonly droppedPlaneLinks?: readonly DroppedPlaneLink[];
       /** サムネイルが入っていたときだけ付く。 */
       readonly thumbnailPng?: Uint8Array;
     })
@@ -1540,12 +1541,23 @@ type CollectPartsResult =
       readonly ok: true;
       readonly parts: ReadonlyMap<string, PartDocument>;
       readonly assemblies: ReadonlyMap<string, AssemblyDocument>;
+      readonly detachedPlaneLinks: readonly DetachedPlaneLink[];
     }
   | { readonly ok: false; readonly error: ReadPcadFileError };
+
+/** 外した平面の結び付けの名。作図面は、結び付けが作られた部品(文書の id が同じ物)から引く。 */
+function droppedPlaneLinksOf(links: readonly DetachedPlaneLink[], parts: ReadonlyMap<string, PartDocument>): DroppedPlaneLink[] {
+  return links.map(({ componentName, targetReferenceId, targetPartId, partRefs }) => {
+    const part = partRefs.map((ref) => parts.get(ref)).find((candidate) => candidate?.id === targetPartId);
+    const plane = part?.references.find(({ id }) => id === targetReferenceId);
+    return { componentName, ...(plane === undefined ? {} : { planeName: plane.name }) };
+  });
+}
 
 function collectParts(entries: ReadonlyMap<string, Uint8Array>): CollectPartsResult {
   const parts = new Map<string, PartDocument>();
   const assemblies = new Map<string, AssemblyDocument>();
+  const detachedPlaneLinks: DetachedPlaneLink[] = [];
   for (const [name, bytes] of entries) {
     const ref = attachmentRef(name, PCAD_PART_ENTRY_PREFIX, PCAD_PART_ENTRY_SUFFIX);
     if (ref === null) {
@@ -1554,7 +1566,7 @@ function collectParts(entries: ReadonlyMap<string, Uint8Array>): CollectPartsRes
     }
     const text = decodeUtf8(bytes);
     if (text === null) {
-      return { ok: false, error: { code: 'notZip', message: NOT_ZIP_MESSAGE } };
+      return fail('notZip', 'archiveUnreadable');
     }
     const parsed = parseDocument(text);
     if (parsed.ok) {
@@ -1564,19 +1576,13 @@ function collectParts(entries: ReadonlyMap<string, Uint8Array>): CollectPartsRes
     const parsedAssembly = readAssemblyDocument(text);
     if (parsedAssembly.ok) {
       assemblies.set(ref, parsedAssembly.document);
+      detachedPlaneLinks.push(...parsedAssembly.detachedPlaneLinks ?? []);
       continue;
     }
     const reason = parsed.error.code === 'unsupportedKind' ? parsedAssembly.error : parsed.error;
-    return {
-      ok: false,
-      error: {
-        code: reason.code,
-        diagnostic: 'embeddedDocument',
-        message: readDiagnosticMessage('embeddedDocument', name, reason.message),
-      },
-    };
+    return { ok: false, error: diagnosticError(reason.code, 'embeddedDocument', name, reason) };
   }
-  return { ok: true, parts, assemblies };
+  return { ok: true, parts, assemblies, detachedPlaneLinks };
 }
 
 interface PartAttachmentEntries {
@@ -1639,42 +1645,26 @@ async function collectPartAttachments(
       IO_LIMITS.meshAllocationBytes - allocatedMeshBytes,
     );
     if (collected.tooLargeMeshEntry !== null) {
-      return { code: 'invalidField', message: ARCHIVE_TOO_LARGE_MESSAGE };
+      return fail('invalidField', 'archiveTooLarge').error;
     }
     if (collected.brokenMeshEntry !== null) {
-      return {
-        code: 'invalidField',
-        diagnostic: 'partAttachmentInvalid',
-        message: readDiagnosticMessage('partAttachmentInvalid', `${PCAD_PART_ENTRY_PREFIX}${ref}/${collected.brokenMeshEntry}`),
-      };
+      return diagnosticError('invalidField', 'partAttachmentInvalid', `${PCAD_PART_ENTRY_PREFIX}${ref}/${collected.brokenMeshEntry}`);
     }
     allocatedMeshBytes += collected.allocatedMeshBytes;
     const document = parts.get(ref);
     if (document !== undefined) {
       const missing = findMissingAttachment(document, collected.attachments);
       if (missing !== null) {
-        return {
-          code: 'missingField',
-          diagnostic: 'partAttachmentMissing',
-          message: readDiagnosticMessage('partAttachmentMissing', `${PCAD_PART_ENTRY_PREFIX}${ref}/${missing}`),
-        };
+        return diagnosticError('missingField', 'partAttachmentMissing', `${PCAD_PART_ENTRY_PREFIX}${ref}/${missing}`);
       }
     }
     const digest = await attachmentsDigestOf(collected.attachments);
     const hasAttachmentEntries = (group?.entries.size ?? 0) > 0;
     if (group?.storedDigest === undefined && hasAttachmentEntries) {
-      return {
-        code: 'missingField',
-        diagnostic: 'partAttachmentDigestMissing',
-        message: readDiagnosticMessage('partAttachmentDigestMissing', `${PCAD_PART_ENTRY_PREFIX}${ref}/${PCAD_PART_ATTACHMENTS_DIGEST_ENTRY}`),
-      };
+      return diagnosticError('missingField', 'partAttachmentDigestMissing', `${PCAD_PART_ENTRY_PREFIX}${ref}/${PCAD_PART_ATTACHMENTS_DIGEST_ENTRY}`);
     }
     if (group?.storedDigest !== undefined && group.storedDigest !== digest) {
-      return {
-        code: 'missingField',
-        diagnostic: 'partAttachmentDigestMismatch',
-        message: readDiagnosticMessage('partAttachmentDigestMismatch', `${PCAD_PART_ENTRY_PREFIX}${ref}`),
-      };
+      return diagnosticError('missingField', 'partAttachmentDigestMismatch', `${PCAD_PART_ENTRY_PREFIX}${ref}`);
     }
     attachments.set(ref, collected.attachments);
     digests.set(ref, digest);
@@ -1736,7 +1726,7 @@ export function readPcadaFile(
     limits: options.limits,
   });
   if (!archive.ok) {
-    return Promise.resolve(fail('notZip', archiveFailureMessage(archive.error)));
+    return Promise.resolve(fail('notZip', archiveFailureReason(archive.error)));
   }
   // 続きの段の約束をそのまま返し、以前(1 つの async 関数)と同じ待ちの段数で終える。
   return readPcadaEntries(archive.entries, archive.omittedOptional === true);
@@ -1754,11 +1744,11 @@ async function readPcadaEntries(
 ): Promise<ReadPcadaFileResult> {
   const documentEntry = findEntry(entries, PCAD_DOCUMENT_ENTRY);
   if (documentEntry === null) {
-    return fail('missingDocument', MISSING_DOCUMENT_MESSAGE);
+    return fail('missingDocument', 'documentEntryMissing');
   }
   const text = decodeUtf8(documentEntry);
   if (text === null) {
-    return fail('notZip', NOT_ZIP_MESSAGE);
+    return fail('notZip', 'archiveUnreadable');
   }
   const parsed: ReadAssemblyDocumentResult = readAssemblyDocument(text);
   if (!parsed.ok) {
@@ -1771,21 +1761,19 @@ async function readPcadaEntries(
   }
   const subAssemblyProblem = detectSubAssemblyProblem(parsed.document, collected.assemblies);
   if (subAssemblyProblem !== null) {
-    return fail(SUB_ASSEMBLY_READ_CODES[subAssemblyProblem.kind], SUB_ASSEMBLY_READ_MESSAGES[subAssemblyProblem.kind]);
+    const code = SUB_ASSEMBLY_READ_CODES[subAssemblyProblem.kind];
+    return fail(code, code, code === 'subAssemblyDepth' ? { limit: String(MAX_SUB_ASSEMBLY_DEPTH) } : {});
   }
   // Cross-level gears and cams point into the embedded subassemblies, so they are checked once all of them are read.
   for (const document of [parsed.document, ...collected.assemblies.values()]) {
     const crossLevel = crossLevelGearTreeFailure(document, collected.assemblies) ?? crossLevelCamTreeFailure(document, collected.assemblies);
     if (crossLevel !== null) {
-      return fail('invalidField', `段をまたぐ連動 ${crossLevel.couplingId} の参照が組の中で成り立ちません(${crossLevel.code})。`);
+      return fail('invalidField', 'crossLevelCoupling', { couplingId: crossLevel.couplingId, code: crossLevel.code });
     }
   }
   const missing = findMissingPart(parsed.document, collected.parts, collected.assemblies);
   if (missing !== null) {
-    return fail(
-      'missingField',
-      `部品が見つかりません(${PCAD_PART_ENTRY_PREFIX}${missing}${PCAD_PART_ENTRY_SUFFIX})。`,
-    );
+    return fail('missingField', 'embeddedPartMissing', { path: `${PCAD_PART_ENTRY_PREFIX}${missing}${PCAD_PART_ENTRY_SUFFIX}` });
   }
   // 10 巻を超えるらせんの作り方を直したため、前の版の本体・副組立の参照に選び直しの印を付けて読み直す(helixSplitReselect.ts)。
   const subs = new Map<string, { readonly document: AssemblyDocument; readonly text: string }>();
@@ -1800,8 +1788,10 @@ async function readPcadaEntries(
     return { ok: false, error: collectedAttachments };
   }
   const thumbnail = findEntry(entries, PCAD_THUMBNAIL_ENTRY);
+  const detached = [...parsed.detachedPlaneLinks ?? [], ...collected.detachedPlaneLinks];
   return {
     ok: true,
+    ...(detached.length === 0 ? {} : { droppedPlaneLinks: droppedPlaneLinksOf(detached, collected.parts) }),
     document: marked.document,
     savedAt: parsed.savedAt,
     partFiles: parsed.partFiles,
@@ -1847,7 +1837,8 @@ export function pcaddEntries(
     throw new Error('Drawing source definition mismatch');
   if (flat !== undefined) {
     if (options.source.sourceKind !== 'part') throw new Error('Only part sources can be unfolded');
-    const issue = sheetFlatReferenceIssue(options.source.document, flat); if (issue !== null) throw new Error(issue);
+    const key = sheetFlatReferenceIssue(options.source.document, flat);
+    if (key !== null) throw pcadWriteErrorFromDiagnostic({ code: 'flatReference', key }, key);
   }
   const sourceText = options.source.sourceKind === 'part'
     ? serializeDocument(options.source.document, { savedAt })
@@ -1874,6 +1865,8 @@ export type ReadPcaddFileResult =
       readonly ok: true;
       readonly document: DrawingDocument;
       readonly source: DrawingSourceInput;
+      /** 抱えた元の組立で外した平面の結び付け(`readDrawingBundle` が付ける)。 */
+      readonly droppedPlaneLinks?: readonly DroppedPlaneLink[];
       readonly savedAt: string;
       readonly thumbnailPng?: Uint8Array;
     }
@@ -1890,7 +1883,7 @@ export function isPcaddArchiveEntry(name: string): boolean {
 export function readPcaddFile(bytes: Uint8Array, options: ReadPcadFileOptions = {}): ReadPcaddFileResult {
   const archive = readArchive(bytes, { shouldExtract: isPcaddArchiveEntry, limits: options.limits });
   if (!archive.ok) {
-    return fail('notZip', archiveFailureMessage(archive.error));
+    return fail('notZip', archiveFailureReason(archive.error));
   }
   return readPcaddEntries(archive.entries);
 }
@@ -1899,21 +1892,20 @@ export function readPcaddFile(bytes: Uint8Array, options: ReadPcadFileOptions = 
 export function readPcaddEntries(entries: ReadonlyMap<string, Uint8Array>): ReadPcaddFileResult {
   const documentBytes = findEntry(entries, PCAD_DOCUMENT_ENTRY);
   if (documentBytes === null) {
-    return fail('missingDocument', MISSING_DOCUMENT_MESSAGE);
+    return fail('missingDocument', 'documentEntryMissing');
   }
   const documentText = decodeUtf8(documentBytes);
-  if (documentText === null) return fail('notZip', NOT_ZIP_MESSAGE);
+  if (documentText === null) return fail('notZip', 'archiveUnreadable');
   const drawing = parseDrawingWithDiagnostic(documentText);
   if (!drawing.ok) return { ok: false, error: drawing.error };
 
   const sourceEntry = `${PCAD_SOURCE_ENTRY_PREFIX}${drawing.document.source.sourceRef}${PCAD_SOURCE_ENTRY_SUFFIX}`;
   const sourceBytes = findEntry(entries, sourceEntry);
   if (sourceBytes === null) {
-    return { ok: false, error: { code: 'missingField', diagnostic: 'drawingSourceMissing',
-      message: readDiagnosticMessage('missingField', sourceEntry) } };
+    return { ok: false, error: diagnosticError('missingField', 'drawingSourceMissing', sourceEntry) };
   }
   const sourceText = decodeUtf8(sourceBytes);
-  if (sourceText === null) return fail('notZip', NOT_ZIP_MESSAGE);
+  if (sourceText === null) return fail('notZip', 'archiveUnreadable');
   const source = readPcaddSource(drawing.document, sourceText, sourceEntry);
   if (!source.ok) return source;
   const thumbnail = findEntry(entries, PCAD_THUMBNAIL_ENTRY);
@@ -1930,11 +1922,7 @@ export function readPcaddEntries(entries: ReadonlyMap<string, Uint8Array>): Read
 
 function pcaddSourceReadError(entry: string, reason: ParseError): ReadPcadFileError {
   const tooNew = reason.code === 'unsupportedNewVersion';
-  return {
-    code: tooNew ? reason.code : 'invalidField',
-    diagnostic: 'embeddedDocument',
-    message: readDiagnosticMessage('embeddedDocument', entry, tooNew ? reason.message : ''),
-  };
+  return diagnosticError(tooNew ? reason.code : 'invalidField', 'embeddedDocument', entry, tooNew ? reason : undefined);
 }
 
 function readPcaddSource(document: DrawingDocument, text: string, entry: string):
@@ -1944,8 +1932,7 @@ function readPcaddSource(document: DrawingDocument, text: string, entry: string)
     if (!parsed.ok) return { ok: false, error: pcaddSourceReadError(entry, parsed.error) };
     const flat = document.source.flatSheet;
     if (flat !== undefined && sheetFlatReferenceIssue(parsed.document, flat) !== null) {
-      return { ok: false, error: { code: 'invalidField', diagnostic: 'drawingSourceFlatReference',
-        message: readDiagnosticMessage('embeddedDocument', entry) } };
+      return { ok: false, error: diagnosticError('invalidField', 'drawingSourceFlatReference', entry) };
     }
     return { ok: true, value: { sourceKind: 'part', document: parsed.document, ...(flat === undefined ? {} : { flatSheet: flat }) } };
   }
@@ -1955,9 +1942,9 @@ function readPcaddSource(document: DrawingDocument, text: string, entry: string)
 }
 
 
-export function nativeArchiveFailure(error: ArchiveReadError): { readonly ok: false; readonly error: ReadPcadFileError } {
-  const code = archiveFailureCode(error);
-  return { ok: false, error: { code, message: code === 'archiveExpansionLimit' ? error.reason : NOT_ZIP_MESSAGE } };
+export function nativeArchiveFailure(error: ArchiveReadError): ReturnType<typeof fail<'archiveTooLarge' | 'archiveUnreadable'>> {
+  const reason = archiveFailureReason(error);
+  return fail(reason === 'archiveTooLarge' ? 'archiveExpansionLimit' : 'notZip', reason);
 }
 
 export async function readPcadFromSource(source: ArchiveReadSource): Promise<ReadPcadFileResult> {

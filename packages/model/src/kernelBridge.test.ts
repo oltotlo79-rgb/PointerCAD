@@ -1,5 +1,6 @@
 import { createMainPhaseObserver, readMeshLedgerDiagnostics } from './kernelBridge.js';
 import { selectMateTargetGeometry } from './kernelBridge/subShapeMatching.js';
+import { failureDisplayText } from './failureText.js';
 /**
  * Worker 版の橋(`createKernelBridge`)が、**Worker が黙ったまま壊れたとき**に
  * 待っている呼び出しを必ず終わらせることの検査(§2.9、§0.a-0.19、FR-504、NFR-RE-1)。
@@ -36,9 +37,7 @@ import {
   type AssemblyInterferenceInput,
   type AssemblyInterferenceResult,
   type AssemblyInterferenceProgress,
-  KERNEL_BROKEN_MESSAGE,
   EXPORT_TIMEOUT_MS,
-  EXPORT_TIMEOUT_MESSAGE,
   type ShapeExportOptions,
   toPrintabilityOutcome,
   type SolidBody,
@@ -63,6 +62,11 @@ import { resolveMateTarget } from './assembly/constraints/mateTargets.js';
 import { prepareMateResiduals, buildMateResidualReport, type MateResidualInput } from './assembly/constraints/mateResiduals.js';
 import { collectMateVariables } from './assembly/constraints/mateVariables.js';
 import type * as ImportedKernelTypes from '@pointercad/kernel';
+
+/** 橋が自分で断る時の理由の名(message)と、画面の文の鍵と値(text)。 */
+const WORKER_BROKEN = { message: 'workerBroken', text: { key: 'partError.sketchKernel.workerBroken', parameters: {} } } as const;
+const EXPORT_TIMED_OUT = { message: 'deadline', text: { key: 'exchangeError.export.deadline', parameters: { seconds: '25' } } } as const;
+const EXPORT_MISSING_SHAPE = { message: 'missingShape', text: { key: 'exchangeError.export.missingShape', parameters: {} } } as const;
 
 const silentWorkers = vi.hoisted(() => {
   let reply: { readonly value: unknown } | undefined;
@@ -315,7 +319,7 @@ describe('G2 JS receipt through real Comlink and direct dispatch', () => {
       expect(result.meshJsAccounting).toBeUndefined();
       expect(result.bodies).toEqual([]);
       expect(result.failures).toHaveLength(1);
-      expect(result.failures[0].message).toBe(KERNEL_BROKEN_MESSAGE);
+      expect(result.failures[0]).toMatchObject(WORKER_BROKEN);
     } finally { bridge.dispose(); }
   });
 });
@@ -943,8 +947,7 @@ describe('current native shape survives export preview cancellation', () => {
         bodies: [{ bodyKey: steps[0].key }] });
       expect(await bridge.checkShapeAvailability('part:current', [steps[0].key, 'missing-key']))
         .toEqual({ partId: 'part:current', missingKeys: ['missing-key'] });
-      await expect(bridge.exportShapes([], options)).resolves.toEqual({ kind: 'failed',
-        message: 'もとになるソリッドが見つかりませんでした。もう一度計算し直してください。' });
+      await expect(bridge.exportShapes([], options)).resolves.toEqual({ kind: 'failed', ...EXPORT_MISSING_SHAPE });
       await expect(bridge.exportShapes(steps.map(step => ({ ...step, key: 'missing-key' })), options))
         .resolves.toEqual({ kind: 'failed',
           message: 'もとになるソリッドが見つかりませんでした。もう一度計算し直してください。' });
@@ -1199,7 +1202,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
       expect(terminated).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(terminated).toHaveBeenCalledTimes(1);
-      await expect(b).resolves.toEqual({ kind: 'failed', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' });
+      await expect(b).resolves.toEqual({ kind: 'failed', ...WORKER_BROKEN, code: 'workerBroken' });
       expect(bridge.operationCounts()).toEqual({ success: 0, failed: 0, cancelled: 2, workerBroken: 0 });
       expect(bridge.pendingWaiters()).toBe(0);
       silentWorkers.respondWith(coldRecomputeReply());
@@ -1382,7 +1385,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
     const results = await Promise.all(requests);
     expect(results).toHaveLength(25);
     for (const result of results) {
-      expect(result.failures[0]?.message).toBe(KERNEL_BROKEN_MESSAGE);
+      expect(result.failures[0]).toMatchObject(WORKER_BROKEN);
       expect(bridge.operationStatus(result)).toBe('workerBroken');
     }
     expect(bridge.operationCounts()).toEqual({ success: 0, failed: 0, cancelled: 0, workerBroken: 25 });
@@ -1460,7 +1463,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
 
     await expect(pending).resolves.toEqual({
       mesh: { faces: [] },
-      failures: [{ featureId: 'face-1', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }],
+      failures: [{ featureId: 'face-1', ...WORKER_BROKEN, code: 'workerBroken' }],
     });
     bridge.dispose();
   });
@@ -1472,7 +1475,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
 
     await expect(pending).resolves.toEqual({
       bodies: [],
-      failures: [{ featureId: 'body-1', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }],
+      failures: [{ featureId: 'body-1', ...WORKER_BROKEN, code: 'workerBroken' }],
       cacheHits: 0,
       cancelled: false,
       appearanceMatches: [],
@@ -1487,7 +1490,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
 
     await expect(pending).resolves.toEqual({
       results: [],
-      failures: [{ featureId: 'offset-1', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }],
+      failures: [{ featureId: 'offset-1', ...WORKER_BROKEN, code: 'workerBroken' }],
     });
     bridge.dispose();
   });
@@ -1499,7 +1502,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
 
     await expect(pending).resolves.toEqual({
       results: [],
-      failures: [{ featureId: 'projection-1', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }],
+      failures: [{ featureId: 'projection-1', ...WORKER_BROKEN, code: 'workerBroken' }],
     });
     bridge.dispose();
   });
@@ -1511,7 +1514,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
 
     await expect(pending).resolves.toEqual({
       results: [],
-      failures: [{ featureId: 'projection-1', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }],
+      failures: [{ featureId: 'projection-1', ...WORKER_BROKEN, code: 'workerBroken' }],
     });
     bridge.dispose();
   });
@@ -1556,7 +1559,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
       bounds: { minimum: [0, 0, 0], maximum: [1, 0, 0] } });
     silentWorkers.breakCurrent();
 
-    await expect(pending).resolves.toEqual({ status: 'failed', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' });
+    await expect(pending).resolves.toEqual({ status: 'failed', ...WORKER_BROKEN, code: 'workerBroken' });
     bridge.dispose();
   });
 
@@ -1570,10 +1573,10 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
     silentWorkers.breakCurrent();
 
     // 測定の結果には「壊れた」を表す種類が無いので、呼び手が既に扱っている
-    // `kind: 'failed'` で断る(理由の文はそのまま画面へ出る)。
+    // `kind: 'failed'` で断る(画面の文は text の鍵が選ぶ)。
     await expect(pending).resolves.toEqual({
       kind: 'failed',
-      message: KERNEL_BROKEN_MESSAGE,
+      ...WORKER_BROKEN,
       code: 'workerBroken',
     });
     bridge.dispose();
@@ -1595,7 +1598,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
     // ここで拒否(throw)にすると、書き出しのパネルが理由の出ないまま固まる。
     await expect(pending).resolves.toEqual({
       kind: 'failed',
-      message: KERNEL_BROKEN_MESSAGE,
+      ...WORKER_BROKEN,
     });
     bridge.dispose();
   });
@@ -1616,7 +1619,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
       await vi.advanceTimersByTimeAsync(EXPORT_TIMEOUT_MS - 1);
       expect(terminated).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
-      await expect(pending).resolves.toEqual({ kind: 'failed', message: EXPORT_TIMEOUT_MESSAGE });
+      await expect(pending).resolves.toEqual({ kind: 'failed', ...EXPORT_TIMED_OUT });
       expect(terminated).toHaveBeenCalledTimes(1);
       expect(created).toHaveBeenCalledTimes(2);
       expect(bridge.pendingWaiters()).toBe(0);
@@ -1652,7 +1655,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
       }
       expect(terminated).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
-      await expect(pending).resolves.toEqual({ kind: 'failed', message: EXPORT_TIMEOUT_MESSAGE });
+      await expect(pending).resolves.toEqual({ kind: 'failed', ...EXPORT_TIMED_OUT });
       expect(terminated).toHaveBeenCalledTimes(1);
       expect(created).toHaveBeenCalledTimes(2);
       expect(bridge.pendingWaiters()).toBe(0);
@@ -1684,10 +1687,12 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
 
     // 点検にも「壊れた」の種類は無いので、測定・書き出しと同じ `kind: 'failed'` で断る。
     // ここで拒否(throw)にすると、点検を押した画面が理由の出ないまま固まる(§0.a-0.19)。
-    await expect(pending).resolves.toEqual({
+    const outcome = await pending;
+    expect(outcome).toEqual({
       kind: 'failed',
-      message: KERNEL_BROKEN_MESSAGE,
+      message: WORKER_BROKEN.message,
     });
+    expect(failureDisplayText(outcome)).toEqual(WORKER_BROKEN.text);
     bridge.dispose();
   });
 
@@ -1702,7 +1707,7 @@ describe('createKernelBridge: Worker が黙ったまま壊れたとき(§2.9)', 
 
     await expect(pending).resolves.toEqual({
       kind: 'failed',
-      message: KERNEL_BROKEN_MESSAGE,
+      ...WORKER_BROKEN,
     });
     bridge.dispose();
   });
@@ -2173,7 +2178,7 @@ describe('current global solid backing ledger through actual Comlink clones', ()
     expect(bridge.operationStatus(result)).toBe(ending === 'workerBroken' ? 'workerBroken' : 'cancelled');
     expect(result.cancelled).toBe(ending === 'dispose');
     expect(result.failures).toEqual(ending === 'workerBroken'
-      ? [{ featureId: 'unsent', message: KERNEL_BROKEN_MESSAGE, code: 'workerBroken' }] : []);
+      ? [{ featureId: 'unsent', ...WORKER_BROKEN, code: 'workerBroken' }] : []);
     bridge.dispose();
     silentWorkers.observePostedRequests(() => undefined);
     const next = await localBox(); // Actual Comlink/current Worker baseline, then actual native recomputation.
@@ -2752,8 +2757,9 @@ describe('current global solid backing ledger through actual Comlink clones', ()
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await waiting;
       expect(result.cancelled).toBe(false); expect(result.failures).toHaveLength(1);
-      expect(result.failures[0].message).toContain('表示メッシュの空きを待つ時間');
-      expect(result.failures[0].message).not.toBe(KERNEL_BROKEN_MESSAGE);
+      expect(result.failures[0]).toMatchObject({ message: 'meshReservationTimeout',
+        text: { key: 'partError.meshReservation.timeout', parameters: {} } });
+      expect(result.failures[0].message).not.toBe(WORKER_BROKEN.message);
       expect(bridge.pendingWaiters()).toBe(1); // Other reservation/request has not been cleared.
       bridge.dispose(); await first; first = undefined;
       expect(bridge.pendingWaiters()).toBe(0); expect(bridge.pendingCallbacks()).toBe(0);

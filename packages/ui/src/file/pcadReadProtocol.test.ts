@@ -23,25 +23,41 @@ describe('read Worker transport ownership', () => {
     for (const code of ['notZip', 'missingDocument', 'invalidJson', 'notPcad', 'unsupportedKind',
       'unsupportedOldVersion', 'unsupportedNewVersion', 'versionMismatch', 'missingField', 'invalidField']) {
       for (const kind of ['part', 'assembly', 'drawing'] as const) {
-        expect(isPcadReadReplyFor({ id: 'one', kind, result: { ok: false, error: { code, message: code } } }, kind)).toBe(true);
+        expect(isPcadReadReplyFor({ id: 'one', kind, result: { ok: false, error: { code, message: code, reason: 'invalidField', parameters: {} } } }, kind)).toBe(true);
       }
     }
     for (const diagnostic of ['drawingSourceMissing', 'drawingSourceReference', 'drawingSourceFlatReference', 'drawingSourceInternal']) {
-      const result = { ok: false, error: { code: 'invalidField', message: 'old detail', diagnostic } };
+      const result = { ok: false, error: { code: 'invalidField', message: 'detail', reason: diagnostic, parameters: { path: 'a' }, diagnostic } };
       const reply = structuredClone({ id: 'one', kind: 'drawing', result });
       expect(isPcadReadReplyFor(reply, 'drawing')).toBe(true);
     }
-    expect(openErrorMessageKey({ code: 'invalidField', diagnostic: 'drawingSourceInternal', message: 'old detail' }))
+    expect(openErrorMessageKey({ code: 'invalidField', diagnostic: 'drawingSourceInternal', message: 'detail',
+      reason: 'drawingSourceInternal', parameters: {} }))
       .toBe('assembly.error.internal');
-    expect(openErrorMessageKey({ code: 'invalidField', diagnostic: 'drawingSourceReference', message: 'old detail' }))
+    expect(openErrorMessageKey({ code: 'invalidField', diagnostic: 'drawingSourceReference', message: 'detail',
+      reason: 'drawingSourceReference', parameters: {} }))
       .toBe('file.error.drawingSourceReference');
-    const drawingError = { code: 'invalidField', message: 'legacy', diagnostic: 'drawingReadDirection' };
+    const drawingError = { code: 'invalidField', message: 'detail', reason: 'drawingReadDirection', parameters: {}, diagnostic: 'drawingReadDirection' };
     const drawingFailure = { id: 'one', kind: 'drawing', result: { ok: false,
       error: { ...drawingError, drawingField: 'views[0].direction/xDir' } } };
     expect(isPcadReadReplyFor(structuredClone(drawingFailure), 'drawing')).toBe(true);
     expect(isPcadReadReplyFor({ ...drawingFailure, result: { ok: false, error: drawingError } }, 'drawing')).toBe(false);
     expect(isPcadReadReplyFor({ id: 'one', kind: 'part', result: { ok: true, savedAt: '', document: {} } }, 'part')).toBe(false);
-    expect(isPcadReadReplyFor({ id: 'one', kind: 'part', result: { ok: false, error: { code: 'unknown', message: '' } } }, 'part')).toBe(false);
+    expect(isPcadReadReplyFor({ id: 'one', kind: 'part', result: { ok: false, error: { code: 'unknown', message: '',
+      reason: 'invalidField', parameters: {} } } }, 'part')).toBe(false);
+  });
+
+  it('accepts only a known reason with text parameters, also for the embedded document', () => {
+    const valid = { code: 'missingField', message: 'embeddedDocument', reason: 'embeddedDocument', parameters: { path: 'parts/part-1.json' },
+      diagnostic: 'embeddedDocument', cause: { reason: 'missingField', parameters: { path: 'document.sketches' } } };
+    const accepts = (error: unknown): boolean =>
+      isPcadReadReplyFor(structuredClone({ id: 'one', kind: 'assembly', result: { ok: false, error } }), 'assembly');
+    expect(accepts(valid)).toBe(true);
+    for (const broken of [{ reason: 'unknown' }, { reason: 'toString' }, { reason: undefined }, { parameters: undefined },
+      { parameters: { path: 1 } }, { message: undefined }, { cause: null }, { cause: { reason: 'unknown', parameters: {} } },
+      { cause: { reason: 'missingField', parameters: { path: null } } }]) {
+      expect(accepts({ ...valid, ...broken })).toBe(false);
+    }
   });
 
   it('transfers each buffer once while preserving shared view offset, length, alias and repeated references', () => {

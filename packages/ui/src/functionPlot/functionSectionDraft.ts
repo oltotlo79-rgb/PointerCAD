@@ -3,8 +3,9 @@ import { expressionValueFromNumber as number, multiplyExpression, type Expressio
 import type { MathWorkerClient } from '@pointercad/expression/math/client';
 import { addSketch, createSketchFor, FunctionPlotBounds, setActiveSketch, type FunctionPlotAxis, type MathGeometryOutcome, type PartDocument } from '@pointercad/model';
 import { t } from '../i18n/t.js';
+import { thrownFailureMessage } from '../i18n/thrownFailureMessage.js';
 import { prepareDocumentMathEnvironment, waitForMathEditorGeometry } from '../math/prepareDocumentMathEditor.js';
-import { readFunctionFormScalar } from '../math/mathScalarIssueText.js';
+import { mathCompletionFailureText, readFunctionFormScalar } from '../math/mathScalarIssueText.js';
 import { commitPlaneSection } from '../sketch/projectionCommands.js';
 import { commitWorkPlane } from '../sketch/referenceCommands.js';
 import { evaluateFunctionPlotDraft, functionPlotDraft, FUNCTION_AXES, type FunctionScalarDraft } from './functionPlotDraft.js';
@@ -57,7 +58,7 @@ export async function prepareFunctionSection(document: PartDocument, documentVer
   // MathExpressionDialog.tsx / functionPointDraft.ts).
   let geometry: ReadonlyMap<string, MathGeometryOutcome>;
   try { geometry = await waitForMathEditorGeometry(document, signal, current, () => undefined); }
-  catch (error) { return current() ? { status: 'failed', message: error instanceof Error ? error.message : t('math.workerFailed') } : { status: 'cancelled' }; }
+  catch (error) { return current() ? { status: 'failed', message: thrownFailureMessage(error, 'math.workerFailed') } : { status: 'cancelled' }; }
   if (!current()) return { status: 'cancelled' };
   const evaluated = await evaluateFunctionPlotDraft(document, documentVersion, functionPlotDraft(parent), client, signal, current, geometry);
   if (!current() || (!evaluated.ok && evaluated.cancelled)) return { status: 'cancelled' };
@@ -73,11 +74,11 @@ export async function prepareFunctionSection(document: PartDocument, documentVer
     notation: input.accepted?.mathDefinition?.inputNotation ?? 'text', coefficients: environment.coefficients,
     ...(input.accepted?.mathDefinition ? { definition: input.accepted.mathDefinition } : {}) }, 5_000, signal);
   if (!current() || completion.status === 'cancelled') return { status: 'cancelled' };
-  if (completion.status !== 'result') return { status: 'failed', message: t('math.workerFailed') };
+  if (completion.status !== 'result') return { status: 'failed', message: mathCompletionFailureText(completion) };
   const scalar = readFunctionFormScalar(completion.result, 'section');
   if (!scalar.ok) return { status: 'failed', message: scalar.message };
   const prepared = { ...environment.prepared, solids: environment.prepared.solids.map(feature => feature.id === parentId
     ? { ...parent, definition: evaluated.definition } : feature) };
   try { return { status: 'ready', result: commitFunctionSection(prepared, parentId, axis, scalar.value, edit) }; }
-  catch (error) { return { status: 'failed', message: error instanceof Error ? error.message : t('math.workerFailed') }; }
+  catch (error) { return { status: 'failed', message: thrownFailureMessage(error, 'math.workerFailed') }; }
 }

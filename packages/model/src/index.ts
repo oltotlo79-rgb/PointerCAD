@@ -112,7 +112,6 @@ export {
   createKernelHealth,
   noteWebOcctGeometryApplied,
   webOcctSolidVisit,
-  KERNEL_BROKEN_MESSAGE,
   resolveSubShapeReference,
   resolveReplacementSubShapeReference,
   createSubShapeReferenceResolver,
@@ -473,8 +472,6 @@ export type {
   DrawingLayerEditResult,
 } from './drawing/layerEdit.js';
 export {
-  DUPLICATE_DRAWING_LAYER_NAME_MESSAGE,
-  INVALID_DRAWING_LAYER_COLOR_MESSAGE,
   addDrawingLayer,
   removeDrawingLayer,
   reorderDrawingLayer,
@@ -925,7 +922,7 @@ export {
  */
 export type { NewParameterNameIssue } from './parameters/parameterTable.js';
 export {
-  checkNewParameterName, isLengthUnitName, LENGTH_UNIT_NAME_MESSAGE,
+  checkNewParameterName, isLengthUnitName,
 } from './parameters/parameterTable.js';
 /**
  * 書き出し・読み込みの型と、書き出す対象の決め方(FR-803、FR-804、FR-427)。
@@ -1008,7 +1005,7 @@ export type {
 } from './exchange/dxfTypes.js';
 export type { DxfToSketchOptions } from './exchange/dxfToSketch.js';
 export {
-  DXF_SPLINE_DEGREE_REDUCED_MESSAGE, dxfDroppedEntitiesMessage, dxfOffPlaneMessage, dxfToSketch,
+  DXF_SPLINE_DEGREE_REDUCED_MESSAGE, dxfDroppedEntitiesMessage, dxfOffPlaneMessage, dxfSketchNoticeText, dxfToSketch,
   MAX_SUPPORTED_SPLINE_DEGREE,
 } from './exchange/dxfToSketch.js';
 export type { SketchToDxfInput, SketchToDxfRefusal } from './exchange/sketchToDxf.js';
@@ -1043,8 +1040,7 @@ export {
  * 別エントリ(`canvases/<imageId>.png`)へ入る。**画像を保存するのは `rules/04` の
  * 承認済みの例外**(導出できないため。例外③)。
  *
- * 受け付けは PNG / JPEG だけ・1 枚 8MB まで(`checkCanvasImage`)で、断りの日本語は
- * この層が持つ(上限の数を知っているのがこの層だけのため。「文言の正本の層」)。
+ * 受け付けは PNG / JPEG だけ・1 枚 8MB まで(`checkCanvasImage`)。断る時は理由の符号を返す。
  * 寸法合わせ(`scaleFromTwoPoints`)は 2 点の画素の距離と実寸から mm/画素を出す純関数。
  */
 export type { SketchCanvas } from './part/types.js';
@@ -1054,8 +1050,7 @@ export type {
   ScaleFromTwoPointsResult,
 } from './sketch/canvas.js';
 export {
-  CANVAS_INVALID_LENGTH_MESSAGE, CANVAS_SAME_POINT_MESSAGE, CANVAS_TOO_LARGE_MESSAGE,
-  CANVAS_UNSUPPORTED_FORMAT_MESSAGE, canvasSizeFromScale, checkCanvasImage, detectImageFormat,
+  canvasSizeFromScale, checkCanvasImage, detectImageFormat,
   MAX_CANVAS_IMAGE_BYTES, nextCanvasId, removeCanvas, scaleFromTwoPoints, setCanvasVisible,
 } from './sketch/canvas.js';
 export type {
@@ -1177,7 +1172,7 @@ export type {
 export type { FailureText } from './failureText.js';
 export { failureDisplayText, FailureTextError, plainText, plainTextValue, withFailureDisplayText } from './failureText.js';
 export {
-  assemblyVariables, assemblyExpressionContext, MISSING_PART_MESSAGE,
+  assemblyVariables, assemblyExpressionContext,
   MAX_SUB_ASSEMBLY_DEPTH, partKeyOf, resolveAssembly,
   SUB_ASSEMBLY_CYCLE_TEXT, SUB_ASSEMBLY_DEPTH_TEXT,
 } from './assembly/resolveAssembly.js';
@@ -1188,7 +1183,13 @@ export { detectCycle, detectSubAssemblyProblem, resolveSubAssembly } from './ass
 export type {
   ReplacementPlan,
 } from './assembly/replaceComponent.js';
-export { applyReplacement, planReplacement, resolveUnchangedAssemblyDimensionReference } from './assembly/replaceComponent.js';
+export {
+  applyReplacement, planReplacement, rematchReplacedOccurrence, resolveUnchangedAssemblyDimensionReference,
+} from './assembly/replaceComponent.js';
+/** 部分組立の中の部品を指す合致・寸法の相手(X-07)。 */
+export {
+  mateTargetForOccurrence, mateTargetOccurrencePath, nestedMateTargetRoots, sameMateTargetOccurrence, usesNestedMateTarget,
+} from './assembly/nestedMateTargets.js';
 export {
   ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement, type CatalogVariantReplacement,
 } from './assembly/catalogVariantReplacement.js';
@@ -1389,7 +1390,7 @@ export type {
   ResolveMateTargetOptions,
 } from './assembly/constraints/mateTargets.js';
 export {
-  MISSING_AXIS_MESSAGE, MISSING_MATE_TARGET_MESSAGE, resolveMatePair, resolveMateTarget, UNUSABLE_FACE_MESSAGE,
+  resolveMatePair, resolveMateTarget,
 } from './assembly/constraints/mateTargets.js';
 
 /**
@@ -1476,13 +1477,13 @@ export { resolveSheetFlatOutline, classifySheetOutline, SHEET_OUTLINE_TOLERANCE_
 export { sheetFlatBendLines } from './sheetMetal/flatBendLines.js';
 export { sheetFlatDxfEntities } from './sheetMetal/flatDxf.js';
 
-export { sheetFlatReferenceIssue } from './sheetMetal/flatSheetReference.js';
+export { sheetFlatReferenceDiagnostic, sheetFlatReferenceIssue } from './sheetMetal/flatSheetReference.js';
 
 export { buildSheetFlatHoleSchedule } from './sheetMetal/flatHoleSchedule.js';
 export { readFunctionPointChoice, functionPointReferenceKey, type FunctionPointReference, type FunctionPointParent } from './functionGeometry/functionPointReference.js';
 export {functionPointRequest} from './functionGeometry/functionPointRequest.js';
 
-export { FEATURE_NOTE_MAX_LENGTH, featureNoteTargetKey, featureNoteTargetExists, featureNoteOf, setFeatureNote, pruneRemovedFeatureNotes } from './history/featureNotes.js';
+export { FEATURE_NOTE_MAX_LENGTH, featureNoteTargetKey, featureNoteTargetExists, featureNoteOf, featureNoteInputIssue, featureNoteTextTooLong, setFeatureNote, pruneRemovedFeatureNotes } from './history/featureNotes.js';
 export type { FeatureNoteTarget, FeatureNote } from './history/featureNotes.js';
 
 export { checkFeatureFolders, featureFolderMemberKey, createFeatureFolder, moveFeatureFolderMember, renameFeatureFolder, removeFeatureFolder, pruneRemovedFolderMembers, FEATURE_FOLDER_MAX_COUNT, FEATURE_FOLDER_MAX_DEPTH, FEATURE_FOLDER_NAME_MAX_LENGTH, FeatureFolderError } from './history/featureFolders.js';
@@ -1556,12 +1557,19 @@ export type {
   BoltedJointHoleFailure, ApplyBoltedJointSetResult,
 } from './assembly/fastening/boltedJointSetTypes.js';
 export { globalUnverifiedLengthAvailability } from './assembly/fastening/selectFastener.js';
+// P-11: 締結で選べるナット・座金の種類(族との対応は model が持ち、画面と保存は名前だけを使う)。
+export {
+  documentUsesFastenerKinds, fastenerKindChoices, fasteningWasherKindOf, isFastenerSource, usesFastenerKinds,
+} from './assembly/fastening/fastenerFamilies.js';
+export { FASTENING_NUT_KINDS, FASTENING_WASHER_VARIANTS } from './assembly/fastening/types.js';
 export type {
   BoltedJointPlan,
   BoltedJointPlanResult,
   BoltedJointRejection,
   BoltedJointRejectionCode,
+  FasteningNutKind,
   FasteningWasherKind,
+  FasteningWasherVariant,
 } from './assembly/fastening/types.js';
 export {
   CLEARANCE_EVIDENCE, CLEARANCE_EVIDENCE_SOURCE, CLEARANCE_GRADES,
@@ -1571,7 +1579,7 @@ export {
   applyContextReference,
   commitContextReference,
   contextPointResolverFromBodies,
-  contextReferenceTargetIds, contextReferencesHaveCycle, pruneContextPlaneLinks, withContextPlaneLink,
+  contextReferenceTargetIds, contextReferencesHaveCycle, pruneContextPlaneLinks, pruneLibraryContextLinks, withContextPlaneLink,
   type ContextPlaneBinding, type ContextPlanePoints,
   type ContextReferenceLink,
   type ContextReferenceRejection,
@@ -1707,3 +1715,4 @@ export { neutralWorkerPose, validWorkerPose, workerSegmentPlacements, WORKER_HEI
 export type { WorkerJoint, WorkerPose, WorkerPoseRecord, WorkerSegment } from './assembly/workerPose.js';
 export { WORKER_COLORS, workerMeshes } from './assembly/workerGeometry.js';
 export { assemblySchemaWithoutWorkerPoses } from './assembly/workerPoseDocument.js';
+export { analysisBoundaryFailureText } from './geometry/analysisBoundaryFailure.js';

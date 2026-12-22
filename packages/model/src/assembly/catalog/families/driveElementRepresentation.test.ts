@@ -151,4 +151,22 @@ describe('ギヤ・スプロケット・歯付きプーリー・ばね・歯付�
     const modeled = family.nominalVolume(row, values);
     if (modeled !== null) expect(simplified).toBeGreaterThan(modeled);
   });
+
+  it('円弧歯形の歯付きベルトも、欄は最後で既定は実際の形、省いた形だけを保存に書く', async () => {
+    const id = 'drive-timing-belt-jis-h';
+    await PRODUCT_CATALOG_REGISTRY.ensure([id]);
+    const { family, row } = firstRowOf(id);
+    expect(family.options.at(-1)).toMatchObject({ key: 'representation', kind: 'choice', defaultValue: 'modeled' });
+    const values = valuesOf(family, row);
+    const absent = family.build(row, values);
+    expect(absent).not.toBeNull();
+    expect(family.build(row, { ...values, ...MODELED })).toEqual(absent);
+    const simplified = family.build(row, { ...values, ...SIMPLIFIED });
+    expect(simplified).not.toBeNull();
+    expect(simplified).not.toEqual(absent);
+    const saved = createCatalogItemSource(family, row, values).options;
+    expect(saved).not.toHaveProperty('representation');
+    expect(createCatalogItemSource(family, row, { ...values, ...SIMPLIFIED }).options).toEqual({ ...saved, ...SIMPLIFIED });
+    expect(family.nominalVolume(row, { ...values, ...SIMPLIFIED })).toBeNull();
+  });
 });

@@ -21,7 +21,7 @@ const axes = ['X', 'Y', 'Z'] as const;
 export class ScriptFunctionInputError extends Error {}
 
 function fail(): never {
-  throw new ScriptFunctionInputError('関数の形式、式、角度単位とXYZ全範囲を指定してください。');
+  throw new ScriptFunctionInputError('invalidFunctionDefinition');
 }
 
 function row(value: unknown, required: readonly string[], optional: readonly string[] = []): Record<string, unknown> {

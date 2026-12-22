@@ -146,7 +146,7 @@ export function MeasuredSteelStockOptions({ componentId, source }: CatalogSource
     || (catalogGeometry !== undefined && family?.stockGeometryFor !== undefined);
   const recordedGeometry = family.stockGeometryFor?.(row, source.options) ?? catalogGeometry;
   const fixedPlate = family.stock === 'count' && family.options.length === 0 && catalogGeometry === 'publishedNominal';
-  const savedDimensions = fixedPlate || lengthEditable
+  const savedDimensions = fixedPlate || lengthEditable || recordedGeometry !== catalogGeometry
     ? familyFigurePart(family, row, source.options).rows : [];
   const key = JSON.stringify([documentId, componentId, partKeyOf(source)]);
   const referenced = assembly !== null && sourceEditIsReferenced(assembly, componentId, STEEL_EDIT.protectReferences);

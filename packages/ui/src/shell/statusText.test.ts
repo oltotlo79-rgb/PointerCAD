@@ -15,6 +15,7 @@ import {
   BOLTED_JOINT_PICK_GUIDE_KEYS, createBoltedJointDraft, type AssemblyBoltedJointDraft, type BoltedJointDraftIssue,
 } from '../assembly/boltedJointDraft.js';
 import type { AssemblyMateDraft } from '../assembly/mateCommands.js';
+import { mateDiagnosisText } from '../assembly/mateTargetMessage.js';
 import { expressionValueFromNumber } from '@pointercad/expression';
 import { describe, expect, it } from 'vitest';
 
@@ -82,7 +83,7 @@ describe('合致の状態文', () => {
       const diagnosis = diagnose('distance', 10, options);
       const status = assemblyMateStatus(null, diagnosis, new Map());
       expect(status?.failed).toBe(true);
-      for (const warning of diagnosis.messages.filter((message) => message.severity !== 'info')) expect(status?.text).toContain(warning.text);
+      for (const warning of diagnosis.messages.filter((message) => message.severity !== 'info')) expect(status?.text).toContain(mateDiagnosisText(warning));
       expect(status?.text).not.toContain(t('assembly.mate.fullyConstrained'));
     });
 

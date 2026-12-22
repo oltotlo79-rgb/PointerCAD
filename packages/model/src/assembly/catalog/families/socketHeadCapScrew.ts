@@ -12,7 +12,7 @@
  * 選ぶ画面の寸法の欄(P-01): 呼び径とピッチは決まった段の値なので、表にある値から選んで絞る(長さは行の値でなく式の欄なので絞らない)。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
-import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
+import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import { buildSocketHeadScrewPart, socketHeadScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
@@ -65,7 +65,7 @@ export const SOCKET_HEAD_CAP_SCREW_FAMILY: CatalogFamily = {
   kindKey: 'catalog.mechanical.kind.socketHeadCapScrew',
   catalogRevision: 'socket-head-cap-screw-2026-11-r1',
   generatorRevision: 'socket-head-screw-1',
-  options: [lengthOptionSpec('20')],
+  options: [lengthOptionSpec('20'), threadRepresentationOptionSpec()],
   stock: 'count',
   diagram: 'bolt',
   rows: SOCKET_HEAD_CAP_SCREW_ROWS,
@@ -75,8 +75,10 @@ export const SOCKET_HEAD_CAP_SCREW_FAMILY: CatalogFamily = {
   ],
   build: (row, values) => {
     const length = lengthOf(values);
-    return length === null ? null : buildSocketHeadScrewPart(dimensionsOf(row), length, screwName(row, values));
+    return length === null ? null : buildSocketHeadScrewPart(dimensionsOf(row), length, screwName(row, values),
+      threadRepresentationOf(values));
   },
-  nominalVolume: (row, values) => socketHeadScrewVolume(dimensionsOf(row), lengthOf(values)?.value ?? NaN),
+  nominalVolume: (row, values) => threadRepresentationOf(values) === 'modeled' ? null
+    : socketHeadScrewVolume(dimensionsOf(row), lengthOf(values)?.value ?? NaN),
   partName: (row, values) => screwName(row, values),
 };

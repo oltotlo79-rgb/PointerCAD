@@ -357,6 +357,8 @@
   "materialDiff.triangleLimit": "比較する形が大きすぎます。部品を分けて比較してください。",
   "materialDiff.timeout": "形の比較が3分以内に終わりませんでした。部品を分けて再度お試しください。",
   "settings.toolDefaults.title": "道具の初期値",
+  "settings.placementThread.label": "ねじ山の形(置く時)",
+  "settings.placementThread.guide": "ボルト・ナットなどのねじ山を持つ規格部品を置く時の、形の表し方の初めの値です。置いた部品は部品ごとに切り替えられます。置いてある部品と保存したファイルは変わりません。",
   "settings.toolDefaults.hint": "次に道具を開くときの数値を、各欄に表示した単位で指定します。作成済みの形や図面と、今開いている入力は変わりません。",
   "settings.toolDefaults.search": "道具の名前で絞る",
   "settings.toolDefaults.group": "変更する入力",

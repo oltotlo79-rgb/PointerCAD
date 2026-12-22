@@ -1,7 +1,8 @@
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
-import { buildCurvedTimingPulley } from '../profiles/curvedTimingSection.js';
+import { isSimplifiedRepresentation, representationOf, representationOptionSpec } from '../lengthOption.js';
+import { buildCurvedTimingPulley, curvedTimingPulleyEnvelopeVolume } from '../profiles/curvedTimingSection.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 const DIAMETERS = [
@@ -97,6 +98,15 @@ function curvedPulleyName(row: CatalogItemRow): string {
   return `歯付きプーリー H歯形 ${row.size}`;
 }
 
+/** 形を作る寸法(溝は行、穴と面の幅は欄)。 */
+function grooveDimensions(row: CatalogItemRow, values: Readonly<Record<string, string>>) {
+  const dim = (key: string): number => row.dims[key] ?? Number.NaN;
+  return { toothCount: dim('teeth'), outsideDiameter: dim('outsideDiameter'),
+    centerDepth: dim('centerDepth'), centerOffset: dim('centerOffset'), flankDegrees: dim('flankDegrees'),
+    grooveRadius: dim('grooveRadius'), entranceRadius: dim('entranceRadius'), boreDiameter: numberOf(values.bore),
+    faceWidth: numberOf(values.faceWidth) };
+}
+
 export const CURVED_TIMING_PULLEY: CatalogFamily = {
   id: 'timing-pulley-jis-h',
   kindKey: 'catalog.mechanical.kind.curvedTimingPulley',
@@ -113,14 +123,12 @@ export const CURVED_TIMING_PULLEY: CatalogFamily = {
   options: [
     { key: 'bore', kind: 'lengthExpression', labelKey: 'catalog.mechanical.timingPulley.bore', defaultValue: '4' },
     { key: 'faceWidth', kind: 'lengthExpression', labelKey: 'catalog.mechanical.curvedTimingPulley.faceWidth', defaultValue: '12' },
+    // 形の表し方の欄(欄が無い時は実際の形。X-15g。省くものは台形歯形の歯付きプーリーと同じ)。
+    representationOptionSpec('catalog.mechanical.timingPulley.representationGuide'),
   ],
   partName: curvedPulleyName,
-  build(row, values) {
-    const dim = (key: string): number => row.dims[key] ?? Number.NaN;
-    return buildCurvedTimingPulley({ toothCount: dim('teeth'), outsideDiameter: dim('outsideDiameter'),
-      centerDepth: dim('centerDepth'), centerOffset: dim('centerOffset'), flankDegrees: dim('flankDegrees'),
-      grooveRadius: dim('grooveRadius'), entranceRadius: dim('entranceRadius'), boreDiameter: numberOf(values.bore),
-      faceWidth: numberOf(values.faceWidth) }, curvedPulleyName(row));
-  },
-  nominalVolume: () => null,
+  build: (row, values) => buildCurvedTimingPulley(grooveDimensions(row, values), curvedPulleyName(row), representationOf(values)),
+  // 実際の形の体積の式は持たない。省いた形(外径の円柱 − 穴)だけ式で出す。
+  nominalVolume: (row, values) => isSimplifiedRepresentation(values)
+    ? curvedTimingPulleyEnvelopeVolume(grooveDimensions(row, values)) : null,
 };

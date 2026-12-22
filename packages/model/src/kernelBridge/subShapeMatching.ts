@@ -22,6 +22,8 @@ type LegacyShapeMatch =
 
 /** The compatibility path takes the first table entry for the winning index. */
 function findLegacyShape(body: SolidBody, query: ReturnType<typeof toSubShapeQuery>): LegacyShapeMatch | null {
+  // 選び直しの印の付いた参照は、kernel の 3 つの入口(resolve*Reference)と同じく、指紋で別の形へ付けない。
+  if (query.reselect !== undefined) return null;
   const scale = matchScaleOf(body);
   switch (query.kind) {
     case 'face': {

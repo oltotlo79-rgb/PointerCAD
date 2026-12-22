@@ -1,6 +1,25 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8, reopenHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMate, reopenHoleWallMateScenario, createCylinderColdScenario, createImportedHoleScenario, inspectFreshNativeCylinderOrigins,
-  reopenCylinderColdScenario, reopenImportedHoleScenario, type CylinderColdOperation } from './cylinderSubshapeColdFlow.js';
+import type { CylinderColdOperation } from './cylinderSubshapeColdFlow.js';
+async function loadCylinderColdFlow() {
+  const {
+    updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8,
+    reopenHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMate,
+    reopenHoleWallMateScenario, createCylinderColdScenario, createImportedHoleScenario,
+    inspectFreshNativeCylinderOrigins, reopenCylinderColdScenario, reopenImportedHoleScenario,
+    createHoleRimScenario, inspectFreshNativeHoleRim, reopenHoleRimScenario,
+    updateHoleRimPhi8Scenario, updateIndependentHoleWallMatePhi8Scenario,
+    inspectIndependentHoleWallMatePhi8, reopenIndependentHoleWallMatePhi8Scenario,
+  } = await import('./cylinderSubshapeColdFlow.js');
+  return {
+    updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8,
+    reopenHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMate,
+    reopenHoleWallMateScenario, createCylinderColdScenario, createImportedHoleScenario,
+    inspectFreshNativeCylinderOrigins, reopenCylinderColdScenario, reopenImportedHoleScenario,
+    createHoleRimScenario, inspectFreshNativeHoleRim, reopenHoleRimScenario,
+    updateHoleRimPhi8Scenario, updateIndependentHoleWallMatePhi8Scenario,
+    inspectIndependentHoleWallMatePhi8, reopenIndependentHoleWallMatePhi8Scenario,
+  };
+}
 import { launchDesktop } from './electronAppFlow.js';
 
 function pageErrors(page: Page): string[] {
@@ -12,6 +31,7 @@ function pageErrors(page: Page): string[] {
 
 for (const operation of ['hole', 'threadShaft'] as const satisfies readonly CylinderColdOperation[]) {
   test(`実Electronの円柱A/B所有と${operation}を通常PCAD ZIPで冷再開する`, async ({ playwright }, info) => {
+    const { createCylinderColdScenario, inspectFreshNativeCylinderOrigins, reopenCylinderColdScenario } = await loadCylinderColdFlow();
     const first = await launchDesktop(playwright, info);
     let active: ElectronApplication | null = first.app;
     try {
@@ -41,6 +61,7 @@ for (const operation of ['hole', 'threadShaft'] as const satisfies readonly Cyli
 }
 
 test('実Electronの輸入形状(履歴なし)の穴は指紋補助の参照のまま冷再開する', async ({ playwright }, info) => {
+  const { createImportedHoleScenario, reopenImportedHoleScenario } = await loadCylinderColdFlow();
   const first = await launchDesktop(playwright, info);
   let active: ElectronApplication | null = first.app;
   try {
@@ -65,6 +86,7 @@ test('実Electronの輸入形状(履歴なし)の穴は指紋補助の参照の�
 });
 
 test('R18 actual new hole walls concentric mate survives PCADA full Electron restart', async ({ playwright }, info) => {
+  const { createHoleWallMateScenario, inspectFreshNativeHoleWallMate, reopenHoleWallMateScenario } = await loadCylinderColdFlow();
   const first = await launchDesktop(playwright, info);
   let active: ElectronApplication | null = first.app;
   try {
@@ -87,6 +109,7 @@ test('R18 actual new hole walls concentric mate survives PCADA full Electron res
 });
 
 test('R18 Electron same phi6 to expression phi8 keeps old wall refs and Undo across full application restart', async ({ playwright }, info) => {
+  const { createHoleWallMateScenario, updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8, reopenHoleWallMatePhi8Scenario } = await loadCylinderColdFlow();
   const first = await launchDesktop(playwright, info);
   let active: ElectronApplication | null = first.app;
   try {
@@ -110,6 +133,7 @@ test('R18 Electron same phi6 to expression phi8 keeps old wall refs and Undo acr
 });
 
 test('R18 Electron legacy native confirmation Escape Cancel doubleclick and phi6 to expression phi8 keeps old wall refs and Undo across full application restart', async ({ playwright }, info) => {
+  const { createHoleWallMateScenario, updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8, reopenHoleWallMatePhi8Scenario } = await loadCylinderColdFlow();
   const first = await launchDesktop(playwright, info);
   let active: ElectronApplication | null = first.app;
   try {
@@ -131,10 +155,11 @@ test('R18 Electron legacy native confirmation Escape Cancel doubleclick and phi6
     expect(secondErrors).toEqual([]);
   } finally { await active?.close(); }
 });
-import { createHoleRimScenario, inspectFreshNativeHoleRim, reopenHoleRimScenario, updateHoleRimPhi8Scenario } from './cylinderSubshapeColdFlow.js';
+
 
 for (const operation of ['R面取り', 'C面取り'] as const) {
   test(`R18 actual Electron hole rim ${operation} native semantic owner expression UndoRedo and full application-cold ZIP`, async ({ playwright }, info) => {
+    const { createHoleRimScenario, inspectFreshNativeHoleRim, reopenHoleRimScenario, updateHoleRimPhi8Scenario } = await loadCylinderColdFlow();
     const first = await launchDesktop(playwright, info);
     let active: ElectronApplication | null = first.app;
     try {
@@ -164,9 +189,10 @@ for (const operation of ['R面取り', 'C面取り'] as const) {
   });
 }
 
-import { updateIndependentHoleWallMatePhi8Scenario, inspectIndependentHoleWallMatePhi8, reopenIndependentHoleWallMatePhi8Scenario } from './cylinderSubshapeColdFlow.js';
+
 
 test('R18 Electron independent A phi6 to expression phi8 keeps old wall refs and Undo across full application restart', async ({ playwright }, info) => {
+  const { createHoleWallMateScenario, updateIndependentHoleWallMatePhi8Scenario, inspectIndependentHoleWallMatePhi8, reopenIndependentHoleWallMatePhi8Scenario } = await loadCylinderColdFlow();
   const first = await launchDesktop(playwright, info);
   let active: ElectronApplication | null = first.app;
   try {

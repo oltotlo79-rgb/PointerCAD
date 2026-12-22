@@ -3,7 +3,7 @@ import {
   STANDARD_CATALOG_ID, LEGACY_DEEP_GROOVE_PICKER_ROWS, ALL_STEEL_PRODUCTS, createStandardPartSource, EQUAL_ANGLE_TABLE,
   type FastenerDimensionSeries, HEX_BOLT_TABLE, HEX_NUT_TABLE, H_BEAM_TABLE, CHANNEL_TABLE,
   PAN_HEAD_SCREW_TABLE, PLAIN_WASHER_TABLE, SOCKET_HEAD_CAP_SCREW_TABLE,
-  SPRING_WASHER_TABLE, type StandardCatalogId, type StandardPartSource, type ThreadSeries,
+  SPRING_WASHER_TABLE, type StandardCatalogId, type StandardPartSource, type ThreadRepresentation, type ThreadSeries,
   STEEL_MATERIAL_GRADES, STEEL_R2_MATERIAL_GRADES, steelLength, steelProductOptions, steelProducts,
   steelSectionCatalogs, steelSectionGrades, type SteelMaterialGrade, type SteelProduct, type SteelSectionCatalog,
 } from '@pointercad/model';
@@ -245,7 +245,7 @@ export function structuralPartChoices(material: StructuralMaterialChoice,
 
 const DEFAULT_DIMENSION_SERIES: FastenerDimensionSeries = 'annexJA';
 const DEFAULT_THREAD_SERIES: ThreadSeries = 'coarse';
-const defaultBoltChoices = CHOICES.hexBolt.filter(
+const defaultBoltChoices = CHOICES[STANDARD_CATALOG_ID.hexBolt].filter(
   (choice) => choice.dimensionSeries === DEFAULT_DIMENSION_SERIES,
 );
 
@@ -331,13 +331,18 @@ function partName(choice: StandardPartChoice, length: string): string {
   }
 }
 
-/** Convert a picker choice into the stable source persisted by an assembly document. */
+/**
+ * Convert a picker choice into the stable source persisted by an assembly document.
+ * `representation` はねじ山を持つ 4 種(ボルト・ナット・六角穴付き・なべ)の形の表し方(X-15e。置く時の設定)。実際の形の時だけ
+ * 保存の元に欄を書き、省いた形と指定なしは書かない(前の保存と同じバイト)。ほかの種類では使わない。
+ */
 export function commitStandardPartChoice(
   category: StandardPartCategory,
   choiceKey: string,
   lengthSource: string,
   dimensionSeries: FastenerDimensionSeries = DEFAULT_DIMENSION_SERIES,
   threadSeries: ThreadSeries = DEFAULT_THREAD_SERIES,
+  representation?: ThreadRepresentation,
 ): StandardPartCommitResult {
   const choice = findStandardPartChoice(category, choiceKey, dimensionSeries);
   if (choice === undefined) return { ok: false, reason: 'unknownChoice' };
@@ -354,6 +359,7 @@ export function commitStandardPartChoice(
   if (choice.requiresLength) options.length = normalizedLength;
   if (standardPartUsesDimensionSeries(category)) options.dimensionSeries = dimensionSeries;
   if (standardPartUsesThreadSeries(category)) options.threadSeries = threadSeries;
+  if (standardPartUsesThreadSeries(category) && representation === 'modeled') options.representation = representation;
   const materialId = choice.steelProduct === undefined ? null : STEEL_GRADE_DENSITY_MATERIALS[choice.steelProduct.materialGrade];
   return {
     ok: true,

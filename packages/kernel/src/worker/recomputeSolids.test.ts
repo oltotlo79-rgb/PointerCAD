@@ -132,6 +132,13 @@ interface TestCache {
 
 const openCaches: ShapeCache<CachedSolid>[] = [];
 
+/** 実際の形のボールねじの溝(P-14c)を作った結果と、削った体積 ÷ 管の体積。 */
+interface BallScrewGrooveCut {
+  readonly cache: ShapeCache<CachedSolid>;
+  readonly result: Awaited<ReturnType<typeof recomputeSolids>>;
+  readonly removedOverTube: number;
+}
+
 function newCache(measureMeshBytes = false, measureWholeBackings = false): TestCache {
   const inner = measureMeshBytes
     ? createShapeCache<CachedSolid>(undefined, ({ mesh }) => mesh.positions.byteLength
@@ -1759,6 +1766,71 @@ describe('履歴の再計算(recomputeSolids)', () => {
     const removed = shaftVolume - result.bodies[0].volume;
     expect(removed).toBeGreaterThan(0.4 * tubeVolume);
     expect(removed).toBeLessThan(0.5 * tubeVolume);
+  });
+
+  /**
+   * 上の 2 巻と同じ段の並びで、巻数だけを変えて溝を作る(円柱 φ20 の両端に 10 ずつ残す)。キャッシュは巻数ごとに
+   * 新しくする(同じ鍵に形の違う段を混ぜない)。
+   */
+  async function ballScrewGrooveCut(turns: number): Promise<BallScrewGrooveCut> {
+    const { cache } = newCache();
+    const height = 5 * turns + 20;
+    const moved: SolidStepRequest = { key: 'key-groove-moved', id: '工具の移動', label: '工具の移動', visible: false, step: {
+      kind: 'transform', targetKey: 'key-groove', translation: [0, 0, 10],
+      rotationOrigin: [0, 0, 0], rotationAxis: [0, 0, 1], rotationAngle: 0,
+    } };
+    const result = await recomputeSolids({ oc, cache }, request([
+      primitiveStep('軸', 'key-shaft', { kind: 'cylinder', radius: 10, height }, {}, false),
+      { ...springStep('溝の工具', 'key-groove', { turns }), visible: false },
+      moved,
+      booleanStep('溝', 'key-cut', 'subtract', 'key-shaft', 'key-groove-moved'),
+    ]));
+    const tubeVolume = Math.PI * 1 ** 2 * Math.hypot(Math.PI * 20, 5) * turns;
+    const volume = result.bodies[0]?.volume ?? Number.NaN;
+    return { cache, result, removedOverTube: (Math.PI * 10 ** 2 * height - volume) / tubeVolume };
+  }
+
+  /** 点が立体の中か外か(BRepClass3d_SolidClassifier。許容 1e-7 mm)。 */
+  function classifyPoint(shape: CachedSolid['shape'], at: Vec3Tuple) {
+    const point = new oc.gp_Pnt_3(at[0], at[1], at[2]);
+    const classifier = new oc.BRepClass3d_SolidClassifier_3(shape, point, 1e-7);
+    try {
+      return classifier.State();
+    } finally {
+      classifier.delete();
+      point.delete();
+    }
+  }
+
+  /**
+   * 10 巻を超える溝(P-14c の画面検査と同じ 20 巻)。らせんを 1 本の辺のまま掃いた管で削ると、この溝は 18・20 巻で
+   * 管を全部削った誤った形が妥当のまま出た(2026-12-19 の測り。makeHelix.ts の注)。5 巻以下の辺に分けた後は、
+   * 削った体積 ÷ 管の体積が 10 巻と同じ値になり、溝の間の材料の外と、継ぎ目(5・10・15 巻)の上の溝の中が外になる。
+   * 10 巻の溝は公開済みの版と同じ 1 本の辺の形(面 16 = 6 + 巻数・辺 42)。20 巻は継ぎ目 3 つの分だけ面が増える(26 → 29)。
+   */
+  it('20 巻の溝も、削った体積 ÷ 管の体積が 10 巻と同じ正しい形になる(P-14c の実際の形)', async () => {
+    const ten = await ballScrewGrooveCut(10);
+    expect(ten.result.failures).toEqual([]);
+    expect([ten.result.bodies[0].faceCount, ten.result.bodies[0].edgeCount]).toEqual([16, 42]);
+    expect(ten.removedOverTube).toBeGreaterThan(0.4);
+    expect(ten.removedOverTube).toBeLessThan(0.5);
+
+    const twenty = await ballScrewGrooveCut(20);
+    expect(twenty.result.failures).toEqual([]);
+    expect(twenty.result.bodies.map((body) => body.id)).toEqual(['溝']);
+    expect(twenty.result.bodies[0].faceCount).toBe(29);
+    expect(twenty.removedOverTube).toBeCloseTo(ten.removedOverTube, 6);
+
+    const shape = twenty.cache.get('key-cut')?.shape;
+    if (shape === undefined) throw new Error('Missing groove shape');
+    // y = 0・x > 0 の断面で、管の中心は z = 10 + 5k(k 巻目)、半径 10 の円柱の面の上にある。半径 10.5 の溝の間の 4 点は、
+    // 1 本の辺のまま削った 18・20 巻の誤った形で中と出た点(その形の比は 1.0。溝と材料の点は、その形でも正しい側に出た)。
+    const outside: readonly Vec3Tuple[] = [
+      [10.5, 0, 12.5], [10.5, 0, 17.5], [10.5, 0, 22.5], [10.5, 0, 27.5],
+      [9.5, 0, 35], [9.5, 0, 60], [9.5, 0, 85],
+    ];
+    for (const at of outside) expect(classifyPoint(shape, at)).toBe(oc.TopAbs_State.TopAbs_OUT);
+    expect(classifyPoint(shape, [9.5, 0, 57.5])).toBe(oc.TopAbs_State.TopAbs_IN);
   });
 
   // ---------------------------------------------------------------------------

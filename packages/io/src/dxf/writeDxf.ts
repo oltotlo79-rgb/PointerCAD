@@ -70,12 +70,12 @@ import type {
   DxfSplineEntity,
 } from './readDxf.js';
 
-/**
- * 書き出せない値の実体が混じっていたときに利用者へ見せる日本語(NFR-UX-5)。
+/*
+ * 書き出せない値の実体が混じっていたときは、符号 `invalidWriteValue` の `DxfDataError` で断る(NFR-UX-5)。
  * 有限でない座標・0 以下の半径・点が 1 つしかない曲線・行を割る文字を含むレイヤー名を、
- * この 1 文で断る(利用者にとっては「この図形は DXF にできない」という同じ 1 つの事実のため)。
+ * この 1 つの符号で断る(利用者にとっては「この図形は DXF にできない」という同じ 1 つの事実のため)。
+ * 利用者へ見せる文は画面の側が符号ごとに持つ。
  */
-export const DXF_WRITE_INVALID_VALUE_MESSAGE = 'DXF に書き出せない値の図形が含まれています。';
 
 /** 書き出す版。 */
 export const DXF_WRITE_ACAD_VERSION = 'AC1009';
@@ -140,18 +140,18 @@ export function dxfFlattenedCurveMessage(count: number): string {
  * - **`-0` を書かない**(`0` にする。同じ形から違うバイト列ができないようにするため)。
  * - **指数表記にしない**(`1e-7` のような書き方を受け取れない読み手があるため)。
  *
- * @throws {Error} `DXF_WRITE_INVALID_VALUE_MESSAGE` を持つ例外。有限でない数
+ * @throws {DxfDataError} 符号 `invalidWriteValue` の例外。有限でない数
  *   (`NaN` / `±Infinity`)と、10 の 21 乗以上で指数表記になってしまう数のとき。
  *   mm の座標としては現実に無い大きさなので、書かずに断る。
  */
 export function formatDxfNumber(value: number): string {
   if (!Number.isFinite(value)) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   // `toFixed` は 10 の 21 乗以上で指数表記になる。その形は下の点検で断る。
   const fixed = value.toFixed(DECIMALS);
   if (fixed.includes('e') || fixed.includes('E')) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   // `toFixed` は必ず小数点を書くので、末尾の 0 と小数点は同じ 1 つの式で落とせる。
   const trimmed = fixed.replace(/\.?0+$/, '');
@@ -181,13 +181,13 @@ function numberTag(code: number, value: number): DxfTag {
 /**
  * レイヤー名を確かめる。空なら `0` へ寄せる(DXF は空の名前を持てない)。
  *
- * @throws {Error} `DXF_WRITE_INVALID_VALUE_MESSAGE` を持つ例外。改行を含むとき。
+ * @throws {DxfDataError} 符号 `invalidWriteValue` の例外。改行を含むとき。
  *   DXF は「1 行 = 1 つの値」なので、改行の入った名前を書くと**タグの対応がずれた
  *   読めないファイル**ができる(黙って詰めると別のレイヤーに化けるので、詰めずに断る)。
  */
 function layerName(entity: DxfEntityBase): string {
   if (entity.layer.includes('\n') || entity.layer.includes('\r')) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   return entity.layer === '' ? DEFAULT_LAYER : dxfString(entity.layer);
 }
@@ -195,19 +195,19 @@ function layerName(entity: DxfEntityBase): string {
 /**
  * すべての実体に共通の欄(レイヤー・色)。
  *
- * @throws {Error} `DXF_WRITE_INVALID_VALUE_MESSAGE` を持つ例外。色が整数でないか、
+ * @throws {DxfDataError} 符号 `invalidWriteValue` の例外。色が整数でないか、
  *   R12 の色番号の範囲の外のとき(読み直せない値を書かないため)。
  */
 function baseTags(entity: DxfEntityBase): DxfTag[] {
   const tags: DxfTag[] = [tag(8, layerName(entity))];
   if (entity.color !== null) {
     if (!Number.isInteger(entity.color) || entity.color < MIN_COLOR || entity.color > MAX_COLOR) {
-      throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+      throw new DxfDataError('invalidWriteValue');
     }
     tags.push(tag(62, String(entity.color)));
   }
   if ('lineType' in entity) {
-    if (typeof entity.lineType !== 'string' || entity.lineType.length === 0) throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    if (typeof entity.lineType !== 'string' || entity.lineType.length === 0) throw new DxfDataError('invalidWriteValue');
     tags.push(tag(6, dxfString(entity.lineType)));
   }
   return tags;
@@ -242,12 +242,12 @@ function writeLineEntity(entity: DxfLineEntity): DxfTag[] {
  * 差が 0 の円弧は `CIRCLE` として書く。`readDxf.ts` が「50 と 51 が同じなら全周」と
  * 読む約束なので、読み書きで同じ図形になるほうへ揃える。
  *
- * @throws {Error} `DXF_WRITE_INVALID_VALUE_MESSAGE` を持つ例外。半径が 0 以下のとき
+ * @throws {DxfDataError} 符号 `invalidWriteValue` の例外。半径が 0 以下のとき
  *   (`readDxf.ts` が 0 以下の半径を断るので、読み直せない DXF を作らないため)。
  */
 function writeArcEntity(entity: DxfArcEntity): DxfTag[] {
   if (!(entity.radius > 0)) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   const head = [...baseTags(entity), ...pointTags(10, entity.center), numberTag(40, entity.radius)];
   const sweep = entity.endAngle - entity.startAngle;
@@ -300,11 +300,11 @@ function writePolyline(
  * 方位角で、**端の点が必ず指定どおりの位置に来る**ようにするため
  * (媒介変数で等分しても端は合うが、開始角から測った角度の刻みが素直にならない)。
  *
- * @throws {Error} `DXF_WRITE_INVALID_VALUE_MESSAGE` を持つ例外。半径が 0 以下のとき。
+ * @throws {DxfDataError} 符号 `invalidWriteValue` の例外。半径が 0 以下のとき。
  */
 function writeEllipseEntity(entity: DxfEllipseEntity): DxfTag[] {
   if (!(entity.majorRadius > 0) || !(entity.minorRadius > 0)) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   const sweep = entity.endAngle - entity.startAngle;
   const closed = magnitudeAtLeast(sweep, FULL_TURN_DEGREES - FULL_TURN_EPSILON) || sweep === 0;
@@ -342,11 +342,11 @@ function functionCurveShape(entity: DxfSplineEntity): { readonly degree?: 1 | 3;
   const knots: unknown = 'knots' in entity ? entity.knots : undefined;
   if (degree === undefined && knots === undefined) return {};
   if ((degree !== 1 && degree !== 3) || (knots !== undefined && (!Array.isArray(knots) || degree !== 3))
-    || (degree === 3 && knots === undefined)) throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    || (degree === 3 && knots === undefined)) throw new DxfDataError('invalidWriteValue');
   const checked: number[] = [];
   if (Array.isArray(knots)) {
     for (const knot of knots) {
-      if (typeof knot !== 'number' || !Number.isFinite(knot)) throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+      if (typeof knot !== 'number' || !Number.isFinite(knot)) throw new DxfDataError('invalidWriteValue');
       checked.push(knot);
     }
   }
@@ -360,7 +360,7 @@ function functionCurveShape(entity: DxfSplineEntity): { readonly degree?: 1 | 3;
  * 閉じた曲線は最後の点が先頭と重なるので 1 つ落とし、`POLYLINE` の 70 の bit 1 で閉じる
  * (`readDxf.ts` の `splineFromDxf` が「閉じるための重複点は持たない」と決めているのと同じ約束)。
  *
- * @throws {Error} `DXF_WRITE_INVALID_VALUE_MESSAGE` を持つ例外。折れ線が 2 点未満のとき
+ * @throws {DxfDataError} 符号 `invalidWriteValue` の例外。折れ線が 2 点未満のとき
  *   (点が 1 つの曲線は形が決まらず、書いても読み直すと消えるため)。
  */
 function writeSplineEntity(entity: DxfSplineEntity): DxfTag[] {
@@ -375,13 +375,13 @@ function writeSplineEntity(entity: DxfSplineEntity): DxfTag[] {
   };
   // A function curve that cannot be evaluated is refused, never redrawn from its poles as a uniform spline.
   if ((spline.degree !== undefined || spline.knots !== undefined) && splineCurveData(spline) === null) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   const sampled = sampleSpline(spline);
   // 閉じた曲線の折れ線は先頭へ戻る点で終わるので、その 1 点を落としてから閉じる旗を立てる。
   const trimmed = entity.closed ? sampled.slice(0, -1) : sampled;
   if (trimmed.length < 2) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   const points = trimmed.map((point): DxfPoint2d => ({ x: point[0], y: point[1] }));
   return writePolyline(entity, points, entity.closed);
@@ -392,7 +392,7 @@ function writeEntity(entity: DxfWriteEntity): { readonly tags: DxfTag[]; readonl
   switch (entity.kind) {
     case 'text': {
       if (!Number.isFinite(entity.height) || entity.height <= 0 || ![0, 1, 2].includes(entity.horizontal)
-        || ![0, 1, 2, 3].includes(entity.vertical)) throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+        || ![0, 1, 2, 3].includes(entity.vertical)) throw new DxfDataError('invalidWriteValue');
       return { flattened: false, tags: [tag(0, 'TEXT'), ...baseTags(entity), ...pointTags(10, entity.position),
         numberTag(40, entity.height), tag(1, dxfString(entity.text)), numberTag(50, foldDegrees(entity.rotation)),
         tag(7, 'STANDARD'), numberTag(72, entity.horizontal), ...pointTags(11, entity.position), numberTag(73, entity.vertical)] };
@@ -401,7 +401,7 @@ function writeEntity(entity: DxfWriteEntity): { readonly tags: DxfTag[]; readonl
       return { flattened: false, tags: [tag(0, 'SOLID'), ...baseTags(entity),
         ...entity.points.flatMap((point, index) => pointTags(10 + index, point))] };
     case 'polyline':
-      if (entity.points.length < 2) throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+      if (entity.points.length < 2) throw new DxfDataError('invalidWriteValue');
       return { flattened: false, tags: writePolyline(entity, entity.points, entity.closed) };
     case 'point':
       return { tags: writePointEntity(entity), flattened: false };
@@ -484,7 +484,7 @@ function collectLayers(entities: readonly DxfWriteEntity[]): readonly string[] {
  *
  * @param entities 書き出す実体。空でもよい(骨だけの、他 CAD で開ける DXF ができる)。
  * @returns テキストと、折れ線へ落とした曲線の数。
- * @throws {Error} `DXF_WRITE_INVALID_VALUE_MESSAGE` を持つ例外。有限でない座標・
+ * @throws {DxfDataError} 符号 `invalidWriteValue` の例外。有限でない座標・
  *   0 以下の半径・点が 1 つしかない曲線・改行を含むレイヤー名・範囲外の色のとき。
  *   **途中まで書いた分を返さない**のは、欠けた図形のファイルを「書けた」ことに
  *   しないため(読み込みの段と同じ考え方)。
@@ -526,7 +526,7 @@ function drawingTablesTags(entities: readonly DxfWriteEntity[], options: DxfWrit
   const names = new Set(types.map((lineType) => lineType.name));
   if (!names.has('CONTINUOUS') || names.size !== types.length
     || types.some((lineType) => lineType.name.length === 0 || lineType.segments.some((value) => !Number.isFinite(value)))) {
-    throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    throw new DxfDataError('invalidWriteValue');
   }
   const layers = [...options.layers];
   if (!layers.some((layer) => layer.name === DEFAULT_LAYER)) layers.unshift({ name: DEFAULT_LAYER,
@@ -535,11 +535,11 @@ function drawingTablesTags(entities: readonly DxfWriteEntity[], options: DxfWrit
   if (layerNames.size !== layers.length || layers.some((layer) => layer.name.length === 0
       || !names.has(layer.lineType) || !Number.isInteger(layer.color) || layer.color < 1 || layer.color > 255)
     || entities.some((entity) => !layerNames.has(entity.layer || DEFAULT_LAYER)
-      || (entity.lineType !== undefined && !names.has(entity.lineType)))) throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+      || (entity.lineType !== undefined && !names.has(entity.lineType)))) throw new DxfDataError('invalidWriteValue');
   const tags: DxfTag[] = [tag(0, 'SECTION'), tag(2, 'TABLES'), tag(0, 'TABLE'), tag(2, 'LTYPE'), numberTag(70, types.length)];
   for (const lineType of types) {
     const total = lineType.segments.reduce((sum, value) => sum + Math.abs(value), 0);
-    if (lineType.segments.length > 0 && total === 0) throw new DxfDataError('invalidWriteValue', DXF_WRITE_INVALID_VALUE_MESSAGE);
+    if (lineType.segments.length > 0 && total === 0) throw new DxfDataError('invalidWriteValue');
     tags.push(tag(0, 'LTYPE'), tag(2, dxfString(lineType.name)), tag(70, '0'), tag(3, ''), tag(72, '65'),
       numberTag(73, lineType.segments.length), numberTag(40, total), ...lineType.segments.map((value) => numberTag(49, value)));
   }

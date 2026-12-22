@@ -14,7 +14,7 @@ import { exceedsMagnitude } from '../../../numericTolerance.js';
 import {
   appendSolid, createEmptyPartDocument, createPrimitiveFeature, nextSolidId, nextSolidName, replaceSketch,
 } from '../../../part/createPartDocument.js';
-import type { PartDocument, PrimitiveFeature, ThreadHoleFeature } from '../../../part/types.js';
+import type { PartDocument, PrimitiveFeature, ThreadHoleFeature, ThreadRepresentation } from '../../../part/types.js';
 import { absoluteCoordinate, appendFeature, createPointFeature } from '../../../sketch/createSketchDocument.js';
 import type { SketchPointFeature } from '../../../sketch/types.js';
 import { findMetricThread, metricThreadPitch, threadMinorDiameter } from '../../../thread/metricThread.js';
@@ -181,7 +181,8 @@ function appendBox(document: PartDocument, sizes: readonly [number, number, numb
   return { document: appendSolid(document, feature), feature };
 }
 
-export function buildSlotNutPart(dims: SlotNutDimensions): PartDocument | null {
+/** `representation` はめねじの表し方(X-15f。既定は省いた形。実際の形は穴にねじ山を削る。印は同じ)。 */
+export function buildSlotNutPart(dims: SlotNutDimensions, representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   const size = findMetricThread(dims.thread);
   if (!nutValid(dims) || size === undefined) return null;
   const height = dims.flangeThickness + dims.neckHeight;
@@ -205,7 +206,7 @@ export function buildSlotNutPart(dims: SlotNutDimensions): PartDocument | null {
     drillDiameter: exactExpressionValueFromNumber(threadMinorDiameter(size.diameter, pitch)),
     depth: { kind: 'through' },
     threadLength: expressionValueFromNumber(height),
-    representation: 'simplified',
+    representation,
     tiltAngle: expressionValueFromNumber(0),
     tiltAzimuth: expressionValueFromNumber(0),
   };
@@ -255,8 +256,8 @@ function jointBarValid(dims: JointBarDimensions): boolean {
     && (index === 0 || offset - (dims.holeOffsets[index - 1] ?? NaN) > minor));
 }
 
-/** ジョイントバーの形(箱と、並んだめねじ)。形が成り立たない時は null。 */
-export function buildJointBarPart(dims: JointBarDimensions): PartDocument | null {
+/** ジョイントバーの形(箱と、並んだめねじ。`representation` はめねじの表し方で、既定は省いた形)。形が成り立たない時は null。 */
+export function buildJointBarPart(dims: JointBarDimensions, representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   const size = findMetricThread(dims.thread);
   if (!jointBarValid(dims) || size === undefined) return null;
   const box = appendBox(createEmptyPartDocument(), [dims.length, dims.width, dims.thickness], dims.thickness / 2);
@@ -282,7 +283,7 @@ export function buildJointBarPart(dims: JointBarDimensions): PartDocument | null
     drillDiameter: exactExpressionValueFromNumber(threadMinorDiameter(size.diameter, pitch)),
     depth: { kind: 'through' },
     threadLength: expressionValueFromNumber(dims.thickness),
-    representation: 'simplified',
+    representation,
     tiltAngle: expressionValueFromNumber(0),
     tiltAzimuth: expressionValueFromNumber(0),
   };

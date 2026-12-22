@@ -3,8 +3,8 @@ import { openedOrigin, rememberOpenedOrigin } from './selectedOrigin.js';
 import { awaitThumbnailCapture } from './thumbnail.js';
 import { beginDocumentRequest, captureDocumentIdentity, compareDocumentIdentity } from '../store/documentRequest.js';
 /** アセンブリの文書・添付・保存先を一緒に開閉する。 */
-import { writeAssemblyDocument } from '@pointercad/io';
-import { createAssemblyDocument, createAssemblyDocumentBundle, partLibraryOfBundle,
+import { helixSplitFamiliesUnread, writeAssemblyDocument } from '@pointercad/io';
+import { countHelixSplitMarks, createAssemblyDocument, createAssemblyDocumentBundle, partLibraryOfBundle,
   type AssemblyDocument, type PartLibrary } from '@pointercad/model';
 import { activeDocument } from '../store/documentKind.js';
 import type { AppState } from '../store/appState.js';
@@ -117,6 +117,12 @@ export async function applyPickedAssembly(
   const openedId = useAppStore.getState().activeDocumentId;
   before.setAssemblyFileState(picked.name, { document: result.bundle.document, library });
   const opened = useAppStore.getState();
+  // 10 巻を超えるらせんの作り方を直したため、前の版で選んだ面・辺・頂点(本体・副組立・抱えた部品)に付いた選び直しの印の数を知らせる。
+  const assemblies = [result.bundle.document, ...(library.assemblies?.values() ?? [])];
+  const reselect = countHelixSplitMarks([assemblies, [...library.parts.values()]]);
+  // 規格部品の族の表を読めなかった時は、形を確かめずに印を付けたと分かる文にする。
+  const key = helixSplitFamiliesUnread(assemblies) ? 'file.helixSplitReselectUnverified' : 'file.helixSplitReselect';
+  if (reselect > 0) opened.setFileMessage({ key, failed: false, parameters: { count: String(reselect) } });
   rememberOpenedOrigin(opened, result.bundle.document, picked.origin ?? null,
     { sourceKind: 'assembly', document: result.bundle.document, library });
   checkOpenedOrigins('assembly', opened);

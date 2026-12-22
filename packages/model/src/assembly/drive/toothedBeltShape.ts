@@ -15,6 +15,7 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 
 import { withinMagnitude } from '../../numericTolerance.js';
+import type { ThreadRepresentation } from '../../part/types.js';
 import { addScaled } from '../../sketch/vec3.js';
 import { buildProfileSection } from '../standard/profileExtrusion.js';
 import type { SteelProfilePoint, SteelProfileSegment } from '../standard/steelSectionProfiles.js';
@@ -209,8 +210,12 @@ function toothClearsCenter(landRadius: number, outline: ToothOutline): boolean {
   return Math.sqrt(landRadius * landRadius - outline.halfWidth * outline.halfWidth) > outline.depth;
 }
 
-/** 歯付きベルトの部品。`toothCount` は選んだ歯数(計画の経路の長さ ÷ 歯数がピッチ)。 */
-export function toothedBeltShape(plan: DrivePlan, spec: ToothedBeltShapeSpec, toothCount: number): DriveShapeResult {
+/**
+ * 歯付きベルトの部品。`toothCount` は選んだ歯数(計画の経路の長さ ÷ 歯数がピッチ)。`representation` が省いた形(X-15g)の時は、
+ * 歯を描かない帯(背の輪と歯底の輪の間)にする。形が成り立つか(歯の置き方を含む)は、どちらの形でも同じに確かめる。
+ */
+export function toothedBeltShape(plan: DrivePlan, spec: ToothedBeltShapeSpec, toothCount: number,
+  representation: ThreadRepresentation = 'modeled'): DriveShapeResult {
   const outline = toothOutline(spec.tooth);
   if (outline === null || !validSpec(spec)) return rejectShape('invalidSpec');
   const back = offsetDrivePath(plan.path, spec.backOffset);
@@ -223,8 +228,8 @@ export function toothedBeltShape(plan: DrivePlan, spec: ToothedBeltShapeSpec, to
   if (stations === null) return rejectShape('invalidSpec');
   const teeth = placeTeeth(plan.path, land, outline, stations.stations);
   if (teeth === null) return rejectShape('toothTooWide', { baseWidth: 2 * outline.halfWidth, spacing: stations.spacing });
-  const part = buildProfileSection({ segments: pathLoop(back), holes: [toothedLoop(land, outline, teeth)] },
-    expressionValueFromNumber(spec.width));
+  const inner = representation === 'simplified' ? pathLoop(land) : toothedLoop(land, outline, teeth);
+  const part = buildProfileSection({ segments: pathLoop(back), holes: [inner] }, expressionValueFromNumber(spec.width));
   const { frame } = plan;
   return { ok: true, shape: { kind: 'belt', part, frame: { ...frame, origin: addScaled(frame.origin, frame.normal, -spec.width / 2) } } };
 }

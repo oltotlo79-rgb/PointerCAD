@@ -98,6 +98,11 @@ export interface SubShapeRef {
   readonly fingerprint: SubShapeFingerprint;
   /** Saved feature identity; the current bodyFeatureId is a separate value. */
   readonly origin?: SubShapeOrigin;
+  /**
+   * 選び直しの印。10 巻を超えるらせんを分けて作るようにしたため、前の版で 1 本の辺の形から選んだ名前の無い参照に、
+   * 開く時に付く(io の helixSplitReselect.ts)。印の付いた参照は再計算で「見つからない」になり、選び直すと消える。
+   */
+  readonly reselect?: 'helixSplit';
 }
 
 /** 参照の種類。fingerprint.kind をそのまま返す薄い口(呼び出し側の見通しのため)。 */
@@ -166,7 +171,9 @@ function keyOptionalNumberText(value: number | null): string {
 export function fingerprintKeyText(reference: SubShapeRef): string {
   const { bodyFeatureId, index, fingerprint } = reference;
   const head = `body=${bodyFeatureId};index=${index}`
-    + (reference.origin === undefined ? '' : `;origin=${originKey(reference.origin)}`);
+    + (reference.origin === undefined ? '' : `;origin=${originKey(reference.origin)}`)
+    // 印の有無で再計算の結果が変わる(印つきは見つからない)ので、鍵を分ける。印の無い参照の文字列は今のまま。
+    + (reference.reselect === undefined ? '' : `;reselect=${reference.reselect}`);
   switch (fingerprint.kind) {
     case 'face':
       return (

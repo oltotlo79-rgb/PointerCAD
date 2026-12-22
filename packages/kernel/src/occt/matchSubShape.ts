@@ -133,8 +133,10 @@ function semanticCandidates<T extends { readonly index: number }>(candidates: re
     : { status: 'missing', candidates: [] };
 }
 
+/** 選び直しの印(reselect)の付いた問いは、指紋が一致しても候補を返さない(別の部分形状へ付けない)。下の 3 つの入口が先頭で断る。 */
 export function resolveFaceReference(faces: readonly SolidFaceInfo[], query: Extract<SubShapeQuery, { kind: 'face' }>,
   scale: number, origins?: CurrentOriginIndex): SubShapeCandidateResolution<ScoredSubShape<SolidFaceInfo>> {
+  if (query.reselect !== undefined) return { status: 'missing', candidates: [] };
   if (query.origin !== undefined) return semanticCandidates(faces, query.origin, 'face', origins,
     face => scoreFace(face, query, scale).total);
   return resolveSubShapeCandidates(scoredCandidates(faces, (face) => face.surfaceKind === query.surfaceKind,
@@ -143,6 +145,7 @@ export function resolveFaceReference(faces: readonly SolidFaceInfo[], query: Ext
 
 export function resolveEdgeReference(edges: readonly SolidEdgeInfo[], query: Extract<SubShapeQuery, { kind: 'edge' }>,
   scale: number, origins?: CurrentOriginIndex): SubShapeCandidateResolution<ScoredSubShape<SolidEdgeInfo>> {
+  if (query.reselect !== undefined) return { status: 'missing', candidates: [] };
   if (query.origin !== undefined) return semanticCandidates(edges, query.origin, 'edge', origins,
     edge => scoreEdge(edge, query, scale).total);
   return resolveSubShapeCandidates(scoredCandidates(edges, (edge) => edge.curveKind === query.curveKind,
@@ -151,6 +154,7 @@ export function resolveEdgeReference(edges: readonly SolidEdgeInfo[], query: Ext
 
 export function resolveVertexReference(vertices: readonly SolidVertexInfo[], query: Extract<SubShapeQuery, { kind: 'vertex' }>,
   scale: number, origins?: CurrentOriginIndex): SubShapeCandidateResolution<ScoredSubShape<SolidVertexInfo>> {
+  if (query.reselect !== undefined) return { status: 'missing', candidates: [] };
   if (query.origin !== undefined) return semanticCandidates(vertices, query.origin, 'vertex', origins,
     vertex => scoreVertex(vertex, query, scale).total);
   return resolveSubShapeCandidates(scoredCandidates(vertices, () => true, (vertex) => scoreVertex(vertex, query, scale).total));

@@ -12,6 +12,7 @@
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
+import { representationOf, representationOptionSpec } from '../lengthOption.js';
 import {
   buildCompressionSpringPart, compressionSpringVolume, type CompressionSpringDimensions,
 } from '../profiles/spring.js';
@@ -66,11 +67,13 @@ export const COMPRESSION_SPRING_FAMILY: CatalogFamily = {
     { key: 'meanDiameter', kind: 'lengthExpression', labelKey: 'catalog.mechanical.spring.meanDiameter', defaultValue: '16' },
     { key: 'freeLength', kind: 'lengthExpression', labelKey: 'catalog.mechanical.spring.freeLength', defaultValue: '50' },
     { key: 'totalCoils', kind: 'numberExpression', labelKey: 'catalog.mechanical.spring.totalCoils', min: 1, defaultValue: '8' },
+    // 形の表し方の欄(欄が無い時は実際の形。X-15g)。
+    representationOptionSpec('catalog.mechanical.spring.representationGuide'),
   ],
   stock: 'count',
   diagram: 'compressionSpring',
   rows: COMPRESSION_SPRING_ROWS,
-  build: (_row, values) => buildCompressionSpringPart(dimensionsOf(values), springName(values)),
-  nominalVolume: (_row, values) => compressionSpringVolume(dimensionsOf(values)),
+  build: (_row, values) => buildCompressionSpringPart(dimensionsOf(values), springName(values), representationOf(values)),
+  nominalVolume: (_row, values) => compressionSpringVolume(dimensionsOf(values), representationOf(values)),
   partName: (_row, values) => springName(values),
 };

@@ -134,10 +134,8 @@ export function meshTooLargeMessage(triangleCount: number): string {
  * 書き出しの色の値が 0〜1 の数でないときの断り。
  *
  * STEP(`xcafDocument.ts`)と OBJ / glTF(`writeCafMesh.ts`)が同じ判定をするので、
- * 文言もここが正本。**`packages/io` の 3MF(`writeThreeMf.ts` の
- * `THREE_MF_INVALID_COLOR_MESSAGE`)も同じ文言だが、io は kernel を輸入できる一方で
- * この文言のためだけに kernel へ依存させたくない**ので向こうは写しのままにしてある
- * (`rules/04-設計の規律.md` の依存方向は io → kernel を持たない)。
+ * 文言もここが正本。`packages/io` の 3MF は文言を持たず、理由の符号(`ThreeMfDataError` の
+ * `color`)だけを投げ、画面の文は ui の側の一覧(`exchangeError.threeMf.color`)が同じ文言で持つ。
  */
 export const INVALID_EXPORT_COLOR_MESSAGE = '書き出しの色の値が正しくありません。';
 

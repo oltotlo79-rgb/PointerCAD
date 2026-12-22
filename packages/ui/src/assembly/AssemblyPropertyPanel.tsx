@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { evaluateExpression } from '@pointercad/expression';
-import { assemblyExpressionContext, findComponent, partFileOf, quaternionToAxisAngle,
+import { assemblyExpressionContext, findComponent, quaternionToAxisAngle,
   type Joint, type MechanismCoupling } from '@pointercad/model';
 import { currentJointSliderValue, jointSliderBounds, jointSliderReference } from './jointSlider.js';
 import { ReferenceRepairSection } from '../solid/referenceRepairPanel.js';
@@ -16,11 +16,11 @@ import { ComponentPoseForm } from './ComponentPoseForm.js';
 import { ComponentLookForm } from './ComponentLookForm.js';
 import { SeparatePartEditButton } from './SeparatePartEditButton.js';
 import { MeasuredSpringOptions } from './MeasuredSpringOptions.js';
+import { ComponentRepresentationControls } from './ComponentRepresentationControls.js';
 import { SteelToPartButton } from './SteelToPartButton.js';
 import { CopyPlacePointButton } from './PlacePointButton.js';
 import { AssemblyStabilitySection } from './AssemblyStabilitySection.js';
 import { BomTable } from './BomTable.js';
-import { catalogSourceLabel } from './catalogFamilyChoices.js';
 import { AssemblyContextReferenceForm } from './AssemblyContextReferenceForm.js';
 import { emptyInterferenceMessageKey, hasInternalInterferencePairFailure, interferenceRootFailureKey, interferenceRows,
   interferenceScopeText } from './interferenceView.js';
@@ -33,6 +33,8 @@ import { AssemblyCrossLevelGearForm } from './AssemblyCrossLevelGearForm.js';
 import { AssemblyCrossLevelGearRepairs } from './AssemblyCrossLevelGearRepairs.js';
 import { AssemblyCrossLevelCamForm } from './AssemblyCrossLevelCamForm.js';
 import { SubAssemblyJointControls, subAssemblyOccurrencePathOf } from './SubAssemblyJointControls.js';
+import { componentSourceLabel, NestedComponentSection } from './NestedComponentSection.js';
+import { nestedComponentPathOf } from './nestedComponentEdit.js';
 import { partEditViewReady } from './documentModeSwitch.js';
 
 function eligibleCouplingPeer(joint: Joint, sourceId: string, kind: 'revolute' | 'slider'): boolean {
@@ -213,8 +215,12 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
   const step = document?.presentation.find((item) => item.id === id);
   // A nested subassembly row (ids joined by '/') has no top-level component; its path comes from the resolved tree.
   const nestedPath = component === undefined && id !== undefined && document !== null ? subAssemblyOccurrencePathOf(document, view, id) : null;
-  const nestedSection = nestedPath === null ? null
-    : <SubAssemblyJointControls key={`subJoints:${nestedPath.join('/')}`} path={nestedPath} />;
+  // Any nested component row (X-07 C): this placement only can change its look, visibility, suppression and part.
+  const nestedPartPath = component === undefined && id !== undefined && document !== null ? nestedComponentPathOf(document, view, id) : null;
+  const nestedSection = nestedPath === null && nestedPartPath === null ? null : <>
+    {nestedPartPath === null ? null : <NestedComponentSection key={`nestedComponent:${nestedPartPath.join('/')}`} path={nestedPartPath} />}
+    {nestedPath === null ? null : <SubAssemblyJointControls key={`subJoints:${nestedPath.join('/')}`} path={nestedPath} />}
+  </>;
   const componentName = (componentId: string): string => document?.components.find((item) => item.id === componentId)?.name ?? componentId;
   const section = component === undefined ? mate === undefined ? joint === undefined ? step === undefined ? null : (
     <dl key={assemblyPropertyKey('step', step.id)} className="pcad-property-list">
@@ -300,11 +306,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
           const value = quaternionToAxisAngle(component.placement.rotation);
           return `${(value.angleRadians * 180 / Math.PI).toFixed(2)}° (${value.axis.map((item) => item.toFixed(2)).join(', ')})`;
         })()}</dd>
-        <dt>{t('assembly.property.sourceFile')}</dt><dd>{component.source.kind === 'part'
-          ? partFileOf(library, component.source.partRef)?.fileName ?? component.source.partRef
-          : component.source.kind === 'standardPart'
-            ? catalogSourceLabel(component.source)
-            : library.assemblies?.get(component.source.assemblyRef)?.name ?? component.source.assemblyRef}</dd>
+        <dt>{t('assembly.property.sourceFile')}</dt><dd>{componentSourceLabel(library, component.source)}</dd>
       </dl>
       {document !== null && view !== null ? <SavedSideSeatControls document={document} view={view} component={component} /> : null}
       {document !== null && view !== null ? <ComponentRotationForm document={document} view={view} component={component} /> : null}
@@ -318,6 +320,7 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
       {component.source.kind === 'standardPart' ? <>
         <SteelToPartButton componentId={component.id} source={component.source} />
         <MeasuredSpringOptions componentId={component.id} source={component.source} />
+        <ComponentRepresentationControls component={component} />
       </> : null}
       {component.source.kind === 'subAssembly'
         ? <SubAssemblyJointControls key={`subJoints:${component.id}`} path={[component.id]} /> : null}

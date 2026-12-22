@@ -12,6 +12,7 @@ import {
   isSameSubShape, planFrameSlotHoles, profileClearanceHole, resolveSubShapeReference, type AssemblyDocument, type EntryHoleSelection,
   type FasteningGeometryContext, type FasteningHolePick, type FrameSlotFasteningResult, type FrameSlotHoleFailure, type FrameSlotPlanInputs,
   type MateTarget, type PartLibrary, type SolidBody, type SolidFaceEntry, type BoltedJointRejection, type ProfileHoleRejection,
+  type ThreadRepresentation,
 } from '@pointercad/model';
 
 import { subShapeElementId, subShapeRefOf } from '../solid/subShapeSelection.js';
@@ -43,6 +44,11 @@ export interface AssemblyFrameSlotDraft {
   readonly nutMaterial: string;
   /** 相手のフレームを絞る時の部品(null は組立の溝つきのフレームの全部)。 */
   readonly frameIds: readonly string[] | null;
+  /**
+   * 置くボルト・ナットの形の表し方(X-15e)。道具を開いた時の「ねじ山の部品の置く時の設定」を店が入れる(開いた後に設定を
+   * 変えても、開いた時の値で置く)。無い時は今までの保存の形。
+   */
+  readonly representation?: ThreadRepresentation;
 }
 
 export type FrameSlotDraftPatch = Partial<Pick<AssemblyFrameSlotDraft, 'nominal' | 'nutEntry' | 'nutMaterial' | 'frameIds'>>;
@@ -208,7 +214,9 @@ function planInputs(document: AssemblyDocument, view: AssemblyView, library: Par
   const bound = bindPairs(context, view, pairs);
   const frames = frameSlotCandidates(document, view.resolved.placements, draft.frameIds === null ? null : new Set(draft.frameIds));
   if (frames.length === 0) return 'noFrames';
-  return { inputs: { holes: bound.holes, frames, choices: { nominal: draft.nominal, nutEntry: draft.nutEntry, nutMaterial: draft.nutMaterial },
+  const choices = { nominal: draft.nominal, nutEntry: draft.nutEntry, nutMaterial: draft.nutMaterial,
+    ...(draft.representation === undefined ? {} : { representation: draft.representation }) };
+  return { inputs: { holes: bound.holes, frames, choices,
     nutFamily: nut.family, nutRecords: nut.records, partRevisions: context.partRevisions }, labels: bound.labels };
 }
 

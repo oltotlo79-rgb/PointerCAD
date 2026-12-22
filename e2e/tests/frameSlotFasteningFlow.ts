@@ -2,7 +2,6 @@
 import { expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 // 入れる時に aluminumFrameCatalogFlow.ts から choice・expectPreviewLengths・openFramePicker・startAssembly を export する(同じ探し方を使い回す)。
 import { choice, expectPreviewLengths, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
-import { ex18ReadAssembly } from './ex18RoutesOracle.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { chooseToolMenuItem } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows } from './boltedJointTestSupport.js';
@@ -128,6 +127,8 @@ async function registeredSlotPreview(page: Page, scenario: RegisteredTopSlot): P
 }
 
 async function savedFrameSlotDocument(bytes: Uint8Array) {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { ex18ReadAssembly } = contextFixtureOperations;
   const bundle = await ex18ReadAssembly(bytes).catch((cause: unknown) => {
     throw new Error('保存した締結の組立を読み戻せません。', { cause });
   });
@@ -256,4 +257,11 @@ export function registerFrameSlotFasteningTests(test: typeof base,
       expect(errors).toEqual([]);
     });
   });
+}
+
+async function loadContextFixtureOperations() {
+  const { ex18ReadAssembly } = await import('./ex18RoutesOracle.js');
+  return {
+    ex18ReadAssembly,
+  };
 }

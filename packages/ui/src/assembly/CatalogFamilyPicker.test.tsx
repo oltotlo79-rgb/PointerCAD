@@ -20,14 +20,16 @@ import {
   ALUMINUM_FRAME_PICKER_CATEGORY, catalogFamilyEntries, catalogRowLabel, commitCatalogItemChoice, familyKindKey,
   MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
-import { pickerSearchEntries } from './catalogSearch.js';
+import { pickerSearchEntries, type RecentPart } from './catalogSearch.js';
 import { familyFigurePart } from './dimensionTable.js';
+import { DimensionFigure } from './DimensionFigure.js';
 import { CatalogSizeTable } from './CatalogSizeTable.js';
 import { CatalogStockTable } from './CatalogStockTable.js';
 import { FramePanelDetails } from './FramePanelDetails.js';
 import { FrameMemberTools } from './FrameMemberTools.js';
 import { PlacePointButton } from './PlacePointButton.js';
 import { PartGallery } from './PartGallery.js';
+import { useRecentParts } from './recentStandardParts.js';
 import { StandardPartPicker } from './StandardPartPickerPanel.js';
 import { StandardPartVariant } from './StandardPartVariant.js';
 import { structuralPartChoices } from './standardPartPicker.js';
@@ -225,6 +227,8 @@ function expectMechanicalGroups(kind: Element, expectedOptions: number): void {
 beforeEach(() => {
   pickerHooks = newHookState(); familyHooks = null;
   resetTestStore();
+  // 置く時のねじ山は省いた形(X-15。画面検査の storageState と同じ。実際の形を確かめる検査は、その検査の中で設定を替える)。
+  useAppStore.getState().setDisplaySettings({ ...useAppStore.getState().displaySettings, placementThreadRepresentation: 'simplified' });
   vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
   useAppStore.getState().openAssembly(createAssemblyDocument('機械要素の選択'));
   expect(useAppStore.getState().openStandardPartPicker()).toBe(true);
@@ -350,10 +354,12 @@ describe('選ぶ窓の機械要素', () => {
       target.kind === 'family' && target.group === MECHANICAL_PICKER_CATEGORY ? [target.start.familyId] : []));
     expect([...searchableFamilies].sort()).toEqual(registeredIds);
     nodes = change(select(nodes, 'catalog.mechanical.kindGuide'), 'cam-follower-stud-metric');
-    // 材質の違う行が無い族では、材質の欄も長さの欄も出さない。
+    // 材質の違う行が無い族では、材質の欄も長さの欄も出さない。欄は形の表し方の選ぶ欄だけで、設定(beforeEach の省いた形)を出す
+    // (X-15f。2026-12-19 22:39 の利用者の回答「2族にも足す」)。
     expect(nodes.some((item) => item.type === 'select' && item.props.title === t('catalog.mechanical.materialGuide'))).toBe(false);
-    expect(nodes.some((item) => (item.type === 'input' || item.type === 'select')
-      && item.props.title === t('catalog.mechanical.optionGuide'))).toBe(false);
+    expect(nodes.filter((item) => (item.type === 'input' || item.type === 'select') && item.props.title === t('catalog.mechanical.optionGuide'))
+      .map((item) => [item.type, item.props.value, options(item).map(({ props }) => props.value)]))
+      .toEqual([['select', 'simplified', ['modeled', 'simplified']]]);
     const reverse = one(nodes, (item) => item.type === 'input');
     expect(reverse.props).toMatchObject({ type: 'checkbox', checked: false });
     one(nodes, (item) => item.type === 'label' && elements(item.props.children as ReactNode).includes(reverse)
@@ -670,8 +676,10 @@ describe('選ぶ窓の機械要素', () => {
     nodes = change(render().filter((item) => item.type === 'input')[6], '16');
     expect(submit(nodes)).toBeNull();
     nodes = change(select(render(), 'catalog.frame.kindGuide'), 'slot-nut-specified');
-    const thread = one(nodes, (item) => item.type === 'select' && item.props.title === t('catalog.mechanical.optionGuide'));
-    expect(thread.props.value).toBe('M5');
+    // 選ぶ欄は、ねじの呼びと形の表し方(最後の欄)の 2 つ(X-15f。2026-12-19 22:39 の利用者の回答「2族にも足す」)。
+    const optionSelects = nodes.filter((item) => item.type === 'select' && item.props.title === t('catalog.mechanical.optionGuide'));
+    expect(optionSelects.map((item) => item.props.value)).toEqual(['M5', 'simplified']);
+    const [thread] = optionSelects;
     nodes = change(thread, 'M6');
     expect(submit(nodes)?.options).toEqual({ family: 'slot-nut-specified', item: 'specified', thread: 'M6', flangeWidth: '16',
       nutLength: '16', flangeThickness: '4', neckWidth: '7', neckHeight: '2' });
@@ -723,6 +731,61 @@ describe('選ぶ窓の機械要素', () => {
     useAppStore.getState().closeStandardPartPicker();
     expect(useAppStore.getState().placeCatalogItem('wrapped-bush', 'd15-L8')).toBe(false);
     expect(useAppStore.getState().assembly?.components).toHaveLength(0);
+  });
+});
+
+describe('ねじ山の形の表し方の欄と、置く時の設定(X-15c)', () => {
+  const SCREW = { family: 'cross-recessed-countersunk-screw', item: 'M3', length: '12' } as const;
+  /** 最近使った物の先頭に覚えた、利用者が選んだ値(族の行の時)。 */
+  function recentValues(): Readonly<Record<string, string>> | undefined {
+    let read: readonly RecentPart[] = [];
+    function Probe(): null { read = useRecentParts(); return null; }
+    renderToStaticMarkup(<Probe />);
+    const target = read[0]?.target;
+    return target?.kind === 'family' ? target.start.values : undefined;
+  }
+  function screwNodes(): Element[] {
+    let nodes = change(select(mechanical(), 'catalog.mechanical.kindGuide'), SCREW.family);
+    nodes = change(select(nodes, 'catalog.mechanical.sizeGuide'), SCREW.item);
+    return change(one(nodes, (item) => item.type === 'input' && item.props.title === t('catalog.mechanical.optionGuide')), SCREW.length);
+  }
+  // 皿小ねじの欄は長さ(入力)と形の表し方(選ぶ欄)だけなので、説明の title の選ぶ欄は 1 つ(C/families/crossRecessedScrew.ts:94)。
+  const shown = (nodes: Element[]): unknown => select(nodes, 'catalog.mechanical.optionGuide').props.value;
+
+  it('設定が実際の形なら、欄に実際の形を出して実際の形で置き、最近使った物には設定から入れた値を覚えない', async () => {
+    await loadAll();
+    useAppStore.getState().setDisplaySettings({ ...useAppStore.getState().displaySettings, placementThreadRepresentation: 'modeled' });
+    const nodes = screwNodes();
+    expect(shown(nodes)).toBe('modeled');
+    expect(submit(nodes)?.options).toEqual({ ...SCREW, representation: 'modeled' });
+    expect(recentValues()?.length).toBe(SCREW.length);
+    expect(recentValues()?.representation).toBeUndefined();
+  });
+
+  it('設定が省いた形なら欄を書かずに置き、欄で選んだ実際の形は置いた部品と最近使った物に残る', async () => {
+    await loadAll();
+    let nodes = screwNodes();
+    expect(shown(nodes)).toBe('simplified');
+    expect(submit(nodes)?.options).toEqual(SCREW);
+    nodes = change(select(render(), 'catalog.mechanical.optionGuide'), 'modeled');
+    expect(shown(nodes)).toBe('modeled');
+    expect(submit(nodes)?.options).toEqual({ ...SCREW, representation: 'modeled' });
+    expect(recentValues()?.representation).toBe('modeled');
+  });
+
+  // ナットの欄は形の表し方だけ(C/families/hexNutExtended.ts の options)。置けなかった時の文は、表し方の欄を数えない
+  // (CatalogFamilyPicker.tsx:370)ので、今までどおり選び直しの文(X-15d)。
+  it('ナットは設定の実際の形で置き、表し方の欄だけの族が置けない時は選び直しの文を出す', async () => {
+    await loadAll();
+    useAppStore.getState().setDisplaySettings({ ...useAppStore.getState().displaySettings, placementThreadRepresentation: 'modeled' });
+    let nodes = change(select(mechanical(), 'catalog.mechanical.kindGuide'), 'hex-nut-thin');
+    expect(shown(nodes)).toBe('modeled');
+    expect(submit(nodes)?.options).toEqual({ family: 'hex-nut-thin', item: 'T-M2', representation: 'modeled' });
+    nodes = change(select(render(), 'catalog.mechanical.optionGuide'), 'unknown-representation');
+    expect(submit(nodes)).toBeNull();
+    const alerts = render().filter((item) => item.type === 'p' && item.props.role === 'alert').map((item) => item.props.children);
+    expect(alerts).toContain(t('assembly.standardPart.unknownChoice'));
+    expect(alerts).not.toContain(t('catalog.mechanical.invalidOption'));
   });
 });
 
@@ -782,5 +845,50 @@ describe('アクセサリの図面の取付け穴', () => {
       .map((item) => [item.key, [item.value, item.unit]]))).toEqual({ holeDiameter: [4.5, 'mm'], holeCount: [2, ''], holePitch: [50, 'mm'] });
     expect(figure.marks).toContainEqual({ kind: 'simplified', parts: ['外形を包む形で、細部は作っていない', '図面の取付け穴は形に作っていない'] });
     expect(commitCatalogItemChoice(family.id, row.key).ok).toBe(true);
+  });
+});
+
+describe('ねじ山の簡略の印は選んだ形で出し分ける(X-15f)', () => {
+  it('実際の形では呼びの文字と寸法の図の簡略から「ねじの山」を外し、省いた形と値なしは行のまま', async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(['t-slot-adjuster']);
+    const family = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-adjuster');
+    const row = family?.rows.find(({ simplified = [] }) => simplified.includes('ねじの山') && simplified.length >= 2);
+    if (family === undefined || row === undefined) throw new Error('ねじの山とほかの簡略を持つアジャスターの行が無い');
+    const rest = (row.simplified ?? []).filter((part) => part !== 'ねじの山');
+    expect(catalogRowLabel(family, row, undefined, { representation: 'modeled' })).toBe(`${row.size}（簡略: ${rest.join('・')}）`);
+    expect(catalogRowLabel(family, row, undefined, { representation: 'simplified' })).toBe(catalogRowLabel(family, row));
+    expect(familyFigurePart(family, row, { representation: 'modeled' }).marks).toContainEqual({ kind: 'simplified', parts: rest });
+    expect(familyFigurePart(family, row, { representation: 'simplified' }).marks)
+      .toContainEqual({ kind: 'simplified', parts: row.simplified });
+  });
+
+  it('選ぶ窓を描くと、置く時の設定が実際の形なら呼びの欄・寸法の表・寸法の図・1 段目の名前に「ねじの山」を出さず、省いた形なら出す', async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(['t-slot-adjuster']);
+    const family = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-adjuster');
+    const row = family?.rows.find(({ simplified = [] }) => simplified.includes('ねじの山') && simplified.length >= 2);
+    if (family === undefined || row === undefined) throw new Error('ねじの山とほかの簡略を持つアジャスターの行が無い');
+    change(select(render(), 'assembly.guide.standardCategory'), ALUMINUM_FRAME_PICKER_CATEGORY);
+    // 窓が描いた 4 か所の文字(呼びの欄の選択肢・寸法の表の行の釦・寸法の図の簡略の印・1 段目「絵で選ぶ」に渡す今の選択の名前)。
+    const shown = (): readonly string[] => {
+      const nodes = selectFrameItem(family, row.key);
+      const option = options(select(nodes, 'catalog.mechanical.sizeGuide')).find((item) => item.props.value === row.key);
+      const table = one(nodes, (element) => element.type === CatalogSizeTable).props as unknown as React.ComponentProps<typeof CatalogSizeTable>;
+      const cell = one(renderComponent(newHookState(), () => CatalogSizeTable(table)), (element) => element.type === 'button'
+        && element.props.title === t('catalog.sizeTable.selectGuide').replace('{size}', row.size));
+      const figure = one(nodes, (element) => element.type === DimensionFigure).props.part as ReturnType<typeof familyFigurePart>;
+      let current = '';
+      const props = nodes[0]?.props as unknown as CatalogFamilyPickerProps;
+      renderComponent(familyHooks?.state ?? newHookState(),
+        () => CatalogFamilyPicker({ ...props, gallery: (name) => { current = name; return <p />; } }));
+      return [option?.props.children as string, cell.props.children as string,
+        figure.marks.filter(({ kind }) => kind === 'simplified').flatMap(({ parts }) => parts).join('・'), current];
+    };
+    const simplified = shown();
+    useAppStore.getState().setDisplaySettings({ ...useAppStore.getState().displaySettings, placementThreadRepresentation: 'modeled' });
+    const modeled = shown();
+    for (const text of simplified) expect(text).toContain('ねじの山');
+    for (const text of modeled) expect(text).not.toContain('ねじの山');
+    const rest = `${row.size}（簡略: ${(row.simplified ?? []).filter((part) => part !== 'ねじの山').join('・')}）`;
+    expect(modeled.slice(0, 2)).toEqual([rest, rest]);
   });
 });

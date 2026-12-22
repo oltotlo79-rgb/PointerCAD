@@ -5,10 +5,12 @@
  * 1) 寸法表のピッチ P(並目)・c(最小)・dc(最大)・m(最大)・s(最大)を、頁の画像から読んだ 1 回目の転記。
  * 2 回目の独立の読み(文字の流れから)は catalogOracles.fixture.ts の flangeNut で、検査が照らす。
  * 同じ頁の上半分(販売店の在庫の表)と附属書 JA の表は入れない。M14 は資料で括弧付き(なるべく用いない)の呼びで、行の note に書く。
- * 形は `profiles/flangeNut.ts` の簡略形状(六角柱＋フランジの円柱＋通しのねじ穴)。
+ * 形は `profiles/flangeNut.ts` の簡略形状(六角柱＋フランジの円柱＋通しのねじ穴)。ねじ穴の形の表し方の欄(X-15d)を持ち、
+ * 欄の無い保存は省いた形(前の保存のまま)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・二面幅は表の値で、高さ(m の最大)は範囲で絞る(六角ナットと同じ欄)。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
+import { threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import { buildFlangeNutPart, flangeNutVolume, type FlangeNutDimensions } from '../profiles/flangeNut.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
@@ -57,7 +59,7 @@ export const FLANGE_NUT_FAMILY: CatalogFamily = {
   kindKey: 'catalog.mechanical.kind.flangeNut',
   catalogRevision: 'flange-nut-2026-11-r1',
   generatorRevision: 'flange-nut-1',
-  options: [],
+  options: [threadRepresentationOptionSpec()],
   stock: 'count',
   diagram: 'nut',
   rows: FLANGE_NUT_ROWS,
@@ -66,7 +68,7 @@ export const FLANGE_NUT_FAMILY: CatalogFamily = {
     { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
     { key: 'heightMax', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
   ],
-  build: (row) => buildFlangeNutPart(dimensionsOf(row), nutName(row)),
-  nominalVolume: (row) => flangeNutVolume(dimensionsOf(row)),
+  build: (row, values) => buildFlangeNutPart(dimensionsOf(row), nutName(row), threadRepresentationOf(values)),
+  nominalVolume: (row, values) => (threadRepresentationOf(values) === 'modeled' ? null : flangeNutVolume(dimensionsOf(row))),
   partName: (row) => nutName(row),
 };

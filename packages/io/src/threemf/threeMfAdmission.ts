@@ -7,11 +7,10 @@ export const THREE_MF_EXPORT_TIME_LIMIT_MS = 25_000;
 const LIMIT = BigInt(THREE_MF_EXPORT_BYTE_LIMIT);
 const MAX_NAME_UNITS = 64 * 1024;
 
+/** 3MF の書き出しが上限に当たった断り。持つのは理由の符号だけで、画面の文は ui の側の一覧が持つ。 */
 export class ThreeMfExportLimitError extends Error {
   constructor(readonly reason: 'triangles' | 'bytes' | 'deadline') {
-    super(reason === 'triangles' ? '3MFの三角形は100万枚までです。'
-      : reason === 'bytes' ? '3MF書き出しの追加メモリは512MiBまでです。'
-        : '3MF書き出しの計算時間は25秒までです。');
+    super(reason);
     this.name = 'ThreeMfExportLimitError';
   }
 }

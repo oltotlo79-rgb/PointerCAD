@@ -73,14 +73,16 @@ describe('資料 1 のフレームの部品の 9 族', () => {
   it('族の id・群・種類の鍵・版・線図・数え方・欄を凍結し、行は行の表の行を同じ順で持つ', () => {
     expect(FAMILIES.map((family) => [family.id, family.group, family.kindKey, family.catalogRevision, family.generatorRevision, family.diagram,
       family.stock, family.options.map((spec) => [spec.key, spec.defaultValue])])).toEqual([
-      ['t-slot-adjuster', 'aluminumFrame', 'catalog.frame.kind.adjuster', 't-slot-adjuster-2026-11-r1', 'frame-part-1', 'adjuster', 'count', []],
+      ['t-slot-adjuster', 'aluminumFrame', 'catalog.frame.kind.adjuster', 't-slot-adjuster-2026-11-r1', 'frame-part-1', 'adjuster', 'count',
+        [['representation', 'simplified']]],
       ['t-slot-angle-bracket', 'aluminumFrame', 'catalog.frame.kind.angleBracketCatalog', 't-slot-angle-bracket-2026-11-r1', 'frame-part-1',
         'angleBracketCatalog', 'count', []],
       ['t-slot-flat-plate', 'aluminumFrame', 'catalog.frame.kind.flatPlate', 't-slot-flat-plate-2026-11-r1', 'frame-part-1', 'flatPlate', 'count',
         []],
       ['t-slot-foot-base', 'aluminumFrame', 'catalog.frame.kind.footBase', 't-slot-foot-base-2026-11-r1', 'frame-part-1', 'footBase', 'count', []],
       ['t-slot-frame-cap', 'aluminumFrame', 'catalog.frame.kind.cap', 't-slot-frame-cap-2026-11-r1', 'frame-part-1', 'frameCap', 'count', []],
-      ['t-slot-nut', 'aluminumFrame', 'catalog.frame.kind.catalogNut', 't-slot-nut-2026-11-r1', 'frame-part-1', 'tSlotNut', 'count', []],
+      ['t-slot-nut', 'aluminumFrame', 'catalog.frame.kind.catalogNut', 't-slot-nut-2026-11-r1', 'frame-part-1', 'tSlotNut', 'count',
+        [['representation', 'simplified']]],
       ['t-slot-nut-bar', 'aluminumFrame', 'catalog.frame.kind.nutBar', 't-slot-nut-bar-2026-11-r1', 'frame-part-1', 'tSlotNutBar', 'linear',
         [['length', '1000']]],
       ['t-slot-round-nut', 'aluminumFrame', 'catalog.frame.kind.roundNut', 't-slot-round-nut-2026-11-r1', 'frame-part-1', 'roundNut', 'count', []],

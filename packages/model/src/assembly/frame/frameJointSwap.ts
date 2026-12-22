@@ -8,6 +8,7 @@
  * - 当て推量で選ばない: 候補を選ぶのは呼ぶ側(利用者)。ここは選んだ候補で作るだけ。
  */
 import { removeComponent } from '../assemblyEdit.js';
+import { keptFastenerRepresentation } from '../representationChange.js';
 import type { AssemblyDocument } from '../types.js';
 import { applyJointBracket, type JointBracketChoice, type JointBracketInputs } from './frameJointBrackets.js';
 import type { FrameJointRecord } from './frameJointRecord.js';
@@ -68,7 +69,10 @@ FrameJointSwapResult {
   if (index < 0) return { ok: false, reason: 'noRecord' };
   const detached = frameJointBracketReplacementBase(document, recordId);
   if (detached === null) return { ok: false, reason: 'protectedRelations' };
-  const applied = applyJointBracket(detached, inputs, choice);
+  // 作り直す溝用のナット・ボルトは、古い物の形の表し方を保つ(部品ごとに替えた後も省いた形へ戻さない。X-15c・X-15e)。
+  const representation = keptFastenerRepresentation(document, records[index]?.fastenerIds ?? []);
+  const applied = applyJointBracket(detached, representation === undefined ? inputs
+    : { ...inputs, choices: { ...inputs.choices, representation } }, choice);
   if (!applied.ok) return { ok: false, result: applied.result };
   const record: FrameJointRecord = { ...applied.record, id: recordId };
   const others = (applied.document.frameJoints ?? []).filter((candidate) => candidate.id !== applied.record.id);

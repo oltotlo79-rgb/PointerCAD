@@ -9,6 +9,7 @@
  */
 
 import type { SubShapeRef } from '../../geometry/subShapeRef.js';
+import type { ThreadRepresentation } from '../../part/types.js';
 import type { ThreadSeries } from '../../thread/metricThread.js';
 import type { Vec3 } from '../../sketch/vec3.js';
 import type { FastenerDimensionSeries } from '../standard/types.js';
@@ -83,6 +84,11 @@ export interface BoltedJointRequest {
   readonly nutWashers: readonly FasteningWasherKind[];
   /** ボルトの呼び長さの候補。行の鍵ごとの根拠を持つ。 */
   readonly lengthAvailability: readonly BoltLengthAvailability[];
+  /**
+   * 置くボルト・ナットの形の表し方(X-15e。画面の「ねじ山の部品の置く時の設定」から渡す)。実際の形の時だけ部品の欄に
+   * `representation` を書く。省いた形と無い時は今までの保存の形。締結の記録(choices)には入れない(設定から読む値)。
+   */
+  readonly representation?: ThreadRepresentation;
 }
 
 /** 通し穴の径から呼びを選ぶ根拠の1行(JIS B 1001 等)。出典の無い行は使わない。 */

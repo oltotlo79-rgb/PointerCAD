@@ -25,11 +25,14 @@ import type { BoltedJointPlan, BoltedJointRejection } from './types.js';
 // 記録を作る・読む関数は boltedJointRecord.ts に在る(boltedJointCommand との実行時の読み込みの輪を作らないため)。
 export { boltedJointRecords, boltedJointUserChoices, withBoltedJointRecord };
 
-/** 寸法表から毎回作る指定(記録しない)。通し穴の根拠と長さの候補。 */
-export type BoltedJointCatalogChoices = Pick<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability'>;
+/**
+ * 寸法表と設定から毎回作る指定(記録しない)。通し穴の根拠と長さの候補と、置く形の表し方(X-15e。直す時は今の設定の
+ * 表し方で作り直す)。
+ */
+export type BoltedJointCatalogChoices = Pick<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability' | 'representation'>;
 
 /** 利用者が決めた指定だけ(寸法系列・呼び・ねじ込み・底のすきま・突き出し・座金)。 */
-export type BoltedJointUserChoices = Omit<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability'>;
+export type BoltedJointUserChoices = Omit<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability' | 'representation'>;
 
 /** 面で選んだ穴。実らせんの組の選び方は記録しない(その締結は直せないと断る)。 */
 export interface BoltedJointRecordedPick {

@@ -14,11 +14,11 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../../../part/createPartDocument.js';
-import type { BooleanFeature, PartDocument, PrimitiveFeature, SolidOrigin } from '../../../part/types.js';
+import type { BooleanFeature, PartDocument, PrimitiveFeature, SolidOrigin, ThreadRepresentation } from '../../../part/types.js';
 import { findMetricThread, metricThreadPitch, threadMinorDiameter } from '../../../thread/metricThread.js';
 import type { FrameSectionBounds } from '../../frame/frameMembers.js';
 import { buildProfileSection, type ProfileLoops } from '../../standard/profileExtrusion.js';
-import { appendBoolean, appendCylinder, origin } from '../../standard/partPrimitives.js';
+import { appendBoolean, appendCylinder, appendExternalThread, origin } from '../../standard/partPrimitives.js';
 import type { SteelProfilePoint, SteelProfileSegment } from '../../standard/steelSectionProfiles.js';
 
 export interface TSlotNutBarSection {
@@ -572,14 +572,33 @@ function adjusterGeometry(dims: AdjusterDimensions) {
   return { kind: 'plate' as const, profile, areaMm2: profile.areaMm2, x: x - plate.width / 2, y: y - plate.depth / 2, shaft };
 }
 
-/** 丸い皿または穴を引いた板の上面に、呼び径の軸を立てて和を取る。 */
-export function buildAdjusterPart(dims: AdjusterDimensions): PartDocument | null {
+/**
+ * 丸い皿または穴を引いた板の上面に、呼び径の軸を立てて和を取る。`representation` はおねじの表し方(X-15f。既定の省いた形は前と
+ * 同じ作り。実際の形は軸の先の側のおねじの長さに並目のねじ山を付ける)。
+ */
+export function buildAdjusterPart(dims: AdjusterDimensions, representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   const shape = adjusterGeometry(dims);
   if (shape === null) return null;
   const thickness = expressionValueFromNumber(dims.padThickness);
   const pad = shape.kind === 'round' ? appendCylinder(createEmptyPartDocument(), shape.radius, thickness).document
     : buildProfileSection(shape.profile, thickness);
+  if (representation === 'modeled') return joinThreadedShaft(pad, dims, shape);
   return joinCylinder(pad, origin(shape.x, shape.y, dims.padThickness), shape.shaft.diameter, shape.shaft.height);
+}
+
+/** 皿の上の軸(六角部とおねじを合わせた円柱)の先の側 threadLength に、実際の形のねじ山を付けて和を取る(X-15f)。 */
+function joinThreadedShaft(pad: PartDocument, dims: AdjusterDimensions,
+  shape: { readonly x: number; readonly y: number; readonly shaft: { readonly diameter: number; readonly height: number } }): PartDocument {
+  const size = findMetricThread(dims.thread);
+  if (size === undefined) return pad;
+  const target = pad.solids[pad.solids.length - 1].id;
+  const height = expressionValueFromNumber(shape.shaft.height);
+  const created = createPrimitiveFeature(pad, 'cylinder', origin(shape.x, shape.y, dims.padThickness));
+  const shaft: PrimitiveFeature = { ...created, shape: { kind: 'cylinder', radius: expressionValueFromNumber(shape.shaft.diameter / 2), height } };
+  const threaded = appendExternalThread(appendSolid(pad, shaft), shaft, { nominal: size.designation, pitch: metricThreadPitch(size, 'coarse'),
+    series: 'coarse', shaftLength: height, threadLength: dims.threadLength, shaftBase: dims.padThickness, center: [shape.x, shape.y],
+    modeled: true });
+  return appendBoolean(threaded.document, 'union', target, threaded.feature.id).document;
 }
 
 /** アジャスターの体積(皿の正味面積 × 厚さ + 六角部とおねじを合わせた円柱)。 */

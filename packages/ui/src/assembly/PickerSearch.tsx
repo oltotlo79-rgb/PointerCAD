@@ -5,13 +5,16 @@
  * 欄が空の時の Enter(置く)と Esc(窓を閉じる)は窓の決まりのまま。言葉がある時の Esc は言葉を消すだけにする。
  * 今の欄の class(pcad-field__input)と label の形は使わず、役割(searchbox・listbox・option)と名前で探せる形にする。
  */
-import { PRODUCT_CATALOG_REGISTRY } from '@pointercad/model';
+import { PRODUCT_CATALOG_REGISTRY, type ThreadRepresentation } from '@pointercad/model';
 import { useEffect, useId, useState } from 'react';
 
 import { t } from '../i18n/t.js';
+import { useAppStore } from '../store/useAppStore.js';
 import { CatalogLoadLine } from './CatalogLoadStatus.js';
 import { loadRegisteredCatalogFamilies, type CatalogLoadState } from './catalogFamilyLoading.js';
-import { pickerSearchEntries, searchPickerEntries, type PickerJumpTarget, type RecentPart } from './catalogSearch.js';
+import {
+  pickerSearchEntries, recentPartLabel, searchPickerEntries, type PickerJumpTarget, type RecentPart,
+} from './catalogSearch.js';
 import { useRecentParts } from './recentStandardParts.js';
 import { FavoriteStandardPartButton, FavoriteStandardParts } from './FavoriteStandardParts.js';
 import './pickerSearch.css';
@@ -22,14 +25,18 @@ interface PickerSearchProps {
   readonly favoriteKey?: string | undefined;
 }
 
-/** 最近使った物の釦(検索の欄が空の時だけ。押すとその物へ選び直し、長さなどの指定も前の値に戻す。K-07b)。 */
-function recentButtons(recent: readonly RecentPart[], onPick: (target: PickerJumpTarget) => void): React.JSX.Element | null {
+/**
+ * 最近使った物の釦(検索の欄が空の時だけ。押すとその物へ選び直し、長さなどの指定も前の値に戻す。K-07b)。族の行の名前は、今の置く時の
+ * 形の表し方 `setting` で作り直す(検索の行と同じ名前。X-15h)。
+ */
+function recentButtons(recent: readonly RecentPart[], setting: ThreadRepresentation,
+  onPick: (target: PickerJumpTarget) => void): React.JSX.Element | null {
   if (recent.length === 0) return null;
   return <div className="pcad-picker-search__recent" role="group" aria-label={t('assembly.standardPart.recent.label')}>
     <span className="pcad-picker-search__recent-title">{t('assembly.standardPart.recent.label')}</span>
     {recent.map((part) => <button key={part.key} type="button" className="pcad-button pcad-picker-search__result"
       title={t('assembly.standardPart.recent.guide')} onClick={() => { onPick(part.target); }}>
-      <span className="pcad-picker-search__label">{part.label}</span>
+      <span className="pcad-picker-search__label">{recentPartLabel(part, setting)}</span>
       {part.detail === '' ? null : <span className="pcad-picker-search__detail">{part.detail}</span>}
     </button>)}
   </div>;
@@ -41,6 +48,8 @@ export function PickerSearch({ onPick, favoriteKey }: PickerSearchProps): React.
   const [load, setLoad] = useState<CatalogLoadState>('none');
   const listId = useId();
   const recent = useRecentParts();
+  // 置く時の形の表し方(X-15h): 族の行の名前の簡略の書き添えを、選ぶ窓の呼びの欄と揃える。
+  const setting = useAppStore((state) => state.displaySettings.placementThreadRepresentation);
   const searching = query.trim() !== '';
   useEffect(() => {
     if (!searching) return undefined;
@@ -49,7 +58,7 @@ export function PickerSearch({ onPick, favoriteKey }: PickerSearchProps): React.
     return () => { alive = false; };
   }, [searching]);
   // 読み込んだ族の数が変わると並びが作り直される(load の変化で描き直す)。
-  const found = searching ? searchPickerEntries(pickerSearchEntries(), query) : { entries: [], more: 0 };
+  const found = searching ? searchPickerEntries(pickerSearchEntries(PRODUCT_CATALOG_REGISTRY, setting), query) : { entries: [], more: 0 };
   const current = Math.min(active, Math.max(0, found.entries.length - 1));
   const pick = (index: number): void => {
     const chosen = found.entries[index];
@@ -84,7 +93,7 @@ export function PickerSearch({ onPick, favoriteKey }: PickerSearchProps): React.
       onChange={(event) => { setQuery(event.currentTarget.value); setActive(0); }} onKeyDown={onKeyDown} />
     {/* 語がある間は、読み込みの 1 行(読み込み中と失敗だけ文を出す)・結果の枠・残りの数の 1 行を常に置く。
         族の表の読み込みで結果が変わっても、下の欄と釦を動かさない。 */}
-    {searching ? <CatalogLoadLine state={load === 'ready' ? 'none' : load} /> : recentButtons(recent, onPick)}
+    {searching ? <CatalogLoadLine state={load === 'ready' ? 'none' : load} /> : recentButtons(recent, setting, onPick)}
     {!searching ? null : <div className="pcad-picker-search__slot">{found.entries.length === 0
       ? <p className="pcad-popover__hint" role="status">{t('assembly.standardPart.search.none')}</p>
       : <div id={listId} className="pcad-picker-search__results" role="listbox" aria-label={t('assembly.standardPart.search.results')}>

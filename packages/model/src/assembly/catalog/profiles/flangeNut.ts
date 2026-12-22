@@ -1,14 +1,15 @@
 /**
  * フランジ付き六角ナットの簡略形状。二面幅 s・高さ m の六角柱と、外径 dc・厚さ c のフランジの円柱を z = 0 から重ねて和を取り、
- * 上面(z = m)からねじの下穴径の通しのねじ穴(簡略の表し方)を開ける。座面の丸み・フランジの面取り・セレーションは入れない。
+ * 上面(z = m)からねじの下穴径の通しのねじ穴を開ける(ねじ穴の表し方は既定で省いた形。六角ナットと同じ口 appendNutThreadHole)。
+ * 座面の丸み・フランジの面取り・セレーションは入れない。
  */
-import { exactExpressionValueFromNumber, expressionValueFromNumber } from '@pointercad/expression';
+import { expressionValueFromNumber } from '@pointercad/expression';
 
-import { appendSolid, createEmptyPartDocument, nextSolidId, nextSolidName } from '../../../part/createPartDocument.js';
-import type { PartDocument, ThreadHoleFeature } from '../../../part/types.js';
+import { createEmptyPartDocument } from '../../../part/createPartDocument.js';
+import type { PartDocument, ThreadRepresentation } from '../../../part/types.js';
 import { threadMinorDiameter } from '../../../thread/metricThread.js';
 import {
-  appendBoolean, appendCylinder, appendExtrude, centerPoint, planeFace, regularPolygonProfile, withName,
+  appendBoolean, appendCylinder, appendExtrude, appendNutThreadHole, regularPolygonProfile, withName,
 } from '../../standard/partPrimitives.js';
 
 export interface FlangeNutDimensions {
@@ -31,33 +32,17 @@ function dimensionsValid(dims: FlangeNutDimensions): boolean {
     && dims.acrossFlats / Math.sqrt(3) < dims.flangeDiameter / 2 && dims.flangeThickness < dims.height;
 }
 
-export function buildFlangeNutPart(dims: FlangeNutDimensions, name: string): PartDocument | null {
+export function buildFlangeNutPart(dims: FlangeNutDimensions, name: string,
+  representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   if (!dimensionsValid(dims)) return null;
   const profile = regularPolygonProfile(createEmptyPartDocument(), 6, dims.acrossFlats / 2);
   const body = appendExtrude(profile.document, profile.profile, expressionValueFromNumber(dims.height));
   const flange = appendCylinder(body.document, dims.flangeDiameter / 2, expressionValueFromNumber(dims.flangeThickness));
   const united = appendBoolean(flange.document, 'union', body.feature.id, flange.feature.id);
-  const center = centerPoint(united.document);
-  const document = center.document;
-  const hole: ThreadHoleFeature = {
-    id: nextSolidId(document, 'threadHole'),
-    name: nextSolidName(document, 'threadHole'),
-    suppressed: false,
-    kind: 'threadHole',
-    targetFeatureId: united.feature.id,
-    face: planeFace(united.feature.id, profile.area, dims.height),
-    centers: [{ sketchId: document.activeSketchId, pointFeatureId: center.point.id }],
-    designation: dims.designation,
-    series: 'coarse',
-    pitch: expressionValueFromNumber(dims.pitch),
-    drillDiameter: exactExpressionValueFromNumber(threadMinorDiameter(dims.nominalDiameter, dims.pitch)),
-    depth: { kind: 'through' },
-    threadLength: expressionValueFromNumber(dims.height),
-    representation: 'simplified',
-    tiltAngle: expressionValueFromNumber(0),
-    tiltAzimuth: expressionValueFromNumber(0),
-  };
-  return withName(appendSolid(document, hole), name);
+  const document = appendNutThreadHole(united.document, { designation: dims.designation, nominalDiameter: dims.nominalDiameter,
+    series: 'coarse', pitch: dims.pitch, targetFeatureId: united.feature.id, topArea: profile.area, height: dims.height,
+    representation });
+  return withName(document, name);
 }
 
 /** 形の台本どおりの体積(六角柱 + フランジの六角柱の外の部分 − ねじの下穴、mm³)。 */

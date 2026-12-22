@@ -6,9 +6,15 @@ import { nextHighlightIndex } from './menus/menuItem.js';
 
 import {
   findComponent,
+  nestedComponentEditScope,
+  type AssemblyComponent,
+  type AssemblyDocument,
+  type PartLibrary,
 } from '@pointercad/model';
 
-import { refreshPartReadiness, startRefreshPartSource } from '../assembly/replaceActions.js';
+import { refreshPartReadiness, startRefreshPartSource, startReplaceSelectedComponent } from '../assembly/replaceActions.js';
+import { nestedComponentPathOf, toggleNestedComponentSuppressed, toggleNestedComponentVisible } from '../assembly/nestedComponentEdit.js';
+import { assemblyToolbarIdle } from './menus/assemblyToolActions.js';
 import { t } from '../i18n/t.js';
 import { mateDiagnosisText } from '../assembly/mateTargetMessage.js';
 import {
@@ -110,6 +116,53 @@ interface RowMenuState {
   readonly anchor: WindowBounds;
 }
 
+/**
+ * 品書きを開いた部品の行。根の部品か、部分組立の中の部品(X-07 C。道 `path` の配置だけを変える。`component` はそれを
+ * 持つ下の組立の行)。
+ */
+type RowMenuComponent =
+  | { readonly nested: false; readonly component: AssemblyComponent }
+  | { readonly nested: true; readonly component: AssemblyComponent; readonly path: readonly string[] };
+
+function rowMenuComponentOf(assembly: AssemblyDocument, view: AssemblyView | null, library: PartLibrary,
+  rowId: string): RowMenuComponent | undefined {
+  const component = findComponent(assembly, rowId);
+  if (component !== undefined) return { nested: false, component };
+  const path = nestedComponentPathOf(assembly, view, rowId);
+  const scope = path === null ? null : nestedComponentEditScope(assembly, library, path);
+  return path === null || scope === null ? undefined : { nested: true, component: scope.component, path };
+}
+
+/**
+ * 部分組立の中の部品の行の品書き(X-07 C)。表示・抑制は根の部品の品書きと同じ語で、その配置だけを変える。差し替えは行を選んで
+ * 根の部品と同じ差し替えの流れ(部品ファイルを選ぶ)へ進む。ほかの操作の途中・形を計算する口が無い時は押せない(道具の
+ * 「差し替え」と同じ条件)。固定・複製・削除・取り込み直し・付属の外しは出さない(根の部品だけの操作)。
+ */
+function NestedComponentMenuItems(props: {
+  readonly path: readonly string[]; readonly component: AssemblyComponent; readonly close: () => void;
+}): React.JSX.Element {
+  const replaceReady = useAppStore(state => assemblyToolbarIdle(state) && state.assemblyReplacementRunner !== null);
+  return <>
+    <button title={t('controlGuide.button.assemblyVisible')} type="button" role="menuitem" className="pcad-button pcad-menu__item"
+      onClick={() => { toggleNestedComponentVisible(props.path); props.close(); }}>
+      {t(props.component.visible ? 'featureTree.hide' : 'featureTree.show')}
+    </button>
+    <button title={t('controlGuide.button.assemblySuppress')} type="button" role="menuitem" className="pcad-button pcad-menu__item"
+      onClick={() => { toggleNestedComponentSuppressed(props.path); props.close(); }}>
+      {t(props.component.suppressed ? 'featureTree.unsuppress' : 'featureTree.suppress')}
+    </button>
+    <button title={t('propertyPanel.assemblyNested.replaceGuide')} type="button" role="menuitem" className="pcad-button pcad-menu__item"
+      disabled={!replaceReady}
+      onClick={() => {
+        useAppStore.getState().setSelection([props.path.join('/')]);
+        props.close();
+        void startReplaceSelectedComponent();
+      }}>
+      {t('assembly.tool.replacePart')}
+    </button>
+  </>;
+}
+
 export function assemblyRowMenuTarget(section: AssemblyTreeSectionKey, rowId: string):
 { readonly kind: 'component' | 'mate'; readonly rowId: string } | null {
   return section === 'component' || section === 'mate' ? { kind: section, rowId } : null;
@@ -174,7 +227,8 @@ function createAssemblyTreeRowRenderer(display: AssemblyTreeRowDisplay) {
     const selected = selectedIds.has(row.id);
     const hasChildren = (row.children?.length ?? 0) > 0;
     const childrenOpen = !collapsedComponents.includes(row.id);
-    const rootRow = !row.id.includes('/');
+    // 部品の節は入れ子の行(部分組立の中の部品。X-07 C)にも品書きを出す。ほかの節は根の行だけ。
+    const menuRow = sectionKey === 'component' || !row.id.includes('/');
     const rowClassName =
       'pcad-tree__row pcad-tree__row--child' +
       (selected ? ' pcad-tree__row--selected' : '') +
@@ -196,7 +250,7 @@ function createAssemblyTreeRowRenderer(display: AssemblyTreeRowDisplay) {
             }
           }}
           onContextMenu={(event) => {
-            if (!rootRow) return;
+            if (!menuRow) return;
             const target = assemblyRowMenuTarget(sectionKey, row.id);
             if (target === null) return;
             event.preventDefault();
@@ -261,7 +315,7 @@ function createAssemblyTreeRowRenderer(display: AssemblyTreeRowDisplay) {
               <AlertIcon size={12} />
             </span>
           )}
-          {!rootRow || (sectionKey !== 'component' && sectionKey !== 'mate') ? null : (
+          {!menuRow || (sectionKey !== 'component' && sectionKey !== 'mate') ? null : (
             <button
               type="button"
               className="pcad-tree__more"
@@ -292,7 +346,7 @@ function createAssemblyTreeRowRenderer(display: AssemblyTreeRowDisplay) {
   return renderRow;
 }
 
-function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: ReturnType<typeof findComponent>,
+function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: RowMenuComponent | undefined,
   hasMate: boolean, menuRef: React.RefObject<HTMLDivElement | null>,
   menuTriggerRef: React.RefObject<HTMLButtonElement | null>,
   setMenu: (menu: RowMenuState | null) => void): React.JSX.Element | null {
@@ -320,7 +374,9 @@ function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: ReturnT
         }
       }}
     >
-      {menuComponent === undefined ? null : <>
+      {menuComponent === undefined ? null : menuComponent.nested
+        ? <NestedComponentMenuItems path={menuComponent.path} component={menuComponent.component} close={() => { setMenu(null); }} />
+        : <>
       <AssemblyPartRefreshItem componentId={menu.rowId} close={() => setMenu(null)} />
       <button title={t('controlGuide.button.assemblyDuplicate')}
         type="button"
@@ -352,7 +408,7 @@ function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: ReturnT
           setMenu(null);
         }}
       >
-        {t(menuComponent.fixed ? 'assembly.tree.unfix' : 'assembly.tool.fixComponent')}
+        {t(menuComponent.component.fixed ? 'assembly.tree.unfix' : 'assembly.tool.fixComponent')}
       </button>
       <button title={t('controlGuide.button.assemblyVisible')}
         type="button"
@@ -363,7 +419,7 @@ function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: ReturnT
           setMenu(null);
         }}
       >
-        {t(menuComponent.visible ? 'featureTree.hide' : 'featureTree.show')}
+        {t(menuComponent.component.visible ? 'featureTree.hide' : 'featureTree.show')}
       </button>
       <button title={t('controlGuide.button.assemblySuppress')}
         type="button"
@@ -374,7 +430,7 @@ function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: ReturnT
           setMenu(null);
         }}
       >
-        {t(menuComponent.suppressed ? 'featureTree.unsuppress' : 'featureTree.suppress')}
+        {t(menuComponent.component.suppressed ? 'featureTree.unsuppress' : 'featureTree.suppress')}
       </button>
       <AccessoryDetachItem componentId={menu.rowId} onDone={() => { setMenu(null); }} /></>}
       {!hasMate ? null : <>
@@ -423,6 +479,7 @@ export function AssemblyTree(): React.JSX.Element {
   const searchReveal = useRevealNamedTreeRow();
   const assembly = useAppStore(activeAssemblyDocument);
   const view = useAppStore((state) => state.assemblyView);
+  const library = useAppStore((state) => state.assemblyLibrary);
   const selection = useAppStore((state) => state.selection);
   const hoveredElementId = useAppStore((state) => state.hoveredElementId);
   const [isExpanded, setIsExpanded] = useState(true);
@@ -495,7 +552,7 @@ export function AssemblyTree(): React.JSX.Element {
     conflictingIds,
   });
   const selectedIds = new Set(selection);
-  const menuComponent = menu?.kind === 'component' ? findComponent(assembly, menu.rowId) : undefined;
+  const menuComponent = menu?.kind === 'component' ? rowMenuComponentOf(assembly, view, library, menu.rowId) : undefined;
   const menuMate = menu?.kind === 'mate' ? assembly.mates.find((mate) => mate.id === menu.rowId) : undefined;
   const chevronClassName = 'pcad-tree__chevron' + (isExpanded ? ' pcad-tree__chevron--open' : '');
 

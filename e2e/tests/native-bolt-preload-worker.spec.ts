@@ -2,14 +2,15 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { FemClient, type FemWorkerPort } from '../../packages/fem/src/client.js';
 import type { FemPhase, FemRequest } from '../../packages/fem/src/protocol.js';
-import { prepareNativeBoltPreload } from '../../packages/fem/src/nativeBoltPreload.js';
-import { prepareNativeBoltPreloadJob, decodeNativeBoltPreloadOwned } from '../../packages/fem/src/nativeBoltPreloadBinding.js';
-import { FEM_ASSETS, BOLT_CONTACT_ASSETS } from '../../packages/fem/src/assets.js';
-import { WELD_CONTACT_ASSETS } from '../../packages/fem/src/beamWeldAssets.js';
-import { JOINT_CONTACT_ASSETS } from '../../packages/fem/src/beamJointAssets.js';
-import { JOINT_INITIAL_STRAIN_ASSETS } from '../../packages/fem/src/beamJointInitialStrainAssets.js';
+
+const loadFemClient = async () => {
+  const { FemClient } = await import('../../packages/fem/src/client.js');
+  return { FemClient };
+};
+type FemClientConstructor = Awaited<ReturnType<typeof loadFemClient>>['FemClient'];
+type FemClient = InstanceType<FemClientConstructor>;
+type FemWorkerPort = ReturnType<ConstructorParameters<FemClientConstructor>[0]>;
 
 // Same real browser Worker/FemClient split as solid-modal-worker and solid-buckling-worker.
 // Only the response returned by packaged Pyodide/NumPy/OOFEM is decoded: no Response/route/solver stub.
@@ -90,7 +91,34 @@ function finiteClose(actual: number, expected: number, absolute: number): void {
 }
 
 test('native bolt preload actual Worker: six fixed stages, independent force energy equilibrium and ownership', async ({ page }, info) => {
-  const startedAt = performance.now();
+  const budgetStartedAt = performance.now();
+  const [{ prepareNativeBoltPreload }, { prepareNativeBoltPreloadJob, decodeNativeBoltPreloadOwned }, { FEM_ASSETS, BOLT_CONTACT_ASSETS }, { WELD_CONTACT_ASSETS }, { JOINT_CONTACT_ASSETS }, { JOINT_INITIAL_STRAIN_ASSETS }] = await Promise.all([
+    (async () => {
+      const { prepareNativeBoltPreload } = await import('../../packages/fem/src/nativeBoltPreload.js');
+      return { prepareNativeBoltPreload };
+    })(),
+    (async () => {
+      const { prepareNativeBoltPreloadJob, decodeNativeBoltPreloadOwned } = await import('../../packages/fem/src/nativeBoltPreloadBinding.js');
+      return { prepareNativeBoltPreloadJob, decodeNativeBoltPreloadOwned };
+    })(),
+    (async () => {
+      const { FEM_ASSETS, BOLT_CONTACT_ASSETS } = await import('../../packages/fem/src/assets.js');
+      return { FEM_ASSETS, BOLT_CONTACT_ASSETS };
+    })(),
+    (async () => {
+      const { WELD_CONTACT_ASSETS } = await import('../../packages/fem/src/beamWeldAssets.js');
+      return { WELD_CONTACT_ASSETS };
+    })(),
+    (async () => {
+      const { JOINT_CONTACT_ASSETS } = await import('../../packages/fem/src/beamJointAssets.js');
+      return { JOINT_CONTACT_ASSETS };
+    })(),
+    (async () => {
+      const { JOINT_INITIAL_STRAIN_ASSETS } = await import('../../packages/fem/src/beamJointInitialStrainAssets.js');
+      return { JOINT_INITIAL_STRAIN_ASSETS };
+    })(),
+  ]);
+  const { FemClient: SolverClient } = await loadFemClient();
   const inputBytes = readFileSync(new URL('../../packages/fem/src/nativeBoltPreload.input.fixture.json', import.meta.url), 'utf8');
   expect(createHash('sha256').update(inputBytes).digest('hex')).toBe(INPUT_SHA);
   const plan: unknown = JSON.parse(inputBytes);
@@ -120,8 +148,8 @@ test('native bolt preload actual Worker: six fixed stages, independent force ene
   try {
     artifacts.push(await persist(info, 'native-bolt-input.json', { input, inputBytes, expected: EXPECTED, loads: LOADS }));
     await page.goto('/'); origin = new URL(page.url()).origin;
-    bridge = await browserWorkers(page); client = new FemClient(bridge.create);
-    const remainingMs = info.timeout - (performance.now() - startedAt) - 30_000;
+    bridge = await browserWorkers(page); client = new SolverClient(bridge.create);
+    const remainingMs = info.timeout - (performance.now() - budgetStartedAt) - 30_000;
     if (remainingMs <= 0) throw new Error('No remaining finite functional budget before actual request');
     raw.requestBudgetMs = remainingMs; deadline = setTimeout(() => { controller.abort(); }, remainingMs);
     const phases: FemPhase[] = [];

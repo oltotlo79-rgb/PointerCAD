@@ -98,6 +98,7 @@ function cleanSubShapeRef(ref: DrawingSubShapeRef): DrawingSubShapeRef {
     index: ref.index,
     fingerprint: cleanFingerprint(ref.fingerprint),
     ...(ref.origin === undefined ? {} : { origin: serializeSubShapeOrigin(ref.origin) }),
+    ...(ref.reselect === undefined ? {} : { reselect: ref.reselect }),
   };
 }
 
@@ -411,7 +412,9 @@ function isSubShapeRef(value: unknown): value is DrawingSubShapeRef {
     && hasNumber(value, 'index')
     && isFingerprint(value['fingerprint'])
     && (!Object.hasOwn(value, 'origin') || (isSubShapeOrigin(value['origin'])
-      && value['origin'].shapeKind === value['fingerprint'].kind));
+      && value['origin'].shapeKind === value['fingerprint'].kind))
+    // 選び直しの印(drawingHelixSplit.ts)は 1 つの値だけ。版 30 未満の保存に在る印は、図面の束の読み手が断る。
+    && (!Object.hasOwn(value, 'reselect') || value['reselect'] === 'helixSplit');
 }
 
 function isSource(value: unknown): value is DrawingSource {

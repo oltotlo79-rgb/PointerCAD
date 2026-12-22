@@ -55,6 +55,7 @@ type MessageCatalogs = {
   commands:
     | 'guide.next'
     | 'guide.point'
+    | 'guide.replay'
     | 'guide.start'
     | 'guide.toolbar'
     | 'radial.title'
@@ -75,6 +76,9 @@ type MessageCatalogs = {
   file:
     | 'cam.close'
     | 'cam.title'
+    | 'file.discardConfirm.cancel'
+    | 'file.discardConfirm.title'
+    | 'file.unsavedChanges'
     | 'examples.close'
     | 'examples.title'
     | 'exchange.cancel'
@@ -122,6 +126,9 @@ type MessageCatalogs = {
     | 'historyFolder.moveTitle'
     | 'historyNote.cancel'
     | 'historyNote.edit'
+    | 'offline.cancel'
+    | 'offline.prepare'
+    | 'offline.update'
     | 'historyNote.title'
     | 'sectionView.close'
     | 'settings.inputBindings.close'
@@ -211,10 +218,36 @@ async function terminalText(target: Locator, lastLine = false) {
   }, lastLine);
 }
 
+/** Wait for the real recorder to publish the surface while its final control is reachable. */
+export async function expectRecordedFloatingEnd(panel: Locator, kind: 'placement-angle' | 'native-dialog',
+  name: string, terminal: Locator): Promise<void> {
+  await expect(panel).toBeVisible();
+  await terminal.scrollIntoViewIfNeeded();
+  await expect(terminal).toBeInViewport({ ratio: 1 });
+  const text = (await terminal.innerText()).trim();
+  expect(text).not.toBe('');
+  await expect.poll(() => panel.evaluate((element, expected) => {
+    const read: unknown = Reflect.get(window, 'pcadReadFloatingViewportObservations');
+    if (typeof read !== 'function') return false;
+    const observed = Reflect.apply(read, window, []) as {
+      overflow: boolean;
+      records: Array<{ kind: string; name: string; stable: boolean; insideViewport: boolean;
+        terminalVisible: boolean; terminal: { text: string } | null; endControl: { visible: boolean } | null;
+        box: { left: number; top: number; right: number; bottom: number } }>;
+    };
+    const current = element.getBoundingClientRect();
+    const sides = ['left', 'top', 'right', 'bottom'] as const;
+    return !observed.overflow && observed.records.some(sample => sample.kind === expected.kind
+      && sample.name === expected.name && sample.stable && sample.insideViewport
+      && sample.terminalVisible && sample.terminal?.text === expected.text && sample.endControl?.visible
+      && sides.every(side => sample.box[side] === current[side]));
+  }, { kind, name, text }), `${name}: 最後の操作の実測`).toBe(true);
+}
+
 class FloatingSurfaces {
   constructor(private readonly results: FloatingMeasurement[]) {}
 
-  async measure(category: string, surface: string, stage: string, panel: Locator, terminal?: Locator): Promise<void> {
+  async measure(category: string, surface: string, stage: string, panel: Locator, terminal?: Locator, revealTerminal = true): Promise<void> {
     await expect(panel).toBeVisible();
     await expect.poll(async () => {
       const value = await readGeometry(panel);
@@ -224,7 +257,7 @@ class FloatingSurfaces {
       this.results.push({ category, surface, stage, geometry: await readGeometry(panel) });
       return;
     }
-    await terminal.scrollIntoViewIfNeeded();
+    if (revealTerminal) await terminal.scrollIntoViewIfNeeded();
     const geometry = await readGeometry(panel);
     const end = await terminalText(terminal);
     this.results.push({ category, surface, stage, geometry, endText: end.text, endBox: end.box });
@@ -272,16 +305,42 @@ async function terminalButton(panel: Locator, target: Locator): Promise<Locator>
   return target;
 }
 
+async function settingsTerminal(settings: Locator): Promise<Locator> {
+  const page = settings.page();
+  const offlineRegion = page.locator('[data-help-topic="offline-use"]');
+  const offline = settings.locator('[data-help-topic="offline-use"]');
+  const cancelName = uiMessage('view', 'offline.cancel');
+  const cancelButton = page.getByRole('button', { name: cancelName, exact: true });
+  const prepareName = uiMessage('view', 'offline.prepare');
+  const updateName = uiMessage('view', 'offline.update');
+  const idle = offline.filter({ hasNot: cancelButton });
+  const active = offline.getByRole('button', { name: cancelName, exact: true });
+  const available = idle.getByRole('button', { name: prepareName, exact: true })
+    .or(idle.getByRole('button', { name: updateName, exact: true }));
+  const replay = settings.filter({ hasNot: offlineRegion })
+    .getByRole('button', { name: uiMessage('commands', 'guide.replay'), exact: true });
+  return terminalButton(settings, active.or(available).or(replay));
+}
+
 async function settingsAndHelp(page: Page, evidence: FloatingSurfaces): Promise<void> {
   const settingsButton = settingsTrigger(page);
   await settingsButton.click();
   const settings = page.locator('.pcad-menu__panel.pcad-settings');
-  await evidence.measure('view-menus', 'settings', 'open', settings);
+  await expect(settings).toBeVisible();
+  const scroll = await settings.evaluate(element => [element.scrollLeft, element.scrollTop] as const);
+  expect(scroll, '設定を開いた直後のスクロール位置').toEqual([0, 0]);
+  const last = await settingsTerminal(settings);
+  try {
+    // Measure the open panel before revealing the terminal, then measure the actual terminal at the same scale and viewport.
+    await evidence.measure('view-menus', 'settings', 'open', settings, last);
+  } finally {
+    await settings.evaluate((element, [left, top]) => element.scrollTo(left, top), scroll);
+  }
+  await expect.poll(() => settings.evaluate(element => [element.scrollLeft, element.scrollTop])).toEqual(scroll);
   await settings.getByRole('group', { name: uiMessage('view', 'settings.scale.label'), exact: true })
     .getByRole('button', { name: '150%', exact: true }).click();
   await page.setViewportSize({ width: 1280, height: 420 });
-  // 位置で選ぶ: オフライン機能の有無と準備状態で設定欄の末尾操作が替わる。実際に表示する最後のボタンまで届くかを測る。
-  await evidence.measure('view-menus', 'settings', 'scale-and-resize', settings, settings.locator('button:visible').last());
+  await evidence.measure('view-menus', 'settings', 'scale-and-resize', settings, await settingsTerminal(settings));
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);
   await tooltipAtShortHeight(page, evidence);
@@ -290,9 +349,11 @@ async function settingsAndHelp(page: Page, evidence: FloatingSurfaces): Promise<
   const openHelp = button(page, uiMessage('help', 'help.open'));
   await openHelp.click();
   const help = namedDialog(page, uiMessage('help', 'help.title'));
-  await evidence.measure('native-document-dialogs', 'help', 'open', help);
+  const close = help.getByRole('button', { name: uiMessage('help', 'help.close'), exact: true })
+    .and(help.locator('.pcad-help__header > button'));
+  await expect(close).toHaveCount(1);
+  await evidence.measure('native-document-dialogs', 'help', 'open', help, close, false);
   await page.setViewportSize({ width: 1024, height: 360 });
-  const close = help.getByRole('button', { name: uiMessage('help', 'help.close') });
   await evidence.measure('native-document-dialogs', 'help', 'resize', help, close);
   await expect(close).toBeVisible();
   await page.keyboard.press('Escape');
@@ -551,6 +612,21 @@ async function partInputs(page: Page, evidence: FloatingSurfaces): Promise<void>
   await boundExpression(page, evidence, property, 'property-field');
   await materialMenu(page, evidence);
   await sectionControls(page, evidence);
+}
+
+async function observeDiscardConfirmation(page: Page): Promise<void> {
+  const dirty = page.locator('.pcad-statusbar__file');
+  await expect(dirty).toHaveAttribute('title', uiMessage('file', 'file.unsavedChanges'));
+  const newFile = toolbarCommand(page, 'file.new');
+  await newFile.click();
+  const title = uiMessage('file', 'file.discardConfirm.title');
+  const discard = page.getByRole('alertdialog', { name: title, exact: true });
+  const cancel = discard.getByRole('button', { name: uiMessage('file', 'file.discardConfirm.cancel'), exact: true });
+  await expect(cancel).toBeFocused();
+  await expectRecordedFloatingEnd(discard, 'native-dialog', title, cancel);
+  await cancel.click();
+  await expect(discard).toHaveCount(0);
+  await expect(dirty).toHaveAttribute('title', uiMessage('file', 'file.unsavedChanges'));
 }
 
 async function inputSettings(page: Page, evidence: FloatingSurfaces): Promise<void> {
@@ -946,6 +1022,7 @@ export async function floatingViewportFlow(page: Page, results: FloatingMeasurem
   await fileDialogs(page, evidence);
   await radial(page, evidence, 'part', page.locator('canvas.pcad-viewport__canvas'));
   await partInputs(page, evidence);
+  await observeDiscardConfirmation(page);
   await sketchText(page, evidence);
   await functionPlot(page, evidence);
   await fileFormats(page, evidence);

@@ -1,6 +1,6 @@
 import { test } from '@playwright/test';
-import { electronOcctTransportNegative } from './electronOcctTransportNegativeFlow.js';
 
 test('W21 actual Electron OCCT HTTP rejection preserves geometry and cleanup', async ({ playwright }, info) => {
+  const { electronOcctTransportNegative } = await import('./electronOcctTransportNegativeFlow.js');
   await electronOcctTransportNegative(playwright, info);
 });

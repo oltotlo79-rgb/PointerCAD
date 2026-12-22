@@ -1,17 +1,9 @@
 /// <reference lib="dom" />
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
-import {
-  addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, EMPTY_PART_LIBRARY,
-  type AssemblyDocument,
-} from '../../packages/model/src/index.js';
+import type { AssemblyDocument } from "@pointercad/model";
 import type { StandardBeamImpactDefinition } from '../../packages/model/src/analysis/beamInputs.js';
-import { testComponent, testMember, testPlacement, TEST_EVIDENCE } from '../../packages/model/src/analysis/beamInputs.testSupport.js';
-import { chooseToolMenuItem } from './assemblyTestSupport.js';
-import { componentRows } from './boltedJointTestSupport.js';
 import { waitForSettledRecompute } from './recompute.js';
-import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 
 /*
  * 衝撃(弾性・摩擦なし・固定面)の画面検査の共通の試料と流れ(task171。task170 の impact-browser.spec.ts 8c337942 の
@@ -43,6 +35,20 @@ const HISTORY = { stepCount: '200', validEvery: '2', rejectedEvery: '201' } as c
 
 /** 規格の平鋼 1 本と、根元固定・先端速度・固定面 1 枚の保存した衝撃の入力(版 6、beamImpactInput.test.ts と同じ形)。 */
 export async function cantileverWithImpactInputs(): Promise<Uint8Array> {
+  const { writeDocumentBundle } = await loadIoIndexForTest();
+  const {
+    addComponent,
+    createAssemblyDocument,
+    createAssemblyDocumentBundle,
+    createComponentFor,
+    EMPTY_PART_LIBRARY,
+  } = await import('../../packages/model/src/index.js');
+  const {
+    testComponent,
+    testMember,
+    testPlacement,
+    TEST_EVIDENCE,
+  } = await import('../../packages/model/src/analysis/beamInputs.testSupport.js');
   let document: AssemblyDocument = createAssemblyDocument('衝撃');
   const bar = createComponentFor(document, testComponent('a', '2000').source, { name: 'a', placement: testPlacement([0, 0, 0]) });
   document = addComponent(document, bar);
@@ -70,6 +76,7 @@ function beamPanel(page: Page): Locator {
 
 /** weld-layer-browser.spec.ts の openBeamPanel と同じ開き方。保存した版 6 から衝撃の画面で戻る。 */
 async function openBeamPanel(page: Page): Promise<void> {
+  const { chooseToolMenuItem } = await import('./assemblyTestSupport.js');
   if (await beamPanel(page).count() > 0) {
     await beamPanel(page).getByTestId('beam-close').click();
     await expect(beamPanel(page)).toHaveCount(0);
@@ -114,6 +121,7 @@ async function runAndCheck(page: Page): Promise<void> {
 
 /** 製品の保存で落としたファイルの衝撃の入力。 */
 async function savedImpact(path: string): Promise<StandardBeamImpactDefinition['impact']> {
+  const { readDocumentBundle } = await loadIoIndexForTest();
   const read = await readDocumentBundle(await readFile(path), 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('saved assembly did not decode');
   const analysis = read.bundle.document.beamAnalysisInputs?.analyses[0];
@@ -130,6 +138,8 @@ async function savedImpact(path: string): Promise<StandardBeamImpactDefinition['
  */
 export async function impactLifecycleFlow(page: Page, pathFor: (name: string) => string, app?: ElectronApplication): Promise<void> {
   // 1) 保存した衝撃の入力を持つ組立を製品の「開く」で開き、梁の画面を開く。保存した値が欄に戻る。
+  const { componentRows } = await import('./boltedJointTestSupport.js');
+  const { openSaveFlowFile, saveFlowFile } = await import('./saveResponsivenessFlow.js');
   const presetPath = pathFor('impact-inputs.pcada');
   await writeFile(presetPath, await cantileverWithImpactInputs());
   await openSaveFlowFile(page, presetPath, app);
@@ -173,4 +183,9 @@ export async function impactLifecycleFlow(page: Page, pathFor: (name: string) =>
   await expect(beamPanel(page).getByTestId('beam-impact-results')).toHaveCount(0);
   await confirmMember(page);
   await runAndCheck(page);
+}
+
+async function loadIoIndexForTest() {
+  const { readDocumentBundle, writeDocumentBundle } = await import('../../packages/io/src/index.js');
+  return { readDocumentBundle, writeDocumentBundle };
 }

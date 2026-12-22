@@ -1,14 +1,8 @@
 import { expressionValueFromNumber } from '../../packages/expression/src/index.js';
-import { readDocumentBundle, readPcadFile, writeDocumentBundle, writePcadFile } from '../../packages/io/src/index.js';
-import {
-  addComponent, appendReference, appendSolid, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor,
-  createEmptyPartDocument, embedPart, EMPTY_PART_LIBRARY, type ContextReferenceLink, type Placement, type PrimitiveFeature,
-  type ReferencePointFeature,
-} from '../../packages/model/src/index.js';
+import type { ContextReferenceLink, Placement, PrimitiveFeature, ReferencePointFeature } from "@pointercad/model";
 import type { SubShapeRef } from '../../packages/model/src/index.js';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readAssemblyStats } from './assemblyTestSupport.js';
-import { contextReferenceCycleFlow } from './contextReferenceCycleFlow.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
 
 /*
@@ -40,7 +34,8 @@ function placement(x: number, y: number, z: number): Placement {
 }
 
 /** 部品 A: 板(中心 (20,15,5))と基準点 P (10,15,0)。 */
-function bracketPartFile(): Uint8Array {
+function bracketPartFile(contextFixtureOperations: ContextFixtureOperations): Uint8Array {
+  const { writePcadFile, appendSolid, appendReference, createEmptyPartDocument } = contextFixtureOperations;
   const plate: PrimitiveFeature = { id: 'box-1', name: '板', suppressed: false, kind: 'primitive',
     origin: { kind: 'coordinate', value: { mode: 'absolute', x: value(20), y: value(15), z: value(5) } },
     axis: { kind: 'world', axis: 'z' }, shape: { kind: 'box', sizeX: value(40), sizeY: value(30), sizeZ: value(10) } };
@@ -50,7 +45,8 @@ function bracketPartFile(): Uint8Array {
 }
 
 /** 部品 B: 球(中心 (0,0,0)、半径 2)。面は 1 枚。 */
-function spherePart() {
+function spherePart(contextFixtureOperations: ContextFixtureOperations) {
+  const { appendSolid, createEmptyPartDocument } = contextFixtureOperations;
   const sphere: PrimitiveFeature = { id: 'sphere-1', name: '球', suppressed: false, kind: 'primitive',
     origin: { kind: 'coordinate', value: { mode: 'absolute', x: value(0), y: value(0), z: value(0) } },
     axis: { kind: 'world', axis: 'z' }, shape: { kind: 'sphere', radius: value(2) } };
@@ -58,10 +54,12 @@ function spherePart() {
 }
 
 async function assemblyFile(): Promise<Uint8Array> {
-  const read = readPcadFile(bracketPartFile());
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { readPcadFile, embedPart, EMPTY_PART_LIBRARY, createAssemblyDocument, addComponent, createComponentFor, writeDocumentBundle, createAssemblyDocumentBundle } = contextFixtureOperations;
+  const read = readPcadFile(bracketPartFile(contextFixtureOperations));
   if (!read.ok) throw new Error(read.error.message);
   const a = await embedPart(EMPTY_PART_LIBRARY, read.document, '板A.pcad', '', { importedAt: SAVED_AT });
-  const s = await embedPart(a.library, spherePart(), '球B.pcad', '', { importedAt: SAVED_AT });
+  const s = await embedPart(a.library, spherePart(contextFixtureOperations), '球B.pcad', '', { importedAt: SAVED_AT });
   let document = createAssemblyDocument('循環の拒否');
   document = addComponent(document, createComponentFor(document, { kind: 'part', partRef: a.partRef },
     { partName: '板A', placement: placement(0, 0, 0) }));
@@ -72,6 +70,8 @@ async function assemblyFile(): Promise<Uint8Array> {
 
 /** 保存した組立の結び付け。 */
 async function savedLinks(saved: Uint8Array): Promise<readonly ContextReferenceLink[]> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { readDocumentBundle } = contextFixtureOperations;
   const read = await readDocumentBundle(saved, 'assembly');
   // 断られた時は、製品の読み手が返した理由(code と文言)をそのまま失敗に載せる(次の切り分けのため)。
   if (!read.ok) throw new Error(`保存した組立を読めません(${read.error.code}: ${read.error.message})。`);
@@ -85,6 +85,8 @@ async function savedLinks(saved: Uint8Array): Promise<readonly ContextReferenceL
  * 書いたバイトは製品の読み手では読めない(循環で断る)ので、書き込んだ結び付けを一緒に返して形を確かめる。
  */
 async function withReverseLink(saved: Uint8Array): Promise<{ readonly bytes: Uint8Array; readonly links: readonly ContextReferenceLink[] }> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { readDocumentBundle, writeDocumentBundle } = contextFixtureOperations;
   const read = await readDocumentBundle(saved, 'assembly');
   if (!read.ok) throw new Error(`保存した組立を読めません(${read.error.code}: ${read.error.message})。`);
   if (read.bundle.kind !== 'assembly') throw new Error(`保存したものが組立ではありません(${read.bundle.kind})。`);
@@ -177,6 +179,8 @@ test.describe('組立の文脈の参照の循環を開く時に断る', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('循環する保存は理由を出して開かず、いまの組立・結び付け・Undo の履歴が残る。循環の無い保存は同じ口で開ける', async ({ page }) => {
+    const contextFixtureOperations = await loadContextFixtureOperations();
+    const { readDocumentBundle } = contextFixtureOperations;
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -267,6 +271,8 @@ function forwardLink(ids: readonly string[]): ContextReferenceLink {
 
 /** 保存したバイトの結び付けを、配置の id から作った一覧に替える(形・部品・配置は変えない。書き手は循環を確かめない)。 */
 async function withLinks(saved: Uint8Array, build: (ids: readonly string[]) => readonly ContextReferenceLink[]): Promise<Uint8Array> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { readDocumentBundle, writeDocumentBundle } = contextFixtureOperations;
   const read = await readDocumentBundle(saved, 'assembly');
   if (!read.ok) throw new Error(`保存した組立を読めません(${read.error.code}: ${read.error.message})。`);
   if (read.bundle.kind !== 'assembly') throw new Error(`保存したものが組立ではありません(${read.bundle.kind})。`);
@@ -279,10 +285,13 @@ test.describe('EX-18 W09 組立の中の参照の循環を、足す時・置き�
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('循環になる参照の追加と置き換えは循環の理由を出して断り、保存した組立・部品と Undo の履歴が変わらない', async ({ page }) => {
+    const { contextReferenceCycleFlow } = await import('./contextReferenceCycleFlow.js');
     await contextReferenceCycleFlow(page, '/');
   });
 
   test('起動直後の空の文書で循環する保存を開くと、知らせを出して組立を開かず空の文書のまま。循環を閉じる 1 本を除くと開ける', async ({ page }) => {
+    const contextFixtureOperations = await loadContextFixtureOperations();
+    const { readDocumentBundle } = contextFixtureOperations;
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -316,3 +325,39 @@ test.describe('EX-18 W09 組立の中の参照の循環を、足す時・置き�
     expect(errors).toEqual([]);
   });
 });
+
+async function loadContextFixtureOperations() {
+  const {
+    readDocumentBundle,
+    readPcadFile,
+    writeDocumentBundle,
+    writePcadFile,
+  } = await import('../../packages/io/src/index.js');
+  const {
+    addComponent,
+    appendReference,
+    appendSolid,
+    createAssemblyDocument,
+    createAssemblyDocumentBundle,
+    createComponentFor,
+    createEmptyPartDocument,
+    embedPart,
+    EMPTY_PART_LIBRARY,
+  } = await import('../../packages/model/src/index.js');
+  return {
+    readDocumentBundle,
+    readPcadFile,
+    writeDocumentBundle,
+    writePcadFile,
+    addComponent,
+    appendReference,
+    appendSolid,
+    createAssemblyDocument,
+    createAssemblyDocumentBundle,
+    createComponentFor,
+    createEmptyPartDocument,
+    embedPart,
+    EMPTY_PART_LIBRARY,
+  };
+}
+type ContextFixtureOperations = Awaited<ReturnType<typeof loadContextFixtureOperations>>;

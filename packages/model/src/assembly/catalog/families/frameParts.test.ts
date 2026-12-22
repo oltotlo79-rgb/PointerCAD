@@ -27,7 +27,8 @@ describe('E-04 T スロットフレーム用の汎用の部品', () => {
     const families: readonly (readonly [CatalogFamily, string, string, string, Readonly<Record<string, string>>, string])[] = [
       [ANGLE_BRACKET_FAMILY, 'angle-bracket-specified', 'catalog.frame.kind.angleBracket', 'angleBracket', BRACKET, 'aluminum'],
       [JOIN_PLATE_FAMILY, 'join-plate-specified', 'catalog.frame.kind.joinPlate', 'joinPlate', PLATE, 'aluminum'],
-      [SLOT_NUT_FAMILY, 'slot-nut-specified', 'catalog.frame.kind.slotNut', 'slotNut', NUT, 'steel'],
+      // 溝用のナットの欄の最後は形の表し方(既定は省いた形。X-15f。2026-12-19 22:39 の利用者の回答「2族にも足す」)。
+      [SLOT_NUT_FAMILY, 'slot-nut-specified', 'catalog.frame.kind.slotNut', 'slotNut', { ...NUT, representation: 'simplified' }, 'steel'],
     ];
     for (const [family, id, kindKey, diagram, defaults, material] of families) {
       expect([family.id, family.group, family.kindKey, family.stock, family.diagram, family.catalogRevision])

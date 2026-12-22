@@ -1,4 +1,4 @@
-import { jointOccurrencePath, resolveJointOccurrence } from '../jointOccurrence.js';
+import { jointOccurrencePath, resolveJointOccurrence, resolveJointOccurrenceLeaf } from '../jointOccurrence.js';
 import { relativePlacement } from '../rigidGroups.js';
 import { detectSubAssemblyProblem } from '../subAssembly.js';
 import type { JointOccurrenceCommandContext } from '../jointOccurrenceSelection.js';
@@ -23,16 +23,24 @@ export function occurrenceEditScope(
   return weldScope(context, first, second);
 }
 
-/** 同じ葉を含む最も近い組だけを、選んだ配置のために編集する。 */
-export function bodyWeldOccurrenceScope(context: JointOccurrenceCommandContext, leaf: readonly string[]) {
-  return weldScope(context, leaf, leaf);
+/**
+ * 同じ葉を含む最も近い組だけを、選んだ配置のために編集する。
+ * leafKind は葉の形の求め。'exact' は溶接の面と辺を持つ葉だけ(溶接の確定)。'anyBody' は三角形の網だけの葉も受ける
+ * (網を形のある部品へ差し替える案内。X-07 A)。どちらも、葉へ行く階の決まり(1 か所だけの行・抑制なし・同じ定義)は同じ。
+ */
+export function bodyWeldOccurrenceScope(context: JointOccurrenceCommandContext, leaf: readonly string[],
+  leafKind: 'exact' | 'anyBody' = 'exact') {
+  return weldScope(context, leaf, leaf, leafKind);
 }
 
-function weldScope(context: JointOccurrenceCommandContext, first: readonly string[], second: readonly string[]) {
+function weldScope(context: JointOccurrenceCommandContext, first: readonly string[], second: readonly string[],
+  leafKind: 'exact' | 'anyBody' = 'exact') {
   const { inputs, view } = context;
   if (inputs.document !== view.source.document || inputs.library !== view.source.library
     || inputs.subAssemblies !== view.source.subAssemblies) return null;
-  if (!resolveJointOccurrence(inputs, first, view).ok || !resolveJointOccurrence(inputs, second, view).ok) return null;
+  const resolves = (path: readonly string[]): boolean => (leafKind === 'exact'
+    ? resolveJointOccurrence(inputs, path, view) : resolveJointOccurrenceLeaf(inputs, path, view)).ok;
+  if (!resolves(first) || !resolves(second)) return null;
   let resolved = view.resolved;
   let document = inputs.document;
   let origin: RigidPlacement | undefined;

@@ -5,11 +5,7 @@ import { FIXED_ENTRY_MTIME } from '../pcad/pcadFile.js';
 import {
   readAttributes,
   readThreeMf,
-  threeMfReadDiagnosticOf,
   THREE_MF_MAX_TRIANGLE_COUNT,
-  THREE_MF_NO_FACE_MESSAGE,
-  THREE_MF_READ_FAILED_MESSAGE,
-  threeMfTooLargeMessage,
   type ThreeMfMesh,
 } from './readThreeMf.js';
 import {
@@ -101,7 +97,7 @@ function boxModelXml(options: { unit?: string; itemAttributes?: string; size?: n
 function readMeshes(bytes: Uint8Array): readonly ThreeMfMesh[] {
   const result = readThreeMf(bytes);
   if (!result.ok) {
-    throw new Error(`読み込みに失敗した: ${result.reason}`);
+    throw new Error(`読み込みに失敗した: ${result.diagnostic.code}`);
   }
   return result.meshes;
 }
@@ -301,7 +297,7 @@ describe('単位の換算(§0.a-0.6、FR-811)', () => {
     if (result.ok) {
       return;
     }
-    expect(result.reason).toBe(THREE_MF_READ_FAILED_MESSAGE);
+    expect(result.diagnostic).toEqual({ code: 'unreadable' });
   });
 });
 
@@ -411,9 +407,7 @@ describe('<build> の <item> の変換', () => {
 describe('壊れたファイルの断り(§0.a-0.27、NFR-RE-1)', () => {
   it('ZIP でないバイト列は断る', () => {
     const result = readThreeMf(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
-    if (result.ok) throw new Error('invalid 3MF was accepted');
-    expect(threeMfReadDiagnosticOf(result)).toEqual({ code: 'unreadable' });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('空のバイト列でも例外を投げない', () => {
@@ -423,42 +417,42 @@ describe('壊れたファイルの断り(§0.a-0.27、NFR-RE-1)', () => {
   it('3D/3dmodel.model の無い ZIP は断る', () => {
     const bytes = zipSync({ 'readme.txt': strToU8('ZIP ではあるが 3MF ではない') }, { mtime: FIXED_ENTRY_MTIME });
     const result = readThreeMf(bytes);
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('閉じていないタグ(壊れた XML)は断る', () => {
     const broken = boxModelXml().replace('</model>', '</mode');
     const result = readThreeMf(packThreeMf(broken));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('<model> が無い XML は断る', () => {
     const result = readThreeMf(packThreeMf('<?xml version="1.0"?><nothing/>'));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('座標が数でない XML は断る', () => {
     const broken = boxModelXml().replace('<vertex x="0"', '<vertex x="なし"');
     const result = readThreeMf(packThreeMf(broken));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('finite の入力でも Float32 変換で Infinity になる座標は断る', () => {
     const broken = boxModelXml().replace('<vertex x="0"', '<vertex x="1e40"');
     const result = readThreeMf(packThreeMf(broken));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('添字が頂点を指していない XML は断る', () => {
     const broken = boxModelXml().replace('<triangle v1="0" v2="2" v3="1"/>', '<triangle v1="0" v2="2" v3="99"/>');
     const result = readThreeMf(packThreeMf(broken));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('<item> が存在しない <object> を指していたら断る', () => {
     const broken = boxModelXml().replace('<item objectid="2"/>', '<item objectid="99"/>');
     const result = readThreeMf(packThreeMf(broken));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_READ_FAILED_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'unreadable' } });
   });
 
   it('三角形が 0 枚なら「この形には面がありません。」', () => {
@@ -468,7 +462,7 @@ describe('壊れたファイルの断り(§0.a-0.27、NFR-RE-1)', () => {
       '<vertices><vertex x="0" y="0" z="0"/></vertices><triangles/>' +
       '</mesh></object></resources><build><item objectid="2"/></build></model>';
     const result = readThreeMf(packThreeMf(empty));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_NO_FACE_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'noFace' } });
   });
 
   it('立体が 1 つも入っていない 3MF も「面がありません」で断る', () => {
@@ -476,19 +470,12 @@ describe('壊れたファイルの断り(§0.a-0.27、NFR-RE-1)', () => {
       '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter">' +
       '<resources/><build/></model>';
     const result = readThreeMf(packThreeMf(empty));
-    expect(result).toEqual({ ok: false, reason: THREE_MF_NO_FACE_MESSAGE });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'noFace' } });
   });
 
-  it('断りの文言と上限は kernel の occt/exchangeShared.ts と同文である', () => {
-    // io は kernel を輸入できない(依存方向)ので、正本の文字列をここへ書き写して照合する。
-    expect(THREE_MF_READ_FAILED_MESSAGE).toBe(
-      'このファイルを読めませんでした。ファイルが壊れているか、対応していない形式です。',
-    );
-    expect(THREE_MF_NO_FACE_MESSAGE).toBe('この形には面がありません。');
+  it('上限は kernel の occt/exchangeShared.ts と同じ値である(断りの文は ui の側の一覧が持つ)', () => {
+    // io は kernel を輸入できない(依存方向)ので、正本の値をここへ書き写して照合する。
     expect(THREE_MF_MAX_TRIANGLE_COUNT).toBe(5_000_000);
-    expect(threeMfTooLargeMessage(5_000_001)).toBe(
-      'この形は大きすぎて開けません(三角形が 5000001 個)。',
-    );
   });
 });
 
@@ -502,7 +489,7 @@ describe('大きすぎる形の門(§2.8 の断りの表)', () => {
       '<triangle/>'.repeat(count) +
       '</triangles></mesh></object></resources><build><item objectid="2"/></build></model>';
     const result = readThreeMf(packThreeMf(xml));
-    expect(result).toEqual({ ok: false, reason: threeMfTooLargeMessage(count) });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'triangleLimit', count } });
   });
 
   it('build item の複製で最終三角形数が上限を超えると、メッシュ確保前に断る', () => {
@@ -511,9 +498,7 @@ describe('大きすぎる形の門(§2.8 の断りの表)', () => {
       '<item objectid="2"/><item objectid="2"/><item objectid="2"/>',
     );
     const result = readThreeMf(packThreeMf(tripled), { maximumTriangleCount: 24 });
-    expect(result).toEqual({ ok: false, reason: threeMfTooLargeMessage(36) });
-    if (result.ok) throw new Error('3MF beyond the triangle limit was accepted');
-    expect(threeMfReadDiagnosticOf(result)).toEqual({ code: 'triangleLimit', count: 36 });
+    expect(result).toEqual({ ok: false, diagnostic: { code: 'triangleLimit', count: 36 } });
   });
 });
 

@@ -5,12 +5,21 @@ import { readDocumentBundle, type ReadDocumentBundleResult } from '@pointercad/i
 import {
   buildStandardPartFromSource,
   ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement,
-  embedPart,
+  embedPart, emptyEmbeddedPartAttachments,
+  partKeyOf,
   placedPartName,
+  planRepresentationChange,
   PRODUCT_CATALOG_REGISTRY,
+  representationChanges,
+  splitRepresentationChanges,
   type AssemblyDocument,
+  type RepresentationReferenceKind,
+  type SolidBody,
+  type ThreadRepresentation,
   replacePartDocument,
   findComponent,
+  nestedComponentEditScope,
+  type AssemblyComponent,
   type EmbedPartResult,
   type EmbeddedPartAttachments,
   type PartDocument,
@@ -23,15 +32,19 @@ import {
   type PickedTypedFile,
 } from '../file/fileGateway.js';
 import { openErrorMessage } from '../file/partFile.js';
+import type { AppState } from '../store/appState.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { boltedJointRebuildNotice, componentsUsingPart } from './boltedJointRebuild.js';
 import { cancelMate } from './mateActions.js';
 import { ensureEndCapCasterInputs, isReplaceablePipeCap, planEndCapCasterReplacement } from './endCapCasterReplacement.js';
+import { nestedComponentPathOf } from './nestedComponentEdit.js';
 import { sharedPartOccurrenceCount as countPartOccurrences } from './partOccurrenceCount.js';
 import {
   confirmComponentReplacement,
   placeSubAssemblyBundle,
   prepareComponentReplacement,
+  type NestedReplacement,
+  type PreparedReplacement,
 } from './replaceCommands.js';
 
 export interface PlaceSubAssemblyDeps {
@@ -137,16 +150,60 @@ export async function startPlaceSubAssembly(
   }
 }
 
-/** 選択部品の新しい形を計算し、必要な場合だけ非モーダル予告を開く。 */
+/**
+ * 差し替える部品。根の部品を 1 つ選んでいればそれ(今まで通り)。そうでなく、部品の一覧の部分組立の中の部品の行を 1 つだけ
+ * 選んでいれば、それを持つ下の組立と道(X-07 C。その配置だけを写して変える)。
+ */
+interface ReplaceTarget {
+  readonly owner: AssemblyDocument;
+  readonly component: AssemblyComponent;
+  readonly nested: NestedReplacement | undefined;
+}
+
+function replaceTargetOf(state: AppState, assembly: AssemblyDocument): ReplaceTarget | null {
+  const selected = state.selection.map((id) => findComponent(assembly, id)).filter((item) => item !== undefined);
+  const component = selected.length === 1 ? selected[0] : undefined;
+  if (component !== undefined) return { owner: assembly, component, nested: undefined };
+  const rowId = state.selection.length === 1 ? state.selection[0] : undefined;
+  const path = rowId === undefined ? null : nestedComponentPathOf(assembly, state.assemblyView, rowId);
+  const scope = path === null ? null : nestedComponentEditScope(assembly, state.assemblyLibrary, path);
+  return path === null || scope === null ? null : { owner: scope.owner, component: scope.component, nested: { root: assembly, path } };
+}
+
+/**
+ * 差し替えを確定する(元に戻す 1 回)。部分組立の中の部品(`nested`)は、予告を作った時の根から道を辿り直し、計画を立てた
+ * 下の組立がそのままの時だけ、その配置の部分組立へ書く(同じ部分組立のほかの配置は変わらない)。確定の後は替えた部品の行を選ぶ。
+ * 入れた時は true。
+ */
+function applyPreparedReplacement(prepared: PreparedReplacement, library: PartLibrary, nested: NestedReplacement | undefined): boolean {
+  const state = useAppStore.getState();
+  if (nested === undefined) {
+    state.applyAssembly(confirmComponentReplacement(prepared), library);
+    useAppStore.getState().setSelection([prepared.plan.componentId]);
+    return true;
+  }
+  const scope = nestedComponentEditScope(nested.root, library, nested.path);
+  if (scope === null || scope.owner !== prepared.plan.before) return false;
+  const next = scope.commit(confirmComponentReplacement(prepared));
+  if (next === null) return false;
+  state.applyAssembly(next.document, next.library);
+  useAppStore.getState().setSelection([nested.path.join('/')]);
+  return true;
+}
+
+/**
+ * 選択部品の新しい形を計算し、必要な場合だけ非モーダル予告を開く。部分組立の中の部品(X-07 C)は、それを持つ下の組立で
+ * 計画を立て、その配置だけへ書く。締結の作り直しの知らせは根の部品だけ(boltedJointRebuildNotice は根の部品を数える)。
+ */
 export async function startReplaceSelectedComponent(
   deps: ReplaceComponentDeps = REPLACEMENT_DEPS,
 ): Promise<void> {
   const before = useAppStore.getState();
   const assembly = before.assembly;
   if (assembly === null || before.assemblyReplacementBusy || before.assemblyReplacementRunner === null) return;
-  const selected = before.selection.map((id) => findComponent(assembly, id)).filter((item) => item !== undefined);
-  const component = selected.length === 1 ? selected[0] : undefined;
-  if (component === undefined) return;
+  const target = replaceTargetOf(before, assembly);
+  if (target === null) return;
+  const { component, nested } = target;
   const componentId = component.id;
   cancelMate();
   const library = before.assemblyLibrary;
@@ -171,7 +228,7 @@ export async function startReplaceSelectedComponent(
     const bodies = await runner.resolve(read.bundle.document, read.bundle.attachments, requestId);
     if (!currentRequest(requestId, documentId, assembly, library)) return;
     const prepared = prepareComponentReplacement(
-      assembly,
+      target.owner,
       componentId,
       { kind: 'part', partRef: embedded.partRef },
       bodies,
@@ -182,14 +239,11 @@ export async function startReplaceSelectedComponent(
     );
     if (prepared === null) return;
     if (!prepared.requiresConfirmation) {
-      const current = useAppStore.getState();
-      current.applyAssembly(confirmComponentReplacement(prepared), embedded.library);
-      current.setSelection([componentId]);
-      noticeBoltedJointRebuild([componentId]);
+      if (applyPreparedReplacement(prepared, embedded.library, nested) && nested === undefined) noticeBoltedJointRebuild([componentId]);
       return;
     }
     useAppStore.setState({
-      assemblyReplacementPreview: { documentId, prepared, library: embedded.library },
+      assemblyReplacementPreview: { documentId, prepared, library: embedded.library, ...(nested === undefined ? {} : { nested }) },
     });
   } catch {
     if (currentRequest(requestId, documentId, assembly, library)) {
@@ -249,11 +303,71 @@ export function confirmReplacementPreview(): void {
   const state = useAppStore.getState();
   const preview = state.assemblyReplacementPreview;
   if (preview === null || preview.prepared === null || state.activeDocumentId !== preview.documentId
-    || state.assembly !== preview.prepared.plan.before) return;
+    || state.assembly !== (preview.nested?.root ?? preview.prepared.plan.before)) return;
   const componentId = preview.prepared.plan.componentId;
-  state.applyAssembly(confirmComponentReplacement(preview.prepared), preview.library);
-  useAppStore.getState().setSelection([componentId]);
-  if (preview.prepared.catalogBatchCount === undefined) noticeBoltedJointRebuild([componentId]);
+  if (!applyPreparedReplacement(preview.prepared, preview.library, preview.nested) || preview.nested !== undefined) return;
+  if (preview.prepared.catalogBatchCount === undefined) noticeBoltedJointRebuild(preview.prepared.changedComponentIds ?? [componentId]);
+}
+
+/**
+ * 形の表し方を替えた結果。`result` の 'unavailable' は新しい形を作れなかった(組立はそのまま)。'referenced' は替える部品の全部が、
+ * 面・辺・点の指紋を持つ記録に指されているので断った(組立はそのまま)。'none' は替える部品が無い・途中で取り消された。
+ * `held` は指されているので替えずに残した部品の数、`kinds` はそれを指す記録の種類(splitRepresentationChanges)。
+ */
+interface RepresentationChangeOutcome {
+  readonly result: 'applied' | 'confirm' | 'unavailable' | 'referenced' | 'none';
+  readonly held: number;
+  readonly kinds: readonly RepresentationReferenceKind[];
+}
+
+/**
+ * 部品 `componentIds`(null なら組立の直下の全部)の形の表し方を替える(X-15c)。新しい形は同じ元ごとに 1 度だけ計算し、
+ * 合致の面を新しい形の上で選び直す。選び直せない合致が在る時だけ表し方の切り替えの予告を開き、無ければ 1 回の Undo で替える。
+ * 面・辺・点の指紋を持つ記録(ボルト締結・アセンブリの中の参照・すみ肉溶接)に指される部品は替えずに残し、残りだけを替える
+ * (全部が指されている時は形を計算せずに断る)。
+ */
+export async function startRepresentationChange(componentIds: readonly string[] | null,
+  representation: ThreadRepresentation): Promise<RepresentationChangeOutcome> {
+  const before = useAppStore.getState();
+  const { assembly, assemblyLibrary: library, activeDocumentId: documentId, assemblyReplacementRunner: runner } = before;
+  if (assembly === null || runner === null || before.assemblyReplacementBusy
+    || before.assemblyReplacementPreview !== null) return { result: 'none', held: 0, kinds: [] };
+  const { free: changes, held, kinds } = splitRepresentationChanges(assembly,
+    representationChanges(assembly, componentIds, representation));
+  const outcome = (result: RepresentationChangeOutcome['result']): RepresentationChangeOutcome => ({ result, held: held.length, kinds });
+  if (changes.length === 0) return outcome(held.length === 0 ? 'none' : 'referenced');
+  cancelMate();
+  const requestId = crypto.randomUUID();
+  useAppStore.setState({ assemblyReplacementBusy: true, assemblyReplacementRequestId: requestId });
+  try {
+    const shapes = new Map<string, readonly SolidBody[]>();
+    for (const { source } of changes) {
+      const key = partKeyOf(source);
+      if (shapes.has(key)) continue;
+      const part = buildStandardPartFromSource(source);
+      const bodies = part === null ? []
+        : await runner.resolve(part, emptyEmbeddedPartAttachments(), `${requestId}:${String(shapes.size)}`);
+      if (!currentRequest(requestId, documentId, assembly, library)) return outcome('none');
+      if (bodies.length === 0) return outcome('unavailable');
+      shapes.set(key, bodies);
+    }
+    const plan = planRepresentationChange(assembly, changes,
+      changes.map(({ source }) => ({ bodies: shapes.get(partKeyOf(source)) ?? [] })));
+    if (plan === null) return outcome('unavailable');
+    const changedComponentIds = changes.map(({ componentId }) => componentId);
+    const prepared = { plan, requiresConfirmation: plan.unmatchedCount > 0, changedComponentIds };
+    if (prepared.requiresConfirmation) {
+      useAppStore.setState({ assemblyReplacementPreview: { documentId, prepared, library } });
+      return outcome('confirm');
+    }
+    useAppStore.getState().applyAssembly(confirmComponentReplacement(prepared));
+    noticeBoltedJointRebuild(changedComponentIds);
+    return outcome('applied');
+  } catch {
+    return outcome(currentRequest(requestId, documentId, assembly, library) ? 'unavailable' : 'none');
+  } finally {
+    finishRequest(requestId);
+  }
 }
 
 export function cancelReplacementPreview(): void {

@@ -18,7 +18,10 @@
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
-import { buildTimingPulleyPart, timingPulleyVolume, type TimingPulleyDimensions } from '../profiles/timingPulley.js';
+import { isSimplifiedRepresentation, representationOf, representationOptionSpec } from '../lengthOption.js';
+import {
+  buildTimingPulleyPart, timingPulleyEnvelopeVolume, timingPulleyVolume, type TimingPulleyDimensions,
+} from '../profiles/timingPulley.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 import { TIMING_PULLEY_FAMILY_ID, TIMING_PULLEY_FIRST_TEETH, timingPulleyToothCount } from './timingPulleyWheel.js';
 
@@ -197,6 +200,8 @@ export const TIMING_PULLEY_FAMILY: CatalogFamily = {
   generatorRevision: 'timing-pulley-1',
   options: [
     { key: BORE_KEY, kind: 'lengthExpression', labelKey: 'catalog.mechanical.timingPulley.bore', defaultValue: '4' },
+    // 形の表し方の欄(欄が無い時は実際の形。X-15g)。
+    representationOptionSpec('catalog.mechanical.timingPulley.representationGuide'),
   ],
   stock: 'count',
   diagram: 'toothedPulley',
@@ -209,11 +214,12 @@ export const TIMING_PULLEY_FAMILY: CatalogFamily = {
   ],
   build: (row, values) => {
     const dims = dimensionsOf(row, values);
-    return dims === null ? null : buildTimingPulleyPart(dims, pulleyName(row, values));
+    return dims === null ? null : buildTimingPulleyPart(dims, pulleyName(row, values), representationOf(values));
   },
   nominalVolume: (row, values) => {
     const dims = dimensionsOf(row, values);
-    return dims === null ? null : timingPulleyVolume(dims);
+    if (dims === null) return null;
+    return isSimplifiedRepresentation(values) ? timingPulleyEnvelopeVolume(dims) : timingPulleyVolume(dims);
   },
   partName: (row, values) => pulleyName(row, values),
 };

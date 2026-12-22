@@ -1,5 +1,7 @@
+import type { ThreadRepresentation } from '../../part/types.js';
 import type { AssemblyDocument } from '../types.js';
 import { applyPlacementToDirection, applyPlacementToPoint } from '../placementMath.js';
+import { modeledRepresentationField } from '../catalog/lengthOption.js';
 import { createCatalogItemSource } from '../catalog/source.js';
 import { scaleVec3 } from '../../sketch/vec3.js';
 import { withinMagnitude } from '../../numericTolerance.js';
@@ -32,9 +34,15 @@ function headWashers(kinds: readonly FasteningWasherKind[], nominal: string): Wa
   return out;
 }
 
+/** 頭付きボルトを置く時に計画の外から来る値: 部品の版の表と、形の表し方(X-15e。実際の形の時だけ欄に書く)。 */
+interface CatalogBoltInputs {
+  readonly revisions: ReadonlyMap<string, string>;
+  readonly representation: ThreadRepresentation | undefined;
+}
+
 function withCatalogBolt(document: AssemblyDocument, selection: EntryHoleSelection, joint: BoltedJointPlan,
-  head: EntryHeadSpec, washers: readonly WasherChoice[], revisions: ReadonlyMap<string, string>): EntryBoltedJointResult {
-  const resolved = resolveWorldHole(document, selection, revisions);
+  head: EntryHeadSpec, washers: readonly WasherChoice[], inputs: CatalogBoltInputs): EntryBoltedJointResult {
+  const resolved = resolveWorldHole(document, selection, inputs.revisions);
   if ('rejection' in resolved) return rejected([resolved.rejection]);
   const hole = resolved.hole, moved = joint.alignment.movedComponentIds.includes(selection.componentId);
   const origin = moved ? applyPlacementToPoint(joint.alignment.delta, hole.matingPoint) : hole.matingPoint;
@@ -44,7 +52,8 @@ function withCatalogBolt(document: AssemblyDocument, selection: EntryHoleSelecti
   const offset = thickness - head.seatDepth + topFromSeat + washers.reduce((sum, washer) => sum + washer.thickness, 0);
   return { ok: true, plan: { joint, headKind: fastenerHeadForEntry(selection.entry),
     ...(selection.entry === undefined ? {} : { entry: selection.entry }), bolt: {
-    source: createCatalogItemSource(head.family, head.row, { length: String(joint.boltLength) }),
+    source: createCatalogItemSource(head.family, head.row,
+      { length: String(joint.boltLength), ...modeledRepresentationField(inputs.representation) }),
     placement: placementOnAxis(origin, into, offset, scaleVec3(into, -1)),
   } } };
 }
@@ -89,5 +98,7 @@ export function planEntryBoltedJoint(document: AssemblyDocument, request: EntryB
     }
   }
   const result = planBoltedJointForHead(document, request, partRevisions, spec);
-  return result.ok ? withCatalogBolt(document, head, result.plan, spec, washers, partRevisions) : rejected(result.rejections);
+  return result.ok
+    ? withCatalogBolt(document, head, result.plan, spec, washers, { revisions: partRevisions, representation: request.representation })
+    : rejected(result.rejections);
 }

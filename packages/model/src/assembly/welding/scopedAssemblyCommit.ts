@@ -7,8 +7,9 @@
  * 書き換えになる。取り消し・やり直しは、文書と library の組(ui の assemblySlice.ts の AssemblySnapshot)で戻る。
  */
 
-import type { AssemblyDocument } from '../types.js';
+import type { AssemblyComponent, AssemblyDocument } from '../types.js';
 import type { PartLibrary } from '../partLibrary.js';
+import { detectSubAssemblyProblem } from '../subAssembly.js';
 
 /** 範囲の 1 階: 親の組立と、その中の下の組立の部品の id。 */
 export interface ScopeBranch {
@@ -59,4 +60,48 @@ export function writeScopedAssembly(
       component.id === branch.componentId ? { ...component, source: { kind: 'subAssembly', assemblyRef } } : component) };
   }
   return { document: next, assemblies };
+}
+
+/** 部分組立の中の部品 1 つを、その配置だけ直す範囲(nestedComponentEditScope)。 */
+export interface NestedComponentEditScope {
+  /** 部品を直接持つ下の組立(経路の最後の部分組立の定義)。 */
+  readonly owner: AssemblyDocument;
+  /** 直す部品(owner の中の行。抑制した部品と部分組立も含む)。 */
+  readonly component: AssemblyComponent;
+  /** 直した owner を経路の各階へ書いた根の文書と一式。部分組立の作りが壊れる時(detectSubAssemblyProblem)は null。 */
+  readonly commit: (updated: AssemblyDocument) => { readonly document: AssemblyDocument; readonly library: PartLibrary } | null;
+}
+
+/**
+ * 部分組立の中の部品 `path`(根からの部品の id の列。最後が直す部品)を、その配置だけ直す範囲(X-07 C。部品の一覧の入れ子の
+ * 行の区画と品書き)。途中の階は、1 行だけ在り・抑制されておらず・library に定義が在る部分組立に限る。最後の部品は抑制して
+ * いてもよい(抑制を解くため)・部分組立でもよい。書き方は溶接・締結と同じ writeScopedAssembly(同じ定義をほかの配置も
+ * 使う階だけを写す)。保存の形は変えない(部分組立の定義は今も library.assemblies として保存する)。
+ */
+export function nestedComponentEditScope(
+  root: AssemblyDocument, library: PartLibrary, path: readonly string[],
+): NestedComponentEditScope | null {
+  const leafId = path.at(-1);
+  if (path.length < 2 || leafId === undefined) return null;
+  const branches: ScopeBranch[] = [];
+  let owner = root;
+  for (const componentId of path.slice(0, -1)) {
+    const rows = owner.components.filter(component => component.id === componentId);
+    const branch = rows.length === 1 ? rows[0] : undefined;
+    if (branch === undefined || branch.suppressed || branch.source.kind !== 'subAssembly') return null;
+    const child = library.assemblies?.get(branch.source.assemblyRef);
+    if (child === undefined) return null;
+    branches.push({ parent: owner, componentId });
+    owner = child;
+  }
+  const leaves = owner.components.filter(component => component.id === leafId);
+  const component = leaves.length === 1 ? leaves[0] : undefined;
+  if (component === undefined) return null;
+  return {
+    owner, component,
+    commit: (updated) => {
+      const { document, assemblies } = writeScopedAssembly(root, library, branches, updated);
+      return detectSubAssemblyProblem(document, assemblies) === null ? { document, library: { ...library, assemblies } } : null;
+    },
+  };
 }

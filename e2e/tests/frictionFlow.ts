@@ -1,16 +1,24 @@
 /// <reference lib="dom" />
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
-import {
-  addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, EMPTY_PART_LIBRARY,
-} from '../../packages/model/src/index.js';
 import type { StandardBeamDefinition, StandardBeamFrictionDefinition } from '../../packages/model/src/analysis/beamInputs.js';
-import { testComponent, testMember, testPlacement, TEST_EVIDENCE } from '../../packages/model/src/analysis/beamInputs.testSupport.js';
 import { chooseToolMenuItem } from './assemblyTestSupport.js';
 import { componentRows } from './boltedJointTestSupport.js';
 import { waitForSettledRecompute } from './recompute.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
+
+async function loadFrictionIO() {
+  const { readDocumentBundle, writeDocumentBundle } = await import('../../packages/io/src/index.js');
+  return { readDocumentBundle, writeDocumentBundle };
+}
+
+async function loadFrictionFixtureOperations() {
+  const { writeDocumentBundle } = await loadFrictionIO();
+  const { addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, EMPTY_PART_LIBRARY } = await import('../../packages/model/src/index.js');
+  const { testComponent, testMember, testPlacement, TEST_EVIDENCE } = await import('../../packages/model/src/analysis/beamInputs.testSupport.js');
+  return { writeDocumentBundle, addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, EMPTY_PART_LIBRARY,
+    testComponent, testMember, testPlacement, TEST_EVIDENCE };
+}
 
 const RESULT_TIMEOUT_MS = 120_000;
 const CONTACT_ID = 'tip-plane';
@@ -26,6 +34,8 @@ const FORCES = [[2, -10, 0], [5, -10, 0], [0, 0, 0], [-5, -10, 0]] as const;
 export async function cantileverWithFrictionInputs(): Promise<{
   readonly bytes: Uint8Array; readonly definition: StandardBeamFrictionDefinition;
 }> {
+  const { writeDocumentBundle, addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, EMPTY_PART_LIBRARY,
+    testComponent, testMember, testPlacement, TEST_EVIDENCE } = await loadFrictionFixtureOperations();
   let document = createAssemblyDocument('摩擦');
   const bar = createComponentFor(document, testComponent('a', '2000').source,
     { name: 'a', placement: testPlacement([0, 0, 0]) });
@@ -57,14 +67,17 @@ export async function cantileverWithFrictionInputs(): Promise<{
  * 短い文にする。出どころは表の狭い欄(packages/ui/src/beam/beamReport.ts:40・:49-54)で折り返すので、TEST_EVIDENCE の長い英文では
  * 行が伸びて 2 頁目へ送られる(packages/ui/src/analysisReport/reportLayout.ts の wrap と改頁)。
  */
-export const REPORT_EVIDENCE: typeof TEST_EVIDENCE = { kind: 'measured', reference: '記録 A', condition: '室温' };
+export const REPORT_EVIDENCE: StandardBeamDefinition['materials'][number]['source'] = { kind: 'measured', reference: '記録 A', condition: '室温' };
 
 /**
  * J-03c 梁の静解析の報告書: 同じ標準の棒を根元で固定し、先端に 1 つの荷重を掛けた静解析の入力を保存した組立。
  * e2e から製品への相対の読み込みを増やさないよう、同じ読み込みを持つこのファイルに置く(beamReportFlow.ts が使う)。
  * evidence は材料・断面の出どころ(報告書の頁数を見る検査は REPORT_EVIDENCE を渡す)。
  */
-export async function cantileverStaticInputs(evidence: typeof TEST_EVIDENCE = TEST_EVIDENCE): Promise<Uint8Array> {
+export async function cantileverStaticInputs(evidence: StandardBeamDefinition['materials'][number]['source'] | undefined = undefined): Promise<Uint8Array> {
+  const { writeDocumentBundle, addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, EMPTY_PART_LIBRARY,
+    testComponent, testMember, testPlacement, TEST_EVIDENCE } = await loadFrictionFixtureOperations();
+  const propertySource = evidence === undefined ? TEST_EVIDENCE : evidence;
   let document = createAssemblyDocument('報告書');
   const bar = createComponentFor(document, testComponent('a', '2000').source, { name: 'a', placement: testPlacement([0, 0, 0]) });
   document = addComponent(document, bar);
@@ -74,8 +87,8 @@ export async function cantileverStaticInputs(evidence: typeof TEST_EVIDENCE = TE
     schema: 'pointercad-standard-beam/1', id: 'report', revision: 1,
     source: { documentId: document.id, documentRevision: 1, geometryRevision: 'browser-report' }, units: 'N-mm',
     members: [testMember(saved, [saved.id], 'a-')],
-    materials: [{ id: 'elastic', youngModulus: 208000, shearModulus: 80000, densityKgM3: 7850, source: evidence }],
-    sections: [{ id: 'rectangle', area: 300, iy: 900, iz: 62500, torsionConstant: 3300, shearFactor: 5 / 6, source: evidence }],
+    materials: [{ id: 'elastic', youngModulus: 208000, shearModulus: 80000, densityKgM3: 7850, source: propertySource }],
+    sections: [{ id: 'rectangle', area: 300, iy: 900, iz: 62500, torsionConstant: 3300, shearFactor: 5 / 6, source: propertySource }],
     constraints: [{ id: 'clamp', kind: 'fixed', nodeId: 'a-base' }],
     loads: [{ id: LOAD_ID, kind: 'nodal', nodeId: 'a-tip', force: [0, -10, 0], moment: [0, 0, 0] }],
   };
@@ -86,6 +99,7 @@ export async function cantileverStaticInputs(evidence: typeof TEST_EVIDENCE = TE
 
 /** J-03b 段 1: 保存した組立の束に入った静解析の結果の、保存したアプリの版(結果が無ければ null)。本物の io の読み手で読む。 */
 export async function savedStaticResultVersion(path: string, analysisId: string): Promise<string | null> {
+  const { readDocumentBundle } = await loadFrictionIO();
   const read = await readDocumentBundle(await readFile(path), 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('saved static assembly did not decode');
   expect(read).not.toHaveProperty('analysisResultIssue');
@@ -168,6 +182,7 @@ export async function checkResults(page: Page): Promise<void> {
 }
 
 export async function savedDefinition(path: string): Promise<StandardBeamFrictionDefinition> {
+  const { readDocumentBundle } = await loadFrictionIO();
   const read = await readDocumentBundle(await readFile(path), 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('saved friction assembly did not decode');
   const inputs = read.bundle.document.beamAnalysisInputs;

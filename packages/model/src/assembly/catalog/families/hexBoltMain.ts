@@ -13,7 +13,7 @@
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチ・二面幅を表の値で絞る。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
-import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
+import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import { buildHexBoltPart, hexBoltVolume, type HexBoltDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
@@ -78,7 +78,7 @@ export const HEX_BOLT_MAIN_FAMILY: CatalogFamily = {
   catalogRevision: 'hex-bolt-main-2026-11-r1',
   generatorRevision: 'hex-bolt-main-1',
   // 既定の長さは全ての呼びで b の欄がある ℓ＞200 の値にする(M56〜M64 は ℓ≦200 の b が資料に無い)。
-  options: [lengthOptionSpec('250')],
+  options: [lengthOptionSpec('250'), threadRepresentationOptionSpec()],
   stock: 'count',
   diagram: 'bolt',
   rows: HEX_BOLT_MAIN_ROWS,
@@ -90,9 +90,11 @@ export const HEX_BOLT_MAIN_FAMILY: CatalogFamily = {
   build: (row, values) => {
     const length = lengthOf(values);
     return length === null ? null
-      : buildHexBoltPart(dimensionsOf(row), length, threadLengthOf(row, length.value), boltName(row, values));
+      : buildHexBoltPart(dimensionsOf(row), length, threadLengthOf(row, length.value), boltName(row, values),
+        threadRepresentationOf(values));
   },
   nominalVolume: (row, values) => {
+    if (threadRepresentationOf(values) === 'modeled') return null;
     const length = lengthOf(values)?.value ?? NaN;
     return hexBoltVolume(dimensionsOf(row), length, threadLengthOf(row, length));
   },

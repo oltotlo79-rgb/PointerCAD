@@ -117,6 +117,8 @@ export function FavoriteStandardParts({ onPick }: {
   readonly onPick: (target: PickerJumpTarget) => void;
 }): React.JSX.Element | null {
   const storedKeys = useFavoriteStandardPartKeys();
+  // 置く時の形の表し方(X-15h): 族の行の名前を、検索の行・選ぶ窓の呼びの欄と揃える(早く返す所より上で読む)。
+  const setting = useAppStore((state) => state.displaySettings.placementThreadRepresentation);
   const keys = useMemo(() => [...new Set(storedKeys.map(pickerPreferenceKey))], [storedKeys]);
   // 出す行の鍵: この欄を描き始めてから出した鍵を全部、出した順に残す(行の星の釦で外した鍵も同じ場所に残し、下の行と釦を
   // 動かさない。窓を閉じる・分類を替える・族の窓で行へ選び直すと欄は作り直され、その時の保存の並びから始める)。新しく足された鍵
@@ -153,7 +155,7 @@ export function FavoriteStandardParts({ onPick }: {
   const load: CatalogLoadState = unloaded.size === 0 ? 'none' : failed === undefined ? 'loading' : failed ? 'failed' : 'none';
   const stored = new Set(keys);
   const wanted = new Set(shownKeys);
-  const indexed = new Map(pickerSearchEntries().filter(({ key }) => wanted.has(key)).map((entry) => [entry.key, entry]));
+  const indexed = new Map(pickerSearchEntries(PRODUCT_CATALOG_REGISTRY, setting).filter(({ key }) => wanted.has(key)).map((entry) => [entry.key, entry]));
   const rows = shownKeys.flatMap((key): FavoriteRow[] => {
     const entry = indexed.get(key);
     const family = registeredFamilyOf(key);

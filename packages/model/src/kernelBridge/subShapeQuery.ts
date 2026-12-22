@@ -12,7 +12,7 @@ import type { SubShapeQueryPlan } from '../part/resolvePart.js';
  * `as` は使わず、種類ごとに手で組む(fingerprint.kind で分岐し、各節を return で閉じる)。
  */
 export function toSubShapeQuery(reference: SubShapeQueryPlan): SubShapeQuery {
-  const { index, fingerprint, origin } = reference;
+  const { index, fingerprint, origin, reselect } = reference;
   switch (fingerprint.kind) {
     case 'face':
       return {
@@ -24,6 +24,7 @@ export function toSubShapeQuery(reference: SubShapeQueryPlan): SubShapeQuery {
         axis: fingerprint.axis,
         radius: fingerprint.radius,
         ...(origin === undefined ? {} : { origin }),
+        ...(reselect === undefined ? {} : { reselect }),
       };
     case 'edge':
       return {
@@ -35,9 +36,10 @@ export function toSubShapeQuery(reference: SubShapeQueryPlan): SubShapeQuery {
         axis: fingerprint.axis,
         radius: fingerprint.radius,
         ...(origin === undefined ? {} : { origin }),
+        ...(reselect === undefined ? {} : { reselect }),
       };
     case 'vertex':
       return { kind: 'vertex', index, position: fingerprint.position,
-        ...(origin === undefined ? {} : { origin }) };
+        ...(origin === undefined ? {} : { origin }), ...(reselect === undefined ? {} : { reselect }) };
   }
 }

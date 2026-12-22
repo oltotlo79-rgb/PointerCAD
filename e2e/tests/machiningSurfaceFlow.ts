@@ -9,11 +9,15 @@ import { cancelPopover, clickWorldPoint, commitPopover, drawRectangle, extrudeFa
   popover, popoverInputs, popoverTitle, propertyPanel, selectionKindLabel, sketchTool, topFaceCenter, treeRow } from './solidCaptureSupport.js';
 import { waitForStartupHealth } from './startupHealth.js';
 import { uiMessage } from './uiMessages.js';
-import { ex18ReadPart } from './ex18RoutesOracle.js';
 import { expectMachiningPart, PLANE_BLANK, PLANE_HOLE6, PLANE_HOLE8, editedSurfaceExpected, expectSurfaceMachining, surfaceExpected,
   createTwoLocationFixture, expectTwoLocationMachining, type TwoLocationOperation,
   type SurfaceMachiningCase, type SurfaceMachiningExpected } from './machiningSurfaceOracle.js';
 import { fieldByLabel } from './fieldByLabel.js';
+
+async function loadEx18MachiningReader() {
+  const { ex18ReadPart } = await import('./ex18RoutesOracle.js');
+  return ex18ReadPart;
+}
 
 export const MACHINING_WEB_TITLE = 'EX-05.UI Web plane/plain-through: UI edit, zero refusal/cancel, one Undo/Redo, fresh-page PCAD native';
 export const MACHINING_ELECTRON_TITLE = 'EX-05.UI Electron plane/plain-through: UI edit, zero refusal/cancel, one Undo/Redo, fresh-process PCAD native';
@@ -57,6 +61,7 @@ async function beginHole(page: Page, stockName: string): Promise<void> {
 }
 async function undoRedo(page: Page, before: PartDocument, after: PartDocument,
   info: TestInfo, label: string, app?: ElectronApplication): Promise<void> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   await sketchTool(page, uiMessage('toolbar', 'toolbar.tool.select')).click();
   let token = await beginRecompute(page);
   await page.locator('canvas.pcad-viewport__canvas').press('Control+z');
@@ -74,6 +79,7 @@ async function undoRedo(page: Page, before: PartDocument, after: PartDocument,
 
 export async function buildPlanarMachining(page: Page, info: TestInfo, entry: string,
   app?: ElectronApplication): Promise<SavedMachiningScenario> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await prepare(page, info, entry);
   await drawRectangle(page, ['0', '0'], ['40', '30']);
@@ -139,6 +145,7 @@ export async function buildPlanarMachining(page: Page, info: TestInfo, entry: st
 
 export async function reopenPlanarMachining(page: Page, info: TestInfo, entry: string,
   saved: SavedMachiningScenario, app?: ElectronApplication): Promise<void> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await prepare(page, info, entry); await openSaveFlowFile(page, saved.path, app);
   const hole = saved.document.solids.find(feature => feature.kind === 'hole');
@@ -226,6 +233,7 @@ function surfaceEdit(original: SurfaceMachiningExpected): { label: string; befor
 
 export async function buildSurfaceMachining(page: Page, info: TestInfo, entry: string,
   scenario: SurfaceMachiningCase, app?: ElectronApplication): Promise<SavedSurfaceMachining> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await prepare(page, info, entry);
   const expected = surfaceExpected(scenario), blank = { ...expected, blank: true };
@@ -306,6 +314,7 @@ export async function buildSurfaceMachining(page: Page, info: TestInfo, entry: s
 }
 export async function reopenSurfaceMachining(page: Page, info: TestInfo, entry: string,
   saved: SavedSurfaceMachining, app?: ElectronApplication): Promise<void> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await prepare(page, info, entry); await openSaveFlowFile(page, saved.path, app);
   const machining = saved.document.solids.find(feature => feature.kind === 'hole' || feature.kind === 'threadHole');
@@ -363,6 +372,7 @@ async function openLocationMath(page: Page): Promise<Locator> {
 
 export async function buildTwoLocationMachining(page: Page, info: TestInfo, entry: string,
   operation: TwoLocationOperation, app?: ElectronApplication): Promise<SavedTwoLocationMachining> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const fixture = await createTwoLocationFixture(operation), fixturePath = info.outputPath(`two-location-${operation}-fixture.pcad`);
   await writeFile(fixturePath, fixture);
@@ -441,6 +451,7 @@ export async function buildTwoLocationMachining(page: Page, info: TestInfo, entr
 
 export async function reopenTwoLocationMachining(page: Page, info: TestInfo, entry: string,
   saved: SavedTwoLocationMachining, app?: ElectronApplication): Promise<void> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await prepare(page, info, entry); await openSaveFlowFile(page, saved.path, app);
   const machining = twoLocationFeature(saved.document), row = solidRow(page, machining.name);

@@ -3,7 +3,6 @@ import { expect, type ElectronApplication, type Locator, type Page, type TestInf
 import { assemblyFlexibleMotionFile, FLEXIBLE_JOINT, FLEXIBLE_LEAF_Z, FLEXIBLE_TOP } from './assemblyFlexibleMotionFixture.js';
 import { readAssemblyStats } from './assemblyTestSupport.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
-import { expectAssemblyInputUnchanged } from './assemblyMechanismOracleFlow.js';
 
 /*
  * EX12 flexible subassembly host step (task012 flexible-r2), only through visible controls. Contracts read in source:
@@ -69,6 +68,8 @@ async function expectTopPlacements(page: Page): Promise<void> {
 const undoButton = (page: Page): Locator => page.getByRole('group', { name: '履歴' }).getByRole('button', { name: '元に戻す', exact: true });
 
 export async function assemblyFlexibleMotionFlow(page: Page, info: TestInfo, app: ElectronApplication | undefined): Promise<void> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { expectAssemblyInputUnchanged } = contextFixtureOperations;
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const source = info.outputPath('flexible-motion.pcada');
@@ -112,4 +113,11 @@ export async function assemblyFlexibleMotionFlow(page: Page, info: TestInfo, app
   expect(await readOccurrenceDrives(page)).toEqual([]);
   await expect((await selectNested(page, 'outer-a')).getByRole('spinbutton', { name: FIELD, exact: true })).toHaveValue('');
   expect(errors).toEqual([]);
+}
+
+async function loadContextFixtureOperations() {
+  const { expectAssemblyInputUnchanged } = await import('./assemblyMechanismOracleFlow.js');
+  return {
+    expectAssemblyInputUnchanged,
+  };
 }

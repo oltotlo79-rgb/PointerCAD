@@ -29,6 +29,29 @@ function measureLength(oc: OpenCascadeInstance, shape: TopoDS_Shape): number {
   }
 }
 
+/** ワイヤの辺の数と、頂点の位置(重なった頂点は 1 つ)。分けたらせんの継ぎ目を見る。 */
+interface WireTopology {
+  readonly edges: number;
+  readonly vertices: readonly Vec3Tuple[];
+}
+
+function wireTopology(
+  oc: OpenCascadeInstance,
+  wire: TopoDS_Shape,
+  keep: ReturnType<typeof createAllocations>['keep'],
+): WireTopology {
+  const edges = keep(new oc.TopTools_IndexedMapOfShape_1());
+  oc.TopExp.MapShapes_1(wire, oc.TopAbs.ShapeTypeFromString_1('EDGE'), edges);
+  const vertices = keep(new oc.TopTools_IndexedMapOfShape_1());
+  oc.TopExp.MapShapes_1(wire, oc.TopAbs.ShapeTypeFromString_1('VERTEX'), vertices);
+  const points: Vec3Tuple[] = [];
+  for (let index = 1; index <= vertices.Size(); index += 1) {
+    const point = keep(oc.BRep_Tool.Pnt(keep(oc.TopoDS.Vertex_1(keep(vertices.FindKey(index))))));
+    points.push([point.X(), point.Y(), point.Z()]);
+  }
+  return { edges: edges.Size(), vertices: points };
+}
+
 function helix(overrides: Partial<HelixSpec> = {}): HelixSpec {
   return {
     origin: [0, 0, 0],
@@ -169,6 +192,81 @@ describe('らせんの辺とワイヤ(FR-406、FR-414)', () => {
       const wire = makeHelixWire(oc, spec, keep);
       const expected = helixArcLength(spec.radius, spec.pitch, spec.turns);
       expect(Math.abs(measureLength(oc, wire) - expected) / expected).toBeLessThan(1e-6);
+    } finally {
+      release();
+    }
+  });
+
+  it('10 巻以下のらせんは、今までと同じ 1 本の辺のワイヤ(長さ÷ピッチの丸めで 10 をわずかに超えた値も同じ)', () => {
+    const { keep, release } = createAllocations();
+    try {
+      const nearTen = 10 * (1 + Number.EPSILON);
+      expect(nearTen).toBeGreaterThan(10);
+      for (const turns of [4, 10, nearTen]) {
+        const spec = helix({ turns });
+        const wire = makeHelixWire(oc, spec, keep);
+        const topology = wireTopology(oc, wire, keep);
+        expect(topology.edges).toBe(1);
+        expect(topology.vertices).toHaveLength(2);
+        // 1 本の辺(makeHelixEdge)をそのまま包んだワイヤなので、測った長さは全桁で一致する。
+        expect(measureLength(oc, wire)).toBe(measureLength(oc, makeHelixEdge(oc, spec, keep)));
+      }
+    } finally {
+      release();
+    }
+  });
+
+  it('10 巻を超えるらせんは、整数の巻から始まる 5 巻以下の辺をつないだワイヤ(長さと点の位置は 1 本の時と同じ)', () => {
+    const { keep, release } = createAllocations();
+    try {
+      // [巻数, 辺の始まりの巻]。85 / 3.5 はねじ(長さ 85・ピッチ 3.5)の 24.29 巻。
+      const cases = [
+        [10.5, [0, 4, 7]],
+        [20, [0, 5, 10, 15]],
+        [85 / 3.5, [0, 5, 10, 15, 20]],
+      ] as const;
+      for (const [turns, starts] of cases) {
+        const spec = helix({ turns });
+        const wire = makeHelixWire(oc, spec, keep);
+        const topology = wireTopology(oc, wire, keep);
+        expect(topology.edges).toBe(starts.length);
+        const expected = helixArcLength(spec.radius, spec.pitch, turns);
+        expect(Math.abs(measureLength(oc, wire) - expected) / expected).toBeLessThan(1e-6);
+        // 継ぎ目の頂点は重なって 1 つになり(辺の数 + 1)、どれも 1 本のらせんの (R cos 2πt, R sin 2πt, p·t) にある。
+        const byHeight = [...topology.vertices].sort((first, second) => first[2] - second[2]);
+        const marks = [...starts, turns];
+        expect(byHeight).toHaveLength(marks.length);
+        marks.forEach((mark, index) => {
+          const point = byHeight[index];
+          expect(point[0]).toBeCloseTo(spec.radius * Math.cos(2 * Math.PI * mark), 6);
+          expect(point[1]).toBeCloseTo(spec.radius * Math.sin(2 * Math.PI * mark), 6);
+          expect(point[2]).toBeCloseTo(spec.pitch * mark, 6);
+        });
+      }
+    } finally {
+      release();
+    }
+  });
+
+  it('分けたらせんは、斜めの軸・左巻きでも軸に沿って続き、終点が ピッチ × 巻数 だけ進んだ所にある', () => {
+    const { keep, release } = createAllocations();
+    try {
+      const spec = helix({ direction: [0, 1, 1], handedness: 'left', turns: 20 });
+      const wire = makeHelixWire(oc, spec, keep);
+      const topology = wireTopology(oc, wire, keep);
+      expect(topology.edges).toBe(4);
+      const expected = helixArcLength(spec.radius, spec.pitch, spec.turns);
+      expect(Math.abs(measureLength(oc, wire) - expected) / expected).toBeLessThan(1e-6);
+      // 整数の巻の点は、始点を軸の向き(単位)に ピッチ × 巻 だけ進めた所にある(継ぎ目 3 つと終点)。
+      const start = helixStartFrame(spec).point;
+      const axis = Math.SQRT1_2;
+      for (const mark of [0, 5, 10, 15, 20]) {
+        const target: Vec3Tuple = [start[0], start[1] + spec.pitch * mark * axis, start[2] + spec.pitch * mark * axis];
+        const nearest = Math.min(...topology.vertices.map((point) =>
+          Math.hypot(point[0] - target[0], point[1] - target[1], point[2] - target[2])));
+        expect(nearest).toBeLessThan(1e-6);
+      }
+      expect(topology.vertices).toHaveLength(5);
     } finally {
       release();
     }

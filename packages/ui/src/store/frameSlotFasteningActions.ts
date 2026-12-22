@@ -55,7 +55,9 @@ Omit<FrameSlotFasteningSlice, 'assemblyFrameSlotDraft' | 'assemblyFrameSlotPrevi
       const state = get();
       if (state.assembly === null || state.assemblyPlacement !== null || state.assemblyMateDraft !== null || state.assemblyDrag !== null
         || state.isComputing) return false;
-      const draft = createFrameSlotDraft(state.activeDocumentId, bracketIds !== null && bracketIds.length > 0 ? bracketIds : null);
+      // 置くボルト・ナットの形の表し方は、開いた時の置く時の設定(X-15e)。
+      const draft = { ...createFrameSlotDraft(state.activeDocumentId, bracketIds !== null && bracketIds.length > 0 ? bracketIds : null),
+        representation: state.displaySettings.placementThreadRepresentation };
       set({ assemblyFrameSlotDraft: draft, assemblyFrameSlotPreview: { kind: 'issue', issue: 'loading' },
         assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
         assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null, standardPartPickerOpen: false, assemblyDragNotice: null });

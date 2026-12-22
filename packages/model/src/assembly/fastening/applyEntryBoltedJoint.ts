@@ -5,6 +5,7 @@ import type { AssemblyDocument } from '../types.js';
 import type { StandardPartSource } from '../resolveAssembly.js';
 import { SOCKET_HEAD_CAP_SCREW_FAMILY } from '../catalog/families/socketHeadCapScrew.js';
 import { COUNTERSUNK_SOCKET_SCREW_FAMILY } from '../catalog/families/countersunkSocketScrew.js';
+import { modeledRepresentationField, threadRepresentationOf } from '../catalog/lengthOption.js';
 import { createCatalogItemSource } from '../catalog/source.js';
 import { applyBoltedJoint, type ApplyBoltedJointResult } from './applyBoltedJoint.js';
 import type { EntryBoltedJointPlan } from './holeEntryTypes.js';
@@ -13,7 +14,8 @@ function boltPart(source: StandardPartSource) {
   const family = [SOCKET_HEAD_CAP_SCREW_FAMILY, COUNTERSUNK_SOCKET_SCREW_FAMILY].find(entry => entry.id === source.options.family);
   const row = family?.rows.find(entry => entry.key === source.options.item && entry.size === source.size);
   if (family === undefined || row === undefined || source.catalog !== 'catalogItem') return null;
-  const values = { length: source.options.length ?? '' };
+  // 形の表し方(X-15e)は計画が実際の形の時だけ書く。照らし直しも同じ値で作る(省いた形・無い時は今のまま)。
+  const values = { length: source.options.length ?? '', ...modeledRepresentationField(threadRepresentationOf(source.options)) };
   const expected = createCatalogItemSource(family, row, values);
   if (source.catalogRevision !== expected.catalogRevision || source.generatorRevision !== expected.generatorRevision
     || Object.keys(source.options).length !== Object.keys(expected.options).length

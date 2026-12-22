@@ -2,12 +2,25 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { FemClient, type FemWorkerPort } from '../../packages/fem/src/client.js';
 import type { FemPhase, FemRequest } from '../../packages/fem/src/protocol.js';
-import { modalFixture } from '../../packages/fem/src/modal.testSupport.js';
-import { beamWeldSpanContactInputSha256, type BeamWeldSpanContactInput } from '../../packages/fem/src/beamWeldSpanContact.js';
-import { recoverBeamWeldSpanStress } from '../../packages/fem/src/beamWeldSpanStress.js';
-import { WELD_SPAN_CONTACT_ASSETS } from '../../packages/fem/src/beamWeldSpanAssets.js';
+
+const loadFemClient = async () => {
+  const { FemClient } = await import('../../packages/fem/src/client.js');
+  return { FemClient };
+};
+type FemClientConstructor = Awaited<ReturnType<typeof loadFemClient>>['FemClient'];
+type FemClient = InstanceType<FemClientConstructor>;
+type FemWorkerPort = ReturnType<ConstructorParameters<FemClientConstructor>[0]>;
+const loadModalFixture = async () => {
+  const { modalFixture } = await import('../../packages/fem/src/modal.testSupport.js');
+  return { modalFixture };
+};
+type ModalFixture = Awaited<ReturnType<typeof loadModalFixture>>['modalFixture'];
+const loadBeamWeldSpanContact = async () => {
+  const { beamWeldSpanContactInputSha256, translateBeamWeldSpanContact } = await import('../../packages/fem/src/beamWeldSpanContact.js');
+  return { beamWeldSpanContactInputSha256, translateBeamWeldSpanContact };
+};
+type BeamWeldSpanContactInput = ReturnType<Awaited<ReturnType<typeof loadBeamWeldSpanContact>>['translateBeamWeldSpanContact']>['input'];
 
 // Real Worker and packaged Pyodide/NumPy/OOFEM. Numerical input is a declared analytic benchmark,
 // never a store/source replacement or injected solver reply. Samples are Gauss values, not exact maxima.
@@ -75,7 +88,7 @@ async function browserWorkers(page: Page) {
 
 
 
-function input(segments = 1): BeamWeldSpanContactInput {
+function input(modalFixture: ModalFixture, segments: number): BeamWeldSpanContactInput {
   const base = modalFixture({ free: true, modes: 1, segments });
   return { schema: 'pointercad-weld-span/1', contact: { schema: 'pointercad-beam-contact/1',
     geometry: { ...base, nodes: [0, 2, 0, 2].map((x, i) => ({ id: `n${i}`, position: [x, 0, 0] })),
@@ -105,7 +118,22 @@ async function persist(info: TestInfo, name: string, value: unknown): Promise<st
 
 // Independent EA/L and exact piecewise-linear layer integrals; no solver output generates these expectations.
 for (const segments of [1, 2]) test(`native long-weld stress: ${segments} element(s) per beam`, async ({ page }, info) => {
-  const startedAt = performance.now(), source = input(segments), before = JSON.stringify(source);
+  const budgetStartedAt = performance.now();
+  const [{ modalFixture }, { recoverBeamWeldSpanStress }, { WELD_SPAN_CONTACT_ASSETS }] = await Promise.all([
+    loadModalFixture(),
+    (async () => {
+      const { recoverBeamWeldSpanStress } = await import('../../packages/fem/src/beamWeldSpanStress.js');
+      return { recoverBeamWeldSpanStress };
+    })(),
+    (async () => {
+      const { WELD_SPAN_CONTACT_ASSETS } = await import('../../packages/fem/src/beamWeldSpanAssets.js');
+      return { WELD_SPAN_CONTACT_ASSETS };
+    })(),
+  ]);
+  const [{ FemClient: SolverClient }, { beamWeldSpanContactInputSha256 }] = await Promise.all([
+    loadFemClient(), loadBeamWeldSpanContact(),
+  ]);
+  const source = input(modalFixture, segments), before = JSON.stringify(source);
   const displacements = segments === 1 ? [0, 8/9500, 0, 11/9500] : [0, 76/97000, 0, 118/97000, 47/97000, 50/97000];
   const first = segments === 1 ? [4/19, 8/19, 0, 0] : [1/97, 29/97, 0, 0, 18/97, 0];
   const second = segments === 1 ? [0, 0, -4/19, -8/19] : [0, 0, -1/97, -29/97, 0, -18/97];
@@ -133,8 +161,8 @@ for (const segments of [1, 2]) test(`native long-weld stress: ${segments} elemen
   try {
     artifacts.push(await persist(info, 'native-weld-input.json', { input: source, expected }));
     await page.goto('/'); origin = new URL(page.url()).origin;
-    bridge = await browserWorkers(page); client = new FemClient(bridge.create);
-    const remainingMs = info.timeout - (performance.now() - startedAt) - 30_000;
+    bridge = await browserWorkers(page); client = new SolverClient(bridge.create);
+    const remainingMs = info.timeout - (performance.now() - budgetStartedAt) - 30_000;
     if (remainingMs <= 0) throw new Error('No remaining finite functional budget before actual request');
     raw.requestBudgetMs = remainingMs; deadline = setTimeout(() => { controller.abort(); }, remainingMs);
     const phases: FemPhase[] = [];

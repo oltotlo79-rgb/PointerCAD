@@ -73,8 +73,8 @@ describe('M-05 六角ナットの拡張 資料の表との突合せ', () => {
 
   it('族の版を凍結し、形は今の六角ナットと同じ作りで、体積は (√3/2 S² − π(下穴/2)²) m', () => {
     expect(FAMILIES.map((family) => [family.id, family.catalogRevision, family.generatorRevision, family.options.length]))
-      .toEqual([['hex-nut-style1-extended', 'hex-nut-2026-11-r1', 'hex-nut-1', 0], ['hex-nut-style2', 'hex-nut-2026-11-r1', 'hex-nut-1', 0],
-        ['hex-nut-thin', 'hex-nut-2026-11-r1', 'hex-nut-1', 0]]);
+      .toEqual([['hex-nut-style1-extended', 'hex-nut-2026-11-r1', 'hex-nut-1', 1], ['hex-nut-style2', 'hex-nut-2026-11-r1', 'hex-nut-1', 1],
+        ['hex-nut-thin', 'hex-nut-2026-11-r1', 'hex-nut-1', 1]]);
     for (const family of FAMILIES) {
       for (const row of family.rows) {
         const part = family.build(row, {});

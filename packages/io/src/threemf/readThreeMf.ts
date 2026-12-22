@@ -18,8 +18,8 @@
  * 表示・測定・書き出しはできるが、穴あけ・面取り・ブーリアンの対象にはしない。
  *
  * **例外を外へ出さない**(NFR-RE-1)。`readPcadFile` と同じ流儀で、
- * 壊れたファイルも結果オブジェクト(`{ ok: false, reason }`)で断る。
- * 表示の翻訳には `threeMfReadDiagnosticOf` で理由の種別を取得できる。
+ * 壊れたファイルも結果オブジェクト(`{ ok: false, diagnostic }`)で断る。
+ * 断りは理由の符号(`ThreeMfReadDiagnostic`)だけで、画面の文は ui の側の一覧が持つ。
  *
  * ---
  *
@@ -31,14 +31,14 @@
  * `readAttributes` の 2 つで足りる(**属性の順序に依らず、`"` と `'` の
  * どちらの引用符も受ける**)。名前空間の接頭辞(`<m:vertex>`)は落として比べる。
  *
- * ## 断りの文言が kernel と同文である理由
+ * ## 断りの文言を持たない理由
  *
- * `MESH_READ_FAILED_MESSAGE` / `MESH_NO_FACE_MESSAGE` / `meshTooLargeMessage` と
- * 上限 500 万の**正本は `packages/kernel/src/occt/exchangeShared.ts`** で、STLと
- * OBJ / glTFがそこから引いている。io は kernel を輸入できないので、
- * ここには**同じ文字列を写して**置く(依存方向が一方向なので写すほかない)。
- * 読み込んだ形式によって断り方が変わっては利用者が困るので、**写しがずれていないことは
- * 検査で固定する**(`readThreeMf.test.ts` に正本の文字列を書き写した検査がある)。
+ * 画面に出す文は ui の側の一覧(`exchangeFailureMessage.ts`)が理由の符号ごとに持つ
+ * (`rules/04-設計の規律.md`)。STL と OBJ / glTF の読み込みの断りと同じ鍵を引くので、
+ * 読み込んだ形式によって断り方は変わらない。
+ * 上限 500 万の**正本は `packages/kernel/src/occt/exchangeShared.ts`** で、io は kernel を
+ * 輸入できないので、上限の値だけをここへ写して置く(写しがずれていないことは
+ * `readThreeMf.test.ts` が検査で固定する)。
  */
 
 import { computeVertexNormals, computeVolume } from '@pointercad/model';
@@ -46,23 +46,8 @@ import { computeVertexNormals, computeVolume } from '@pointercad/model';
 import { decodeUtf8 } from '../decodeUtf8.js';
 
 import { IO_LIMITS, meshAllocationByteLength } from '../limits.js';
-import { ARCHIVE_TOO_LARGE_MESSAGE, readArchive } from '../pcad/readArchive.js';
+import { readArchive } from '../pcad/readArchive.js';
 import { THREE_MF_MODEL_ENTRY, type ThreeMfColor } from './writeThreeMf.js';
-
-/**
- * 読めなかったとき(ZIP でない・`3D/3dmodel.model` が無い・XML が壊れている)の断り。
- *
- * 正本は kernel の `exchangeShared.ts` の `MESH_READ_FAILED_MESSAGE`(冒頭の注釈)。
- */
-export const THREE_MF_READ_FAILED_MESSAGE =
-  'このファイルを読めませんでした。ファイルが壊れているか、対応していない形式です。';
-
-/**
- * 読めたが三角形が 1 枚も無かったときの断り。
- *
- * 正本は kernel の `exchangeShared.ts` の `MESH_NO_FACE_MESSAGE`。
- */
-export const THREE_MF_NO_FACE_MESSAGE = 'この形には面がありません。';
 
 /**
  * 開ける三角形の上限。
@@ -71,15 +56,6 @@ export const THREE_MF_NO_FACE_MESSAGE = 'この形には面がありません。
  * 10 万三角形で約 2.4MB(見積もり)なので、500 万なら約 120MB。
  */
 export const THREE_MF_MAX_TRIANGLE_COUNT = 5_000_000;
-
-/**
- * 三角形が多すぎて開けないときの断り(個数を文言に入れる)。
- *
- * 正本は kernel の `exchangeShared.ts` の `meshTooLargeMessage`。
- */
-export function threeMfTooLargeMessage(triangleCount: number): string {
-  return `この形は大きすぎて開けません(三角形が ${String(triangleCount)} 個)。`;
-}
 
 /**
  * 3MF が持てる長さの単位(3MF Core の `<model unit>` が取りうる 6 つ)。
@@ -146,7 +122,7 @@ export type ThreeMfReadResult =
        */
       readonly unit: ThreeMfLengthUnit;
     }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly diagnostic: ThreeMfReadDiagnostic };
 
 /** 小さな上限を注入し、大きな実ファイルを作らず防御を検査するための口。 */
 export interface ReadThreeMfOptions {
@@ -154,37 +130,24 @@ export interface ReadThreeMfOptions {
   readonly maximumMeshAllocationBytes?: number;
 }
 
+/**
+ * 読めなかった理由の符号。画面の文は ui の側の一覧が符号ごとに持つ。
+ *
+ * - `unreadable`: ZIP でない・`3D/3dmodel.model` が無い・XML が壊れている・形が食い違っている。
+ * - `tooLarge`: 書庫の大きさか、形を組む配列の大きさが上限を超える。
+ * - `noFace`: 読めたが三角形が 1 枚も無い。
+ * - `triangleLimit`: 三角形が上限を超える(`count` は数えた枚数)。
+ * - `internal`: 思わぬ例外(`cause` はその例外)。
+ */
 export type ThreeMfReadDiagnostic =
   | { readonly code: 'unreadable' | 'tooLarge' | 'noFace' }
   | { readonly code: 'triangleLimit'; readonly count: number }
   | { readonly code: 'internal'; readonly cause: unknown };
 
 type ThreeMfReadFailure = Extract<ThreeMfReadResult, { readonly ok: false }>;
-const readDiagnostics = new WeakMap<ThreeMfReadFailure, ThreeMfReadDiagnostic>();
-
-/** 従来の失敗結果に表示用の診断を対応づける。 */
-export function threeMfReadDiagnosticOf(failure: ThreeMfReadFailure): ThreeMfReadDiagnostic | undefined {
-  return readDiagnostics.get(failure);
-}
 
 function fail(diagnostic: ThreeMfReadDiagnostic): ThreeMfReadFailure {
-  let reason: string;
-  switch (diagnostic.code) {
-    case 'tooLarge':
-      reason = ARCHIVE_TOO_LARGE_MESSAGE;
-      break;
-    case 'noFace':
-      reason = THREE_MF_NO_FACE_MESSAGE;
-      break;
-    case 'triangleLimit':
-      reason = threeMfTooLargeMessage(diagnostic.count);
-      break;
-    default:
-      reason = THREE_MF_READ_FAILED_MESSAGE;
-  }
-  const failure: ThreeMfReadFailure = { ok: false, reason };
-  readDiagnostics.set(failure, diagnostic);
-  return failure;
+  return { ok: false, diagnostic };
 }
 
 /* ------------------------------------------------------------------ *
@@ -778,7 +741,7 @@ function countTriangleTags(xml: string): number {
  * ```ts
  * const result = readThreeMf(bytes);
  * if (!result.ok) {
- *   handleFailure(threeMfReadDiagnosticOf(result));
+ *   handleFailure(result.diagnostic);
  *   return;
  * }
  * // result.meshes[i].positions / normals / indices はそのまま three.js へ渡せる(mm)
@@ -789,8 +752,8 @@ function countTriangleTags(xml: string): number {
  * `<resources>` の `<object>` をそのまま(変換なしで)返す——`<build>` を書かない道具が
  * 実在し、そこで断ると「形が入っているのに開けない」ことになるためである。
  *
- * **例外を投げない。** 壊れたファイル・面が 0 枚・大きすぎる形は、日本語の理由を添えた
- * `{ ok: false, reason }` で返す(NFR-RE-1)。
+ * **例外を投げない。** 壊れたファイル・面が 0 枚・大きすぎる形は、理由の符号を添えた
+ * `{ ok: false, diagnostic }` で返す(NFR-RE-1)。
  */
 export function readThreeMf(
   bytes: Uint8Array,

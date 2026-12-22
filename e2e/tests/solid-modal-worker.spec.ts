@@ -1,7 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { FemClient, type FemWorkerPort } from '../../packages/fem/src/client.js';
 import type { FemPhase, FemRequest } from '../../packages/fem/src/protocol.js';
 import type { SolidModalInput } from '../../packages/fem/src/solidModalModel.js';
+
+const loadFemClient = async () => {
+  const { FemClient } = await import('../../packages/fem/src/client.js');
+  return { FemClient };
+};
+type FemClientConstructor = Awaited<ReturnType<typeof loadFemClient>>['FemClient'];
+type FemWorkerPort = ReturnType<ConstructorParameters<FemClientConstructor>[0]>;
 
 // The production FemClient runs in the test process; every request reaches the actual browser classic Worker built
 // from packages/fem/src/worker.ts (fem/worker.js, same URL and name as createProductFemWorker in productWorker.ts),
@@ -84,13 +90,14 @@ async function browserWorkers(page: Page) {
 
 test.describe('solid modal on the actual browser Worker and packaged OOFEM', () => {
   test('the production client solves the closed-form supported reference offline and cleans up its Worker', async ({ page }) => {
+    const { FemClient: SolverClient } = await loadFemClient();
     const pageErrors: string[] = [], requests: string[] = [];
     page.on('pageerror', error => { pageErrors.push(error.message); });
     page.on('request', request => { requests.push(request.url()); });
     await page.goto('/');
     const origin = new URL(page.url()).origin;
     const bridge = await browserWorkers(page);
-    const client = new FemClient(bridge.create);
+    const client = new SolverClient(bridge.create);
     const phases: FemPhase[] = [];
     const completion = await client.analyzeSolidModal(supported(), { onPhase: phase => { phases.push(phase); } });
     expect(completion.kind, completion.kind === 'failed' ? completion.failure.message : '').toBe('result');
@@ -112,13 +119,14 @@ test.describe('solid modal on the actual browser Worker and packaged OOFEM', () 
   });
 
   test('abort during the native solve terminates the real Worker; supersession and a restarted request still solve', async ({ page }) => {
+    const { FemClient: SolverClient } = await loadFemClient();
     const pageErrors: string[] = [];
     page.on('pageerror', error => { pageErrors.push(error.message); });
     let closed = 0;
     page.on('worker', worker => { if (/\/fem\/worker\.js$/u.test(worker.url())) worker.once('close', () => { closed += 1; }); });
     await page.goto('/');
     const bridge = await browserWorkers(page);
-    const client = new FemClient(bridge.create);
+    const client = new SolverClient(bridge.create);
     const controller = new AbortController();
     const aborted = await client.analyzeSolidModal(supported(), { signal: controller.signal,
       onPhase: phase => { if (phase === 'solving') controller.abort(); } });

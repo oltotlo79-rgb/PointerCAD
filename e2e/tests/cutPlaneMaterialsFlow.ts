@@ -6,18 +6,10 @@ import { expect, type ElectronApplication, type Locator, type Page, type TestInf
 import { collectErrors } from './runtimeErrors.js';
 import { disableFilePickers } from './filePickers.js';
 import { openToolMenu, toolMenuPanel } from './toolMenus.js';
-import { readPcadFile } from '../../packages/io/src/index.js';
-import { machiningOracleMath } from './machiningSurfaceOracle.js';
-import { createMathBackend, executeFunctionCurveWorkRequest } from '../../packages/expression/src/math/publicWorker.js';
 import { createFunctionCurveWorkEnvelope, decodeFunctionCurveWorkReply } from '../../packages/expression/src/math/publicContracts.js';
-import { nextFeatureId, type PartDocument } from '../../packages/model/src/index.js';
-import { recomputePart } from '../../packages/model/src/part/recomputePart.js';
-import { createInspectableNativeKernelForNodeTests } from '../../packages/model/src/testing/createNativeKernelBridge.node.js';
-import { drawRectangle, extrudeFace, makeFace } from './solidCaptureSupport.js';
+import type { PartDocument } from "@pointercad/model";
 import { chooseShapeTool, drawLine } from './sketchDrawCaptureSupport.js';
-import { chooseToolMenuItem } from './assemblyTestSupport.js';
 import { functionPlotMessage } from './functionMessages.js';
-import { saveFlowFile, openSaveFlowFile } from './saveResponsivenessFlow.js';
 import { waitForStartupReady } from './startupHealth.js';
 
 import type { CutPreview } from '../../packages/ui/src/viewport/createSolidLayer.js';
@@ -575,6 +567,8 @@ export const CUT_LIFECYCLE_CASES = ['plane', 'circle', 'arc', 'ellipse', 'ellips
 type CutLifecycleCase = typeof CUT_LIFECYCLE_CASES[number];
 
 async function cutSavedPart(page: Page, info: TestInfo, name: string, app?: ElectronApplication): Promise<PartDocument> {
+  const { readPcadFile } = await import('../../packages/io/src/index.js');
+  const { saveFlowFile } = await loadSaveResponsivenessFlowForTest();
   const saved = readPcadFile(await saveFlowFile(page, info.outputPath(`${name}.pcad`), app));
   if (!saved.ok) throw new Error(saved.error.message);
   return saved.document;
@@ -583,6 +577,11 @@ async function cutSavedPart(page: Page, info: TestInfo, name: string, app?: Elec
 /** UIで作った保存文書を既存の実native検査口へ渡す。形を差し込まず、期待体積は独立式だけ。 */
 async function cutNativeVolume(part: PartDocument, expected: number, info: TestInfo, approximate: boolean): Promise<void> {
   // 開始/例外終了を直ちにstdoutへ残す。未到達の段階を0秒として記録しない。
+  const { machiningOracleMath } = await import('./machiningSurfaceOracle.js');
+  const { recomputePart } = await import('../../packages/model/src/part/recomputePart.js');
+  const {
+    createInspectableNativeKernelForNodeTests,
+  } = await import('../../packages/model/src/testing/createNativeKernelBridge.node.js');
   const startedAt = performance.now();
   const mark = (stage: string, outcome?: 'returned' | 'threw'): void => {
     const atMs = performance.now();
@@ -634,15 +633,16 @@ async function cutNativeVolume(part: PartDocument, expected: number, info: TestI
       return value;
     } finally { mark(`${stage}-end`, outcome); }
   };
+  const worker = await machiningOracleMath();
   const native = await observeAsync('initialize', () => createInspectableNativeKernelForNodeTests());
   try {
     const keys = new Map<string, string>();
-    const functionBackend = createMathBackend();
+    const functionBackend = worker.createMathBackend();
     const result = await observeAsync('recompute', () => recomputePart(part, native.bridge, {
-      math: machiningOracleMath(part),
+      math: worker.forDocument(part),
       functions: { curves: { evaluate: request => {
         const reply = decodeFunctionCurveWorkReply(
-          executeFunctionCurveWorkRequest(createFunctionCurveWorkEnvelope(1, request), functionBackend), request);
+          worker.executeFunctionCurveWorkRequest(createFunctionCurveWorkEnvelope(1, request), functionBackend), request);
         return Promise.resolve({ status: 'result', identity: reply.identity, result: reply.result });
       } } },
       onResolved: resolved => { for (const step of resolved.steps) keys.set(step.featureId, step.key); },
@@ -663,6 +663,8 @@ async function cutNativeVolume(part: PartDocument, expected: number, info: TestI
 
 async function cutCurve(page: Page, kind: Exclude<CutLifecycleCase, 'plane'>, info: TestInfo,
   profileIds: string[], app?: ElectronApplication): Promise<void> {
+  const { nextFeatureId } = await import('../../packages/model/src/index.js');
+  const { chooseToolMenuItem } = await import('./assemblyTestSupport.js');
   if (kind === 'formula') {
     await chooseToolMenuItem(page, '作図', functionPlotMessage('menuTitle'));
     const dialog = page.locator('.pcad-function-dialog');
@@ -725,6 +727,8 @@ async function cutCurve(page: Page, kind: Exclude<CutLifecycleCase, 'plane'>, in
 /** 通常UIだけで作成・取消・確定・1UndoRedo・保存再開まで通す。 */
 export async function cutLifecycleFlow(page: Page, info: TestInfo, kind: CutLifecycleCase,
   app?: ElectronApplication): Promise<void> {
+  const { drawRectangle, extrudeFace, makeFace } = await import('./solidCaptureSupport.js');
+  const { openSaveFlowFile } = await loadSaveResponsivenessFlowForTest();
   const errors = collectErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   if (app === undefined) { await disableFilePickers(page); await page.goto('/'); }
@@ -849,4 +853,9 @@ export async function cutLifecycleFlow(page: Page, info: TestInfo, kind: CutLife
     await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
   }
   expect(errors).toEqual([]);
+}
+
+async function loadSaveResponsivenessFlowForTest() {
+  const { saveFlowFile, openSaveFlowFile } = await import('./saveResponsivenessFlow.js');
+  return { saveFlowFile, openSaveFlowFile };
 }

@@ -1,19 +1,19 @@
-import { expressionValueFromNumber as number } from '../../packages/expression/src/index.js';
-import { createKernelApi } from '../../packages/kernel/src/worker/kernelApi.js';
-import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
-import { absoluteCoordinate, appendSolid, createDirectKernelBridge, createEmptyPartDocument, createPrimitiveFeature,
-  createSubShapeReference, recomputePart } from '../../packages/model/src/index.js';
-import { NETGEN_ASSETS } from '../../packages/fem/src/assets.js';
-import { analyzeCadSolidFinite } from '../../packages/fem/src/cadSolidFinite.js';
 import type { CadTetraContext } from '../../packages/fem/src/cadTetraMesh.js';
 import { writeFile } from 'node:fs/promises';
 import { isLocalFiniteRequest, observeFiniteAssets } from './solidFiniteWorkerEvidence.js';
 import { expect, test as baseTest, type Page, type TestInfo } from '@playwright/test';
-import { FemClient, type FemWorkerPort } from '../../packages/fem/src/client.js';
 import { FEM_ASSETS } from '../../packages/fem/src/assets.js';
 import { SOLID_FINITE_ASSETS } from '../../packages/fem/src/solidFiniteAssets.js';
 import { solidFiniteInputSha256, translateSolidFinite } from '../../packages/fem/src/solidFiniteTranslation.js';
 import type { FemPhase, FemRequest } from '../../packages/fem/src/protocol.js';
+
+const loadFemClient = async () => {
+  const { FemClient } = await import('../../packages/fem/src/client.js');
+  return { FemClient };
+};
+type FemClientConstructor = Awaited<ReturnType<typeof loadFemClient>>['FemClient'];
+type FemClient = InstanceType<FemClientConstructor>;
+type FemWorkerPort = ReturnType<ConstructorParameters<FemClientConstructor>[0]>;
 
 // Existing browser bridge forwards the real Worker and records actual responses; no runtime or reply is replaced.
 declare global {
@@ -120,6 +120,7 @@ export function registerSolidFiniteWorkerTests(
 ): void {
   test.describe('finite-strain J2 on the actual browser Worker and packaged OOFEM', () => {
     test('the elastic affine patch matches the independent native oracle', async ({ page }, info) => {
+      const { FemClient: SolverClient } = await loadFemClient();
       const pageErrors: string[] = [], requests: string[] = [], phases: FemPhase[] = [];
       const assets = observeAssets(page);
       page.on('pageerror', error => { pageErrors.push(error.message); });
@@ -128,7 +129,7 @@ export function registerSolidFiniteWorkerTests(
       page.on('worker', worker => { if (/\/fem\/worker\.js$/u.test(worker.url())) worker.once('close', () => { closed += 1; }); });
       await openPage(page);
       const origin = page.url();
-      const bridge = await browserWorkers(page), client = new FemClient(bridge.create), input = affineInput();
+      const bridge = await browserWorkers(page), client = new SolverClient(bridge.create), input = affineInput();
       try {
         const completion = await client.analyzeSolidFinite(input, { onPhase: phase => { phases.push(phase); } });
         await attachJson(info, 'finite-completion.json', { input, completion, phases });
@@ -165,12 +166,13 @@ export function registerSolidFiniteWorkerTests(
     });
 
     test('abort during solve terminates the actual Worker', async ({ page }, info) => {
+      const { FemClient: SolverClient } = await loadFemClient();
       const pageErrors: string[] = [], assets = observeAssets(page);
       page.on('pageerror', error => { pageErrors.push(error.message); });
       let closed = 0;
       page.on('worker', worker => { if (/\/fem\/worker\.js$/u.test(worker.url())) worker.once('close', () => { closed += 1; }); });
       await openPage(page);
-      const bridge = await browserWorkers(page), client = new FemClient(bridge.create), input = affineInput();
+      const bridge = await browserWorkers(page), client = new SolverClient(bridge.create), input = affineInput();
       try {
         const controller = new AbortController();
         const completion = await client.analyzeSolidFinite(input, { signal: controller.signal,
@@ -185,6 +187,36 @@ export function registerSolidFiniteWorkerTests(
 
   // CAD geometry is real OCCT; both the Netgen mesh and finite solve use separate real browser Workers.
   test('actual CAD box boundary and separate Workers preserve the elastic uniaxial solution and provenance', async ({ page }, info) => {
+    const { FemClient: SolverClient } = await loadFemClient();
+    const [{ expressionValueFromNumber: number }, { createKernelApi }, { loadOcctForNode }, model,
+      { NETGEN_ASSETS }, { analyzeCadSolidFinite }] = await Promise.all([
+      (async () => {
+        const { expressionValueFromNumber } = await import('../../packages/expression/src/index.js');
+        return { expressionValueFromNumber };
+      })(),
+      (async () => {
+        const { createKernelApi } = await import('../../packages/kernel/src/worker/kernelApi.js');
+        return { createKernelApi };
+      })(),
+      (async () => {
+        const { loadOcctForNode } = await import('@pointercad/kernel/testing/occt-node');
+        return { loadOcctForNode };
+      })(),
+      (async () => {
+        const { absoluteCoordinate, appendSolid, createDirectKernelBridge, createEmptyPartDocument, createPrimitiveFeature, createSubShapeReference, recomputePart } = await import('../../packages/model/src/index.js');
+        return { absoluteCoordinate, appendSolid, createDirectKernelBridge, createEmptyPartDocument, createPrimitiveFeature, createSubShapeReference, recomputePart };
+      })(),
+      (async () => {
+        const { NETGEN_ASSETS } = await import('../../packages/fem/src/assets.js');
+        return { NETGEN_ASSETS };
+      })(),
+      (async () => {
+        const { analyzeCadSolidFinite } = await import('../../packages/fem/src/cadSolidFinite.js');
+        return { analyzeCadSolidFinite };
+      })(),
+    ]);
+    const { absoluteCoordinate, appendSolid, createDirectKernelBridge, createEmptyPartDocument, createPrimitiveFeature,
+      createSubShapeReference, recomputePart } = model;
     const pageErrors: string[] = [], assets = observeAssets(page);
     const mesh = observeFiniteAssets(page, NETGEN_ASSETS.map(pin => pin.file));
     const meshAssets = mesh.responses, meshReads = mesh.pending, meshReadErrors = mesh.errors;
@@ -193,7 +225,7 @@ export function registerSolidFiniteWorkerTests(
     let closed = 0, created = 0;
     page.on('worker', worker => { if (/\/fem\/worker\.js$/u.test(worker.url())) worker.once('close', () => { closed += 1; }); });
     await openPage(page);
-    const bridge = await browserWorkers(page), client = new FemClient(() => { created += 1; return bridge.create(); });
+    const bridge = await browserWorkers(page), client = new SolverClient(() => { created += 1; return bridge.create(); });
     const api = createKernelApi(loadOcctForNode), kernel = createDirectKernelBridge(api);
     const initial = createEmptyPartDocument();
     const primitive = createPrimitiveFeature(initial, 'box', { kind: 'coordinate', value: absoluteCoordinate(0, 0, 0) });

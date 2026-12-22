@@ -130,9 +130,21 @@ export interface PreparedReplacement {
   readonly requiresConfirmation: boolean;
   readonly catalogBatchCount?: number;
   readonly endCapLengthChange?: { readonly before: number; readonly after: number };
+  /** 形の表し方を替えた部品の全部(X-15c。確定の後の締結の作り直しの知らせに使う)。無ければ `plan.componentId` の 1 つ。 */
+  readonly changedComponentIds?: readonly string[];
 }
 
-export type AssemblyReplacementPreview = { readonly documentId: string; readonly library: PartLibrary } & (
+/**
+ * 部分組立の中の部品の差し替え(X-07 C)。計画(`plan.before`)は部品を持つ下の組立に立て、確定の時に `root`(予告を
+ * 作った時の根の文書)から道 `path` を辿って、その配置の部分組立だけへ書く(nestedComponentEditScope)。
+ */
+export interface NestedReplacement {
+  readonly root: AssemblyDocument;
+  readonly path: readonly string[];
+}
+
+export type AssemblyReplacementPreview = { readonly documentId: string; readonly library: PartLibrary;
+  readonly nested?: NestedReplacement } & (
   | { readonly prepared: PreparedReplacement; readonly refusal?: never }
   | { readonly prepared: null; readonly refusal: { readonly before: AssemblyDocument; readonly componentId: string;
       readonly key: 'assembly.replace.catalogBatchUnavailable' | 'assembly.replace.endCapUnavailable' } }

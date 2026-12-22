@@ -16,6 +16,7 @@
 import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 
 import type { PartDocument } from '../../part/types.js';
+import { representationOf, representationOptionSpec } from '../catalog/lengthOption.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../catalog/types.js';
 import { driveRowPitch, driveRowSpec } from './driveRowGeometry.js';
 import type { DriveRecord } from './driveRecord.js';
@@ -67,7 +68,9 @@ const LINK_COUNT: CatalogOptionSpec = {
 };
 
 const BELT_OPTIONS: Readonly<Record<BeltKind, readonly CatalogOptionSpec[]>> = {
-  timingBelt: [PULLEY_TEETH_0, PULLEY_TEETH_1, BELT_TEETH, BELT_WIDTH],
+  // 歯付きベルトだけ形の表し方の欄を持つ(欄が無い時は実際の形。命令は欄を書かない。X-15g)。
+  timingBelt: [PULLEY_TEETH_0, PULLEY_TEETH_1, BELT_TEETH, BELT_WIDTH,
+    representationOptionSpec('catalog.mechanical.drive.representationGuide')],
   vBelt: [SHEAVE_0, SHEAVE_1, BELT_LENGTH],
   vRibbedBelt: [RIB_COUNT, SHEAVE_0, SHEAVE_1, BELT_LENGTH],
 };
@@ -132,7 +135,7 @@ function buildBelt(kind: BeltKind, row: CatalogItemRow, values: Readonly<Record<
   const spec = driveRowSpec(kind, row, choice);
   const plan = sizes === null ? null : matchedLocalPlan(kind, sizes, numberOf(values, kind === 'timingBelt' ? 'teeth' : 'length'));
   if (spec === null || plan === null) return null;
-  const shape = buildDriveShape(plan, spec);
+  const shape = buildDriveShape(plan, spec, representationOf(values));
   return shape.ok && shape.shape.kind === 'belt' ? { ...shape.shape.part, name: beltName(kind, row, values) } : null;
 }
 

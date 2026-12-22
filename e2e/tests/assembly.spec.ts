@@ -4,7 +4,7 @@ import { measureViewportFps, readViewportRenderStats } from './viewportRenderSta
 import { statSync } from 'node:fs';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './floatingViewportObservation.js';
-import { measureExistingFloatingDocument } from './floatingViewportFlow.js';
+import { expectRecordedFloatingEnd, measureExistingFloatingDocument } from './floatingViewportFlow.js';
 import {
   boxPartFile,
   chooseToolMenuItem,
@@ -70,10 +70,11 @@ async function selectComponent(page: Page, index: number): Promise<void> {
   await expect(row).toHaveAttribute('aria-pressed', 'true');
 }
 
-async function placeQueuedPart(page: Page, sources: readonly string[]): Promise<void> {
+async function placeQueuedPart(page: Page, sources: readonly string[], beforePlacement?: (dialog: Locator) => Promise<void>): Promise<void> {
   await chooseToolMenuItem(page, '組む', '部品を置く');
   const dialog = page.getByRole('dialog', { name: '部品を置く位置' });
   await expect(dialog).toBeVisible();
+  await beforePlacement?.(dialog);
   await fillPlacementPosition(dialog, sources);
   const token = await beginRecompute(page);
   await placementPoseField(dialog, 'position', 'x').press('Enter');
@@ -475,7 +476,23 @@ test.describe('P7 アセンブリの配置と基本操作', () => {
       { fileName: '箱.pcad', bytes: box }, { fileName: '箱.pcad', bytes: box },
     ] });
     await placeQueuedPart(page, ['', '', '']);
-    await placeQueuedPart(page, ['40', '', '']);
+    await placeQueuedPart(page, ['40', '', ''], async (dialog) => {
+      const pick = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.placePoint.fileLabel'), exact: true });
+      await pick.click();
+      await expect(pick).toHaveAttribute('aria-pressed', 'true');
+      const open = dialog.getByRole('button', { name: uiMessage('assembly', 'assembly.placeAngle.open'), exact: true });
+      await open.click();
+      const title = uiMessage('assembly', 'assembly.placeAngle.title');
+      const angle = page.getByRole('dialog', { name: title, exact: true });
+      await expect(angle.getByRole('textbox')).toBeFocused();
+      const cancel = angle.getByRole('button', { name: uiMessage('assembly', 'assembly.placeAngle.cancel'), exact: true });
+      await expectRecordedFloatingEnd(angle, 'placement-angle', title, cancel);
+      await cancel.click();
+      await expect(angle).toHaveCount(0);
+      await expect(open).toBeFocused();
+      await pick.click();
+      await expect(pick).toHaveAttribute('aria-pressed', 'false');
+    });
     await expect(componentRows(page)).toHaveCount(2);
     await createOriginMate(page, '一致', '選択部品の原点');
 

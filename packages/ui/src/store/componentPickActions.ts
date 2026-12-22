@@ -20,7 +20,7 @@
 import { exactExpressionValueFromNumber, expressionValueFromNumber } from '@pointercad/expression';
 import {
   findComponent, multiplyQuaternion, resolveMateTarget, withinMagnitude, type AccessoryChoices, type AccessorySetId, type AssemblyDocument,
-  type MateTarget, type Placement, type Quaternion, type Vec3,
+  type MateTarget, type Placement, type Quaternion, type ThreadRepresentation, type Vec3,
 } from '@pointercad/model';
 
 import type { PickerJumpTarget } from '../assembly/catalogSearch.js';
@@ -55,6 +55,8 @@ export interface ComponentPickSlice {
     readonly placement:
       | { readonly kind: 'standardPart'; readonly category: StandardPartCategory; readonly choiceKey: string; readonly lengthSource: string;
         readonly dimensionSeries: 'annexJA' | 'main'; readonly threadSeries: 'coarse' | 'fine';
+        /** ねじ山を持つ 4 種の形の表し方(X-15e。頼んだ時の置く時の設定。無ければ省いた形)。 */
+        readonly representation?: ThreadRepresentation;
         readonly mountReversed?: boolean; readonly mountMultiple?: boolean;
         readonly accessory: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices } | undefined; readonly recent: PickerJumpTarget }
       | { readonly kind: 'catalogItem'; readonly familyId: string; readonly itemKey: string;
@@ -211,7 +213,8 @@ function placeAt(state: AppState, point: Vec3, pick: ComponentPick, set: SetStat
   const target = adjusted ?? point;
   const placed = placement.kind === 'standardPart'
     ? state.placeStandardPart(placement.category, placement.choiceKey, placement.lengthSource, placement.dimensionSeries,
-      placement.threadSeries, { accessory: placement.accessory, at: target, rotation })
+      placement.threadSeries, { accessory: placement.accessory, at: target, rotation,
+        ...(placement.representation === undefined ? {} : { representation: placement.representation }) })
     : placeCatalogAt(state, placement, target, rotation, pick.previewGeometry);
   // 置けた物を最近使った物に覚える(選ぶ窓の「置く」と同じ。K-07b)。
   if (placed) rememberPlacedPart(placement.recent);

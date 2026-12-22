@@ -6,9 +6,11 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../../../part/createPartDocument.js';
-import type { PartDocument, PrimitiveFeature } from '../../../part/types.js';
-import { findMetricThread, metricThreadPitch, threadMinorDiameter } from '../../../thread/metricThread.js';
-import { appendBoolean, appendCylinder, origin } from '../../standard/partPrimitives.js';
+import type { PartDocument, PrimitiveFeature, ThreadRepresentation, ThreadShaftFeature } from '../../../part/types.js';
+import { findMetricThread, metricThreadPitch, threadMinorDiameter, type MetricThreadSize } from '../../../thread/metricThread.js';
+import {
+  appendBoolean, appendCylinder, appendExternalThread, appendNutThreadHole, origin,
+} from '../../standard/partPrimitives.js';
 
 /** 段 1 つ(mm)。bore は段を通す中の穴の径(無ければ null)。 */
 export type StackSegment =
@@ -64,8 +66,12 @@ function appendBox(document: PartDocument, width: number, depth: number, height:
   return { document: appendSolid(document, feature), feature };
 }
 
-/** 段の並びの部品の形(段ごとの円柱・四角の柱の和、中の穴を引き、おねじの円柱を足す)。形が成り立たない時は null。 */
-export function buildStackedPart(dims: StackedPartDimensions): PartDocument | null {
+/**
+ * 段の並びの部品の形(段ごとの円柱・四角の柱の和、中の穴を引き、おねじの円柱を足す)。形が成り立たない時は null。
+ * `representation` はおねじ・めねじの表し方(X-15f)。既定の省いた形は前と同じ作り(ねじの山を入れない)。実際の形は、おねじの円柱に
+ * 外ねじを付け、めねじはナットと同じねじ穴で開ける。
+ */
+export function buildStackedPart(dims: StackedPartDimensions, representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   if (!stackValid(dims)) return null;
   let document = createEmptyPartDocument();
   let body: string | null = null;
@@ -94,14 +100,36 @@ export function buildStackedPart(dims: StackedPartDimensions): PartDocument | nu
   const size = dims.thread === null ? undefined : findMetricThread(dims.thread.size);
   if (dims.thread !== null && size !== undefined && body !== null) {
     const rod = appendCylinder(document, size.diameter / 2, expressionValueFromNumber(dims.thread.length), z);
-    document = appendBoolean(rod.document, 'union', body, rod.feature.id).document;
+    const tool = representation === 'modeled' ? threadedRod(rod, size, dims.thread.length, z) : rod;
+    document = appendBoolean(tool.document, 'union', body, tool.feature.id).document;
   }
   if (dims.threadHole !== undefined && body !== null) {
+    if (representation === 'modeled') return appendModeledThreadHole(document, dims, body, z);
     // めねじは、底の面の 1 mm 下から上の面の 1 mm 上まで抜く(端の面が外形に接しない様に)。
     const hole = appendCylinder(document, threadHoleDiameter(dims.threadHole) / 2, expressionValueFromNumber(z + 2), -1);
     document = appendBoolean(hole.document, 'subtract', body, hole.feature.id).document;
   }
   return document;
+}
+
+/** おねじの円柱(z から上へ length)の全長に、実際の形のねじ山(並目)を付ける(X-15f。印は外ねじの印)。 */
+function threadedRod(rod: { readonly document: PartDocument; readonly feature: PrimitiveFeature }, size: MetricThreadSize,
+  length: number, z: number): { readonly document: PartDocument; readonly feature: ThreadShaftFeature } {
+  return appendExternalThread(rod.document, rod.feature, { nominal: size.designation, pitch: metricThreadPitch(size, 'coarse'),
+    series: 'coarse', shaftLength: expressionValueFromNumber(length), threadLength: length, shaftBase: z, modeled: true });
+}
+
+/**
+ * めねじを実際の形で開ける(X-15f): 一番上の段の上の面(z = height)の中央から、並目の通しのねじ穴(下穴は谷の径)。
+ * ナットのねじ穴と同じ作り(appendNutThreadHole)。めねじを持つ段の並びは中の穴を持たない(stackValid)。
+ */
+function appendModeledThreadHole(document: PartDocument, dims: StackedPartDimensions, body: string, height: number): PartDocument {
+  const size = dims.threadHole === undefined ? undefined : findMetricThread(dims.threadHole);
+  const top = dims.segments[dims.segments.length - 1];
+  if (size === undefined || top === undefined) return document;
+  const topArea = top.shape === 'circle' ? Math.PI * top.diameter ** 2 / 4 : top.width * top.depth;
+  return appendNutThreadHole(document, { designation: size.designation, nominalDiameter: size.diameter, series: 'coarse',
+    pitch: metricThreadPitch(size, 'coarse'), targetFeatureId: body, topArea, height, representation: 'modeled' });
 }
 
 /** 段の並びの部品の体積(段の体積 − 中の穴 + おねじの円柱)。形が成り立たない時は null。 */

@@ -119,6 +119,7 @@ export function serializeSubShapeRef(reference: SubShapeRef): SubShapeRef {
     index: reference.index,
     fingerprint: serializeSubShapeFingerprint(reference.fingerprint),
     ...(reference.origin === undefined ? {} : { origin: serializeSubShapeOrigin(reference.origin) }),
+    ...(reference.reselect === undefined ? {} : { reselect: reference.reselect }),
   };
 }
 
@@ -391,6 +392,9 @@ export function readSubShapeRef(value: unknown, path: string): Checked<SubShapeR
   if (origin !== null && origin.value.shapeKind !== fingerprint.value.kind) {
     return fieldProblem(joinPath(path, 'origin.shapeKind'), 'type');
   }
+  // 選び直しの印(版 30 から。前の版の参照に開く時に付く)。値は 1 種類だけ。
+  const reselect = record.value['reselect'];
+  if ('reselect' in record.value && reselect !== 'helixSplit') return fieldProblem(joinPath(path, 'reselect'), 'type');
   return {
     ok: true,
     value: {
@@ -398,6 +402,7 @@ export function readSubShapeRef(value: unknown, path: string): Checked<SubShapeR
       index: index.value,
       fingerprint: fingerprint.value,
       ...(origin === null ? {} : { origin: origin.value }),
+      ...(reselect === 'helixSplit' ? { reselect } : {}),
     },
   };
 }

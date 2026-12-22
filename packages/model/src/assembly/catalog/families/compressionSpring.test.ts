@@ -37,7 +37,9 @@ describe('M-16 圧縮コイルばね', () => {
     // 根拠の無い上限は置かない。総巻数だけ 1 以上(1 巻き未満はコイルにならない)。
     expect(COMPRESSION_SPRING_FAMILY.options.map((spec) => [spec.key, spec.kind, spec.min, spec.max, spec.defaultValue])).toEqual([
       ['wireDiameter', 'lengthExpression', undefined, undefined, '2'], ['meanDiameter', 'lengthExpression', undefined, undefined, '16'],
-      ['freeLength', 'lengthExpression', undefined, undefined, '50'], ['totalCoils', 'numberExpression', 1, undefined, '8']]);
+      ['freeLength', 'lengthExpression', undefined, undefined, '50'], ['totalCoils', 'numberExpression', 1, undefined, '8'],
+      // 形の表し方(X-15g。2026-12-19 の利用者の回答「9か所に欄を書き足す」。欄が無い時は実際の形)。
+      ['representation', 'choice', undefined, undefined, 'modeled']]);
     expect(COMPRESSION_SPRING_EVIDENCE.title).toBe('JIS B 2704-2 コイルばねの仕様');
     expect(COMPRESSION_SPRING_EVIDENCE).not.toHaveProperty('url');
   });

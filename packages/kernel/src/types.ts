@@ -1123,6 +1123,8 @@ export interface ThreadMarkInfo {
  * 編集すると番号がずれて別の面を指しうる(トポロジカルネーミング問題)。そこで番号だけでなく
  * 種類・大きさ・軸・位置も一緒に保存し、再計算のたびに最も点の高いものを選び直す。
  * 採点は matchSubShape.ts が行う(OCCT を使わない純関数)。
+ * `reselect` は、形の作り方が変わったため選び直しを求める印(10 巻を超えるらせんを分けた時、前の版で選んだ参照に付く)。
+ * 印の付いた問いは、指紋が一致しても「見つからない」として返す(別の面へ付かないため)。
  */
 export type SubShapeQuery =
   | {
@@ -1134,6 +1136,7 @@ export type SubShapeQuery =
       readonly axis: Vec3Tuple | null;
        readonly radius: number | null;
        readonly origin?: SubShapeOrigin;
+       readonly reselect?: 'helixSplit';
      }
   | {
       readonly kind: 'edge';
@@ -1144,9 +1147,10 @@ export type SubShapeQuery =
       readonly axis: Vec3Tuple | null;
        readonly radius: number | null;
        readonly origin?: SubShapeOrigin;
+       readonly reselect?: 'helixSplit';
      }
   | { readonly kind: 'vertex'; readonly index: number; readonly position: Vec3Tuple;
-      readonly origin?: SubShapeOrigin };
+      readonly origin?: SubShapeOrigin; readonly reselect?: 'helixSplit' };
 
 /**
  * 外観を割り当てた面 1 つぶんの照合の依頼(FR-1106)。

@@ -1,5 +1,6 @@
 import { unitDirectionCleanZero as toUnit } from './normalizeDirection.js';
 import { crossVec, dotVec as dot } from './sketchCorner.js';
+import { withinMagnitude } from './tolerances.js';
 /**
  * らせん。
  *
@@ -33,6 +34,30 @@ const BAD_SIZE_MESSAGE = 'らせんの半径・ピッチ・巻数は 0 より大
 
 /** 辺・ワイヤを作れなかったとき。 */
 const BUILD_FAILED_MESSAGE = 'らせんの形を作れませんでした。';
+
+/**
+ * 1 本の辺で作る巻数の上限。これ以下のらせんは、公開済みの版と同じ 1 本の辺のワイヤにする(作り方を変えない)。
+ *
+ * 長いらせんを 1 本の辺のまま掃いた管で円柱を削ると、形によって 15〜60 巻あたりから、管を全部削る・溝が途中で切れる、
+ * 誤った形が妥当(BRepCheck は真)のまま出る(2026-12-19 の測り: 円柱 φ20 を線径 2・ピッチ 5 の管で削る溝は 18・20 巻で誤り、
+ * 呼び 6・ピッチ 1 のおねじとめねじは 60 巻で溝が途中で切れた)。近似の区間の上限を上げても直らず(3D 曲線の精度 1e-5・
+ * 掃引の面の誤差 1.8e-5 は既定のままで足りていた)、辺を分けると直った。10 巻以下で誤る形が無い事は、測った 2 系統の形
+ * (その溝とねじ)でしか見ていない。
+ */
+const SINGLE_EDGE_MAX_TURNS = 10;
+
+/**
+ * 分けた時の 1 本の辺の巻数の上限。どの辺も整数の巻(u = 0 の点)から始まるので、継ぎ目の点と接線は 1 本の辺の
+ * らせんの同じ所の点と接線に一致する。5 は試した 1 つの値で(上の溝の 20 巻・おねじの 60 巻で正しかった)、
+ * ほかの値と比べて選んだものではない。
+ */
+const PIECE_MAX_TURNS = 5;
+
+/**
+ * 巻数を 10 ちょうどとみなす幅。巻数は呼び出し側で「長さ ÷ ピッチ」から出る事があり(ねじ)、10 ちょうどの筈の値が
+ * 浮動小数の丸めで 10.000000000000002 になっても、分けずに今までの 1 本の辺で作る(公開済みの版の形を保つ)。
+ */
+const TURN_COUNT_TOLERANCE = 1e-9;
 
 /** らせん 1 本の指定。単位は mm(NFR-RE-3)、角度は使わない。 */
 export interface HelixSpec {
@@ -254,12 +279,80 @@ export function makeHelixEdge(
   return edge;
 }
 
-/** らせんのワイヤ(掃引路)を作る。確保したものは `keep` へ積む。 */
+/**
+ * らせんを辺に分けて作るか。分ける・分けないの判定はここ 1 か所だけに置く。
+ * 端の形を測ったばね(makeMeasuredSpring.ts)は makeHelixEdge を直に使うので、この判定の外にある。
+ * model は、前の版で保存した参照に選び直しの印を付ける時に、同じ判定を使う(1 本の辺で作った形で選んだ参照を見分けるため)。
+ */
+export function splitsHelix(turns: number): boolean {
+  return turns > SINGLE_EDGE_MAX_TURNS && !withinMagnitude(turns - SINGLE_EDGE_MAX_TURNS, TURN_COUNT_TOLERANCE);
+}
+
+/**
+ * 分けた辺の [始まりの巻, 巻数] を、軸に沿った順に返す。辺の数は ⌈巻数 / 5⌉ で、整数の巻をなるべく均等に配り、
+ * 端数は最後の辺に付ける(例: 20 巻 → 5・5・5・5、24.29 巻 → 5・5・5・5・4.29、10.5 巻 → 4・3・3.5)。
+ * 10 巻を超える時だけ呼ばれ、どの辺も 3 巻以上 5 巻以下になる。
+ */
+function helixPieces(turns: number): readonly (readonly [number, number])[] {
+  const count = Math.ceil(turns / PIECE_MAX_TURNS);
+  const whole = Math.floor(turns);
+  const pieces: (readonly [number, number])[] = [];
+  let start = 0;
+  for (let index = 0; index < count; index += 1) {
+    const share = Math.floor(whole / count) + (index < whole % count ? 1 : 0);
+    pieces.push([start, index === count - 1 ? turns - start : share]);
+    start += share;
+  }
+  return pieces;
+}
+
+/** 辺をつなぐ場合と区間ごとに掃引する場合で、位相の連続する区間を共用する。 */
+export function helixSweepSpans(spec: HelixSpec): readonly HelixSpec[] {
+  if (!splitsHelix(spec.turns)) return [spec];
+  const { zAxis } = checkSpec(spec);
+  return helixPieces(spec.turns).map(([start, turns]) => {
+    const rise = start * spec.pitch;
+    const origin: Vec3Tuple = [
+      spec.origin[0] + rise * zAxis[0],
+      spec.origin[1] + rise * zAxis[1],
+      spec.origin[2] + rise * zAxis[2],
+    ];
+    return { ...spec, origin, turns };
+  });
+}
+
+/** 10 巻を超えるらせんを、整数の巻から始まる 5 巻以下の辺に分けてつないだワイヤにする。 */
+function makeSplitHelixWire(
+  oc: OpenCascadeInstance,
+  spec: HelixSpec,
+  keep: Allocations['keep'],
+): TopoDS_Wire {
+  const spans = helixSweepSpans(spec);
+  const maker = keep(new oc.BRepBuilderAPI_MakeWire_1());
+  for (const span of spans) {
+    maker.Add_1(makeHelixEdge(oc, span, keep));
+    if (!maker.IsDone()) {
+      throw new Error(BUILD_FAILED_MESSAGE);
+    }
+  }
+  return keep(maker.Wire());
+}
+
+/**
+ * らせんのワイヤ(掃引路)を作る。確保したものは `keep` へ積む。
+ *
+ * 10 巻以下(`splitsHelix` が偽)は、公開済みの版と同じ 1 本の辺のワイヤ。10 巻を超える時は、軸に沿って
+ * 始まりの巻 × ピッチだけ進めた始点から 5 巻以下の辺を順につなぐ(`makeSplitHelixWire`。上の定数の注)。
+ * 掃引した面は辺ごとに分かれる(10 巻を超える形は、面の数と並びが 1 本の辺の時と変わる)。
+ */
 export function makeHelixWire(
   oc: OpenCascadeInstance,
   spec: HelixSpec,
   keep: Allocations['keep'],
 ): TopoDS_Wire {
+  if (splitsHelix(spec.turns)) {
+    return makeSplitHelixWire(oc, spec, keep);
+  }
   const edge = makeHelixEdge(oc, spec, keep);
   const maker = keep(new oc.BRepBuilderAPI_MakeWire_2(edge));
   if (!maker.IsDone()) {

@@ -22,7 +22,7 @@ import {
   type BoltedJointPlan, type BoltedJointPlanResult, type BoltedJointRejectionCode, type BoltedJointSetPlan, type BoltedJointSetResult,
   type FastenerDimensionSeries, type FasteningExtensionCode, type FasteningExtensionRejection, type FasteningGeometryContext,
   type FasteningHolePick, type FasteningWasherKind, type MateTarget, type ModeledThreadGroupPick, type PartDocument, type PartLibrary,
-  type ThreadSeries, type Vec3,
+  type ThreadRepresentation, type ThreadSeries, type Vec3,
 } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
@@ -63,13 +63,19 @@ export interface AssemblyBoltedJointDraft {
   readonly protrusionSource: string;
   readonly headWashers: readonly FasteningWasherKind[];
   readonly nutWashers: readonly FasteningWasherKind[];
+  /**
+   * 置くボルト・ナットの形の表し方(X-15e)。道具を開いた時の「ねじ山の部品の置く時の設定」を店が入れる(開いた後に設定を
+   * 変えても、この締結は開いた時の値で置く)。無い時は今までの保存の形(省いた形)。記録しない。
+   */
+  readonly representation?: ThreadRepresentation;
   /** 直す時だけ: 直す締結の記録の id(面は選び直さない)。新しい締結では無い。 */
   readonly editRecordId?: string;
   readonly editOccurrence?: { readonly path: readonly string[]; readonly root: AssemblyDocument };
 }
 
 /** 欄の変更。選んだ面・足した穴と文書の id は変更できない(選び直しは取消から、穴の足し外しは Shift の選択から)。 */
-export type BoltedJointDraftPatch = Partial<Omit<AssemblyBoltedJointDraft, 'documentId' | 'picks' | 'extraHoles' | 'editRecordId' | 'editOccurrence'>>;
+export type BoltedJointDraftPatch = Partial<Omit<AssemblyBoltedJointDraft,
+  'documentId' | 'picks' | 'extraHoles' | 'editRecordId' | 'editOccurrence' | 'representation'>>;
 
 export type BoltedJointDraftIssue =
   | { readonly kind: 'needPicks'; readonly count: number }
@@ -233,6 +239,7 @@ export function boltedJointChoices(draft: AssemblyBoltedJointDraft): BoltedJoint
     headWashers: draft.headWashers, nutWashers: draft.nutWashers,
     // 未確認の一覧で選んだ長さは、計画にもその事実(missingFacts)を残す。
     lengthAvailability: lengthAvailabilityCandidates(),
+    ...(draft.representation === undefined ? {} : { representation: draft.representation }),
   };
 }
 
@@ -357,7 +364,7 @@ export function createBoltedJointEditDraft(documentId: string, record: BoltedJoi
 interface EditInputs {
   readonly context: FasteningGeometryContext;
   readonly user: ReturnType<typeof boltedJointUserChoices>;
-  readonly catalog: Pick<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability'>;
+  readonly catalog: Pick<BoltedJointChoices, 'clearanceEvidence' | 'lengthAvailability' | 'representation'>;
 }
 
 function editInputs(document: AssemblyDocument, view: AssemblyView, library: PartLibrary,
@@ -367,7 +374,9 @@ function editInputs(document: AssemblyDocument, view: AssemblyView, library: Par
   if (isIssue(choices)) return choices;
   return { context: boltedJointGeometryContext(document, view, library), user: boltedJointUserChoices(choices),
     catalog: { ...(choices.clearanceEvidence === undefined ? {} : { clearanceEvidence: choices.clearanceEvidence }),
-      lengthAvailability: choices.lengthAvailability } };
+      lengthAvailability: choices.lengthAvailability,
+      // 直す時は、直す道具を開いた時の設定の表し方で作り直す(記録の形は変えない)。
+      ...(choices.representation === undefined ? {} : { representation: choices.representation }) } };
 }
 
 /** 直す時の予告。記録の選び方といまの欄で、既存の計画に通し直す(文書は変えない)。 */

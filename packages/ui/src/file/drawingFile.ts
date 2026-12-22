@@ -1,12 +1,12 @@
 /** 図面と参照元一式を、文書ごとの保存キューを通して開く・保存する。 */
 import { checkOpenedOrigins } from './checkExternalOrigins.js';
-import { drawingSourceInputHash, drawingSourceInputOf } from '@pointercad/model';
+import { countHelixSplitMarks, drawingSourceInputHash, drawingSourceInputOf } from '@pointercad/model';
 import type { DocumentRequest } from '../store/documentRequest.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { beginOpenRequest, finishOpenRequest, mayOpenAfterRead, mayReportOpenFailure, mayTransferPickedBytes,
   readPickedCheckpoint, readPickedForOpen } from './documentOpenGuard.js';
 import { completeDocumentSave, queueDocumentSave, reportDocumentSaveFailure } from './documentSaveQueue.js';
-import { concatZipParts } from '@pointercad/io';
+import { concatZipParts, helixSplitFamiliesUnread } from '@pointercad/io';
 import { encodeSaveParts } from './pcadSaveWorker.js';
 import { captureSaveSnapshot } from './pcadSaveSnapshot.js';
 import { savePcadThrough, withPcaddExtension, type PickedNativeFile } from './fileGateway.js';
@@ -51,6 +51,16 @@ export async function applyPickedDrawing(
     sources: { sources: [{ metadata: result.document.source, ...result.source }] },
     importedShapes: result.source.sourceKind === 'part' ? result.source.attachments?.shapes : undefined });
   const opened = useAppStore.getState();
+  // 10 巻を超えるらせんの作り方を直したため、前の版で選んだ面・辺・頂点(図面と参照元)に付いた選び直しの印の数を知らせる。
+  const sourceLibrary = result.source.sourceKind === 'assembly' ? result.source.library : undefined;
+  const sourceAssemblies = result.source.sourceKind === 'assembly'
+    ? [result.source.document, ...(sourceLibrary?.assemblies?.values() ?? [])] : [];
+  const reselect = countHelixSplitMarks([result.document, result.source.document,
+    [...(sourceLibrary?.parts.values() ?? [])], [...(sourceLibrary?.assemblies?.values() ?? [])]]);
+  // 規格部品の族の表を読めずに図面の参照へ印を付けた時は、形を確かめていないと分かる文にする。
+  const unverified = countHelixSplitMarks(result.document) > 0 && helixSplitFamiliesUnread(sourceAssemblies, 'source');
+  const key = unverified ? 'file.helixSplitReselectUnverified' : 'file.helixSplitReselect';
+  if (reselect > 0) opened.setFileMessage({ key, failed: false, parameters: { count: String(reselect) } });
   opened.setTutorialDrawingProof(null);
   opened.setTutorialExports({});
   opened.setTutorialDraft(checkpoint?.ok ? checkpoint.checkpoint.draft ?? null : null);

@@ -11,7 +11,7 @@ import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { findMetricThread } from '../../../thread/metricThread.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildProfileSection } from '../../standard/profileExtrusion.js';
-import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
+import { lengthOf, lengthOptionSpec, lengthText, withThreadRepresentationOption } from '../lengthOption.js';
 import { buildSlotNutPart, slotNutVolume, type SlotNutDimensions } from '../profiles/frameParts.js';
 import {
   adjusterShaftCenter, adjusterVolume, angleBracketCatalogVolume, buildAdjusterPart, buildAngleBracketCatalogPart, buildFlatPlatePart, buildFootBasePart,
@@ -368,23 +368,23 @@ function nutDims(record: TSlotNutRecord): Readonly<Record<string, number>> {
     ...(record.slotPartHeightUnknown === true ? { slotPartHeightUnknown: 1 } : {}) };
 }
 
-export const T_SLOT_NUT_FAMILY: CatalogFamily = {
+/** めねじの表し方の欄を持つ(X-15f。欄が無い前の保存は省いた形)。 */
+export const T_SLOT_NUT_FAMILY: CatalogFamily = withThreadRepresentationOption({
   ...familyBase('t-slot-nut', 'catalog.frame.kind.catalogNut', 'tSlotNut'),
   options: [],
   stock: 'count',
   rows: T_SLOT_NUT_RECORDS.map((record) => baseRow(record, nutDims(record), '資料の 1 個の値')),
-  build: (row) => {
-    const dims = nutDimensions(row);
-    const part = dims === null ? null : buildSlotNutPart(dims);
-    return part === null ? null : withName(part, row.size);
-  },
   nominalVolume: (row) => {
     const dims = nutDimensions(row);
     return dims === null ? null : slotNutVolume(dims);
   },
   nominalMassG: pieceMass,
   partName: (row) => row.size,
-};
+}, (row, _values, representation) => {
+  const dims = nutDimensions(row);
+  const part = dims === null ? null : buildSlotNutPart(dims, representation);
+  return part === null ? null : withName(part, row.size);
+});
 
 const roundRecord = recordLookup(ROUND_NUT_RECORDS);
 
@@ -755,20 +755,20 @@ function adjusterRow(record: AdjusterRecord): CatalogItemRow {
     ...(record.hexHeight === undefined ? {} : { hexHeight: record.hexHeight }), massG: record.massG }, '資料の 1 個の値');
 }
 
-export const ADJUSTER_FAMILY: CatalogFamily = {
+/** おねじの表し方の欄を持つ(X-15f。欄が無い前の保存は省いた形)。 */
+export const ADJUSTER_FAMILY: CatalogFamily = withThreadRepresentationOption({
   ...familyBase('t-slot-adjuster', 'catalog.frame.kind.adjuster', 'adjuster'),
   options: [],
   stock: 'count',
   rows: ADJUSTERS.map(adjusterRow),
-  build: (row) => {
-    const record = adjusterRecord(row);
-    const part = record === undefined ? null : buildAdjusterPart(record);
-    return part === null ? null : withName(part, row.size);
-  },
   nominalVolume: (row) => {
     const record = adjusterRecord(row);
     return record === undefined ? null : adjusterVolume(record);
   },
   nominalMassG: pieceMass,
   partName: (row) => row.size,
-};
+}, (row, _values, representation) => {
+  const record = adjusterRecord(row);
+  const part = record === undefined ? null : buildAdjusterPart(record, representation);
+  return part === null ? null : withName(part, row.size);
+});

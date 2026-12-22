@@ -337,6 +337,31 @@ describe('R 面取り(FR-407、FR-504、NFR-RE-1)', () => {
     }
   });
 
+  it('選び直しの印の付いた指紋は、ぴったり合う辺・頂点が在っても丸めの段で止まる(10 巻を超えるらせんの直し)', () => {
+    const prepared = prepare(BOX);
+    try {
+      const vertical = verticalEdgeIndices(prepared.tables);
+      const exact = edgeQuery(prepared.tables, vertical[0]);
+      const corner = vertexQuery(prepared.tables, vertexIndexAt(prepared.tables, [0, 0, 0]));
+      // 前提: 印の無い同じ指紋は、その辺(頂点なら集まる 3 本)を選ぶ。
+      expect(resolveFilletEdges(oc, prepared.shape, prepared.tables, [exact], prepared.scale)).toEqual([vertical[0]]);
+      expect(resolveFilletEdges(oc, prepared.shape, prepared.tables, [corner], prepared.scale)).toHaveLength(3);
+      const markedEdge: SubShapeQuery = { ...exact, reselect: 'helixSplit' };
+      const markedCorner: SubShapeQuery = { ...corner, reselect: 'helixSplit' };
+      for (const marked of [markedEdge, markedCorner]) {
+        expect(resolveFilletEdges(oc, prepared.shape, prepared.tables, [marked], prepared.scale)).toEqual([]);
+        expect(() => makeFillet(oc, fillet([marked], 2), prepared.shape, prepared.tables)).toThrow(
+          /丸めるもとの辺が見つかりません/,
+        );
+      }
+      // 印の付いた 1 本が交じると、ほかの辺が合っても丸めない(一部だけ丸めて形を黙って変えない)。
+      expect(resolveFilletEdges(oc, prepared.shape, prepared.tables,
+        [edgeQuery(prepared.tables, vertical[1]), markedEdge], prepared.scale)).toEqual([]);
+    } finally {
+      prepared.delete();
+    }
+  });
+
   it('種類の違う指紋(箱に円の辺)は候補が無いので断る', () => {
     const prepared = prepare(BOX);
     try {

@@ -7,9 +7,6 @@ import { ThreeMfExportLimitError } from './threeMfAdmission.js';
 import {
   DEFAULT_THREE_MF_COLOR,
   THREE_MF_CONTENT_TYPES_ENTRY,
-  THREE_MF_INVALID_COLOR_MESSAGE,
-  THREE_MF_INVALID_INDICES_MESSAGE,
-  THREE_MF_INVALID_POSITIONS_MESSAGE,
   THREE_MF_MODEL_ENTRY,
   THREE_MF_RELS_ENTRY,
   writeThreeMf,
@@ -220,13 +217,13 @@ describe('3MF の色(§2.6、§0.a-0.22)', () => {
 
   it('色の値が 0〜1 でなければ断る', () => {
     expect(() => writeThreeMf([boxPart({ color: [1.5, 0, 0] })])).toThrow(
-      THREE_MF_INVALID_COLOR_MESSAGE,
+      expect.objectContaining({ code: 'color' }),
     );
     expect(() => writeThreeMf([boxPart({ color: [0, -0.1, 0] })])).toThrow(
-      THREE_MF_INVALID_COLOR_MESSAGE,
+      expect.objectContaining({ code: 'color' }),
     );
     expect(() => writeThreeMf([boxPart({ color: [0, 0, Number.NaN] })])).toThrow(
-      THREE_MF_INVALID_COLOR_MESSAGE,
+      expect.objectContaining({ code: 'color' }),
     );
   });
 });
@@ -403,7 +400,7 @@ describe('3MF の面ごとの色(§2.6、§0.a-0.22、タスク14b)', () => {
           faceRanges: boxFaceRanges(),
         }),
       ]),
-    ).toThrow(THREE_MF_INVALID_COLOR_MESSAGE);
+    ).toThrow(expect.objectContaining({ code: 'color' }));
   });
 
   it('kernel の並び(Uint32Array の添字)と面の色を一緒に渡せる', () => {
@@ -462,19 +459,19 @@ describe('3MF の決定性と断り', () => {
 
   it('頂点の並びが 3 の倍数でなければ断る', () => {
     expect(() => writeThreeMf([boxPart({ positions: [0, 0, 0, 1, 1] })])).toThrow(
-      THREE_MF_INVALID_POSITIONS_MESSAGE,
+      expect.objectContaining({ code: 'positions' }),
     );
   });
 
   it('添字の並びが 3 の倍数でない・頂点を指していなければ断る', () => {
     expect(() => writeThreeMf([boxPart({ indices: [0, 1] })])).toThrow(
-      THREE_MF_INVALID_INDICES_MESSAGE,
+      expect.objectContaining({ code: 'indices' }),
     );
     expect(() => writeThreeMf([boxPart({ indices: [0, 1, 8] })])).toThrow(
-      THREE_MF_INVALID_INDICES_MESSAGE,
+      expect.objectContaining({ code: 'indices' }),
     );
     expect(() => writeThreeMf([boxPart({ indices: [0, 1, -1] })])).toThrow(
-      THREE_MF_INVALID_INDICES_MESSAGE,
+      expect.objectContaining({ code: 'indices' }),
     );
   });
 

@@ -2,6 +2,7 @@ import { findMetricThread, threadMinorDiameter } from '../../../thread/metricThr
 import { buildSquareNutBody } from '../../standard/partPrimitives.js';
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { CATALOG_FAMILY_ID } from '../familyIds.js';
+import { threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
 const STANDARD = 'JIS B 1163:2009';
@@ -33,13 +34,16 @@ function partName(row: CatalogItemRow): string {
   return `四角ナット ${row.size}`;
 }
 
-function build(row: CatalogItemRow) {
+function build(row: CatalogItemRow, values: Readonly<Record<string, string>>) {
   const { nominalDiameter, pitch, acrossFlats, height } = row.dims;
   if (nominalDiameter === undefined || pitch === undefined || acrossFlats === undefined || height === undefined) return null;
-  return buildSquareNutBody({ designation: row.size, nominalDiameter, acrossFlats, height }, { series: 'coarse', pitch }, partName(row));
+  return buildSquareNutBody({ designation: row.size, nominalDiameter, acrossFlats, height }, { series: 'coarse', pitch }, partName(row),
+    threadRepresentationOf(values));
 }
 
-function nominalVolume(row: CatalogItemRow): number | null {
+/** 省いた形の台本どおりの体積。実際の形(ねじ穴にねじ山を削る)は式で出さず null。 */
+function nominalVolume(row: CatalogItemRow, values: Readonly<Record<string, string>>): number | null {
+  if (threadRepresentationOf(values) === 'modeled') return null;
   const { nominalDiameter, pitch, acrossFlats, height } = row.dims;
   if (nominalDiameter === undefined || pitch === undefined || acrossFlats === undefined || height === undefined) return null;
   const radius = threadMinorDiameter(nominalDiameter, pitch) / 2;
@@ -49,7 +53,7 @@ function nominalVolume(row: CatalogItemRow): number | null {
 export const SQUARE_NUT_FAMILY: CatalogFamily = {
   id: CATALOG_FAMILY_ID.squareNut, group: 'mechanical', kindKey: 'catalog.mechanical.kind.squareNut',
   catalogRevision: 'jis-b-1163-2009-r1', generatorRevision: 'square-nut-nominal-r1',
-  stock: 'count', diagram: 'nut', rows, options: [],
+  stock: 'count', diagram: 'nut', rows, options: [threadRepresentationOptionSpec()],
   filterFields: [
     { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
     { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },

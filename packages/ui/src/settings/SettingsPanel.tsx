@@ -16,6 +16,7 @@ import {
 } from './settings.js';
 import { settingsCloseRequest, submitSettingsDrafts } from './settingsDrafts.js';
 import { ToolDefaultsForm } from './ToolDefaultsForm.js';
+import { PlacementThreadSetting } from './PlacementThreadSetting.js';
 import { InputBindingsWindow } from './InputBindingsWindow.js';
 import { SettingsDraftPrompt, type DraftPromptTexts } from './SettingsDraftPrompt.js';
 import { openTutorial } from '../tutorial/tutorialActions.js';
@@ -310,7 +311,7 @@ export function SettingsPanel(): React.JSX.Element {
               {t('settings.inputBindings.open')}</button>
           </SettingsSection>
           <SettingsSection titleKey="toolbar.settings.section.autoSave"><AutoSaveIntervalForm /></SettingsSection>
-          <SettingsSection titleKey="toolbar.settings.section.toolDefaults"><ToolDefaultsForm /></SettingsSection>
+          <SettingsSection titleKey="toolbar.settings.section.toolDefaults"><ToolDefaultsForm /><PlacementThreadSetting /></SettingsSection>
           <SettingsSection titleKey="toolbar.settings.section.other">
             <button type="button" className="pcad-button" data-help-topic="tutorial" title={t('tutorial.startHint')}
               onClick={() => { requestClose(openTutorial); }}>{t('tutorial.start')}</button>

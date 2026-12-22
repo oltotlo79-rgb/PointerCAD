@@ -501,3 +501,36 @@ describe('拘束の自動推定の入切(FR-333、P6 タスク41)', () => {
     expect([...after]).toEqual([...before]);
   });
 });
+
+describe('置く時のねじ山の形(X-15)', () => {
+  /** 画面検査(e2e/placementThreadStorage.ts。playwright.config.ts の storageState)が端末に置く設定と同じ文字。 */
+  const E2E_STORED = '{"theme":"dark","uiScale":100,"placementThreadRepresentation":"simplified"}';
+
+  it('既定は実際の形で、何も保存されていない・読めない時も実際の形', () => {
+    expect(DEFAULT_DISPLAY_SETTINGS.placementThreadRepresentation).toBe('modeled');
+    expect(loadSettings(createFakeStorage()).placementThreadRepresentation).toBe('modeled');
+    expect(loadSettings(null).placementThreadRepresentation).toBe('modeled');
+  });
+
+  it('画面検査の設定を読むと、この欄だけが既定と違う(省いた形)', () => {
+    const loaded = loadSettings(createFakeStorage({ 'pointercad.settings': E2E_STORED }));
+    expect(loaded).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, placementThreadRepresentation: 'simplified' });
+  });
+
+  it('この欄より前に保存された設定は、ほかの欄を保存のまま読み、この欄だけを既定にする', () => {
+    const stored = { theme: 'light', uiScale: 120, inferConstraints: false, lengthUnit: 'inch' } as const;
+    const loaded = loadSettings(createFakeStorage({ 'pointercad.settings': JSON.stringify(stored) }));
+    expect(loaded).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, ...stored });
+    expect(loaded.placementThreadRepresentation).toBe('modeled');
+  });
+
+  it('知らない値はこの欄だけを既定へ戻し、往復で省いた形を保つ', () => {
+    const broken = loadSettings(createFakeStorage({
+      'pointercad.settings': JSON.stringify({ theme: 'light', uiScale: 120, placementThreadRepresentation: 'none' }),
+    }));
+    expect([broken.theme, broken.placementThreadRepresentation]).toEqual(['light', 'modeled']);
+    const storage = createFakeStorage();
+    saveSettings({ ...DEFAULT_DISPLAY_SETTINGS, placementThreadRepresentation: 'simplified' }, storage);
+    expect(loadSettings(storage).placementThreadRepresentation).toBe('simplified');
+  });
+});

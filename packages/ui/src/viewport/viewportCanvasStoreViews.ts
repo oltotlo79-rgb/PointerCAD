@@ -2,6 +2,7 @@ import { addVec3, relativePlacement, scaleVec3, solveCanvasHomography } from '@p
 import type { DecodedCanvasImage } from '../file/canvasFile.js';
 import { displayedAssemblyPlacements } from '../assembly/assemblyDisplayPlacements.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
+import { partEditAnchor } from '../assembly/nestedPartRows.js';
 import { currentMathGeometry } from '../math/mathGeometryResults.js';
 import { resolveCutPlane } from '../solid/cutCommands.js';
 import { cutPlanePreviewOf } from '../solid/cutPlanePreview.js';
@@ -253,9 +254,9 @@ export function assemblyBundleOf(
   const resolved = view.resolved;
   const edit = state.partEdit;
   if (edit !== null) {
-    const anchor = resolved.placements.get(edit.componentId);
-    if (anchor === undefined) return EMPTY_ASSEMBLY_GEOMETRY;
     const background = flattenAssemblyGeometry(assembly, resolved);
+    const anchor = partEditAnchor(edit, resolved.placements, background.placements);
+    if (anchor === undefined) return EMPTY_ASSEMBLY_GEOMETRY;
     return buildAssemblyGeometry({ ...background,
       components: background.components.filter(component => component.id !== edit.componentId),
       placements: new Map([...background.placements].map(([id, pose]) => [id, relativePlacement(anchor, pose)])),

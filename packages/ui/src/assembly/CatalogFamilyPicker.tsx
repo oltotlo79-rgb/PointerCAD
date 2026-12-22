@@ -6,8 +6,10 @@
  * 長さを持つ族(フレームなど)は、置いた部品の切断の一覧の表(`CatalogStockTable`)も出す。
  * 置いた後も窓と選択を残し、Enter でもう 1 個置ける(今の規格部品の窓と同じ。NFR-UX-4)。
  */
-import { CATALOG_STRUCTURED_TEXT_LIMIT, catalogItemRejection, createCatalogItemSource, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '@pointercad/model';
-import { Fragment, useRef, useState, type RefObject } from 'react';
+import {
+  CATALOG_STRUCTURED_TEXT_LIMIT, catalogItemRejection, createCatalogItemSource, isRepresentationOption, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry,
+} from '@pointercad/model';
+import { Fragment, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { t, type MessageKey } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
@@ -16,7 +18,7 @@ import { useAppStore } from '../store/useAppStore.js';
 import { useMeasuredSpringSubmission } from './useMeasuredSpringSubmission.js';
 import {
   catalogFamilyEntries, catalogRowLabel, FAMILY_KIND_FIELD_KEYS, familyHintKey, familyKindKey, familyMaterials, listedRows, messageKeyOr,
-  optionDefault, PIPING_PICKER_CATEGORY, type FamilyPickerCategory,
+  optionDefault, PIPING_PICKER_CATEGORY, withPlacementRepresentation, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
 import { StandardPartVariant, standardKindForFamily } from './StandardPartVariant.js';
 import type { CatalogLoadState } from './catalogFamilyLoading.js';
@@ -92,6 +94,8 @@ function catalogSizeControls(family: LoadedFamily | undefined, rows: readonly Lo
     readonly focusableDimensions: readonly string[];
     readonly onFocus: (dimension: DimensionFocus | null) => void;
     readonly onSelect: (key: string) => void;
+    /** 置く物の値(X-15f。呼びの簡略の印を選んだ形に合わせる)。 */
+    readonly values: Readonly<Record<string, string>>;
   }): React.JSX.Element | null {
   if (family === undefined || (rows.length === 0 && controls.showLoading)) {
     return <p className="pcad-popover__hint" role="status">{t('catalog.mechanical.notLoaded')}</p>;
@@ -106,11 +110,12 @@ function catalogSizeControls(family: LoadedFamily | undefined, rows: readonly Lo
         }}>
         {row === undefined ? <option value="" disabled>{t('catalog.steel.chooseUnconfirmed')}</option> : null}
         {rows.map((candidate) => <option key={candidate.key} value={candidate.key}>
-          {catalogRowLabel(family, candidate)}</option>)}
+          {catalogRowLabel(family, candidate, undefined, controls.values)}</option>)}
       </select>
     </label>
     <CatalogSizeTable key={family.id} family={family} rows={rows} selectedKey={row?.key ?? ''}
-      onDimensionFocus={controls.onFocus} focusableDimensions={controls.focusableDimensions} onSelect={controls.onSelect} />
+      onDimensionFocus={controls.onFocus} focusableDimensions={controls.focusableDimensions} onSelect={controls.onSelect}
+      values={controls.values} />
   </>;
 }
 
@@ -138,9 +143,9 @@ export interface CatalogFamilyPickerProps {
 
 /** 1 段目に出す今の選択の名前(分類・種類・呼び。族の表を読み込んでいない時は分類と種類まで)。 */
 function currentFamilyName(group: FamilyPickerCategory, entry: { readonly kindKey: string } | undefined,
-  family: LoadedFamily | undefined, row: LoadedFamily['rows'][number] | undefined): string {
+  family: LoadedFamily | undefined, row: LoadedFamily['rows'][number] | undefined, values: Readonly<Record<string, string>>): string {
   return [t(FAMILY_PICKER_CATEGORY_LABELS[group]), entry === undefined ? '' : t(familyKindKey(entry.kindKey)),
-    family === undefined || row === undefined ? '' : catalogRowLabel(family, row)].filter((part) => part !== '').join(' ');
+    family === undefined || row === undefined ? '' : catalogRowLabel(family, row, undefined, values)].filter((part) => part !== '').join(' ');
 }
 
 /**
@@ -335,7 +340,11 @@ CatalogFamilyPickerProps): React.JSX.Element {
   const explicit = rows.find((candidate) => candidate.key === itemKey);
   const row = explicit ?? rows.find((candidate) => candidate.steelStock?.availability !== 'unconfirmed');
   const { values, updateValues, clearOrdinaryValues } = useFamilyOptionValues(initial, family, row);
-  const figurePart = gallery !== null || family === undefined || row === undefined ? null : familyFigurePart(family, row, values);
+  const threadSetting = useAppStore((state) => state.displaySettings.placementThreadRepresentation);
+  // 置く物の値(X-15): 表示・照らし・予告・置く・取付・点指定に使う。最近使った物と点指定の始まりは、利用者が選んだ values を覚える。
+  const placementValues = useMemo(() => family === undefined ? values : withPlacementRepresentation(family, values, threadSetting),
+    [family, values, threadSetting]);
+  const figurePart = gallery !== null || family === undefined || row === undefined ? null : familyFigurePart(family, row, placementValues);
   const focus = dimensionFocus !== null && dimensionFocus.familyId === family?.id
     && (dimensionFocus.focus.rowKey === undefined || dimensionFocus.focus.rowKey === row?.key) ? dimensionFocus.focus : null;
   const focusDimension = (dimension: DimensionFocus | null): void => {
@@ -345,13 +354,13 @@ CatalogFamilyPickerProps): React.JSX.Element {
   const specifiedDesign = family?.id === 'shaft-holder-specified' || family?.id === 'ball-screw-specified';
   const rejection = error === 'invalidOption' && (specifiedDesign || row?.steelStock !== undefined)
     && family !== undefined && row !== undefined
-    ? catalogItemRejection(createCatalogItemSource(family, row, values)) : null;
+    ? catalogItemRejection(createCatalogItemSource(family, row, placementValues)) : null;
   const invalidFields = rejection?.code === 'invalid-option-value' ? rejection.fields : [];
   const invalidLabels = family?.options.filter(spec => invalidFields.includes(spec.key))
     .map(spec => t(messageKeyOr(spec.labelKey, 'catalog.mechanical.length'))) ?? [];
   const invalidOptions = error === 'invalidOption' && invalidFields.length === 0 ? null : invalidFields;
-  const accessory = familyAccessoryProps(family, row, values);
-  const measuredSpring = useMeasuredSpringSubmission(family?.id, row?.key, values);
+  const accessory = familyAccessoryProps(family, row, placementValues);
+  const measuredSpring = useMeasuredSpringSubmission(family?.id, row?.key, placementValues);
   const submit = (): void => {
     if (useAppStore.getState().assemblyComponentPick?.purpose === 'placementMount') return;
     if (family === undefined || row === undefined) { setError('unknownChoice'); return; }
@@ -360,7 +369,8 @@ CatalogFamilyPickerProps): React.JSX.Element {
       // 置けた物を最近使った物に覚える(材質の欄を出さない族は材質を持たない。K-07b)。
       if (placed) rememberPlacedPart({ kind: 'family', group, start: { familyId: family.id,
         material: materials.length >= 2 ? activeMaterial ?? '' : '', itemKey: row.key, values } });
-      setError(placed ? null : family.options.length > 0 ? 'invalidOption' : 'unknownChoice');
+      // 形の表し方の欄は置けない理由にならないので数えない(その欄だけを持つ族は、今までどおり選び直しの文)。
+      setError(placed ? null : family.options.some((spec) => !isRepresentationOption(spec)) ? 'invalidOption' : 'unknownChoice');
     };
     if (measuredSpring.required) {
       void measuredSpring.submit(selectedAccessory).then((result) => {
@@ -368,14 +378,15 @@ CatalogFamilyPickerProps): React.JSX.Element {
         else if (result !== 'stale') finish(result === 'placed');
       });
     } else {
-      finish(useAppStore.getState().placeCatalogItem(family.id, row.key, values, selectedAccessory));
+      finish(useAppStore.getState().placeCatalogItem(family.id, row.key, placementValues, selectedAccessory));
     }
   };
   const isD19 = family?.id === 'cam-follower-stud-metric' && row?.key === 'D19';
   const beginMount = (mountMultiple: boolean, mountSideDistance?: number): void => {
     if (family === undefined || row === undefined) return;
     useAppStore.getState().toggleComponentPick('placementMount', [], {
-      kind: 'catalogItem', familyId: family.id, itemKey: row.key, values, accessory: pickedAccessory(accessory.options), mountReversed, mountMultiple,
+      kind: 'catalogItem', familyId: family.id, itemKey: row.key, values: placementValues, accessory: pickedAccessory(accessory.options),
+      mountReversed, mountMultiple,
       ...(isD19 && reviewMountSeat && !mountMultiple ? { reviewMountSeat: true } : {}),
       ...(mountSideDistance === undefined ? {} : { mountSideDistance }),
       recent: { kind: 'family', group, start: { familyId: family.id,
@@ -406,7 +417,7 @@ CatalogFamilyPickerProps): React.JSX.Element {
       <CatalogLoadLine state={catalogState} />
       {measuredSpring.checking ? <p role="status">{t('assembly.place.previewLoading')}</p> : null}
       <div className="pcad-catalog-family__body">
-      {gallery !== null ? gallery(currentFamilyName(group, entry, family, row)) : <>
+      {gallery !== null ? gallery(currentFamilyName(group, entry, family, row, placementValues)) : <>
       <PartGalleryButton onClick={onGallery} />
       <div className="pcad-popover__fields">
         <label className="pcad-field">
@@ -448,8 +459,9 @@ CatalogFamilyPickerProps): React.JSX.Element {
             setDimensionDrafts({ ...dimensionDrafts, [key]: draft }); setError(null);
           }} />}
         {catalogSizeControls(family, rows, row, { showLoading: narrowed.empty === null, onFocus: focusDimension, onSelect: chooseRow,
-          focusableDimensions: figurePart?.outlineDimensions?.filter(({ source }) => source === 'row').map(({ key }) => key) ?? [] })}
-        {family === undefined ? null : catalogOptionFields(family, row, values, invalidOptions, (key, value) => {
+          focusableDimensions: figurePart?.outlineDimensions?.filter(({ source }) => source === 'row').map(({ key }) => key) ?? [],
+          values: placementValues })}
+        {family === undefined ? null : catalogOptionFields(family, row, placementValues, invalidOptions, (key, value) => {
           cancelPickerPlacementPoint();
           updateValues(key, value);
           setError(null);
@@ -466,7 +478,7 @@ CatalogFamilyPickerProps): React.JSX.Element {
       {family !== undefined && FRAME_PANEL_FAMILIES.includes(family.id) && row !== undefined
         ? <FramePanelDetails key={row.key} catalogItemKey={row.key} catalogFamilyId={family.id} /> : null}
       <p className="pcad-popover__hint">{t('assembly.standardPart.hint')}</p>
-      <PlacePointButton onError={setError} placement={family === undefined || row === undefined ? null : () => catalogItemPlacement(family.id, row.key, values,
+      <PlacePointButton onError={setError} placement={family === undefined || row === undefined ? null : () => catalogItemPlacement(family.id, row.key, placementValues,
         pickedAccessory(accessory.options), { kind: 'family', group, start: { familyId: family.id,
           material: materials.length >= 2 ? activeMaterial ?? '' : '', itemKey: row.key, values } })} />
       {renderCatalogMountControls({ supported: family !== undefined && row !== undefined && supportsMechanicalMount(family.id, row.key),

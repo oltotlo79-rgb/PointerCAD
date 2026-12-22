@@ -15,7 +15,6 @@ import type {
   SketchDxfSplineEntity,
 } from './dxfTypes.js';
 import {
-  DXF_NOT_PLANAR_MESSAGE,
   ellipseParameterToAzimuth,
   sketchToDxf,
 } from './sketchToDxf.js';
@@ -97,11 +96,10 @@ describe('sketchToDxf', () => {
 
   it('3D スケッチ(作図面が無い)は断る(§0.a-0.34)', () => {
     const features = dxfToSketch([line(0, 0, 10, 0)], WORK_PLANES.xy, { unit: 'mm' }).features;
-    expect(exportOf(features, null)).toEqual({ ok: false, reason: DXF_NOT_PLANAR_MESSAGE });
-    expect(DXF_NOT_PLANAR_MESSAGE).toBe('この形は平らではないので DXF に書き出せません。');
+    expect(exportOf(features, null)).toEqual({ ok: false, reason: 'notPlanar' });
   });
 
-  it('作図面から浮いた形も同じ文言で断る', () => {
+  it('作図面から浮いた形も同じ符号で断る', () => {
     const floating: SketchFeature = {
       id: 'line-1',
       name: '線分1',
@@ -112,7 +110,7 @@ describe('sketchToDxf', () => {
       to: absoluteCoordinate(10, 0, 5),
       construction: false,
     };
-    expect(exportOf([floating])).toEqual({ ok: false, reason: DXF_NOT_PLANAR_MESSAGE });
+    expect(exportOf([floating])).toEqual({ ok: false, reason: 'notPlanar' });
   });
 
   it('面(`face`)は二重に書き出さない(境界の要素として既に出るため)', () => {

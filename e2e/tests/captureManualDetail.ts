@@ -4,7 +4,7 @@ import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { applicationInputDigest, CAPTURE_SCREEN_REQUIREMENTS, classifyCaptureViewport } from '../../scripts/manual/captureRegistry.mjs';
+
 import { sourceFileHash } from '../../scripts/release/desktopFileInventory.mjs';
 import { readRecomputeStats, waitForSettledRecompute } from './recompute.js';
 import { assertRenderedControlDescriptions } from './controlDescriptions.js';
@@ -175,7 +175,7 @@ function isElectronProject(projectName: string): boolean {
  * checks retain their complete hashes. Computed once per worker process; the inventory is large.
  */
 let cachedApplicationBuildId: Promise<string> | null = null;
-function resolveApplicationBuildId(): Promise<string> {
+function resolveApplicationBuildId(applicationInputDigest: (root: string) => Promise<string>): Promise<string> {
   if (cachedApplicationBuildId === null) cachedApplicationBuildId = applicationInputDigest(projectRoot);
   return cachedApplicationBuildId;
 }
@@ -452,6 +452,7 @@ export async function captureManualDetail(page: Page, info: TestInfo, input: {
   readonly fixture: unknown;
   readonly script: URL;
 }): Promise<void> {
+  const { applicationInputDigest, CAPTURE_SCREEN_REQUIREMENTS, classifyCaptureViewport } = await import('../../scripts/manual/captureRegistry.mjs');
   expect(input.name).toMatch(/^[a-z][a-z0-9-]*$/u);
   await input.dialog.waitFor({ state: 'visible' });
   // Drawing edits can appear in SVG before the sheet accepts input again.
@@ -489,7 +490,7 @@ export async function captureManualDetail(page: Page, info: TestInfo, input: {
   const metadata = {
     format: 'pointercad-manual-detail/1', releaseCertified: false,
     capturedAt: new Date().toISOString(),
-    applicationBuildId: await resolveApplicationBuildId(),
+    applicationBuildId: await resolveApplicationBuildId(applicationInputDigest),
     project: info.project.name, sourceTest: info.title,
     // sourceFileHash reads CRLF as LF, so the Windows (CRLF) and the CI (LF) checkout of one script record the
     // same value, as the registry and the adoption compare it (scripts/manual/captureRegistry.mjs, captureProvenance.mjs).

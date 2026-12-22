@@ -1,8 +1,9 @@
 import { evaluateExpression } from '@pointercad/expression';
 
 import { CATALOG_FAMILY_ID } from '../familyIds.js';
+import { isSimplifiedRepresentation, representationOf, representationOptionSpec } from '../lengthOption.js';
 import {
-  buildMeasuredSprocket, MAX_SPROCKET_TEETH, measuredSprocketProfile, MIN_SPROCKET_TEETH,
+  buildMeasuredSprocket, MAX_SPROCKET_TEETH, measuredSprocketEnvelopeVolume, measuredSprocketProfile, MIN_SPROCKET_TEETH,
   type MeasuredSprocketDimensions,
 } from '../profiles/measuredSprocket.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
@@ -26,11 +27,12 @@ const LABELS = {
   boreDiameter: 'catalog.mechanical.measuredSprocket.boreDiameter',
 } as const satisfies Readonly<Record<Dimension, string>>;
 
-const options: readonly CatalogOptionSpec[] = keys.map((key) => ({
+// 形の表し方の欄は寸法の欄の後(欄が無い時は実際の形。X-15g)。
+const options: readonly CatalogOptionSpec[] = [...keys.map((key): CatalogOptionSpec => ({
   key, kind: key === 'teeth' || key === 'seatAngle' ? 'numberExpression' : 'lengthExpression',
   labelKey: LABELS[key], defaultValue: '',
   ...(key === 'teeth' ? { min: MIN_SPROCKET_TEETH, max: MAX_SPROCKET_TEETH } : {}),
-}));
+})), representationOptionSpec('catalog.mechanical.measuredSprocket.representationGuide')];
 
 const row = {
   key: 'specified-single-row', size: '寸法指定', dims: {}, standardLabel: '寸法指定',
@@ -82,7 +84,8 @@ export const MEASURED_SPROCKET_FAMILY: CatalogFamily = {
   partName: (_row, values) => partName(readDimensions(values)),
   build: (_row, values) => {
     const dims = readDimensions(values);
-    return buildMeasuredSprocket(dims, partName(dims));
+    return buildMeasuredSprocket(dims, partName(dims), representationOf(values));
   },
-  nominalVolume: () => null,
+  // 実際の形の体積の式は持たない。省いた形(歯先円の円柱 − 軸穴)だけ式で出す。
+  nominalVolume: (_row, values) => isSimplifiedRepresentation(values) ? measuredSprocketEnvelopeVolume(readDimensions(values)) : null,
 };

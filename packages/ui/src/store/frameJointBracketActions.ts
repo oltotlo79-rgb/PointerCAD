@@ -92,7 +92,10 @@ export function createFrameJointBracketActions(set: SetState, get: () => AppStat
     beginJointBracket: (jointIds, groups = []) => {
       const state = get();
       if (!canBegin(state) || jointIds.length === 0) return false;
-      start(createFrameJointBracketDraft(state.activeDocumentId, jointIds, groups));
+      const draft = createFrameJointBracketDraft(state.activeDocumentId, jointIds, groups);
+      // 新しく出来る溝のナット・ボルトは、打ちかけを開いた時の置く時の設定の表し方(X-15e。溝の締結・ボルト締結と同じ。入れ替えは
+      // 前の部品の表し方を保つ frameJointSwap.ts の決まりのまま)。値は記録に入らない(frameJointBrackets.ts の記録の choices)。
+      start({ ...draft, choices: { ...draft.choices, representation: state.displaySettings.placementThreadRepresentation } });
       return true;
     },
     chooseJointBracketGroup: (groupKey, shapeKey) => {

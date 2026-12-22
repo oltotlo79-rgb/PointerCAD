@@ -9,8 +9,8 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 
 import { appendSolid, createEmptyPartDocument, nextSolidId, nextSolidName } from '../../../part/createPartDocument.js';
-import type { PartDocument, SpringFeature } from '../../../part/types.js';
-import { centerPoint, withName } from '../../standard/partPrimitives.js';
+import type { PartDocument, SpringFeature, ThreadRepresentation } from '../../../part/types.js';
+import { appendBoolean, appendCylinder, centerPoint, withName } from '../../standard/partPrimitives.js';
 
 export interface CompressionSpringDimensions {
   readonly wireDiameter: number;
@@ -28,9 +28,28 @@ export function compressionSpringHelix(dims: CompressionSpringDimensions): { rea
   return length > 0 && pitch > dims.wireDiameter ? { length, pitch } : null;
 }
 
-export function buildCompressionSpringPart(dims: CompressionSpringDimensions, name: string): PartDocument | null {
+/**
+ * ばねの省いた形(X-15g): コイルの外径と内径の間の管(外 D + d、内 D − d)。らせんの線が占める z の範囲(らせんの始まり z = 0 から
+ * 線の半径だけ外 −d/2 〜 helixLength + d/2)に合わせる。らせんの向き・巻数・端の形(フック・腕)は描かない。
+ */
+function coilTubePart(meanDiameter: number, wireDiameter: number, helixLength: number, name: string): PartDocument {
+  const height = expressionValueFromNumber(helixLength + wireDiameter);
+  const bottom = -wireDiameter / 2;
+  const outer = appendCylinder(createEmptyPartDocument(), (meanDiameter + wireDiameter) / 2, height, bottom);
+  const inner = appendCylinder(outer.document, (meanDiameter - wireDiameter) / 2, height, bottom);
+  return withName(appendBoolean(inner.document, 'subtract', outer.feature.id, inner.feature.id).document, name);
+}
+
+/** 省いた形の管の体積(mm³): π·D·d·(らせんの軸方向の長さ + d)。外径 (D+d)/2 と内径 (D−d)/2 の円の面積の差は π·D·d。 */
+function coilTubeVolume(meanDiameter: number, wireDiameter: number, helixLength: number): number {
+  return Math.PI * meanDiameter * wireDiameter * (helixLength + wireDiameter);
+}
+
+export function buildCompressionSpringPart(dims: CompressionSpringDimensions, name: string,
+  representation: ThreadRepresentation = 'modeled'): PartDocument | null {
   const helix = compressionSpringHelix(dims);
   if (helix === null) return null;
+  if (representation === 'simplified') return coilTubePart(dims.meanDiameter, dims.wireDiameter, helix.length, name);
   const center = centerPoint(createEmptyPartDocument());
   const document = center.document;
   const feature: SpringFeature = {
@@ -54,8 +73,10 @@ export function buildCompressionSpringPart(dims: CompressionSpringDimensions, na
 }
 
 /** 形の台本どおりの体積(mm³): 線の断面積 × らせん経路の長さ(Nt 巻き × 1 巻きの長さ √((πD)² + ピッチ²))。 */
-export function compressionSpringVolume(dims: CompressionSpringDimensions): number | null {
+export function compressionSpringVolume(dims: CompressionSpringDimensions,
+  representation: ThreadRepresentation = 'modeled'): number | null {
   const helix = compressionSpringHelix(dims);
   if (helix === null) return null;
+  if (representation === 'simplified') return coilTubeVolume(dims.meanDiameter, dims.wireDiameter, helix.length);
   return Math.PI * (dims.wireDiameter / 2) ** 2 * dims.totalCoils * Math.hypot(Math.PI * dims.meanDiameter, helix.pitch);
 }

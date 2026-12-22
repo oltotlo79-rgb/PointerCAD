@@ -1,18 +1,11 @@
 /// <reference lib="dom" />
-import { measureExistingFloatingControl } from './floatingViewportFlow.js';
 import { uiMessage } from './uiMessages.js';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test as base, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { PartDocument } from '../../packages/model/src/index.js';
-import { recomputePart } from '../../packages/model/src/part/recomputePart.js';
-import { createInspectableNativeKernelForNodeTests } from '../../packages/model/src/testing/createNativeKernelBridge.node.js';
-import { applyPlacementToPoint, IDENTITY_QUATERNION, type RigidPlacement } from '../../packages/model/src/index.js';
-import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
-import { chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway, showStandardPartFields } from './assemblyTestSupport.js';
-import { clickWorldPointChecked, componentRows } from './boltedJointTestSupport.js';
+import type { RigidPlacement } from "@pointercad/model";
 import { beginRecompute, waitForRecompute } from './recompute.js';
 import { placementPoseField } from './placementPoseFields.js';
-import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { collectFailedRequests, recordRequestFailures } from './networkFailureEvidence.js';
 import { waitForStartupReady } from './startupHealth.js';
 import { chooseSteelFlatBar50x6 } from './steelPickerFlow.js';
@@ -22,6 +15,16 @@ export function registerSteelBendTest(test: typeof base,
   appForPage: (page: Page) => ElectronApplication | undefined = () => undefined): void {
   registerSteelBendLifecycleTests(test, appForPage);
   test('steel bend picker placement, one Undo, Redo and saved editable part reopen', async ({ page }, info) => {
+    const { applyPlacementToPoint, IDENTITY_QUATERNION } = await import('../../packages/model/src/index.js');
+    const { readDocumentBundle } = await loadIoIndexForTest();
+    const {
+      chooseToolMenuItem,
+      readAssemblyStats,
+      resetAssemblyFileGateway,
+      showStandardPartFields,
+    } = await loadAssemblyTestSupportForTest();
+    const { clickWorldPointChecked, componentRows } = await loadBoltedJointTestSupportForTest();
+    const { openSaveFlowFile, saveFlowFile } = await loadSaveResponsivenessFlowForTest();
     const app = appForPage(page), errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -187,6 +190,9 @@ function registerSteelBendLifecycleTests(test: typeof base,
   for (const direction of [0, 90] as const) for (const radiusConvention of ['inside', 'outside'] as const)
     for (const legDimension of ['tangent', 'inside', 'outside'] as const) {
       test(`EX-07 current lifecycle ${direction} ${radiusConvention} ${legDimension}`, async ({ page }, info) => {
+        const { chooseToolMenuItem, resetAssemblyFileGateway } = await loadAssemblyTestSupportForTest();
+        const { componentRows } = await loadBoltedJointTestSupportForTest();
+        const { openSaveFlowFile } = await loadSaveResponsivenessFlowForTest();
         const app = appForPage(page), errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -204,6 +210,8 @@ function registerSteelBendLifecycleTests(test: typeof base,
         await chooseToolMenuItem(page, 'ファイルのほかの操作', '新しいアセンブリ');
         await waitForRecompute(page, token); await expect(componentRows(page)).toHaveCount(0);
         const snapshot = async (label: string) => {
+          const { readDocumentBundle } = await loadIoIndexForTest();
+          const { saveFlowFile } = await loadSaveResponsivenessFlowForTest();
           const read = await readDocumentBundle(await saveFlowFile(page, info.outputPath(`${label}.pcada`), app), 'assembly');
           if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('曲げの実保存文書を読めません');
           return { document: read.bundle.document,
@@ -220,6 +228,7 @@ function registerSteelBendLifecycleTests(test: typeof base,
         const fields = ['曲げ半径 R (mm)', '曲げ角度 (度)', '断面に対する曲げ方向 (度)',
           '第1脚の寸法 (mm)', '第2脚の寸法 (mm)'] as const;
         const openPicker = async (): Promise<Locator> => {
+          const { chooseToolMenuItem, showStandardPartFields } = await loadAssemblyTestSupportForTest();
           await chooseToolMenuItem(page, '組む', '規格部品');
           await showStandardPartFields(page);
           const picker = page.getByRole('dialog', { name: '規格部品を置く', exact: true });
@@ -263,6 +272,9 @@ function registerSteelBendLifecycleTests(test: typeof base,
         await openSaveFlowFile(page, info.outputPath('bend-placed.pcada'), app);
         expect(await snapshot('bend-cold-document-reopen')).toEqual(placed);
         const openEdit = async (): Promise<Locator> => {
+          const { measureExistingFloatingControl } = await import('./floatingViewportFlow.js');
+          const { chooseToolMenuItem, showStandardPartFields } = await loadAssemblyTestSupportForTest();
+          const { componentRows } = await loadBoltedJointTestSupportForTest();
           await componentRows(page).first().click();
           await chooseToolMenuItem(page, '組む', '規格部品');
           await showStandardPartFields(page);
@@ -336,6 +348,14 @@ function registerSteelBendRecipeRejections(test: typeof base,
   appForPage: (page: Page) => ElectronApplication | undefined): void {
   for (const reason of ['missing', 'modified', 'unsupported'] as const) {
     test(`EX-07 current recipe rejection ${reason}`, async ({ page }, info) => {
+      const { readDocumentBundle, writeDocumentBundle } = await loadIoIndexForTest();
+      const {
+        chooseToolMenuItem,
+        resetAssemblyFileGateway,
+        showStandardPartFields,
+      } = await loadAssemblyTestSupportForTest();
+      const { componentRows } = await loadBoltedJointTestSupportForTest();
+      const { openSaveFlowFile, saveFlowFile } = await loadSaveResponsivenessFlowForTest();
       const app = appForPage(page), errors: string[] = [];
       page.on('pageerror', error => errors.push(error.message));
       if (app === undefined) {
@@ -386,6 +406,8 @@ function registerSteelBendRecipeRejections(test: typeof base,
       await writeFile(corruptPath, await writeDocumentBundle({ ...bundle, embeddedDocuments: documents }));
       await openSaveFlowFile(page, corruptPath, app);
       const saved = async (name: string) => {
+        const { readDocumentBundle } = await loadIoIndexForTest();
+        const { saveFlowFile } = await loadSaveResponsivenessFlowForTest();
         const result = await readDocumentBundle(await saveFlowFile(page, info.outputPath(`${name}.pcada`), app), 'assembly');
         if (!result.ok || result.bundle.kind !== 'assembly') throw new Error('拒否前後の文書を読めません');
         return { document: result.bundle.document,
@@ -415,6 +437,10 @@ function registerSteelBendRecipeRejections(test: typeof base,
 
 /** W01/W04の独立式A×[l1+l2+(Ri+c)θ]。保存した実入力だけを実nativeで再構築する。 */
 async function bendLifecycleNative(part: PartDocument, expected: number, info: TestInfo): Promise<void> {
+  const { recomputePart } = await import('../../packages/model/src/part/recomputePart.js');
+  const {
+    createInspectableNativeKernelForNodeTests,
+  } = await import('../../packages/model/src/testing/createNativeKernelBridge.node.js');
   const native = await createInspectableNativeKernelForNodeTests();
   try {
     let key: string | undefined;
@@ -427,4 +453,29 @@ async function bendLifecycleNative(part: PartDocument, expected: number, info: T
     expect(measured.meshApproximation).toBeNull(); expect(measured.volume).toBeGreaterThan(0);
     expect(Math.abs(measured.volume - expected) / expected).toBeLessThanOrEqual(1e-9);
   } finally { native.dispose(); }
+}
+
+async function loadIoIndexForTest() {
+  const { readDocumentBundle, writeDocumentBundle } = await import('../../packages/io/src/index.js');
+  return { readDocumentBundle, writeDocumentBundle };
+}
+
+async function loadAssemblyTestSupportForTest() {
+  const {
+    chooseToolMenuItem,
+    readAssemblyStats,
+    resetAssemblyFileGateway,
+    showStandardPartFields,
+  } = await import('./assemblyTestSupport.js');
+  return { chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway, showStandardPartFields };
+}
+
+async function loadBoltedJointTestSupportForTest() {
+  const { clickWorldPointChecked, componentRows } = await import('./boltedJointTestSupport.js');
+  return { clickWorldPointChecked, componentRows };
+}
+
+async function loadSaveResponsivenessFlowForTest() {
+  const { openSaveFlowFile, saveFlowFile } = await import('./saveResponsivenessFlow.js');
+  return { openSaveFlowFile, saveFlowFile };
 }

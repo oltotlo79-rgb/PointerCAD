@@ -36,12 +36,15 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
       const recordless = selectedPart !== undefined && selectedPart.rigidGroupId !== undefined
         && selectedPart.source.kind === 'standardPart'
         && ['hexBolt', 'hexNut', 'plainWasher', 'springWasher'].includes(selectedPart.source.catalog);
-      const draft = record === undefined ? createBoltedJointDraft(state.activeDocumentId)
+      // 置くボルト・ナットの形の表し方は、開いた時の置く時の設定(X-15e。記録には残さない)。直す時も新しく出来る部品だけがこの
+      // 表し方で、前に在った部品の表し方は確定の時に戻す(boltedJointActions.ts の withKeptRepresentations。入れ子と同じ決まり)。
+      const opened = record === undefined ? createBoltedJointDraft(state.activeDocumentId)
         : createBoltedJointEditDraft(state.activeDocumentId, record);
+      const draft = { ...opened, representation: state.displaySettings.placementThreadRepresentation };
       set({ assemblyBoltedJointDraft: draft, assemblyCircularWeldDraft: null, assemblyCircularWeldPreview: null,
         assemblyBoltedJointPreview: record !== undefined ? boltedJointPreviewFor(state, draft)
           : recordless ? { kind: 'issue', issue: { kind: 'jointRecordMissing' } } : null,
-        assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
+        assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null, assemblyWeldConstraintChoice: null,
         assemblyDragNotice: null,
         standardPartPickerOpen: false, assemblyExplodeDraft: null, assemblyExplodeError: null });
       return true;
@@ -52,8 +55,10 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
         || state.assemblyNestedBoltDraft !== null) return false;
       const local = childBoltEditContext(state, path);
       if (local === null) return false;
+      // 入れ子の締結は、新しく出来る部品だけ設定の表し方。前に在った部品の表し方は確定の時に戻す(boltedJointActions.ts の
+      // withKeptFastenerRepresentations。同じ役・同じ番の部品)。
       const draft = { ...createBoltedJointEditDraft(state.activeDocumentId, local.record),
-        editOccurrence: { root: state.assembly, path: [...path] } };
+        editOccurrence: { root: state.assembly, path: [...path] }, representation: state.displaySettings.placementThreadRepresentation };
       set({ assemblyBoltedJointDraft: draft, assemblyBoltedJointPreview: boltedJointPreviewFor(state, draft) });
       return true;
     },
@@ -64,8 +69,9 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
       const next = { ...draft, ...patch };
       const nested = state.assemblyNestedBoltDraft;
       if (nested !== null && state.assembly !== null && state.assemblyView !== null) {
-        // 入れ子の葉の穴を選んだ締結: 径・長さ・ナットの欄の変更で入れ子の予告を作り直す。
-        const context = nestedBoltedJointCommandContext(state.assembly, state.assemblyLibrary, state.assemblyView);
+        // 入れ子の葉の穴を選んだ締結: 径・長さ・ナットの欄の変更と、止める拘束の選び直し(X-07)で入れ子の予告を作り直す。
+        const context = nestedBoltedJointCommandContext(state.assembly, state.assemblyLibrary, state.assemblyView,
+          state.assemblyWeldConstraintChoice);
         const preview = previewNestedBoltedJoint(context, nested, next);
         set({ assemblyBoltedJointDraft: next, assemblyNestedBoltPreview: preview, assemblyBoltedJointPreview: nestedBoltedJointDisplayPreview(preview) });
         return;
@@ -74,7 +80,8 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
     },
     cancelBoltedJoint: () => {
       // 取消は文書も履歴も変えない。下書きと予告だけを消す。
-      set({ assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null });
+      set({ assemblyBoltedJointDraft: null, assemblyBoltedJointPreview: null, assemblyNestedBoltDraft: null, assemblyNestedBoltPreview: null,
+        assemblyWeldConstraintChoice: null });
     },
     pickNestedBoltedJointTarget: (pick) => {
       const state = get();
@@ -89,10 +96,11 @@ export function createBoltedJointDraftActions(set: (patch: Partial<AppState>) =>
       for (const selected of [...carried, pick]) next = next === null ? null : appendNestedBoltedJointPick(next, selected);
       if (next === null) return false;
       const cleared = fields.picks.length > 0 ? { ...fields, picks: [] } : fields;
+      // 選び直すと持ち主と当たる拘束が変わり得るので、止める拘束の選択は消して、選択なしで予告する(溶接と同じ。X-07)。
       const context = nestedBoltedJointCommandContext(state.assembly, state.assemblyLibrary, state.assemblyView);
       const preview = previewNestedBoltedJoint(context, next, cleared);
       set({ assemblyBoltedJointDraft: cleared, assemblyNestedBoltDraft: next, assemblyNestedBoltPreview: preview,
-        assemblyBoltedJointPreview: nestedBoltedJointDisplayPreview(preview) });
+        assemblyBoltedJointPreview: nestedBoltedJointDisplayPreview(preview), assemblyWeldConstraintChoice: null });
       return true;
     },
   };

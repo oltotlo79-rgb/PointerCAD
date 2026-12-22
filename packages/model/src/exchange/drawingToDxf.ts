@@ -86,10 +86,10 @@ function textOutlineTransform(text: RenderText): AffineTransform2 | null {
   return transform.every(Number.isFinite) && exceedsMagnitude(transform[0] * transform[3] - transform[1] * transform[2], 1e-12) ? transform : null;
 }
 
-/** 図面の用紙寸法・許容差・レイヤー指定で起きる検証失敗。 */
+/** 図面の用紙寸法・許容差・レイヤー指定で起きる検証失敗。文は持たず理由の符号だけを持つ(message も符号。見せる文は画面の側)。 */
 export class DrawingDxfInputError extends Error {
   constructor(readonly code: 'invalidPaper' | 'duplicateLayer') {
-    super('図面の用紙またはレイヤーが正しくありません。');
+    super(code);
   }
 }
 

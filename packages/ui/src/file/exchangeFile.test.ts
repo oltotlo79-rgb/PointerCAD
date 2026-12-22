@@ -6,7 +6,6 @@ import {
   createExportRequest,
   dxfToSketch,
   EXPORT_FORMATS,
-  DXF_NOT_PLANAR_MESSAGE,
   resolveSketch,
   WORK_PLANES,
   type ExportFormat,
@@ -57,6 +56,7 @@ import type { MessageKey } from '../i18n/t.js';
 /** Pinned expected values: the same literals as the product constants, kept independent of them. */
 const DEFAULT_EXPORT_BASE_NAME = 'model';
 const DXF_IS_NOT_A_BODY_MESSAGE = 'DXF は図形として取り込みます。';
+const DXF_NOT_PLANAR_MESSAGE = 'この形は平らではないので DXF に書き出せません。';
 const EXPORT_FORMAT_ORDER: readonly ExportFormat[] = ['step', 'iges', 'stl', '3mf', 'obj', 'glb'];
 const NO_SHAPE_MESSAGE = 'このファイルには形が入っていません。';
 
@@ -1400,7 +1400,7 @@ describe('DXF を書き出す前の断り(NFR-UX-5)', () => {
     expect(dxfExportRefusal(dxfInputOf([]), messageOf)).toBe('[exchange.dxfNothingToExport]');
   });
 
-  it('平らでないスケッチ(作図面が決まらない)は、model の断りをそのまま出す', () => {
+  it('平らでないスケッチ(作図面が決まらない)は、model の断りの符号から画面の文を出す', () => {
     expect(dxfExportRefusal(dxfInputOf([DXF_LINE], null), messageOf)).toBe(DXF_NOT_PLANAR_MESSAGE);
   });
 

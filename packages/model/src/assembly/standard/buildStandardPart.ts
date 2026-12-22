@@ -19,6 +19,7 @@ import type { SketchFaceFeature, SketchPointFeature } from '../../sketch/types.j
 import {
   findMetricThread, metricThreadPitch, threadMinorDiameter, type ThreadSeries,
 } from '../../thread/metricThread.js';
+import { modeledRepresentationField, threadRepresentationOf } from '../catalog/lengthOption.js';
 import type { CatalogItemRejectionCode } from '../catalog/rejection.js';
 import {
   buildCatalogItemPart, catalogItemNominalVolume, catalogItemRejection, catalogItemSourceFromOptions,
@@ -80,6 +81,26 @@ function dimensionSeriesFrom(
 ): FastenerDimensionSeries | null {
   const value = options.dimensionSeries ?? 'annexJA';
   return value === 'annexJA' || value === 'main' ? value : null;
+}
+
+/**
+ * 旧い形式のねじの部品(六角ボルト・六角ナット・六角穴付きボルト・なべ小ねじ)の形の表し方の欄(X-15e)。実際の形の時だけ
+ * `representation: 'modeled'` を書き、省いた形と欄なしは書かない(欄を足す前の保存と同じバイト。族の部品の欄と同じ語)。
+ */
+function legacyRepresentationOption(options: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+  return modeledRepresentationField(threadRepresentationOf(options));
+}
+
+/**
+ * 形の表し方の欄を持つ旧い形式の種類(ねじ山を持つ 4 種。X-15e)。締結の自動挿入・座金とナットの組が置くボルト・ナットもこの形式。
+ * 部品ごと・組立の全部の切り替え(representationChange.ts)もこの宣言から読む。保存に欄が無ければ省いた形(前の保存のまま)。
+ */
+export const LEGACY_THREADED_CATALOGS: ReadonlySet<StandardCatalogId> = new Set<StandardCatalogId>(
+  ['hexBolt', 'hexNut', 'socketHeadCapScrew', 'panHeadScrew']);
+
+/** 旧い形式のねじの部品で、ねじ山を形として削るか(欄が実際の形の時だけ)。 */
+function legacyThreadModeled(options: Readonly<Record<string, string>>): boolean {
+  return threadRepresentationOf(options) === 'modeled';
 }
 
 function threadFrom(
@@ -228,7 +249,7 @@ function buildHexBolt(
   document = shaft.document;
   const threaded = appendExternalThread(document, shaft.feature, {
     nominal: row.size, pitch: thread.pitch, series: thread.series, shaftLength: length,
-    threadLength: hexBoltThreadLength(row, thread.series, length.value, revision),
+    threadLength: hexBoltThreadLength(row, thread.series, length.value, revision), modeled: legacyThreadModeled(options),
   });
   document = threaded.document;
   document = appendBoolean(document, 'union', head.feature.id, threaded.feature.id).document;
@@ -241,7 +262,7 @@ function buildHexNut(size: string, options: Readonly<Record<string, string>>): P
   const thread = threadFrom(size, options);
   if (row === undefined || thread === null) return null;
   return buildHexNutBody({ designation: row.size, nominalDiameter: row.d, acrossFlats: row.s, height: row.mMax },
-    thread, `六角ナット ${row.size}`);
+    thread, `六角ナット ${row.size}`, threadRepresentationOf(options));
 }
 
 function buildPlainWasher(size: string): PartDocument | null {
@@ -293,7 +314,7 @@ function buildSocketHeadCapScrew(
   document = shaft.document;
   const threaded = appendExternalThread(document, shaft.feature, {
     nominal: row.size, pitch: thread.pitch, series: thread.series, shaftLength: length,
-    threadLength: Math.min(length.value, row.d * 2 + 12),
+    threadLength: Math.min(length.value, row.d * 2 + 12), modeled: legacyThreadModeled(options),
   });
   document = threaded.document;
   const united = appendBoolean(document, 'union', head.feature.id, threaded.feature.id);
@@ -340,6 +361,7 @@ function buildPanHeadScrew(
   document = shaft.document;
   const threaded = appendExternalThread(document, shaft.feature, {
     nominal: row.size, pitch: thread.pitch, series: thread.series, shaftLength: length, threadLength: length.value,
+    modeled: legacyThreadModeled(options),
   });
   document = threaded.document;
   const united = appendBoolean(document, 'union', head.feature.id, threaded.feature.id);
@@ -745,21 +767,25 @@ export function createStandardPartSource(
       catalogRevision: row === undefined ? STEEL_CATALOG_REVISION : steelProductCatalogRevision(row),
       generatorRevision: STEEL_GENERATOR_REVISION };
   }
+  // ねじの 4 種は形の表し方の欄を最後に置く(実際の形の時だけ。X-15e)。
   const normalizedOptions: Readonly<Record<string, string>> = (() => {
     switch (catalog) {
       case 'hexBolt': return {
         length: options.length ?? DEFAULT_STANDARD_FASTENER_LENGTH,
         dimensionSeries: options.dimensionSeries ?? 'annexJA',
         threadSeries: options.threadSeries ?? 'coarse',
+        ...legacyRepresentationOption(options),
       };
       case 'hexNut': return {
         dimensionSeries: options.dimensionSeries ?? 'annexJA',
         threadSeries: options.threadSeries ?? 'coarse',
+        ...legacyRepresentationOption(options),
       };
       case 'socketHeadCapScrew':
       case 'panHeadScrew': return {
         length: options.length ?? DEFAULT_STANDARD_FASTENER_LENGTH,
         threadSeries: options.threadSeries ?? 'coarse',
+        ...legacyRepresentationOption(options),
       };
       default: return options;
     }
@@ -813,6 +839,8 @@ export function standardPartNominalVolume(
     return section === undefined || sectionLength === null ? null : section.areaMm2 * sectionLength.value;
   }
   const length = positiveExpression(options.length ?? DEFAULT_STANDARD_FASTENER_LENGTH)?.value ?? null;
+  // ねじ山を削った形(X-15e)は台本の簡略の体積に合わないので、族の部品(X-15c・d)と同じく期待の体積を持たない。
+  if (LEGACY_THREADED_CATALOGS.has(catalog) && legacyThreadModeled(options)) return null;
   switch (catalog) {
     // The r2 sections have only source-backed profiles (above).
     case 'rectTube':

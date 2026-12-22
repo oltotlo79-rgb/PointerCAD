@@ -1,13 +1,7 @@
 /// <reference lib="dom" />
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
-import { createAssemblyDocumentBundle, EMPTY_PART_LIBRARY } from '../../packages/model/src/index.js';
-import { cadWeldSpanFixture } from '../../packages/model/src/analysis/cadWeldSpanLayer.testSupport.js';
 import type { CadWeldSpanInputs } from '../../packages/model/src/analysis/weldSpanInput.js';
-import { chooseToolMenuItem, resetAssemblyFileGateway } from './assemblyTestSupport.js';
-import { componentRows } from './boltedJointTestSupport.js';
-import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { waitForSettledRecompute } from './recompute.js';
 
 export type WeldSpanAuthorCase = 'span-span' | 'section-span' | 'irregular-group';
@@ -23,6 +17,9 @@ function rows(page: Page): Locator { return page.locator('fieldset[data-weld-spa
 function field(page: Page, name: string): Locator { return rows(page).first().locator(`[data-span-field="${name}"]`); }
 
 async function fixture(mode: WeldSpanAuthorCase) {
+  const { writeDocumentBundle } = await loadIoIndexForTest();
+  const { createAssemblyDocumentBundle, EMPTY_PART_LIBRARY } = await import('../../packages/model/src/index.js');
+  const { cadWeldSpanFixture } = await import('../../packages/model/src/analysis/cadWeldSpanLayer.testSupport.js');
   const cad = cadWeldSpanFixture(mode === 'section-span', mode === 'irregular-group'
     ? [{ start: 2, length: 3 }, { start: 10, length: 5 }] : undefined);
   const { weldLayers, ...definition } = cad.definition;
@@ -35,6 +32,7 @@ async function fixture(mode: WeldSpanAuthorCase) {
 }
 
 async function openPanel(page: Page): Promise<void> {
+  const { chooseToolMenuItem } = await loadAssemblyTestSupportForTest();
   if (await panel(page).count() > 0) {
     await panel(page).getByTestId('beam-close').click();
     await expect(panel(page)).toHaveCount(0);
@@ -294,6 +292,7 @@ async function run(page: Page, beadCount: number): Promise<readonly SpanState[]>
 }
 
 async function savedInputs(path: string): Promise<CadWeldSpanInputs> {
+  const { readDocumentBundle } = await loadIoIndexForTest();
   const read = await readDocumentBundle(await readFile(path), 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('Actual saved assembly did not decode');
   const analysis = read.bundle.document.beamAnalysisInputs?.analyses[0];
@@ -312,6 +311,9 @@ export {
 
 export async function weldSpanAuthorFlow(page: Page, info: TestInfo, mode: WeldSpanAuthorCase,
   app?: ElectronApplication): Promise<void> {
+  const { resetAssemblyFileGateway } = await loadAssemblyTestSupportForTest();
+  const { componentRows } = await import('./boltedJointTestSupport.js');
+  const { openSaveFlowFile, saveFlowFile } = await import('./saveResponsivenessFlow.js');
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [], observations: { phase: string; states: readonly SpanState[] }[] = [];
   const pageError = (error: Error): void => { errors.push(error.message); };
@@ -378,4 +380,14 @@ export async function weldSpanAuthorFlow(page: Page, info: TestInfo, mode: WeldS
       page.off('pageerror', pageError);
     }
   }
+}
+
+async function loadIoIndexForTest() {
+  const { readDocumentBundle, writeDocumentBundle } = await import('../../packages/io/src/index.js');
+  return { readDocumentBundle, writeDocumentBundle };
+}
+
+async function loadAssemblyTestSupportForTest() {
+  const { chooseToolMenuItem, resetAssemblyFileGateway } = await import('./assemblyTestSupport.js');
+  return { chooseToolMenuItem, resetAssemblyFileGateway };
 }

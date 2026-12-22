@@ -10,6 +10,7 @@ import { evaluateExpression } from '@pointercad/expression';
 
 import { METRIC_THREAD_DESIGNATIONS } from '../../../thread/metricThread.js';
 import { withName } from '../../standard/partPrimitives.js';
+import { withThreadRepresentationOption } from '../lengthOption.js';
 import {
   angleBracketVolume, buildAngleBracketPart, buildJoinPlatePart, buildSlotNutPart, joinPlateVolume, slotNutVolume,
   type AngleBracketDimensions, type JoinPlateDimensions, type SlotNutDimensions,
@@ -116,7 +117,8 @@ export const JOIN_PLATE_FAMILY: CatalogFamily = {
   partName: (_row, values) => plateName(values),
 };
 
-export const SLOT_NUT_FAMILY: CatalogFamily = {
+/** ねじ山の族(X-15f)。形の表し方の欄を最後に持つ(既定は省いた形。2026-12-19 22:39 の利用者の回答「2族にも足す」)。 */
+export const SLOT_NUT_FAMILY: CatalogFamily = withThreadRepresentationOption({
   id: 'slot-nut-specified',
   group: 'aluminumFrame',
   kindKey: 'catalog.frame.kind.slotNut',
@@ -129,10 +131,9 @@ export const SLOT_NUT_FAMILY: CatalogFamily = {
   stock: 'count',
   diagram: 'slotNut',
   rows: specifiedRow('鋼', 'steel'),
-  build: (_row, values) => {
-    const part = buildSlotNutPart(nutOf(values));
-    return part === null ? null : withName(part, nutName(values));
-  },
   nominalVolume: (_row, values) => slotNutVolume(nutOf(values)),
   partName: (_row, values) => nutName(values),
-};
+}, (_row, values, representation) => {
+  const part = buildSlotNutPart(nutOf(values), representation);
+  return part === null ? null : withName(part, nutName(values));
+});

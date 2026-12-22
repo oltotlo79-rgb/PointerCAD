@@ -1,6 +1,7 @@
 import {
   addComponent, applyAccessorySet, createComponentFor, DEFAULT_APPEARANCE,
   type AccessoryChoices, type AccessorySetId, type AssemblyDocument, type ComponentSource, type Placement, type Quaternion, type SolidBody, type Vec3,
+  type ThreadRepresentation,
 } from '@pointercad/model';
 import { commitCatalogItemChoice } from '../assembly/catalogFamilyChoices.js';
 import { measuredSpringPlacementMatches, requiresMeasuredSpringPlacement } from '../assembly/measuredSpringPlacement.js';
@@ -29,10 +30,11 @@ export interface StandardPartPlacementSlice {
     threadSeries?: 'coarse' | 'fine',
     /**
      * 付属の組と、置く点(部品の原点が来る所。G1 の 3D の画面で押した点。無ければ今までどおり原点)と、置く向き(R-01 の置く前の回し。
-     * 置く点がある時だけ使う。無ければ回さない)。引数は 6 つまで(max-params)。
+     * 置く点がある時だけ使う。無ければ回さない)と、ねじ山を持つ 4 種の形の表し方(X-15e。呼び手が選んだ時の置く時の設定を渡す。
+     * 無ければ省いた形)。引数は 6 つまで(max-params)。
      */
     options?: { readonly accessory?: { readonly setId: AccessorySetId; readonly choices: AccessoryChoices }; readonly at?: PlacementTarget;
-      readonly rotation?: Quaternion },
+      readonly rotation?: Quaternion; readonly representation?: ThreadRepresentation },
   ) => boolean;
   /**
    * 選ぶ画面の機械要素(登録口の族)の行を、長さなどの指定の値で置く。族が未読込・行が無い・値が範囲の外の時は置かずに false。
@@ -140,7 +142,8 @@ export function createStandardPartPlacementActions(set: (patch: Partial<AppState
       set({ standardPartPickerOpen: false, ...endComponentPickFor(state, ['placementPoint', 'placementMount']) });
     },
     placeStandardPart: (category, choiceKey, lengthSource, dimensionSeries, threadSeries, options) => {
-      const selected = commitStandardPartChoice(category, choiceKey, lengthSource, dimensionSeries, threadSeries);
+      const selected = commitStandardPartChoice(category, choiceKey, lengthSource, dimensionSeries, threadSeries,
+        options?.representation);
       return selected.ok && placePickedPart(get, set, selected.value, accessoryExtender(options?.accessory), poseOf(options?.at, options?.rotation));
     },
     placeCatalogItem: (familyId, itemKey, values, accessory, at, rotation) =>

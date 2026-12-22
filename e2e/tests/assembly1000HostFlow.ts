@@ -1,20 +1,28 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { readDocumentBundle } from '../../packages/io/src/index.js';
-import {
-  definitionShapeOf, HOST_TOTAL, hostDefinitionProblems, hostJointId, hostPositionOf, hostShapeOracle,
-  hostStoredRotationOf, oracleSignature, shapeOracleOf,
-} from '../../packages/io/src/pcad/assemblyDistinctPartsFixture.testSupport.js';
-import { partLibraryOfBundle } from '../../packages/model/src/index.js';
 import { observePositiveDuration, observeViewportRate, reportDuration, type DurationObservation } from '../../packages/test-utils/src/releasePerformance.js';
 import { requireCompletedInterferenceRuns } from '../../packages/test-utils/src/interferenceCompletion.js';
-import { assembly1000HostFile, HOST_JOINT_IDS, HOST_NAMES } from './assembly1000HostFixture.js';
-import { readAssemblyStats, type AssemblyBrowserStats } from './assemblyTestSupport.js';
-import { openTarget } from './electronAppFlow.js';
+import type { AssemblyBrowserStats } from './assemblyTestSupport.js';
 import { fileAction } from './fileCaptureSupport.js';
 import { beginRecompute, waitForRecomputeOutcome } from './recompute.js';
-import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { measureViewportFps, readViewportRenderStats } from './viewportRenderStats.js';
+
+async function loadHostOperations() {
+  const { assembly1000HostRuntime } = await import('./assembly1000HostRuntime.js');
+  return { ...assembly1000HostRuntime, ...await loadHostOracle() };
+}
+
+async function loadHostOracle() {
+  const { definitionShapeOf, HOST_TOTAL, hostDefinitionProblems, hostJointId, hostPositionOf, hostShapeOracle, hostStoredRotationOf, oracleSignature, shapeOracleOf } = await import('../../packages/io/src/pcad/assemblyDistinctPartsFixture.testSupport.js');
+  const { assembly1000HostFile, HOST_JOINT_IDS, HOST_NAMES } = await import('./assembly1000HostFixture.js');
+  return {
+    definitionShapeOf, HOST_TOTAL, hostDefinitionProblems, hostJointId, hostPositionOf,
+    hostShapeOracle, hostStoredRotationOf, oracleSignature, shapeOracleOf,
+    assembly1000HostFile, HOST_JOINT_IDS, HOST_NAMES,
+  };
+}
+
+type HostOperations = Awaited<ReturnType<typeof loadHostOperations>>;
 
 /*
  * EX12 host flow (web and Electron): open the 1000-definition host file (assembly1000HostFixture.ts), check what
@@ -110,7 +118,8 @@ function near(actual: readonly number[] | undefined, expected: readonly number[]
 }
 
 /** Components whose resolved or displayed placement is not the written one (empty when all 1000 are). */
-function misplaced(stats: AssemblyBrowserStats, which: 'resolved' | 'displayed'): string[] {
+function misplaced(stats: AssemblyBrowserStats, which: 'resolved' | 'displayed',
+  { hostPositionOf, hostStoredRotationOf }: HostOperations): string[] {
   return stats.components.flatMap((component, index) => {
     const placement = component[which];
     return near(placement?.position, hostPositionOf(index), POSITION_MM) && near(placement?.rotation, hostStoredRotationOf(index), ROTATION)
@@ -133,7 +142,8 @@ async function waitDrawn(page: Page, label: string, rendersBefore: number): Prom
 }
 
 /** What one open must show: 1000 components with 1000 own definitions, 1000 generated sources, written placements. */
-async function expectLoaded(page: Page, label: string): Promise<AssemblyBrowserStats> {
+async function expectLoaded(page: Page, label: string, operations: HostOperations): Promise<AssemblyBrowserStats> {
+  const { readAssemblyStats, HOST_NAMES, HOST_TOTAL, HOST_JOINT_IDS } = operations;
   await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
   const stats = await readAssemblyStats(page);
   expect(stats.components.map((component) => component.name), `${label}: components`).toEqual([...HOST_NAMES]);
@@ -142,8 +152,8 @@ async function expectLoaded(page: Page, label: string): Promise<AssemblyBrowserS
   expect(stats.jointIds, `${label}: joints`).toEqual([...HOST_JOINT_IDS]);
   expect(stats.diagnosis, `${label}: joints hold at rest`).toEqual({ converged: true, provenConflictMateIds: [],
     suspectedConflictMateIds: [], unresolvedMateIds: [] });
-  expect(misplaced(stats, 'resolved'), `${label}: resolved placements`).toEqual([]);
-  expect(misplaced(stats, 'displayed'), `${label}: displayed placements`).toEqual([]);
+  expect(misplaced(stats, 'resolved', operations), `${label}: resolved placements`).toEqual([]);
+  expect(misplaced(stats, 'displayed', operations), `${label}: displayed placements`).toEqual([]);
   expect(await lastPublication(page), `${label}: generated and admitted sources`).toEqual({ outcome: 'success', sources: HOST_TOTAL, messages: 0 });
   return stats;
 }
@@ -160,7 +170,8 @@ function byName(stats: AssemblyBrowserStats): Map<string, AssemblyBrowserStats['
 }
 
 /** r143: drive slider groups 0 and 1 one after the other; only the driven member moves, 998 never do. */
-async function driveTwoGroups(page: Page, initial: AssemblyBrowserStats): Promise<void> {
+async function driveJointGroups(page: Page, initial: AssemblyBrowserStats,
+  { readAssemblyStats, HOST_NAMES, HOST_TOTAL, hostJointId, hostPositionOf, hostStoredRotationOf }: HostOperations): Promise<void> {
   const motion = page.getByRole('group', { name: 'アセンブリの動き' });
   const translationOf = async (jointId: string): Promise<number | undefined> => (await readAssemblyStats(page)).jointValues
     .find((entry) => entry.key === `${jointId}${String.fromCharCode(0)}translation`)?.value;
@@ -197,6 +208,10 @@ async function driveTwoGroups(page: Page, initial: AssemblyBrowserStats): Promis
 
 /** The saved file: the 1000 written definitions (shape signatures of the table) and placements; no drive is saved. */
 async function expectSavedFile(bytes: Uint8Array, shown: ReadonlyMap<string, string>): Promise<void> {
+  const { readDocumentBundle } = await import('../../packages/io/src/index.js');
+  const { partLibraryOfBundle } = await import('../../packages/model/src/index.js');
+  const { definitionShapeOf, HOST_TOTAL, HOST_NAMES, hostDefinitionProblems, hostShapeOracle,
+    oracleSignature, shapeOracleOf } = await loadHostOracle();
   const read = await readDocumentBundle(bytes, 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error(read.ok ? '組立の保存ではありません。' : read.error.message);
   const document = read.bundle.document, library = partLibraryOfBundle(read.bundle);
@@ -322,7 +337,8 @@ async function watchLongTasks(page: Page): Promise<() => Promise<unknown>> {
  * last recompute and its load sections are printed before the same error is rethrown, so a failed open names its cause
  * (diagnosis only; the failure is never turned into a pass).
  */
-async function openReportingReasons(page: Page, path: string, app: ElectronApplication | undefined, label: string): Promise<void> {
+async function openReportingReasons(page: Page, path: string, app: ElectronApplication | undefined, label: string,
+  { openSaveFlowFile }: HostOperations): Promise<void> {
   try {
     await openSaveFlowFile(page, path, app);
   } catch (error: unknown) {
@@ -338,12 +354,12 @@ async function openReportingReasons(page: Page, path: string, app: ElectronAppli
 
 /** Open and draw with the diagnostics printed for the bottleneck choice (sections, kernel phases, main long tasks). */
 async function openAndDraw(page: Page, path: string, app: ElectronApplication | undefined, label: string,
-  stages: Record<string, number>): Promise<number> {
+  stages: Record<string, number>, operations: HostOperations): Promise<number> {
   const beforeRenders = (await readViewportRenderStats(page)).completedRenders;
   const longTasks = await watchLongTasks(page);
   const startedAt = Date.now();
   try {
-    await stage(stages, `${label}Ms`, () => openReportingReasons(page, path, app, label));
+    await stage(stages, `${label}Ms`, () => openReportingReasons(page, path, app, label, operations));
     await waitDrawn(page, label, beforeRenders);
     record(stages, `${label}ToDrawnMs`, startedAt);
     return Date.now() - startedAt;
@@ -595,7 +611,8 @@ async function runInterference(page: Page): Promise<InterferenceRun> {
  * file is cancelled with the status bar's 中止 while it computes; measured inside the page from the press to the painted
  * 『計算を中止しました。』 (the scriptLimitsFlow.ts method), then the latest generation must end cancelled.
  */
-async function cancelDisplayMs(page: Page, path: string, app: ElectronApplication | undefined): Promise<number> {
+async function cancelDisplayMs(page: Page, path: string, app: ElectronApplication | undefined,
+  { openTarget }: HostOperations): Promise<number> {
   if (app !== undefined) await openTarget(app, path);
   const chooser = app === undefined ? page.waitForEvent('filechooser') : null;
   const token = await beginRecompute(page);
@@ -643,6 +660,9 @@ async function observeHostDuration(info: TestInfo, name: string, actualMs: numbe
 
 /** One actual interference observation; never substitutes for the full five-run acceptance. */
 export async function assembly1000InterferenceDiagnosticFlow(page: Page, info: TestInfo): Promise<void> {
+  const operations = await loadHostOperations();
+  const { assembly1000HostFile } = operations;
+  const driveTwoGroups = (page: Page, initial: AssemblyBrowserStats) => driveJointGroups(page, initial, operations);
   const errors: string[] = [];
   const onError = (error: Error): void => { errors.push(error.message); };
   page.on('pageerror', onError);
@@ -651,8 +671,8 @@ export async function assembly1000InterferenceDiagnosticFlow(page: Page, info: T
   try {
     await writeFile(source, await assembly1000HostFile(), { flag: 'wx' });
     await page.waitForFunction(() => typeof Reflect.get(window, 'pcadViewportRenderStats') === 'function');
-    await openAndDraw(page, source, undefined, 'diagnostic-open', stages);
-    const initial = await expectLoaded(page, 'diagnostic-open');
+    await openAndDraw(page, source, undefined, 'diagnostic-open', stages, operations);
+    const initial = await expectLoaded(page, 'diagnostic-open', operations);
     await driveTwoGroups(page, initial);
     const measured = await observedInterferenceRun(page, info, 0);
     await attachHostObservation(info, 'assembly-1000-interference-diagnostic.json', {
@@ -666,6 +686,8 @@ export async function assembly1000InterferenceDiagnosticFlow(page: Page, info: T
 
 /** Focused ownership regression; it does not replace the full five-run interference acceptance below. */
 export async function assembly1000CancelReopenFlow(page: Page, info: TestInfo): Promise<void> {
+  const operations = await loadHostOperations();
+  const { assembly1000HostFile } = operations;
   const errors: string[] = [];
   const onError = (error: Error): void => { errors.push(error.message); };
   page.on('pageerror', onError);
@@ -674,12 +696,12 @@ export async function assembly1000CancelReopenFlow(page: Page, info: TestInfo): 
   try {
     await writeFile(source, await assembly1000HostFile(), { flag: 'wx' });
     await page.waitForFunction(() => typeof Reflect.get(window, 'pcadViewportRenderStats') === 'function');
-    await openAndDraw(page, source, undefined, 'before-cancel', stages);
-    const before = sourcesByName(await expectLoaded(page, 'before-cancel'));
-    const cancelMs = await cancelDisplayMs(page, source, undefined);
+    await openAndDraw(page, source, undefined, 'before-cancel', stages, operations);
+    const before = sourcesByName(await expectLoaded(page, 'before-cancel', operations));
+    const cancelMs = await cancelDisplayMs(page, source, undefined, operations);
     expect(Number.isFinite(cancelMs) && cancelMs > 0).toBe(true);
-    await openAndDraw(page, source, undefined, 'after-cancel', stages);
-    const after = sourcesByName(await expectLoaded(page, 'after-cancel'));
+    await openAndDraw(page, source, undefined, 'after-cancel', stages, operations);
+    const after = sourcesByName(await expectLoaded(page, 'after-cancel', operations));
     expect(after, 'same 1000 source references remain usable after cancellation').toEqual(before);
     expect(errors).toEqual([]);
   } finally {
@@ -691,6 +713,9 @@ export async function assembly1000CancelReopenFlow(page: Page, info: TestInfo): 
 }
 
 export async function assembly1000HostFlow(page: Page, info: TestInfo, app: ElectronApplication | undefined): Promise<void> {
+  const operations = await loadHostOperations();
+  const { assembly1000HostFile } = operations;
+  const driveTwoGroups = (page: Page, initial: AssemblyBrowserStats) => driveJointGroups(page, initial, operations);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const stages: Record<string, number> = {};
@@ -706,9 +731,9 @@ export async function assembly1000HostFlow(page: Page, info: TestInfo, app: Elec
   await page.waitForFunction(() => typeof Reflect.get(window, 'pcadViewportRenderStats') === 'function', undefined, { timeout: 15_000 });
 
   // 1. Open: 1000 components on 1000 own definitions, all generated and admitted, at their written placements, drawn.
-  const openToDrawnMs = await openAndDraw(page, source, app, 'open', stages);
+  const openToDrawnMs = await openAndDraw(page, source, app, 'open', stages, operations);
   durationObservations.push(await observeHostDuration(info, 'open', openToDrawnMs, HOST_LOAD_TARGET_MS, '異なる1,000定義の組立を開いて描画（初回）'));
-  const initial = await expectLoaded(page, 'open');
+  const initial = await expectLoaded(page, 'open', operations);
   const shown = sourcesByName(initial);
   // Real drawing of the 1000 shapes under real mouse input (viewportRenderStats.ts, about 2 s of orbit and hover).
   const fps = await measureViewportFps(page);
@@ -722,7 +747,7 @@ export async function assembly1000HostFlow(page: Page, info: TestInfo, app: Elec
 
   // 3. Save: the file holds the written definitions and placements.
   const saved = info.outputPath('host1000-saved.pcada');
-  const savedBytes = await stage(stages, 'saveMs', () => saveFlowFile(page, saved, app));
+  const savedBytes = await stage(stages, 'saveMs', () => operations.saveFlowFile(page, saved, app));
   durationObservations.push(await observeHostDuration(info, 'save', stages.saveMs ?? Number.NaN, HOST_SAVE_TARGET_MS, '異なる1,000定義の組立を保存'));
   await expectSavedFile(new Uint8Array(savedBytes), shown);
 
@@ -772,14 +797,14 @@ export async function assembly1000HostFlow(page: Page, info: TestInfo, app: Elec
   console.log(`[干渉の結果] 完了 ${String(finished.length)}/${String(INTERFERENCE_RUNS)}、組 ${String(firstRun?.rows.length ?? 0)}、先頭 ${JSON.stringify(firstRun?.rows.slice(0, 3) ?? [])}、${firstRun?.summary ?? ''}`);
 
   // 5. Cancel display while an open of the saved file computes (the reopen below then opens it in full).
-  const cancelMs = await cancelDisplayMs(page, saved, app);
+  const cancelMs = await cancelDisplayMs(page, saved, app, operations);
   console.log(`[実測] 異なる1,000定義の組立の再計算の中止表示: ${cancelMs.toFixed(1)} ms`);
   judge('cancel', () => reportDuration(cancelMs, HOST_CANCEL_TARGET_MS, '異なる1,000定義の組立の再計算の中止表示'));
 
   // 6. Reopen: the same 1000 definitions, generated and drawn again, at the written placements (no drive restored).
-  const reopenToDrawnMs = await openAndDraw(page, saved, app, 'reopen', stages);
+  const reopenToDrawnMs = await openAndDraw(page, saved, app, 'reopen', stages, operations);
   durationObservations.push(await observeHostDuration(info, 'reopen', reopenToDrawnMs, HOST_LOAD_TARGET_MS, '異なる1,000定義の組立を開き直して描画（再開）'));
-  const reopened = await expectLoaded(page, 'reopen');
+  const reopened = await expectLoaded(page, 'reopen', operations);
   expect(sourcesByName(reopened), 'reopened definitions are the saved ones').toEqual(shown);
   await info.attach('assembly-1000-host-reopened', { body: await page.screenshot(), contentType: 'image/png' });
 

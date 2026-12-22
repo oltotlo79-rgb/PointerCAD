@@ -3,7 +3,7 @@ import type { SubShapeRef } from '../geometry/subShapeRef.js';
 import type { CurrentOriginIndex, SubShapeOrigin } from '../geometry/subShapeOrigin.js';
 import type { SolidBody, SolidEdgeEntry, SolidFaceEntry } from './solidContracts.js';
 import { createSubShapeReferenceResolver, resolveReplacementSubShapeReference, resolveSubShapeReference, SUB_SHAPE_AMBIGUITY_MARGIN } from './referenceResolution.js';
-import { scoreSubShapeMatch } from './subShapeMatching.js';
+import { scoreSubShapeMatch, selectSubShape } from './subShapeMatching.js';
 
 const reference: SubShapeRef = { bodyFeatureId: 'body', index: 99, fingerprint: {
   kind: 'edge', curveKind: 'line', length: 20, position: [0, 0, 0], axis: [1, 0, 0], radius: null,
@@ -146,5 +146,22 @@ describe('部分形状の共通参照解決', () => {
       const current = body([], { vertices: positions.map(y => ({ index: 0, position: [0, y, 0] })) });
       expect(resolveSubShapeReference(current, saved)).toMatchObject({ status: 'ambiguous', candidates: [{ reference: { index: 0 } }, { reference: { index: 0 } }] });
     }
+  });
+});
+
+describe('選び直しの印(10 巻を超えるらせんの直し)', () => {
+  // 印は model の参照 → toSubShapeQuery → kernel の入口へ写って初めて効く。どの段で落としても、ぴったり合う辺を選んでしまう。
+  it('印の付いた名前の無い参照は、ぴったり合う辺が在っても見つからないになり、形の選び直しも返さない', () => {
+    const current = body([edge(2, 20)]);
+    const exact: SubShapeRef = { ...reference, index: 2 };
+    const marked: SubShapeRef = { ...exact, reselect: 'helixSplit' };
+    // 前提: 印の無い同じ参照はその辺を選ぶ。
+    expect(resolveSubShapeReference(current, exact).status).toBe('matched');
+    expect(selectSubShape(current, exact)).toMatchObject({ kind: 'edge', position: [0, 0, 0] });
+    const result = resolveSubShapeReference(current, marked);
+    expect(result.status).toBe('missing');
+    expect(result.candidates).toEqual([]);
+    expect(result.originalReference).toBe(marked);
+    expect(selectSubShape(current, marked)).toBeNull();
   });
 });

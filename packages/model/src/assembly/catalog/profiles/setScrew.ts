@@ -1,6 +1,7 @@
 /**
  * 六角穴付き止めねじ(くぼみ先・平先・棒先・とがり先)の簡略形状。
- * 軸(呼び径 d)を z = 0 から置き、上面(z = 0)から二面幅 s・深さ t の六角穴を掘る。外ねじは軸の全長に簡略の表し方で付ける。
+ * 軸(呼び径 d)を z = 0 から置き、上面(z = 0)から二面幅 s・深さ t の六角穴を掘る。外ねじは軸の全長に、表し方
+ * (`representation`。既定は省いた形＝ねじ山を削らない円柱の軸。実際の形はねじ山を削る。X-15)で付ける。
  * - くぼみ先・平先: 軸は長さ ℓ の円柱だけ(先のくぼみ・面取りは入れない。くぼみの径 dz・先の径 dp は行の寸法として持つ)。
  * - 棒先: 軸は長さ ℓ − z、その先に径 dp・長さ z の円柱(棒先の丸みは入れない)。
  * - とがり先: 軸は長さ ℓ − h、その先に径 d から先の径 dt へ細くなる円すい台。円すいの角度 γ と d・dt から
@@ -11,7 +12,7 @@
 import { expressionValueFromNumber, type ExpressionValue } from '@pointercad/expression';
 
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../../../part/createPartDocument.js';
-import type { PartDocument, PrimitiveFeature } from '../../../part/types.js';
+import type { PartDocument, PrimitiveFeature, ThreadRepresentation } from '../../../part/types.js';
 import {
   appendBoolean, appendCylinder, appendExternalThread, appendExtrude, origin, regularPolygonProfile, withName,
 } from '../../standard/partPrimitives.js';
@@ -82,13 +83,14 @@ function appendPoint(document: PartDocument, dims: SetScrewDimensions, shaftId: 
   return { document: union.document, id: union.feature.id };
 }
 
-export function buildSetScrewPart(dims: SetScrewDimensions, length: ExpressionValue, name: string): PartDocument | null {
+export function buildSetScrewPart(dims: SetScrewDimensions, length: ExpressionValue, name: string,
+  representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   const body = bodyLength(dims, length.value);
   if (body === null) return null;
   const bodyValue = dims.point.kind === 'plain' ? length : expressionValueFromNumber(body);
   const shaft = appendCylinder(createEmptyPartDocument(), dims.nominalDiameter / 2, bodyValue);
   const threaded = appendExternalThread(shaft.document, shaft.feature, { nominal: dims.designation, pitch: dims.pitch,
-    series: 'coarse', shaftLength: bodyValue, threadLength: body });
+    series: 'coarse', shaftLength: bodyValue, threadLength: body, modeled: representation === 'modeled' });
   const united = appendPoint(threaded.document, dims, threaded.feature.id, body);
   const socket = regularPolygonProfile(united.document, 6, dims.socketWidth / 2);
   const tool = appendExtrude(socket.document, socket.profile, expressionValueFromNumber(dims.socketDepth));

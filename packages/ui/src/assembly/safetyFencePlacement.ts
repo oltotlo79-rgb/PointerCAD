@@ -3,10 +3,12 @@
  * 部品(幅・高さを欄に入れる)で、全部を 1 つの文書にしてから 1 回で入れる(元に戻す 1 回で全部戻る)。選ぶ窓は開いたままにする。
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
-import { addComponent, createComponentFor, type AssemblyDocument, type FrameLine, type Vec3 } from '@pointercad/model';
+import {
+  addComponent, createComponentFor, PRODUCT_CATALOG_REGISTRY, type AssemblyDocument, type FrameLine, type ThreadRepresentation, type Vec3,
+} from '@pointercad/model';
 
 import { useAppStore } from '../store/useAppStore.js';
-import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
+import { commitCatalogItemChoice, withPlacementRepresentation } from './catalogFamilyChoices.js';
 import { frameMembersDocument, type FrameMembersRequest } from './frameMembersPlacement.js';
 import { FENCE_PANEL_FAMILY, type SafetyFenceRequest } from './safetyFenceInput.js';
 
@@ -16,8 +18,11 @@ type SafetyFencePlacement =
 
 const NO_CORNERS = { quarterTurns: 0, startExtension: 0, endExtension: 0, corners: 'none', swapThrough: [] } as const;
 
-/** 柵の部品を全部足した文書。1 つでも作れなければ何も置かずに理由。 */
-function safetyFenceDocument(assembly: AssemblyDocument, request: SafetyFenceRequest):
+/**
+ * 柵の部品を全部足した文書。1 つでも作れなければ何も置かずに理由。`threadSetting` は設定「ねじ山の形(置く時)」で、足のアジャスターの
+ * おねじの形に入れる(X-15f。選ぶ窓で置く時と同じ `withPlacementRepresentation`)。
+ */
+function safetyFenceDocument(assembly: AssemblyDocument, request: SafetyFenceRequest, threadSetting: ThreadRepresentation):
 { readonly ok: true; readonly document: AssemblyDocument; readonly componentIds: readonly string[] } | { readonly ok: false } {
   let document = assembly;
   const componentIds: string[] = [];
@@ -55,7 +60,9 @@ function safetyFenceDocument(assembly: AssemblyDocument, request: SafetyFenceReq
   for (const point of request.foot === null ? [] : request.plan.feet) {
     const foot = request.foot;
     if (foot === null) break;
-    const committed = commitCatalogItemChoice(foot.familyId, foot.itemKey, {});
+    const footFamily = PRODUCT_CATALOG_REGISTRY.loaded(foot.familyId);
+    const values = footFamily === undefined ? {} : withPlacementRepresentation(footFamily, {}, threadSetting);
+    const committed = commitCatalogItemChoice(foot.familyId, foot.itemKey, values);
     if (!committed.ok) return { ok: false };
     const component = createComponentFor(document, committed.value.source, { partName: committed.value.name, placement: {
       position: [expressionValueFromNumber(point[0]), expressionValueFromNumber(point[1]), expressionValueFromNumber(point[2])],
@@ -70,7 +77,7 @@ function safetyFenceDocument(assembly: AssemblyDocument, request: SafetyFenceReq
 export function placeSafetyFence(request: SafetyFenceRequest): SafetyFencePlacement {
   const state = useAppStore.getState();
   if (state.assembly === null || state.isComputing) return { ok: false, reason: 'unavailable' };
-  const built = safetyFenceDocument(state.assembly, request);
+  const built = safetyFenceDocument(state.assembly, request, state.displaySettings.placementThreadRepresentation);
   if (!built.ok) return { ok: false, reason: 'invalidOption' };
   const pickerOpen = state.standardPartPickerOpen;
   state.applyAssembly(built.document);

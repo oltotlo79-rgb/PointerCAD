@@ -2,13 +2,14 @@
  * 規格部品の選ぶ窓の検索(K-07a)の並びと照合と、選び直した後の窓の値。並びは製品の表(今の 8 分類・鋼材・登録口の族)から作る。
  * 寸法の語で種類をまたいで探す事(P-02。P-03 の今の分類の行の欄と、空白で区切った値を含む)は末尾の describe。
  */
-import { ALL_STEEL_PRODUCTS, type FastenerDimensionSeries, PRODUCT_CATALOG_REGISTRY } from '@pointercad/model';
+import { ALL_STEEL_PRODUCTS, type FastenerDimensionSeries, PRODUCT_CATALOG_REGISTRY, type ThreadRepresentation } from '@pointercad/model';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { t } from '../i18n/t.js';
 import { familyPickerCategory, listedRows } from './catalogFamilyChoices.js';
 import {
-  defaultLengthSource, pickerJumpState, pickerPreferenceKey, pickerSearchEntries, recentPartOf, searchPickerEntries, STANDARD_PART_CATEGORY_LABELS, standardPlacedTarget,
+  defaultLengthSource, pickerJumpState, pickerPreferenceKey, pickerSearchEntries, recentPartLabel, recentPartOf, searchPickerEntries,
+  STANDARD_PART_CATEGORY_LABELS, standardPlacedTarget,
 } from './catalogSearch.js';
 import { standardPartDimensions } from './standardPartDimensions.js';
 import {
@@ -191,6 +192,33 @@ describe('最近使った物の 1 件(K-07b)', () => {
     expect(part).toEqual({ key: row?.key, label: row?.label, detail: row?.detail, target });
     expect(recentPartOf({ kind: 'standard', category: 'hexBolt', choiceKey: 'hexBolt:無い行', dimensionSeries: 'annexJA', lengthSource: null })).toBeNull();
     expect(recentPartOf({ kind: 'family', group: 'mechanical', start: { familyId: '無い族', material: '', itemKey: 'x', values: {} } })).toBeNull();
+  });
+});
+
+describe('置く時の形の表し方と族の行の名前(X-15h)', () => {
+  it('検索の行と最近使った物の名前は、設定が実際の形なら「ねじの山」を出さず、省いた形なら出す。窓で選んだ表し方の欄はその値を使う', async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(['t-slot-adjuster']);
+    const family = PRODUCT_CATALOG_REGISTRY.loaded('t-slot-adjuster');
+    const row = family === undefined ? undefined
+      : listedRows(family).find(({ simplified = [] }) => simplified.includes('ねじの山') && simplified.length >= 2);
+    const registered = PRODUCT_CATALOG_REGISTRY.entries.find(({ id }) => id === 't-slot-adjuster');
+    const group = registered === undefined ? null : familyPickerCategory(registered.group);
+    if (family === undefined || row === undefined || group === null) throw new Error('ねじの山とほかの簡略を持つアジャスターの行が無い');
+    const key = `${family.id}|${row.key}`;
+    const label = (setting: ThreadRepresentation): string =>
+      pickerSearchEntries(PRODUCT_CATALOG_REGISTRY, setting).find((candidate) => candidate.key === key)?.label ?? '';
+    expect(label('simplified')).toContain('ねじの山');
+    expect(label('modeled')).not.toContain('ねじの山');
+    expect(label('modeled')).toContain(`（簡略: ${(row.simplified ?? []).filter((part) => part !== 'ねじの山').join('・')}）`);
+    // 渡さない呼び手は今までの省いた形の並び(設定ごとに覚える)。
+    expect(pickerSearchEntries()).toBe(pickerSearchEntries(PRODUCT_CATALOG_REGISTRY, 'simplified'));
+    const start = { familyId: family.id, material: '', itemKey: row.key, values: {} };
+    const part = recentPartOf({ kind: 'family', group, start });
+    if (part === null) throw new Error('アジャスターの行が最近使った物にならない');
+    expect(part.label).toBe(label('simplified'));
+    expect([recentPartLabel(part, 'modeled'), recentPartLabel(part, 'simplified')]).toEqual([label('modeled'), label('simplified')]);
+    const chosen = { ...part, target: { kind: 'family' as const, group, start: { ...start, values: { representation: 'simplified' } } } };
+    expect(recentPartLabel(chosen, 'modeled')).toBe(label('simplified'));
   });
 });
 

@@ -3,7 +3,7 @@ import {
   previewOccurrenceBoltedJoint, resolveJointOccurrence,
   type AssemblyDocument, type BoltedJointChoices, type JointOccurrenceCommandContext,
   type JointOccurrencePath, type JointOccurrenceResult, type ModeledThreadGroupPick,
-  type OccurrenceBoltedJointPreview, type OccurrenceHolePick, type PartLibrary,
+  type OccurrenceBoltedJointPreview, type OccurrenceHolePick, type PartLibrary, type WeldConstraintSuspensionChoice,
 } from '@pointercad/model';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import type { JointOccurrencePick } from '../viewport/pickJointOccurrence.js';
@@ -55,10 +55,13 @@ export function appendNestedBoltedJointPick(draft: NestedBoltedJointDraft, pick:
   return { ...draft, picks: [...draft.picks, { ...pick, path }] };
 }
 
-/** Keep the solve-time source stamp. Add the two bolt capabilities absent from the weld adapter. */
+/**
+ * Keep the solve-time source stamp. Add the two bolt capabilities absent from the weld adapter. `choice` is the
+ * user's selected constraint suspension, shared with the weld (X-07); omit it for a preview without a selection.
+ */
 export function nestedBoltedJointCommandContext(document: AssemblyDocument, library: PartLibrary,
-  view: AssemblyView): JointOccurrenceCommandContext | null {
-  const base = nestedJointCommandContext(document, library, view);
+  view: AssemblyView, choice?: WeldConstraintSuspensionChoice | null): JointOccurrenceCommandContext | null {
+  const base = nestedJointCommandContext(document, library, view, choice);
   if (base === null) return null;
   return { ...base,
     partDocument: occurrence => occurrence.leafComponent.source.kind === 'standardPart'

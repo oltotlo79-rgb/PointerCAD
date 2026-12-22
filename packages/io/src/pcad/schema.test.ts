@@ -33,14 +33,15 @@ describe('schema22 nested joint compatibility gate', () => {
 
 describe('assembly file format versions', () => {
   it('keeps the assigned format numbers and rejects the first unsupported assembly version', () => {
-    expect(ASSEMBLY_EXTENSION_SCHEMAS).toEqual({ workerPoses: 31, extendedFeatures: 32, bodyWeld: 33 });
+    expect(ASSEMBLY_EXTENSION_SCHEMAS).toEqual({ workerPoses: 31, extendedFeatures: 32, bodyWeld: 33, helixSplit: 34 });
     expect([WORKER_POSES_SCHEMA, ASSEMBLY_FEATURE_SCHEMA, ASSEMBLY_BODY_WELD_SCHEMA]).toEqual([31, 32, 33]);
-    expect(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION).toBe(33);
+    expect(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION).toBe(34);
 
     const ordinary = createAssemblyDocument('assembly');
     const text = writeAssemblyDocument(ordinary);
     expect(JSON.parse(text)).toMatchObject({ schema: 22, document: { schemaVersion: 22 } });
-    const future = text.replace('"schema": 22', '"schema": 34').replace('"schemaVersion": 22', '"schemaVersion": 34');
+    const unsupported = String(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION + 1);
+    const future = text.replace('"schema": 22', `"schema": ${unsupported}`).replace('"schemaVersion": 22', `"schemaVersion": ${unsupported}`);
     expect(readAssemblyDocument(future)).toMatchObject({ ok: false, error: { code: 'unsupportedNewVersion' } });
   });
 

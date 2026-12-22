@@ -29,13 +29,17 @@ type PlacementResult<Reason extends PlacementError = 'unknownChoice' | 'invalidL
   | { readonly ok: true; readonly value: Placement }
   | { readonly ok: false; readonly reason: Reason };
 
-/** 規格部品(今の 8 分類と鋼材)の置く物。選ぶ窓の「置く」と同じ確かめ(commitStandardPartChoice)を先にする。 */
+/**
+ * 規格部品(今の 8 分類と鋼材)の置く物。選ぶ窓の「置く」と同じ確かめ(commitStandardPartChoice)を先にする。
+ * ねじ山を持つ 4 種の形の表し方は、押した時の置く時の設定を置く物に入れる(X-15e。頼みの間に設定を変えても、押した時の値で置く)。
+ */
 export function standardPartPlacement(category: StandardPartCategory, choiceKey: string, lengthSource: string,
   dimensionSeries: 'annexJA' | 'main', threadSeries: 'coarse' | 'fine',
   steel: { readonly material: StructuralMaterialChoice; readonly shape: SteelSectionCatalog | null }): PlacementResult {
-  const committed = commitStandardPartChoice(category, choiceKey, lengthSource, dimensionSeries, threadSeries);
+  const representation = useAppStore.getState().displaySettings.placementThreadRepresentation;
+  const committed = commitStandardPartChoice(category, choiceKey, lengthSource, dimensionSeries, threadSeries, representation);
   if (!committed.ok) return { ok: false, reason: committed.reason };
-  return { ok: true, value: { kind: 'standardPart', category, choiceKey, lengthSource, dimensionSeries, threadSeries,
+  return { ok: true, value: { kind: 'standardPart', category, choiceKey, lengthSource, dimensionSeries, threadSeries, representation,
     accessory: pickedAccessory(standardAccessoryOptionsFor(category, choiceKey, lengthSource, dimensionSeries, threadSeries)),
     recent: standardPlacedTarget(category, choiceKey, dimensionSeries, steel, lengthSource, threadSeries) } };
 }

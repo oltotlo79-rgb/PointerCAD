@@ -312,6 +312,7 @@ export {
   helixStartFrame,
   makeHelixEdge,
   makeHelixWire,
+  splitsHelix,
   type HelixSpec,
 } from './occt/makeHelix.js';
 // ばね(FR-414)。

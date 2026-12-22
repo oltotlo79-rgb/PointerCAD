@@ -6,7 +6,8 @@
  * 検索・最近使った物・寸法の図は後の包み(K-07)。
  */
 import {
-  buildStandardPartFromSource, createCatalogItemSource, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry, type StandardPartSource,
+  buildStandardPartFromSource, createCatalogItemSource, isRepresentationOption, PRODUCT_CATALOG_REGISTRY, simplifiedPartsOf,
+  type CatalogRegistry, type StandardPartSource, type ThreadRepresentation,
 } from '@pointercad/model';
 
 import { MESSAGE_KEYS, t, type MessageKey } from '../i18n/t.js';
@@ -97,6 +98,20 @@ export function familyHintKey(family: LoadedFamily, registry: CatalogRegistry = 
 /** 指定の欄の既定の値(行ごとの既定を持つ族はその行の値。保存の形を作る model の決まりと同じ)。 */
 export function optionDefault(spec: LoadedFamily['options'][number], row: FamilyRow | undefined): string {
   return (row === undefined ? undefined : spec.rowDefault?.(row)) ?? spec.defaultValue;
+}
+
+/**
+ * 置く時の値(X-15): 欄より前から在るねじ山の族(「形の表し方」の欄の既定が省いた形)で、利用者が欄を選んでいない時だけ、
+ * 設定「ねじ山の形(置く時)」の値を入れる。設定が欄の既定と同じ・欄を選んだ・欄の無い族は、受け取った値をそのまま返す
+ * (同じ物を返すので、選ぶ窓の描き直しで値が変わらない)。最近使った物には、この値ではなく利用者が選んだ値を覚える。
+ */
+export function withPlacementRepresentation(family: Pick<LoadedFamily, 'options'>, values: Readonly<Record<string, string>>,
+  setting: ThreadRepresentation): Readonly<Record<string, string>> {
+  const spec = family.options.find(option => isRepresentationOption(option));
+  if (spec === undefined || spec.defaultValue !== 'simplified' || values[spec.key] !== undefined || setting === spec.defaultValue) {
+    return values;
+  }
+  return { ...values, [spec.key]: setting };
 }
 
 function fill(template: string, values: Readonly<Record<string, string | number | undefined>>): string {
@@ -193,9 +208,13 @@ function bushRowLabel(row: FamilyRow): string {
   return fill(t('catalog.mechanical.row.bush'), { inner: dims.innerDiameter, outer: dims.outerDiameter, length: dims.length });
 }
 
-/** Render the registered family option and search result. */
+/**
+ * Render the registered family option and search result. `values` は選ぶ窓の置く物の値(X-15f): 実際の形を選んでいる時は、
+ * 簡略の印からねじ山を外す(simplifiedPartsOf)。検索・お気に入り・最近使った物は置く時の設定で値を渡す(X-15h。catalogSearch.ts)。
+ * 渡さない時(行の表の読み)は行のまま。
+ */
 export function catalogRowLabel(family: LoadedFamily, row: FamilyRow,
-  registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): string {
+  registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY, values: Readonly<Record<string, string>> = {}): string {
   const dims = row.dims;
   const rowForm = registeredHint(family, registry)?.rowLabel;
   const piping = pipingRowLabel(family.diagram, row);
@@ -208,8 +227,9 @@ export function catalogRowLabel(family: LoadedFamily, row: FamilyRow,
   if (family.diagram === 'bush') return bushRowLabel(row);
   if (family.diagram === 'pin') return pinRowLabel(row);
   if (rowForm === 'specified') return t('catalog.mechanical.row.spring');
-  if (rowForm === 'simplified' && row.simplified !== undefined && row.simplified.length > 0) {
-    return fill(t('catalog.frame.row.simplified'), { size: row.size, parts: row.simplified.join('・') });
+  const simplified = simplifiedPartsOf(row, values);
+  if (rowForm === 'simplified' && simplified.length > 0) {
+    return fill(t('catalog.frame.row.simplified'), { size: row.size, parts: simplified.join('・') });
   }
   if (family.diagram === 'tSlotSeries') {
     return fill(t('catalog.frame.row.series'), { size: row.size, opening: dims.slotOpening, inner: dims.slotInnerWidth,

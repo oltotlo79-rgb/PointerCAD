@@ -1,5 +1,15 @@
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
-import { referenceAmbiguityFlow, referenceRepairAppearanceFlow, referenceRepairNativePreviewFlow, referenceRepairDrawingFlow, referenceRepairDrawingColdFlow, type ReferenceAmbiguityUse } from './referenceAmbiguityFlow.js';
+import type { ReferenceAmbiguityUse } from './referenceAmbiguityFlow.js';
+async function loadReferenceFlow() {
+  const {
+    referenceAmbiguityFlow, referenceRepairAppearanceFlow, referenceRepairNativePreviewFlow,
+    referenceRepairDrawingFlow, referenceRepairDrawingColdFlow,
+  } = await import('./referenceAmbiguityFlow.js');
+  return {
+    referenceAmbiguityFlow, referenceRepairAppearanceFlow, referenceRepairNativePreviewFlow,
+    referenceRepairDrawingFlow, referenceRepairDrawingColdFlow,
+  };
+}
 import { installStartupDiagnostics, waitForStartupHealth } from './startupHealth.js';
 
 const CASES: readonly { readonly title: string; readonly use: ReferenceAmbiguityUse; readonly mirror?: boolean }[] = [
@@ -12,6 +22,7 @@ const CASES: readonly { readonly title: string; readonly use: ReferenceAmbiguity
 
 for (const { title, use, mirror } of CASES) {
   test(`R01 曖昧・消失した参照を正常な値として採らず、元の参照を保つ: ${title}`, async ({ page }, info) => {
+    const { referenceAmbiguityFlow } = await loadReferenceFlow();
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
     await installStartupDiagnostics(page);
     await page.addInitScript(() => {
@@ -25,6 +36,7 @@ for (const { title, use, mirror } of CASES) {
 
 
 test('R17 外観の参照修復はhover/取消不変・世代拒否・確定1履歴・保存再開を保つ', async ({ page }, info) => {
+  const { referenceRepairAppearanceFlow } = await loadReferenceFlow();
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await installStartupDiagnostics(page);
@@ -39,6 +51,7 @@ test('R17 外観の参照修復はhover/取消不変・世代拒否・確定1履
 
 for (const use of ['part', 'assembly'] as const) {
   test(`R17 実非表示元形状のpreview owner・outline・clear・取消・世代・保存: ${use}`, async ({ page }, info) => {
+    const { referenceRepairNativePreviewFlow } = await loadReferenceFlow();
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await installStartupDiagnostics(page);
@@ -74,6 +87,7 @@ async function withDrawingColdPage<T>(browser: Browser, info: TestInfo, run: (pa
 }
 
 test('R17 実図面の参照修復は2操作候補・投影edge hover取消不変・確定1履歴・世代拒否・不能理由・保存冷再開を保つ', async ({ playwright, browserName }, info) => {
+  const { referenceRepairDrawingFlow, referenceRepairDrawingColdFlow } = await loadReferenceFlow();
   const use = info.project.use;
   const launch = () => playwright[browserName].launch({ ...use.launchOptions,
     ...(use.headless === undefined ? {} : { headless: use.headless }), ...(use.channel === undefined ? {} : { channel: use.channel }) });

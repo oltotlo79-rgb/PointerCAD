@@ -3,12 +3,14 @@
  * Z 軸の向きに重ね、和で 1 つにする(簡略形状: 側板・ころ・油穴・ねじ山は入れない)。
  * スタッドは外輪の中を通して z=0 から作り(外輪と重ねて和を取る。面だけで接する和を避ける)、
  * 体積は 外輪 + 外輪の外に出たスタッド(長さ B1 − C)になる。
+ * 実際の形(X-15f)は、スタッドの端の側のおねじの長さ G1 にねじ山を付ける(側板・ころ・油穴は入れないまま)。
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
 
 import { createEmptyPartDocument } from '../../../part/createPartDocument.js';
-import type { PartDocument } from '../../../part/types.js';
-import { appendBoolean, appendCylinder, withName } from '../../standard/partPrimitives.js';
+import type { PartDocument, ThreadRepresentation } from '../../../part/types.js';
+import { findMetricThread, metricThreadPitch } from '../../../thread/metricThread.js';
+import { appendBoolean, appendCylinder, appendExternalThread, withName } from '../../standard/partPrimitives.js';
 
 export interface CamFollowerDimensions {
   /** 外輪の外径 D。 */
@@ -19,6 +21,8 @@ export interface CamFollowerDimensions {
   readonly studDiameter: number;
   /** 全長 B1(外輪の面からスタッドの端まで)。 */
   readonly overallLength: number;
+  /** スタッドのおねじ(呼びの径は d。ピッチと、スタッドの端からのねじの長さ G1)。実際の形の時だけ使う(X-15f)。 */
+  readonly thread?: { readonly pitch: number; readonly length: number };
 }
 
 /** 形が作れる寸法か(正、d < D、C < B1)。 */
@@ -28,12 +32,29 @@ export function camFollowerDimensionsValid(dims: CamFollowerDimensions): boolean
     && dims.studDiameter < dims.outsideDiameter && dims.ringWidth < dims.overallLength;
 }
 
-export function buildCamFollowerPart(dims: CamFollowerDimensions, name: string): PartDocument | null {
+/**
+ * `representation` はスタッドのおねじの表し方(X-15f。既定の省いた形は前と同じ作り)。実際の形は、おねじの寸法(`thread`)が
+ * 無い・呼び M d がメートルねじの表に無い・ねじの長さがスタッドの外に出た長さを超える時は作らない(null)。系列は、ピッチが
+ * 並目のピッチと同じなら並目、違えば細目。
+ */
+export function buildCamFollowerPart(dims: CamFollowerDimensions, name: string,
+  representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   if (!camFollowerDimensionsValid(dims)) return null;
   const ring = appendCylinder(createEmptyPartDocument(), dims.outsideDiameter / 2,
     expressionValueFromNumber(dims.ringWidth));
   const stud = appendCylinder(ring.document, dims.studDiameter / 2, expressionValueFromNumber(dims.overallLength));
-  const joined = appendBoolean(stud.document, 'union', ring.feature.id, stud.feature.id);
+  if (representation === 'simplified') {
+    const joined = appendBoolean(stud.document, 'union', ring.feature.id, stud.feature.id);
+    return withName(joined.document, name);
+  }
+  const nominal = `M${dims.studDiameter}`;
+  const size = findMetricThread(nominal);
+  const thread = dims.thread;
+  if (size === undefined || thread === undefined || !(thread.length > 0 && thread.length <= dims.overallLength - dims.ringWidth)) return null;
+  const threaded = appendExternalThread(stud.document, stud.feature, { nominal, pitch: thread.pitch,
+    series: metricThreadPitch(size, 'coarse') === thread.pitch ? 'coarse' : 'fine', shaftLength: expressionValueFromNumber(dims.overallLength),
+    threadLength: thread.length, modeled: true });
+  const joined = appendBoolean(threaded.document, 'union', ring.feature.id, threaded.feature.id);
   return withName(joined.document, name);
 }
 

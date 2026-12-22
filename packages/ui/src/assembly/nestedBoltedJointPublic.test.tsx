@@ -4,7 +4,7 @@ import {
   createPointFeature, createSubShapeReference, DEFAULT_COMPONENT_PLACEMENT, embedPart, EMPTY_PART_LIBRARY,
   partKeyOf, replaceSketch, resolveAssembly,
   type AssemblyComponent, type AssemblyDocument, type HoleFeature, type HoleFaceOrigin,
-  type JointOccurrencePath, type Placement, type PrimitiveFeature, type SolidBody, type SubShapeRef,
+  type JointOccurrencePath, type Mate, type Placement, type PrimitiveFeature, type SolidBody, type SubShapeRef,
 } from '@pointercad/model';
 import React, { isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -16,19 +16,45 @@ import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 import { BoltedJointPopover } from './BoltedJointPopover.js';
 import { BOLTED_JOINT_PICK_GUIDE_KEYS } from './boltedJointDraft.js';
 import type { NestedBoltedJointPick } from './nestedBoltedJointDraft.js';
+import { WeldConstraintConflictFields } from './WeldConstraintConflictFields.js';
+import { WeldConstraintSelection } from './weldConstraintWorkflow.js';
 
 interface ControlProps {
   readonly children?: React.ReactNode;
   readonly 'data-testid'?: string;
   readonly onSubmit?: (event: { readonly preventDefault: () => void }) => void;
+  readonly type?: string;
+  readonly title?: string;
+  readonly onChange?: (event: { readonly currentTarget: { readonly checked: boolean } }) => void;
 }
 
-/** 本物の締結の窓を描き、送信の処理と表示の文を取り出す(予告・確定・命令は置き換えない)。 */
+interface Toggle {
+  readonly title: string;
+  readonly onChange: NonNullable<ControlProps['onChange']>;
+}
+
+/** 止める拘束の欄(本物の部品)を、その場で描いた中身に置き換える。ほかの要素はそのまま返す。 */
+function expanded(node: React.ReactNode): React.ReactNode {
+  if (isValidElement<React.ComponentProps<typeof WeldConstraintSelection>>(node) && node.type === WeldConstraintSelection) {
+    return expanded(WeldConstraintSelection(node.props));
+  }
+  if (isValidElement<React.ComponentProps<typeof WeldConstraintConflictFields>>(node) && node.type === WeldConstraintConflictFields) {
+    return WeldConstraintConflictFields(node.props);
+  }
+  return node;
+}
+
+/** 本物の締結の窓を描き、送信の処理・止める拘束の欄の印・表示の文を取り出す(予告・確定・命令は置き換えない)。 */
 function popover() {
   let submit: ControlProps['onSubmit'];
-  function collect(node: React.ReactNode): void {
+  const toggles: Toggle[] = [];
+  function collect(raw: React.ReactNode): void {
+    const node = expanded(raw);
     if (!isValidElement<ControlProps>(node)) return;
     if (node.props.onSubmit !== undefined) submit = node.props.onSubmit;
+    if (node.props.type === 'checkbox' && node.props.onChange !== undefined) {
+      toggles.push({ title: node.props.title ?? '', onChange: node.props.onChange });
+    }
     React.Children.forEach(node.props.children, collect);
   }
   function Probe(): React.JSX.Element | null {
@@ -38,15 +64,22 @@ function popover() {
   }
   const markup = renderToStaticMarkup(<Probe />);
   if (submit === undefined) throw new Error('Real bolt form missing');
-  return { markup, submit };
+  return { markup, submit, toggles };
 }
 
 const A = 'A/\u5b50,"α', B = 'B/\u5b50,"β';
 const value = expressionValueFromNumber;
 const flipped: Placement = { position: [value(0), value(20), value(0)], rotation: [1, 0, 0, 0] };
 
-/** 厚さ10の板の通し穴 9 を2枚、入れ子の組の葉として向かい合わせる(M8 長さ30・掴み20 の既知の組)。 */
-async function openFixture() {
+/** 根の固定の板 frame と持ち主 A の原点を合わせる合致(今の配置のままで満たされている)。X-07 で止める拘束。 */
+const FRAME_MATE: Mate = { id: 'mate-1', name: 'frame mate', kind: 'coincident', flipped: false, suppressed: false,
+  a: { kind: 'origin', componentId: A, element: 'origin' }, b: { kind: 'origin', componentId: 'frame', element: 'origin' } };
+
+/**
+ * 厚さ10の板の通し穴 9 を2枚、入れ子の組の葉として向かい合わせる(M8 長さ30・掴み20 の既知の組)。
+ * `withFrameMate` の時は、根に固定の板 frame を足し、持ち主 A と frame を FRAME_MATE で結ぶ。
+ */
+async function openFixture(withFrameMate = false) {
   let part = createEmptyPartDocument();
   const sketch = part.sketches[0];
   if (sketch === undefined) throw new Error('initial sketch');
@@ -67,8 +100,10 @@ async function openFixture() {
   const child: AssemblyDocument = { ...createAssemblyDocument('child'), components: [leaf] };
   const owner = (id: string, placement: Placement): AssemblyComponent => ({ id, name: id, placement,
     source: { kind: 'subAssembly', assemblyRef: 'child' }, fixed: false, visible: true, suppressed: false });
-  const document: AssemblyDocument = { ...createAssemblyDocument('root'),
+  const root: AssemblyDocument = { ...createAssemblyDocument('root'),
     components: [owner(A, DEFAULT_COMPONENT_PLACEMENT), owner(B, flipped)] };
+  const document: AssemblyDocument = withFrameMate ? { ...root, mates: [FRAME_MATE],
+    components: [...root.components, { ...leaf, id: 'frame', name: 'frame', fixed: true }] } : root;
   useAppStore.getState().openAssembly(document, { ...embedded.library, assemblies: new Map([['child', child]]) });
   const opened = useAppStore.getState().assembly;
   if (opened === null) throw new Error('Opened assembly missing');
@@ -204,5 +239,50 @@ describe('public nested bolted joint: real store, real popover submit', () => {
     expect(useAppStore.getState().assembly?.jointOccurrenceConnections).toBeUndefined();
     useAppStore.getState().undo();
     expect(useAppStore.getState().assembly).toBe(f.opened);
+  });
+
+  // X-07(利用者の回答 2026-12-20「止める合致を選んで進める」): 溶接と同じく、止める拘束を選ぶと、消さずに抑制して締結する。
+  it('X-07: lists the owner mate in the real popover and bolts only after it is checked; the mate is suppressed, not deleted', async () => {
+    const f = await openFixture(true);
+    const mate = f.opened.mates[0];
+    if (mate === undefined) throw new Error('frame mate missing');
+    expect(useAppStore.getState().beginBoltedJoint()).toBe(true);
+    useAppStore.getState().updateBoltedJointDraft({ dimensionSeries: 'annexJA', nominal: 'M8',
+      engagementSource: '12', bottomClearanceSource: '2', protrusionSource: '2' });
+    for (const selected of f.picks) expect(useAppStore.getState().pickNestedBoltedJointTarget(selected)).toBe(true);
+    const refused = useAppStore.getState().assemblyNestedBoltPreview;
+    if (refused?.kind !== 'plan' || refused.result.ok) throw new Error('the mate must refuse the bolt until it is chosen');
+    expect(refused.result.reason).toBe('owner-constrained');
+    expect(refused.result.conflictPlan?.conflicts).toEqual([{ kind: 'mate', id: 'mate-1', names: ['frame mate'] }]);
+    const shown = popover();
+    expect(shown.markup).toContain(t('assembly.boltedJoint.constraints.conflicts'));
+    expect(shown.markup).toContain(t('assembly.boltedJoint.constraints.choose'));
+    expect(shown.toggles).toHaveLength(1);
+    expect(shown.toggles[0]?.title).toContain('frame mate');
+    // 選ぶ前の確定は、文書も履歴も変えない。
+    shown.submit({ preventDefault: vi.fn() });
+    expect(useAppStore.getState().assembly).toBe(f.opened);
+    expect(useAppStore.getState().assemblyUndoStack?.past ?? []).toHaveLength(0);
+    shown.toggles[0]?.onChange({ currentTarget: { checked: true } });
+    expect(useAppStore.getState().assemblyWeldConstraintChoice?.selected).toEqual([{ kind: 'mate', id: 'mate-1' }]);
+    const ready = useAppStore.getState().assemblyNestedBoltPreview;
+    if (ready?.kind !== 'plan' || !ready.result.ok) throw new Error('the checked mate must let the bolt through');
+    expect(ready.result.plan.boltLength).toBe(30);
+    popover().submit({ preventDefault: vi.fn() });
+    const after = useAppStore.getState().assembly;
+    if (after === null || after === f.opened) throw new Error('commit did not change the assembly');
+    expect(after.mates).toEqual([{ ...mate, suppressed: true }]);
+    expect(mate.suppressed).toBe(false);
+    const added = after.components.filter((component) => !f.opened.components.some((old) => old.id === component.id));
+    expect(added).toHaveLength(2);
+    expect(after.jointOccurrenceConnections).toEqual([{ kind: 'bolt', firstPath: f.first, secondPath: f.second,
+      componentIds: added.map((component) => component.id) }]);
+    expect(useAppStore.getState().assemblyWeldConstraintChoice).toBeNull();
+    expect(useAppStore.getState().assemblyNestedBoltDraft).toBeNull();
+    expect(useAppStore.getState().assemblyUndoStack?.past).toHaveLength(1);
+    // 元に戻す 1 回で、締結の部品と合致の抑制がいっしょに戻る(合致は消えていない)。
+    useAppStore.getState().undo();
+    expect(useAppStore.getState().assembly).toBe(f.opened);
+    expect(useAppStore.getState().assembly?.mates).toEqual([mate]);
   });
 });

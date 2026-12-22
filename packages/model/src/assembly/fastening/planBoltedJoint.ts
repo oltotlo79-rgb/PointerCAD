@@ -11,6 +11,7 @@
  */
 
 import { exceedsMagnitude } from '../../numericTolerance.js';
+import { modeledRepresentationField } from '../catalog/lengthOption.js';
 import type { AssemblyDocument } from '../types.js';
 import { scaleVec3 } from '../../sketch/vec3.js';
 import { planAlignment, type AlignmentPlan } from './alignment.js';
@@ -211,17 +212,19 @@ function planOrdered(
   if (bolt?.verified === false || entryHead?.row.verified === false || (nut !== null && !nut.verified)) missing.add('catalogRowUnverified');
   if ([...headStack, ...nutStack].some((washer) => !washer.verified)) missing.add('washerTableUnverified');
   const towardFar = scaleVec3(head.into, -1);
+  // 形の表し方(X-15e): 実際の形の時だけボルト・ナットの欄に書く(省いた形・無い時の保存は今のまま)。
+  const representation = modeledRepresentationField(request.representation);
   const operations: FastenerOperation[] = [
     ...washerOperations('headWasher', head, headLength, headStack, thread.nominal),
     ...(bolt === null ? [] : [{
       role: 'bolt' as const, catalog: 'hexBolt' as const, size: thread.nominal, rowKey: bolt.key, rowVerified: bolt.verified,
-      options: { length: String(length.length), dimensionSeries: request.dimensionSeries, threadSeries: thread.series },
+      options: { length: String(length.length), dimensionSeries: request.dimensionSeries, threadSeries: thread.series, ...representation },
       placement: placementOnAxis(head.matingPoint, head.into, headLength + sumThickness(headStack), towardFar),
     }]),
     ...washerOperations('nutWasher', far, farLength, nutStack, thread.nominal),
     ...(nut === null ? [] : [{
       role: 'nut' as const, catalog: 'hexNut' as const, size: thread.nominal, rowKey: nut.key, rowVerified: nut.verified,
-      options: { dimensionSeries: request.dimensionSeries, threadSeries: thread.series },
+      options: { dimensionSeries: request.dimensionSeries, threadSeries: thread.series, ...representation },
       placement: placementOnAxis(far.matingPoint, far.into, farLength + sumThickness(nutStack), far.into),
     }]),
   ];

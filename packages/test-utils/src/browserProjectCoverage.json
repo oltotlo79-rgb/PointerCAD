@@ -52,6 +52,7 @@
     "drawing-recovery.spec.ts",
     "drawing-sheet-expressions.spec.ts",
     "drawing-source-refresh.spec.ts",
+    "drive-belt-pulleys.spec.ts",
     "dwg.spec.ts",
     "ex18-math-bracket.spec.ts",
     "ex18-routes-solid.spec.ts",
@@ -598,6 +599,11 @@
       "file": "drawing-source-refresh.spec.ts",
       "category": "firefox-project",
       "reason": "Firefox project added because Chromium-only sufficiency was not established; both browser contracts delegated to same-version CI."
+    },
+    {
+      "file": "drive-belt-pulleys.spec.ts",
+      "category": "firefox-project",
+      "reason": "歯付きプーリー 2 つを置き、ベルト・チェーンの窓で歯付きベルトを掛ける。欄の選択・入力と焦点を使うので Firefox でも流す。"
     },
     {
       "file": "dwg.spec.ts",

@@ -16,6 +16,7 @@ import { removeComponent } from '../assemblyEdit.js';
 import { createAssemblyDocument } from '../createAssemblyDocument.js';
 import { frameSlotCandidates } from '../fastening/frameSlotRequest.js';
 import type { RigidPlacement } from '../placementMath.js';
+import { componentRepresentation, representationChanges } from '../representationChange.js';
 import type { AssemblyComponent, AssemblyDocument, Mate } from '../types.js';
 import { planFrameMembers, type FrameLine } from './frameMembers.js';
 import { applyJointBracket, jointBracketChoices, loadJointBracketRecords, type JointBracketInputs, type JointBracketRecords } from './frameJointBrackets.js';
@@ -120,6 +121,53 @@ describe('結合の入れ替え', () => {
       .toEqual([other.bracket.key, other.bracket.orientation]);
     expect(swapped.document.mates).toEqual([supportMate]);
     expect(fastenings(swapped.document)).toEqual(['recorded']);
+  });
+
+  it('作り直すナット・ボルトは古い物の形の表し方を保ち、実際の形へ替えた後に入れ替えても省いた形へ戻らない(X-15c・X-15e)', () => {
+    const { document, recordId } = fastenedL();
+    const before = document.frameJoints?.find((record) => record.id === recordId);
+    if (before === undefined) throw new Error('record');
+    const changes = representationChanges(document, before.fastenerIds, 'modeled');
+    expect(changes.length).toBeGreaterThan(0);
+    const modeled: AssemblyDocument = { ...document, components: document.components.map((component) => {
+      const change = changes.find(({ componentId }) => componentId === component.id);
+      return change === undefined ? component : { ...component, source: change.source };
+    }) };
+    const detached = detachFrameJointRecord(modeled, recordId, true);
+    const joint = recordedFrameJoint(before, jointsOf(detached));
+    if (joint === null) throw new Error('joint');
+    const other = jointBracketChoices(detached, inputsFor(detached, joint)).find((choice) => choice.result.ok);
+    if (other === undefined) throw new Error('other');
+    const representations = (swapped: ReturnType<typeof swapFrameJointBracket>): readonly string[] => (!swapped.ok ? []
+      : swapped.document.components.filter(({ id }) => swapped.record.fastenerIds.includes(id))
+        .flatMap((component) => componentRepresentation(component) ?? []));
+    const kept = representations(swapFrameJointBracket(modeled, recordId, inputsFor(detached, joint), other));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(new Set(kept)).toEqual(new Set(['modeled']));
+    expect(new Set(representations(swapFrameJointBracket(document, recordId, inputsFor(detached, joint), other))))
+      .toEqual(new Set(['simplified']));
+  });
+
+  it('古いナット・ボルトの表し方が混ざっている時は、1 つでも実際の形なら作り直す物は全部実際の形(役と番で対にしない。X-15e)', () => {
+    const { document, recordId } = fastenedL();
+    const before = document.frameJoints?.find((record) => record.id === recordId);
+    if (before === undefined) throw new Error('record');
+    // 部品ごとの切り替えで、表し方を持つ締結の部品の 1 つだけを実際の形へ替える(ほかは省いた形のまま)。
+    const first = representationChanges(document, before.fastenerIds, 'modeled')[0];
+    if (first === undefined) throw new Error('change');
+    const mixed: AssemblyDocument = { ...document, components: document.components.map((component) =>
+      (component.id === first.componentId ? { ...component, source: first.source } : component)) };
+    const fastenerRepresentations = (current: AssemblyDocument, ids: readonly string[]): ReadonlySet<string> => new Set(current.components
+      .filter(({ id }) => ids.includes(id)).flatMap((component) => componentRepresentation(component) ?? []));
+    expect(fastenerRepresentations(mixed, before.fastenerIds)).toEqual(new Set(['modeled', 'simplified']));
+    const detached = detachFrameJointRecord(mixed, recordId, true);
+    const joint = recordedFrameJoint(before, jointsOf(detached));
+    if (joint === null) throw new Error('joint');
+    const other = jointBracketChoices(detached, inputsFor(detached, joint)).find((choice) => choice.result.ok);
+    if (other === undefined) throw new Error('other');
+    const swapped = swapFrameJointBracket(mixed, recordId, inputsFor(detached, joint), other);
+    if (!swapped.ok) throw new Error(JSON.stringify(swapped));
+    expect(fastenerRepresentations(swapped.document, swapped.record.fastenerIds)).toEqual(new Set(['modeled']));
   });
 
   it('記録の無い id は断り、記録を外す(部品を残す)と記録だけが消え、部品の数は変わらない', () => {

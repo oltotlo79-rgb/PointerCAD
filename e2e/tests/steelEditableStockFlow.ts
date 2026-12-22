@@ -1,16 +1,10 @@
 /// <reference lib="dom" />
-import { recomputePart } from '../../packages/model/src/part/recomputePart.js';
-import { createInspectableNativeKernelForNodeTests } from '../../packages/model/src/testing/createNativeKernelBridge.node.js';
 import { waitForStartupReady } from './startupHealth.js';
 import { readFile } from 'node:fs/promises';
 import { expect, test as baseTest, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { readDocumentBundle } from '../../packages/io/src/index.js';
 import type { PartDocument } from '../../packages/model/src/index.js';
-import { chooseToolMenuItem, readAssemblyStats, showStandardPartFields } from './assemblyTestSupport.js';
-import { componentRows, disableFilePickers } from './boltedJointTestSupport.js';
 import { diskFile, openTarget, saveTarget } from './electronAppFlow.js';
 import { beginRecompute, KERNEL_TIMEOUT_MS, waitForRecompute, waitForSettledRecompute } from './recompute.js';
-import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { chooseSteelFlatBar50x6 } from './steelPickerFlow.js';
 import { expectSteelStockCsv, expectSteelStockCsvProvenance, expectSteelStockTableHeader,
   expectSteelStockTableRevisions, SS400_FLAT, S45C_FLAT, type SteelStockProductExpectation as Product } from './steelStockExpectation.js';
@@ -121,6 +115,7 @@ async function componentMenu(page: Page, index: number): Promise<Locator> {
 }
 
 async function openPicker(page: Page): Promise<Locator> {
+  const { chooseToolMenuItem, showStandardPartFields } = await loadAssemblyTestSupportForTest();
   await chooseToolMenuItem(page, '組む', '規格部品');
   await showStandardPartFields(page);
   const dialog = picker(page);
@@ -161,6 +156,7 @@ async function savedThrough(page: Page, control: Locator, path: string, app: Ele
 
 /** 加工できる部品にする: the part file is saved first, then the ordinary 部品を置く位置 dialog places it at the origin. */
 async function placeEditableBar(page: Page, path: string, app: ElectronApplication | undefined): Promise<PartDocument> {
+  const { readDocumentBundle } = await loadIoIndexForTest();
   const dialog = await openPicker(page);
   await chooseBar(dialog, SS400_FLAT, STOCK_MM);
   await editableBox(page).check();
@@ -251,6 +247,7 @@ function expectStockCsv(bytes: Buffer, rows: readonly ExpectedRow[], placementId
 
 /** One visible machining edit on the opened part: 加工→切断 (XY plane), then 距離 = 400 in the properties. */
 async function machineOpenedBar(page: Page, bar: PartDocument): Promise<void> {
+  const { chooseToolMenuItem } = await loadAssemblyTestSupportForTest();
   const stockName = bar.solids.at(-1)?.name;
   if (stockName === undefined) throw new Error('Editable bar has no solid');
   await solidRow(page, stockName).click();
@@ -339,6 +336,10 @@ export function registerSteelEditableStockTests(
     test.use({ viewport: { width: 1440, height: 900 } });
 
     test('窓で平鋼を加工できる部品にして2配置し、切断で完成長600へ加工しても購入長1000の兄弟・鋼種違い・長さ違いと分かれ、表・CSV・図面・元に戻す・保存と開き直しが一致する', async ({ page }, info: TestInfo) => {
+      const { readDocumentBundle } = await loadIoIndexForTest();
+      const { chooseToolMenuItem, readAssemblyStats } = await loadAssemblyTestSupportForTest();
+      const { componentRows, disableFilePickers } = await loadBoltedJointTestSupportForTest();
+      const { openSaveFlowFile, saveFlowFile } = await loadSaveResponsivenessFlowForTest();
       const errors: string[] = [];
       page.on('pageerror', error => errors.push(error.message));
       const app = appForPage(page);
@@ -453,6 +454,8 @@ type SteelColdReopen = (page: Page, info: TestInfo) => Promise<{
 }>;
 
 async function steelAssemblySnapshot(page: Page, path: string, app: ElectronApplication | undefined) {
+  const { readDocumentBundle } = await loadIoIndexForTest();
+  const { saveFlowFile } = await loadSaveResponsivenessFlowForTest();
   const result = await readDocumentBundle(await saveFlowFile(page, path, app), 'assembly');
   if (!result.ok || result.bundle.kind !== 'assembly') throw new Error('鋼材の組立保存を読めません');
   return result.bundle.document;
@@ -460,6 +463,10 @@ async function steelAssemblySnapshot(page: Page, path: string, app: ElectronAppl
 
 /** 寸法50×6、長さ1000は入力値から導く。native出力を期待値へ転記しない。 */
 async function expectStraightSteelNative(part: PartDocument, info: TestInfo, grade: Product['grade']): Promise<void> {
+  const { recomputePart } = await import('../../packages/model/src/part/recomputePart.js');
+  const {
+    createInspectableNativeKernelForNodeTests,
+  } = await import('../../packages/model/src/testing/createNativeKernelBridge.node.js');
   const native = await createInspectableNativeKernelForNodeTests();
   try {
     let key: string | undefined;
@@ -510,6 +517,10 @@ export function registerSteelUiAcceptanceTests(test: typeof baseTest,
   appForPage: (page: Page) => ElectronApplication | undefined = () => undefined,
   coldElectron?: SteelColdReopen): void {
   test('EX03.UI 平鋼SS400/S45Cの取消0配置・通常配置1UndoRedo・実native寸法・冷再開', async ({ page }, info) => {
+    const { readDocumentBundle } = await loadIoIndexForTest();
+    const { chooseToolMenuItem } = await loadAssemblyTestSupportForTest();
+    const { componentRows, disableFilePickers } = await loadBoltedJointTestSupportForTest();
+    const { openSaveFlowFile } = await loadSaveResponsivenessFlowForTest();
     let app = appForPage(page);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -608,4 +619,24 @@ export function registerSteelUiAcceptanceTests(test: typeof baseTest,
     expect(coldCsv.equals(csv)).toBe(true);
     expect(errors).toEqual([]);
   });
+}
+
+async function loadIoIndexForTest() {
+  const { readDocumentBundle } = await import('../../packages/io/src/index.js');
+  return { readDocumentBundle };
+}
+
+async function loadAssemblyTestSupportForTest() {
+  const { chooseToolMenuItem, readAssemblyStats, showStandardPartFields } = await import('./assemblyTestSupport.js');
+  return { chooseToolMenuItem, readAssemblyStats, showStandardPartFields };
+}
+
+async function loadBoltedJointTestSupportForTest() {
+  const { componentRows, disableFilePickers } = await import('./boltedJointTestSupport.js');
+  return { componentRows, disableFilePickers };
+}
+
+async function loadSaveResponsivenessFlowForTest() {
+  const { openSaveFlowFile, saveFlowFile } = await import('./saveResponsivenessFlow.js');
+  return { openSaveFlowFile, saveFlowFile };
 }

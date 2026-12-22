@@ -168,6 +168,27 @@ describe('EX-06 editing a committed bolted joint through the store', () => {
     expect(useAppStore.getState().assemblyUndoStack).toBe(undo);
   });
 
+  it('an edit keeps the earlier bolt in its earlier thread representation; only new parts follow the setting at the edit (X-15e)', () => {
+    const setThread = (value: 'modeled' | 'simplified'): void => {
+      const state = useAppStore.getState();
+      state.setDisplaySettings({ ...state.displaySettings, placementThreadRepresentation: value });
+    };
+    const representations = (document: AssemblyDocument | null): (readonly [string, string | null])[] =>
+      (document?.components ?? []).flatMap((component) => component.source.kind === 'standardPart'
+        ? [[component.source.catalog, component.source.options.representation ?? null] as const] : []);
+    setThread('modeled');
+    const { created } = committed();
+    expect(representations(created)).toEqual([['hexBolt', 'modeled']]);
+    // The edit opens with the setting of that time (simplified); the bolt of the same role and index keeps modeled.
+    setThread('simplified');
+    useAppStore.getState().setSelection(['component-1']);
+    expect(useAppStore.getState().beginBoltedJoint()).toBe(true);
+    expect(useAppStore.getState().assemblyBoltedJointDraft?.representation).toBe('simplified');
+    useAppStore.getState().updateBoltedJointDraft({ headWashers: ['plainWasher'], engagementSource: '10' });
+    expect(useAppStore.getState().commitBoltedJoint()).toBe(true);
+    expect(representations(useAppStore.getState().assembly)).toEqual([['plainWasher', null], ['hexBolt', 'modeled']]);
+  });
+
   it('the menu entry opens the edit for the selected bolt (the selection is read before the mate draft is cleared)', () => {
     const { created } = committed();
     const boltId = created.boltedJoints?.[0]?.componentIds[0] ?? '';

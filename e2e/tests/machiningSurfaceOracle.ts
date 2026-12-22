@@ -1,13 +1,10 @@
 /** Node-only observations of UI-authored PCAD; expectations use fixed fixture inputs. */
 import { createHash } from 'node:crypto';
 import { expect, type TestInfo } from '@playwright/test';
-import { ex18ReadPart } from './ex18RoutesOracle.js';
-import { recomputePart } from '../../packages/model/src/part/recomputePart.js';
 import type { ResolvedPart } from '../../packages/model/src/part/resolvePart.js';
 import type { PartDocument } from '../../packages/model/src/part/types.js';
 import type { Ex18ShapeMeasurement } from '../../packages/model/src/part/ex18ShapeOracle.testSupport.js';
 import type { SolidBody } from '../../packages/model/src/kernelBridge/solidContracts.js';
-import { createInspectableNativeKernelForNodeTests } from '../../packages/model/src/testing/createNativeKernelBridge.node.js';
 import { toSolidStepRequest } from '../../packages/model/src/kernelBridge/solidRequests.js';
 import { readBrepBytes } from '../../packages/kernel/src/occt/brepBytes.js';
 import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
@@ -18,25 +15,27 @@ import { extractEdges } from '../../packages/kernel/src/occt/extractEdges.js';
 import { cylinderPlacementOracle, type HoleOracleMatrix } from '../../packages/kernel/src/occt/holePlacementOracle.testSupport.js';
 import type { Vec3Tuple } from '../../packages/kernel/src/types.js';
 import { expressionValueFromNumber } from '../../packages/expression/src/index.js';
-import { absoluteCoordinate, appendSolid, createEmptyPartDocument, createSubShapeReference,
-  type HoleFeature, type ThreadHoleFeature } from '../../packages/model/src/index.js';
-import { writePcadFile } from '../../packages/io/src/index.js';
-import { createMathBackend, executeMathWorkRequest } from '../../packages/expression/src/math/publicWorker.js';
+import type { HoleFeature, ThreadHoleFeature } from "@pointercad/model";
 import { decodeMathWorkReply } from '../../packages/expression/src/math/publicContracts.js';
 import type { DocumentMathContext } from '../../packages/model/src/part/evaluateDocumentMath.js';
 
 /** 保存した数式を製品の計算部で再評価する。保存済みの近似値を検証の正解にしない。 */
-export function machiningOracleMath(document: PartDocument): DocumentMathContext {
-  const backend = createMathBackend();
-  return {
-    identity: { documentId: document.id, documentVersion: 1 }, isCurrent: () => true,
-    client: { evaluate: request => {
-      const raw = executeMathWorkRequest({ kind: 'evaluate-math', serial: 1, request }, backend);
-      const decoded = decodeMathWorkReply(raw, request, { operationsById: backend.operationsById,
-        coefficientIds: new Set(request.coefficients.map(item => item.id)), declaredIds: new Set() });
-      return Promise.resolve({ status: 'result', identity: request.identity, result: decoded.result });
-    } },
-  };
+export async function machiningOracleMath() {
+  const { createMathBackend, executeMathWorkRequest, executeFunctionCurveWorkRequest } = await import('../../packages/expression/src/math/publicWorker.js');
+  return { createMathBackend, executeFunctionCurveWorkRequest, forDocument };
+
+  function forDocument(document: PartDocument): DocumentMathContext {
+    const backend = createMathBackend();
+    return {
+      identity: { documentId: document.id, documentVersion: 1 }, isCurrent: () => true,
+      client: { evaluate: request => {
+        const raw = executeMathWorkRequest({ kind: 'evaluate-math', serial: 1, request }, backend);
+        const decoded = decodeMathWorkReply(raw, request, { operationsById: backend.operationsById,
+          coefficientIds: new Set(request.coefficients.map(item => item.id)), declaredIds: new Set() });
+        return Promise.resolve({ status: 'result', identity: request.identity, result: decoded.result });
+      } },
+    };
+  }
 }
 
 export interface MachiningObservation {
@@ -57,6 +56,9 @@ export const PLANE_HOLE8: MachiningExpectation = { diameter: 8 };
 /** No canonicalized axis is used to prove the signed drilling direction. */
 export async function expectMachiningPart(bytes: Uint8Array, expected: MachiningExpectation,
   info: TestInfo, label: string): Promise<MachiningObservation> {
+  const { ex18ReadPart } = await loadEx18RoutesOracleForTest();
+  const { recomputePart } = await loadModelPartRecomputePartForTest();
+  const { createInspectableNativeKernelForNodeTests } = await loadModelTestingCreateNativeKernelBridgeNodeForTest();
   const read = ex18ReadPart(bytes), native = await createInspectableNativeKernelForNodeTests();
   try {
     let targetOrigins: SolidBody['origins'] = undefined;
@@ -183,6 +185,9 @@ function radialRemoved(radius: number, depth: number | null): number {
 
 export async function expectSurfaceMachining(bytes: Uint8Array, expected: SurfaceMachiningExpected,
   info: TestInfo, label: string) {
+  const { ex18ReadPart } = await loadEx18RoutesOracleForTest();
+  const { recomputePart } = await loadModelPartRecomputePartForTest();
+  const { createInspectableNativeKernelForNodeTests } = await loadModelTestingCreateNativeKernelBridgeNodeForTest();
   const read = ex18ReadPart(bytes), native = await createInspectableNativeKernelForNodeTests();
   try {
     const stockVolume = expected.surface === 'plane' ? 12000 : 4000 * Math.PI;
@@ -313,6 +318,15 @@ function twoLocationInputs(phase: TwoLocationPhase) {
 
 /** Public model + IO fixture; opening this file is not a claim of two-position creation UI. */
 export async function createTwoLocationFixture(operation: TwoLocationOperation): Promise<Uint8Array> {
+  const { recomputePart } = await loadModelPartRecomputePartForTest();
+  const { createInspectableNativeKernelForNodeTests } = await loadModelTestingCreateNativeKernelBridgeNodeForTest();
+  const {
+    absoluteCoordinate,
+    appendSolid,
+    createEmptyPartDocument,
+    createSubShapeReference,
+  } = await import('../../packages/model/src/index.js');
+  const { writePcadFile } = await import('../../packages/io/src/index.js');
   const n = expressionValueFromNumber, native = await createInspectableNativeKernelForNodeTests();
   try {
     const stock = appendSolid(createEmptyPartDocument(), { id: 'two-location-stock', name: '円柱素材', kind: 'primitive',
@@ -343,6 +357,10 @@ export async function createTwoLocationFixture(operation: TwoLocationOperation):
 /** Separate two-position oracle; existing one-position assertions above remain exact. */
 export async function expectTwoLocationMachining(bytes: Uint8Array, operation: TwoLocationOperation,
   phase: TwoLocationPhase, info: TestInfo, label: string) {
+  const { ex18ReadPart } = await loadEx18RoutesOracleForTest();
+  const { recomputePart } = await loadModelPartRecomputePartForTest();
+  const { createInspectableNativeKernelForNodeTests } = await loadModelTestingCreateNativeKernelBridgeNodeForTest();
+  const worker = await machiningOracleMath();
   const read = ex18ReadPart(bytes), native = await createInspectableNativeKernelForNodeTests();
   try {
     const radius = operation === 'plain' ? 2 : (6 - 1.0825317547305482) / 2;
@@ -365,13 +383,13 @@ export async function expectTwoLocationMachining(bytes: Uint8Array, operation: T
       expect(feature.cylindrical?.locations[index]?.angle.value).toBe(location.degrees);
     });
     const prefix = await recomputePart({ ...read.document, solids: read.document.solids.slice(0, featureIndex) }, native.bridge,
-      { math: machiningOracleMath(read.document), importedShapes: read.attachments.shapes });
+      { math: worker.forDocument(read.document), importedShapes: read.attachments.shapes });
     expect(prefix.errors).toEqual([]); expect(prefix.cancelled).toBe(false);
     const stock = prefix.bodies.find(body => body.featureId === feature.targetFeatureId);
     if (stock === undefined) throw new Error('Missing two-position target origins');
     let resolved: ResolvedPart | undefined;
     const computed = await recomputePart(read.document, native.bridge, {
-      math: machiningOracleMath(read.document), importedShapes: read.attachments.shapes,
+      math: worker.forDocument(read.document), importedShapes: read.attachments.shapes,
       onResolved: value => { resolved = value; },
     });
     expect(computed.errors).toEqual([]); expect(computed.cancelled).toBe(false); expect(computed.bodies).toHaveLength(1);
@@ -438,4 +456,21 @@ export async function expectTwoLocationMachining(bytes: Uint8Array, operation: T
       (_key: string, value: unknown): unknown => typeof value === 'bigint' ? String(value) : value), contentType: 'application/json' });
     return observation;
   } finally { native.dispose(); }
+}
+
+async function loadEx18RoutesOracleForTest() {
+  const { ex18ReadPart } = await import('./ex18RoutesOracle.js');
+  return { ex18ReadPart };
+}
+
+async function loadModelPartRecomputePartForTest() {
+  const { recomputePart } = await import('../../packages/model/src/part/recomputePart.js');
+  return { recomputePart };
+}
+
+async function loadModelTestingCreateNativeKernelBridgeNodeForTest() {
+  const {
+    createInspectableNativeKernelForNodeTests,
+  } = await import('../../packages/model/src/testing/createNativeKernelBridge.node.js');
+  return { createInspectableNativeKernelForNodeTests };
 }

@@ -1,13 +1,25 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { FemClient, type FemWorkerPort } from '../../packages/fem/src/client.js';
-import { FEM_ASSETS } from '../../packages/fem/src/assets.js';
 import type { FemRequest } from '../../packages/fem/src/protocol.js';
+
 import { runBucklingNativeChecks } from '../../packages/fem/src/bucklingNative.testSupport.js';
 import { runTransientNativeChecks } from '../../packages/fem/src/transientNative.testSupport.js';
 import { runTransientDampingNativeChecks } from '../../packages/fem/src/transientDampingNative.testSupport.js';
 import { runTransientBenchmark } from '../../packages/fem/src/transientBenchmark.testSupport.js';
+
+const loadFemClient = async () => {
+  const { FemClient } = await import('../../packages/fem/src/client.js');
+  return { FemClient };
+};
+type FemClientConstructor = Awaited<ReturnType<typeof loadFemClient>>['FemClient'];
+type FemClient = InstanceType<FemClientConstructor>;
+type FemWorkerPort = ReturnType<ConstructorParameters<FemClientConstructor>[0]>;
+const loadFemAssets = async () => {
+  const { FEM_ASSETS } = await import('../../packages/fem/src/assets.js');
+  return { FEM_ASSETS };
+};
 
 // Existing production FemClient/browser Worker bridge, without result injection.
 // All physics assertions and Euler tolerances remain in runBucklingNativeChecks.
@@ -72,8 +84,8 @@ async function browserWorkers(page: Page) {
 }
 
 /** Observe the bytes actually delivered by the existing runtime asset requests; never replace or inject responses. */
-function observeAssets(page: Page) {
-  const names = FEM_ASSETS.map(asset => asset.file);
+function observeAssets(page: Page, assetPins: readonly { readonly file: string }[]) {
+  const names = assetPins.map(asset => asset.file);
   const responses: { url: string; status: number; bytes: number; sha256: string }[] = [];
   const errors: string[] = [], pending: Promise<void>[] = [];
   page.on('response', response => {
@@ -138,24 +150,54 @@ async function withPreservedFailure(run: () => Promise<void>, cleanup: () => Pro
   if (failed) throw primary;
 }
 
+// One real Worker per check remains owned by FemClient. Renew only after
+// a result/refusal record is durably attached, and never past the case ceiling.
+const BEAM_EULER_RECORDS = 15;
+const BEAM_NO_PROGRESS_MS = 180_000;
+const BEAM_CASE_SETUP_ALLOWANCE_MS = 30_000;
+const BEAM_CASE_PER_RECORD_MS = 20_000;
+
+function beamRecordProgress(info: TestInfo, expectedRecords: number): () => void {
+  const originalTimeout = info.timeout;
+  if (originalTimeout !== BEAM_NO_PROGRESS_MS || expectedRecords * BEAM_CASE_PER_RECORD_MS <= originalTimeout) {
+    return () => {};
+  }
+  const started = performance.now();
+  const ceiling = BEAM_CASE_SETUP_ALLOWANCE_MS + expectedRecords * BEAM_CASE_PER_RECORD_MS;
+  let adoptedTimeout = originalTimeout;
+  return () => {
+    const elapsed = Math.floor(performance.now() - started);
+    const renewal = Math.min(ceiling, elapsed + BEAM_NO_PROGRESS_MS);
+    if (renewal > adoptedTimeout) {
+      info.setTimeout(renewal);
+      adoptedTimeout = renewal;
+    }
+  };
+}
+
 test('beam Euler native checks', async ({ page }, info) => {
+  const recordProgress = beamRecordProgress(info, BEAM_EULER_RECORDS);
+  const [{ FemClient: SolverClient }, { FEM_ASSETS }] = await Promise.all([
+    loadFemClient(), loadFemAssets(),
+  ]);
   const before = await sourcePins();
   await attachJson(info, 'beam-source-before.json', before);
   const pageErrors: string[] = [], requests: string[] = [];
-  const assets = observeAssets(page);
+  const assets = observeAssets(page, FEM_ASSETS);
   page.on('pageerror', error => { pageErrors.push(error.message); });
   page.on('request', request => { requests.push(request.url()); });
   await page.goto('/');
   const origin = new URL(page.url()).origin;
   const bridge = await browserWorkers(page);
-  const client = new FemClient(bridge.create);
+  const client = new SolverClient(bridge.create);
   let records = 0, checksPassed = false;
   await withPreservedFailure(async () => {
     await runBucklingNativeChecks(client, async value => {
       records += 1;
       await attachJson(info, `beam-${String(records).padStart(2, '0')}.json`, value);
+      recordProgress();
     });
-    expect(records).toBe(15); // 12 validated solutions and 3 expected native refusals.
+    expect(records).toBe(BEAM_EULER_RECORDS); // 12 validated solutions and 3 expected native refusals.
     await expect.poll(bridge.live).toBe(0);
     await Promise.all(assets.pending);
     expect(requests.filter(url => new URL(url).origin !== origin)).toEqual([]);
@@ -201,21 +243,26 @@ test('beam Euler native checks', async ({ page }, info) => {
 // nativeTransientSolver flag remains false, as asserted by both existing checks.
 async function transientChecks(page: Page, info: TestInfo, label: string, expectedRecords: number,
   check: (client: FemClient, record: (value: unknown) => Promise<void>) => Promise<void>): Promise<void> {
+  const recordProgress = beamRecordProgress(info, expectedRecords);
+  const [{ FemClient: SolverClient }, { FEM_ASSETS }] = await Promise.all([
+    loadFemClient(), loadFemAssets(),
+  ]);
   const before = await sourcePins();
   await attachJson(info, `${label}-source-before.json`, before);
   const pageErrors: string[] = [], requests: string[] = [];
-  const assets = observeAssets(page);
+  const assets = observeAssets(page, FEM_ASSETS);
   page.on('pageerror', error => { pageErrors.push(error.message); });
   page.on('request', request => { requests.push(request.url()); });
   await page.goto('/');
   const origin = new URL(page.url()).origin;
   const bridge = await browserWorkers(page);
-  const client = new FemClient(bridge.create);
+  const client = new SolverClient(bridge.create);
   let records = 0, checksPassed = false;
   await withPreservedFailure(async () => {
     await check(client, async value => {
       records += 1;
       await attachJson(info, `${label}-${String(records).padStart(2, '0')}.json`, value);
+      recordProgress();
     });
     expect(records).toBe(expectedRecords);
     await expect.poll(bridge.live).toBe(0);

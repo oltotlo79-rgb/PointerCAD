@@ -1,10 +1,17 @@
 import { writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { expect, test, type Page, type Request, type TestInfo } from '@playwright/test';
-import { FemClient, type FemWorkerPort } from '../../packages/fem/src/client.js';
 import { FEM_ASSETS, SOLID_BUCKLING_ASSETS } from '../../packages/fem/src/assets.js';
 import type { FemPhase, FemRequest } from '../../packages/fem/src/protocol.js';
 import type { SolidBucklingInput } from '../../packages/fem/src/solidBucklingModel.js';
+
+const loadFemClient = async () => {
+  const { FemClient } = await import('../../packages/fem/src/client.js');
+  return { FemClient };
+};
+type FemClientConstructor = Awaited<ReturnType<typeof loadFemClient>>['FemClient'];
+type FemClient = InstanceType<FemClientConstructor>;
+type FemWorkerPort = ReturnType<ConstructorParameters<FemClientConstructor>[0]>;
 
 // Same bridge as the frozen solid-modal-worker.spec.ts: the production FemClient runs in the test process and every
 // request reaches the actual browser classic Worker built from packages/fem/src/worker.ts (fem/worker.js), which loads
@@ -157,6 +164,7 @@ async function finishEvidence(info: TestInfo, bridge: Awaited<ReturnType<typeof 
 
 test.describe('solid prestress buckling on the actual browser Worker and packaged OOFEM', () => {
   test('the production client reproduces the closed-form load factors, their 1/P and E scaling, offline', async ({ page }, info) => {
+    const { FemClient: SolverClient } = await loadFemClient();
     const pageErrors: string[] = [], requests: string[] = [];
     const assets = observeAssets(page);
     page.on('pageerror', error => { pageErrors.push(error.message); });
@@ -164,7 +172,7 @@ test.describe('solid prestress buckling on the actual browser Worker and package
     await page.goto('/');
     const origin = new URL(page.url()).origin;
     const bridge = await browserWorkers(page);
-    const client = new FemClient(bridge.create);
+    const client = new SolverClient(bridge.create);
     try {
     const phases: FemPhase[] = [];
     const first: number[] = [];
@@ -205,12 +213,13 @@ test.describe('solid prestress buckling on the actual browser Worker and package
   });
 
   test('a tension reference state is refused natively and never reported as a load factor', async ({ page }, info) => {
+    const { FemClient: SolverClient } = await loadFemClient();
     const pageErrors: string[] = [];
     const assets = observeAssets(page);
     page.on('pageerror', error => { pageErrors.push(error.message); });
     await page.goto('/');
     const bridge = await browserWorkers(page);
-    const client = new FemClient(bridge.create);
+    const client = new SolverClient(bridge.create);
     try {
     const completion = await client.analyzeSolidBuckling(corner({ loadN: -1000 }));
     await attachJson(info, 'buckling-tension-completion.json', { input: corner({ loadN: -1000 }), completion });
@@ -225,6 +234,7 @@ test.describe('solid prestress buckling on the actual browser Worker and package
   });
 
   test('abort during the native solve terminates the real Worker; supersession and a restarted request still solve', async ({ page }, info) => {
+    const { FemClient: SolverClient } = await loadFemClient();
     const pageErrors: string[] = [];
     const assets = observeAssets(page);
     page.on('pageerror', error => { pageErrors.push(error.message); });
@@ -232,7 +242,7 @@ test.describe('solid prestress buckling on the actual browser Worker and package
     page.on('worker', worker => { if (/\/fem\/worker\.js$/u.test(worker.url())) worker.once('close', () => { closed += 1; }); });
     await page.goto('/');
     const bridge = await browserWorkers(page);
-    const client = new FemClient(bridge.create);
+    const client = new SolverClient(bridge.create);
     try {
     const controller = new AbortController();
     const aborted = await client.analyzeSolidBuckling(corner(), { signal: controller.signal,

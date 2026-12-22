@@ -11,7 +11,6 @@ import {
   splineFromDxf,
   type DxfPoint2d,
 } from './dxfCurves.js';
-import { DXF_UNSUPPORTED_FORMAT_MESSAGE } from './dxfTags.js';
 
 /*
  * DXF の曲線の換算の検査(計画書 docs/plans/P6-入出力.md §2.7 とタスク23 の検証表)。
@@ -61,7 +60,7 @@ describe('parseDxfNumber', () => {
     // `Number.parseFloat` なら `'1.5abc'` を 1.5 として飲み込んでしまうため、
     // 形を点検してから `Number` へ渡している。
     for (const bad of ['', '   ', 'abc', '1.5abc', '0x10', 'NaN', 'Infinity', '1e400', '1,5']) {
-      expect(() => parseDxfNumber(bad)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+      expect(() => parseDxfNumber(bad)).toThrow(expect.objectContaining({ code: 'unsupported' }));
     }
   });
 });
@@ -76,7 +75,7 @@ describe('parseDxfInteger', () => {
   it('小数点付き・空・数でない文字列を断る', () => {
     // 旗(70)や次数(71)に小数が来るファイルは壊れているため。
     for (const bad of ['1.5', '', 'A', '1e3']) {
-      expect(() => parseDxfInteger(bad)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+      expect(() => parseDxfInteger(bad)).toThrow(expect.objectContaining({ code: 'unsupported' }));
     }
   });
 });
@@ -209,13 +208,9 @@ describe('bulgeToArc', () => {
 
   it('座標や bulge が有限の数でなければ断る', () => {
     // `NaN` の中心・半径を下流(スケッチ)へ流さないため。
-    expect(() => bulgeToArc({ x: Number.NaN, y: 0 }, RIGHT_20, 1)).toThrow(
-      DXF_UNSUPPORTED_FORMAT_MESSAGE,
-    );
-    expect(() => bulgeToArc(ORIGIN, { x: 0, y: Number.POSITIVE_INFINITY }, 1)).toThrow(
-      DXF_UNSUPPORTED_FORMAT_MESSAGE,
-    );
-    expect(() => bulgeToArc(ORIGIN, RIGHT_20, Number.NaN)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => bulgeToArc({ x: Number.NaN, y: 0 }, RIGHT_20, 1)).toThrow(expect.objectContaining({ code: 'unsupported' }));
+    expect(() => bulgeToArc(ORIGIN, { x: 0, y: Number.POSITIVE_INFINITY }, 1)).toThrow(expect.objectContaining({ code: 'unsupported' }));
+    expect(() => bulgeToArc(ORIGIN, RIGHT_20, Number.NaN)).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 });
 
@@ -270,7 +265,7 @@ describe('arcToBulge', () => {
   it('角度が有限の数でなければ断る', () => {
     expect(() =>
       arcToBulge({ center: ORIGIN, radius: 10, startAngle: Number.NaN, endAngle: 90 }),
-    ).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    ).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 });
 
@@ -360,17 +355,11 @@ describe('ellipseFromDxf', () => {
 
   it('比が 0 以下・1 超、長軸の長さ 0、有限でない値を断る', () => {
     // DXF の仕様が比を 1 以下と定めており、1 を超えるとどちらが長軸か決まらない。
-    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, 0, 0, 1)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
-    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, -0.5, 0, 1)).toThrow(
-      DXF_UNSUPPORTED_FORMAT_MESSAGE,
-    );
-    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, 1.5, 0, 1)).toThrow(
-      DXF_UNSUPPORTED_FORMAT_MESSAGE,
-    );
-    expect(() => ellipseFromDxf(ORIGIN, ORIGIN, 0.5, 0, 1)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
-    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, 0.5, Number.NaN, 1)).toThrow(
-      DXF_UNSUPPORTED_FORMAT_MESSAGE,
-    );
+    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, 0, 0, 1)).toThrow(expect.objectContaining({ code: 'unsupported' }));
+    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, -0.5, 0, 1)).toThrow(expect.objectContaining({ code: 'unsupported' }));
+    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, 1.5, 0, 1)).toThrow(expect.objectContaining({ code: 'unsupported' }));
+    expect(() => ellipseFromDxf(ORIGIN, ORIGIN, 0.5, 0, 1)).toThrow(expect.objectContaining({ code: 'unsupported' }));
+    expect(() => ellipseFromDxf(ORIGIN, RIGHT_20, 0.5, Number.NaN, 1)).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('比 1 は円(長半径 = 短半径。媒介変数と方位角が一致する)', () => {
@@ -427,12 +416,10 @@ describe('splineFromDxf', () => {
   });
 
   it('点が 1 つも無ければ断る', () => {
-    expect(() => splineFromDxf({ degree: 3, controlPoints: [], closed: false })).toThrow(
-      DXF_UNSUPPORTED_FORMAT_MESSAGE,
-    );
+    expect(() => splineFromDxf({ degree: 3, controlPoints: [], closed: false })).toThrow(expect.objectContaining({ code: 'unsupported' }));
     expect(() =>
       splineFromDxf({ degree: 3, controlPoints: [], fitPoints: [], closed: false }),
-    ).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    ).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('1 でない重みがあれば案内を 1 行返す(断らない)', () => {
@@ -493,9 +480,7 @@ describe('splineFromDxf', () => {
 
   it('次数が 1 以上の整数でなければ断る', () => {
     for (const degree of [0, -1, 2.5, Number.NaN]) {
-      expect(() => splineFromDxf({ degree, controlPoints, closed: false })).toThrow(
-        DXF_UNSUPPORTED_FORMAT_MESSAGE,
-      );
+      expect(() => splineFromDxf({ degree, controlPoints, closed: false })).toThrow(expect.objectContaining({ code: 'unsupported' }));
     }
   });
 
@@ -506,6 +491,6 @@ describe('splineFromDxf', () => {
         controlPoints: [{ x: 0, y: 0 }, { x: Number.NaN, y: 1 }],
         closed: false,
       }),
-    ).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    ).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 });

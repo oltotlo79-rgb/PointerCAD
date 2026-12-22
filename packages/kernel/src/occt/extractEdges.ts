@@ -1,11 +1,13 @@
-import type { OpenCascadeInstance, TopoDS_Shape } from 'opencascade.js/dist/opencascade.full.js';
+import type { BRepAdaptor_Curve, OpenCascadeInstance, TopoDS_Edge, TopoDS_Shape } from 'opencascade.js/dist/opencascade.full.js';
 
 import {
   DEFAULT_ANGULAR_DEFLECTION,
   DEFAULT_LINEAR_DEFLECTION,
   type TessellationOptions,
+  type Vec3Tuple,
 } from '../types.js';
-import { createAllocations } from './allocations.js';
+import { createAllocations, type Allocations } from './allocations.js';
+import type { ExpandedNativeTopology } from './expandedNativeTopology.js';
 import { localFloat32Coordinates, type MeshCoordinateFrame } from './meshCoordinateFrame.js';
 
 /**
@@ -32,6 +34,59 @@ export interface EdgeLines {
   readonly edgeRanges: readonly EdgeSegmentRange[];
 }
 
+const EDGE_MINIMUM_SEGMENT = 1.0e-7;
+
+export interface ExpandedEdgeLine {
+  readonly curve: BRepAdaptor_Curve;
+  readonly start: Vec3Tuple;
+  readonly end: Vec3Tuple;
+}
+
+function expandedLineEndpoints(oc: OpenCascadeInstance, edge: TopoDS_Edge, curve: BRepAdaptor_Curve,
+  owner: Allocations): ExpandedEdgeLine | undefined {
+  if (curve.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line || oc.BRep_Tool.Degenerated(edge)) return undefined;
+  const first = curve.FirstParameter(), last = curve.LastParameter();
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last - first <= EDGE_MINIMUM_SEGMENT) return undefined;
+  // Same native curve parameter order as the general deflection sampler.
+  const from = owner.keep(curve.Value(first));
+  const to = owner.keep(curve.Value(last));
+  const start: Vec3Tuple = [from.X(), from.Y(), from.Z()], end: Vec3Tuple = [to.X(), to.Y(), to.Z()];
+  return start.every(Number.isFinite) && end.every(Number.isFinite) ? { curve, start, end } : undefined;
+}
+
+interface ExpandedEdgeVisit {
+  readonly edge: TopoDS_Edge;
+  readonly index: number;
+  readonly range: EdgeSegmentRange;
+  readonly owner: Allocations;
+  readonly line: ExpandedEdgeLine;
+}
+
+/** The verified world display and the edge table borrow the same native curve and double endpoints. */
+export function extractExpandedEdges(oc: OpenCascadeInstance, topology: ExpandedNativeTopology,
+  visit: (sample: ExpandedEdgeVisit) => void): EdgeLines | undefined {
+  const positions = new Float32Array(topology.edges.length * 6);
+  const edgeRanges: EdgeSegmentRange[] = [];
+  for (const [index, position] of topology.edges.entries()) {
+    const owner = createAllocations();
+    try {
+      const member = owner.keep(topology.index.FindKey(position));
+      const edge = owner.keep(oc.TopoDS.Edge_1(member));
+      const curve = owner.keep(new oc.BRepAdaptor_Curve_2(edge));
+      const line = expandedLineEndpoints(oc, edge, curve, owner);
+      if (line === undefined) return undefined;
+      const range = { segmentOffset: index, segmentCount: 1 };
+      positions.set(line.start, index * 6);
+      positions.set(line.end, index * 6 + 3);
+      visit({ edge, index, range, owner, line });
+      edgeRanges.push(range);
+    } finally {
+      owner.release();
+    }
+  }
+  return { positions, edgeCount: edgeRanges.length, edgeRanges };
+}
+
 /**
  * 稜線を折れ線へ分解する(FR-105 のワイヤーフレーム/シェーディング+エッジ表示に使う)。
  *
@@ -53,9 +108,11 @@ export function extractEdges(
   options: TessellationOptions = {},
   frame?: MeshCoordinateFrame,
   admitBytes?: (segments: number, edges: number) => void,
+  topology?: ExpandedNativeTopology,
 ): EdgeLines {
   const linearDeflection = options.linearDeflection ?? DEFAULT_LINEAR_DEFLECTION;
   const angularDeflection = options.angularDeflection ?? DEFAULT_ANGULAR_DEFLECTION;
+  const defaultDeflections = options.linearDeflection === undefined && options.angularDeflection === undefined;
 
   const segments: number[] = [];
   const edgeRanges: EdgeSegmentRange[] = [];
@@ -66,15 +123,16 @@ export function extractEdges(
   try {
     // 第3・第4引数は「向きと位置を親からたどって積み上げる」指定で、
     // TopExp_Explorer と同じ結果になる既定値。
-    const subShapes = shared.keep(new oc.TopTools_IndexedMapOfShape_1());
-    oc.TopExp.MapShapes_2(shape, subShapes, true, true);
+    const sameShape = topology?.shape === shape ? topology : undefined;
+    const subShapes = sameShape?.index ?? shared.keep(new oc.TopTools_IndexedMapOfShape_1());
+    if (sameShape === undefined) oc.TopExp.MapShapes_2(shape, subShapes, true, true);
     const edgeType = oc.TopAbs_ShapeEnum.TopAbs_EDGE;
-    const subShapeCount = subShapes.Size();
+    const subShapeCount = sameShape?.edges.length ?? subShapes.Size();
 
     for (let subShapeIndex = 1; subShapeIndex <= subShapeCount; subShapeIndex += 1) {
-      const subShape = subShapes.FindKey(subShapeIndex);
+      const subShape = subShapes.FindKey(sameShape?.edges[subShapeIndex - 1] ?? subShapeIndex);
       try {
-        if (subShape.ShapeType() !== edgeType) {
+        if (sameShape === undefined && subShape.ShapeType() !== edgeType) {
           continue;
         }
 
@@ -85,6 +143,14 @@ export function extractEdges(
         try {
           const edge = perEdge.keep(oc.TopoDS.Edge_1(subShape));
           const adaptor = perEdge.keep(new oc.BRepAdaptor_Curve_2(edge));
+          const endpoints = sameShape === undefined || !defaultDeflections ? undefined
+            : expandedLineEndpoints(oc, edge, adaptor, perEdge);
+          if (endpoints !== undefined) {
+            admitBytes?.(segmentOffset + 1, edgeRanges.length + 1);
+            segments.push(...endpoints.start, ...endpoints.end);
+            edgeRanges.push({ segmentOffset, segmentCount: 1 });
+            continue;
+          }
           const discretizer = perEdge.keep(
             new oc.GCPnts_TangentialDeflection_2(
               adaptor,
@@ -92,7 +158,7 @@ export function extractEdges(
               linearDeflection,
               2,
               1.0e-9,
-              1.0e-7,
+              EDGE_MINIMUM_SEGMENT,
             ),
           );
 

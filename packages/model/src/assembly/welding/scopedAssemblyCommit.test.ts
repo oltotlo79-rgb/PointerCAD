@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createAssemblyDocument, DEFAULT_COMPONENT_PLACEMENT } from '../createAssemblyDocument.js';
 import { EMPTY_PART_LIBRARY, type PartLibrary } from '../partLibrary.js';
 import type { AssemblyComponent, AssemblyDocument } from '../types.js';
-import { writeScopedAssembly, type ScopeBranch } from './scopedAssemblyCommit.js';
+import { setComponentSuppressed, setVisible } from '../assemblyEdit.js';
+import { nestedComponentEditScope, writeScopedAssembly, type ScopeBranch } from './scopedAssemblyCommit.js';
 
 function sub(id: string, assemblyRef: string): AssemblyComponent {
   return { id, name: id, source: { kind: 'subAssembly', assemblyRef }, placement: DEFAULT_COMPONENT_PLACEMENT,
@@ -97,5 +98,75 @@ describe('範囲の確定で下の組立の写しを溜めない(isolatedWeldSco
     expect(refOf(result.root, 'component-2')).toBe('assembly-out');
     expect(result.library.assemblies?.get('assembly-out')).toBe(outer);
     expect(result.library.assemblies?.get('assembly-in')).toBe(inner);
+  });
+});
+
+function part(id: string, change: Partial<Pick<AssemblyComponent, 'visible' | 'suppressed'>> = {}): AssemblyComponent {
+  return { id, name: id, source: { kind: 'part', partRef: 'part-1' }, placement: DEFAULT_COMPONENT_PLACEMENT,
+    fixed: false, visible: true, suppressed: false, ...change };
+}
+
+function leafOf(document: AssemblyDocument | undefined, componentId: string): AssemblyComponent | undefined {
+  return document?.components.find(component => component.id === componentId);
+}
+
+describe('部分組立の中の部品 1 つをその配置だけ直す(nestedComponentEditScope。X-07 C)', () => {
+  it('同じ定義がほかの配置にも在る時は、その配置の定義だけを写して直し、ほかの配置の定義は変えない', () => {
+    const mid = assembly('中', [part('arm')]);
+    const root = assembly('根', [sub('A', 'assembly-mid'), sub('B', 'assembly-mid')]);
+    const scope = nestedComponentEditScope(root, library({ 'assembly-mid': mid }), ['A', 'arm']);
+
+    expect(scope?.owner).toBe(mid);
+    expect(scope?.component.id).toBe('arm');
+    const next = scope?.commit(setVisible(mid, 'arm', false));
+    expect(refOf(next?.document, 'B')).toBe('assembly-mid');
+    expect(next?.library.assemblies?.get('assembly-mid')).toBe(mid);
+    const copy = refOf(next?.document, 'A');
+    expect(copy).not.toBe('assembly-mid');
+    expect(leafOf(next?.library.assemblies?.get(copy ?? ''), 'arm')?.visible).toBe(false);
+    expect(next?.library.assemblies?.size).toBe(2);
+  });
+
+  it('1 か所だけから指される定義は、同じ ref のまま書き換え、写しを作らない', () => {
+    const mid = assembly('中', [part('arm')]);
+    const root = assembly('根', [sub('A', 'assembly-mid')]);
+    const next = nestedComponentEditScope(root, library({ 'assembly-mid': mid }), ['A', 'arm'])
+      ?.commit(setVisible(mid, 'arm', false));
+
+    expect(refOf(next?.document, 'A')).toBe('assembly-mid');
+    expect(next?.library.assemblies?.size).toBe(1);
+    expect(leafOf(next?.library.assemblies?.get('assembly-mid'), 'arm')?.visible).toBe(false);
+  });
+
+  it('抑制した部品と部分組立も直す相手にでき、抑制を解いて書ける', () => {
+    const inner = assembly('内', []);
+    const mid = assembly('中', [part('arm', { suppressed: true }), sub('M', 'assembly-in')]);
+    const root = assembly('根', [sub('A', 'assembly-mid')]);
+    const lib = library({ 'assembly-mid': mid, 'assembly-in': inner });
+    const suppressed = nestedComponentEditScope(root, lib, ['A', 'arm']);
+
+    expect(suppressed?.component.suppressed).toBe(true);
+    const next = suppressed?.commit(setComponentSuppressed(mid, 'arm', false));
+    expect(leafOf(next?.library.assemblies?.get('assembly-mid'), 'arm')?.suppressed).toBe(false);
+    expect(nestedComponentEditScope(root, lib, ['A', 'M'])?.component.source).toEqual({ kind: 'subAssembly', assemblyRef: 'assembly-in' });
+  });
+
+  it('根の部品だけの道・途中の階が抑制か定義が無い・部品が無い時は null', () => {
+    const mid = assembly('中', [part('arm')]);
+    const lib = library({ 'assembly-mid': mid });
+    const root = assembly('根', [sub('A', 'assembly-mid'), { ...sub('S', 'assembly-mid'), suppressed: true }, sub('X', 'assembly-none')]);
+
+    expect(nestedComponentEditScope(root, lib, ['A'])).toBeNull();
+    expect(nestedComponentEditScope(root, lib, ['S', 'arm'])).toBeNull();
+    expect(nestedComponentEditScope(root, lib, ['X', 'arm'])).toBeNull();
+    expect(nestedComponentEditScope(root, lib, ['A', 'missing'])).toBeNull();
+  });
+
+  it('直した結果が部分組立の循環になる時は、書かずに null を返す', () => {
+    const mid = assembly('中', [part('arm')]);
+    const root = assembly('根', [sub('A', 'assembly-mid')]);
+    const scope = nestedComponentEditScope(root, library({ 'assembly-mid': mid }), ['A', 'arm']);
+
+    expect(scope?.commit(assembly('中', [part('arm'), sub('loop', 'assembly-mid')]))).toBeNull();
   });
 });

@@ -8,11 +8,15 @@ import { cancelPopover, clickWorldPoint, commitPopover, fillFields, popover, pop
   popoverTitle, propertyPanel, selectionKindLabel, sketchTool, treeRow } from './solidCaptureSupport.js';
 import { uiMessage } from './uiMessages.js';
 import { worldToCanvas, type WorldPoint } from './homeViewProjection.js';
-import { ex18ReadPart } from './ex18RoutesOracle.js';
 import { solidRow, field, fillUnique, save, prepare, pressHistory,
   selectMachiningLocation, expectNoMachiningHistory } from './machiningSurfaceFlow.js';
 import { createPlanarFixture, expectPlanarNative, planarFeature, STOCK_NAME,
   type PlanarOperation, type PlanarPhase } from './planarMachiningOracle.js';
+
+async function loadEx18MachiningReader() {
+  const { ex18ReadPart } = await import('./ex18RoutesOracle.js');
+  return ex18ReadPart;
+}
 
 export type PlanarUiCase = 'create' | 'two-fixture' | 'missing-reference' | 'edge-distance' | 'edge-pair-first';
 export function planarTitle(edition: 'Web' | 'Electron', operation: PlanarOperation, scenario: PlanarUiCase): string {
@@ -171,6 +175,7 @@ async function openMath(page: Page, member: 'X' | 'Y'): Promise<Locator> {
 }
 async function unchanged(page: Page, info: TestInfo, label: string, operation: PlanarOperation,
   phase: PlanarPhase, before: Awaited<ReturnType<typeof expectPlanarNative>>, app?: ElectronApplication): Promise<void> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const saved = await save(page, info, label, app); expect(ex18ReadPart(saved.bytes).document).toEqual(before.document);
   const actual = await expectPlanarNative(saved.bytes, operation, phase, info, label);
   expect(actual.shapeSha).toBe(before.shapeSha); expect(actual.brepSha).toBe(before.brepSha);
@@ -194,6 +199,7 @@ async function history(page: Page, info: TestInfo, operation: PlanarOperation,
 /** 素材だけは明示fixture。穴/ねじ穴の作成・編集は全て普通の画面操作。 */
 export async function buildPlanarCreate(page: Page, info: TestInfo, entry: string,
   operation: PlanarOperation, app?: ElectronApplication): Promise<SavedPlanarUi> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await fixture(page, info, entry, operation, 'stock', app);
   const seed = await save(page, info, 'planar-seed', app), seedDocument = ex18ReadPart(seed.bytes).document;
@@ -479,6 +485,7 @@ export async function buildPlanarEdgeDistanceCollapse(page: Page, info: TestInfo
 
 export async function reopenPlanarUi(page: Page, info: TestInfo, entry: string,
   saved: SavedPlanarUi, app?: ElectronApplication): Promise<void> {
+  const ex18ReadPart = await loadEx18MachiningReader();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await prepare(page, info, entry); await openSaveFlowFile(page, saved.path, app); await coldCache(page);
   const feature = planarFeature(saved.document), row = solidRow(page, feature.name);

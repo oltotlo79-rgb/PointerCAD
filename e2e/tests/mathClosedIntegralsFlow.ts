@@ -1,5 +1,5 @@
 import { expect, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { CLOSED_CURVE_OPEN, CLOSED_CURVE_UNPROVED, CLOSED_SURFACE_OPEN } from '../../packages/expression/src/math/closedIntegrals.js';
+
 import { exactMathScenarioTimeout, undoMathEdit, waitForMathEditorText } from './mathEditorReady.js';
 import { reopenPart } from './reopenPart.js';
 import { savePart } from './scriptsFlow.js';
@@ -54,7 +54,7 @@ async function expectValue(dialog: Locator, value: RegExp, label: string): Promi
 }
 
 /** Closure is proved in the chosen angle unit before calculating; open and unprovable cases are refused. */
-async function checkClosure(dialog: Locator): Promise<void> {
+async function checkClosure(dialog: Locator, CLOSED_CURVE_OPEN: string, CLOSED_CURVE_UNPROVED: string, CLOSED_SURFACE_OPEN: string): Promise<void> {
   const input = dialog.locator('textarea');
   const angle = dialog.getByRole('combobox', { name: uiMessage('math', 'math.angleUnit'), exact: true });
   await input.fill(SOURCE);
@@ -94,6 +94,7 @@ async function checkClosure(dialog: Locator): Promise<void> {
 
 /** ∮ as a coefficient and ∯ as a coordinate survive save, reopen, edit and Undo. */
 export async function mathClosedIntegralsFlow(page: Page, info: TestInfo, app?: ElectronApplication): Promise<void> {
+  const { CLOSED_CURVE_OPEN, CLOSED_CURVE_UNPROVED, CLOSED_SURFACE_OPEN } = await import('../../packages/expression/src/math/closedIntegrals.js');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('tab', { name: 'パラメータ', exact: true }).click();
   await page.getByRole('button', { name: '名前を付けた数値を足します', exact: true }).click();
@@ -103,7 +104,7 @@ export async function mathClosedIntegralsFlow(page: Page, info: TestInfo, app?: 
   await row.getByRole('button', { name: '数式で入力', exact: true }).click();
   await waitForMathEditorText(dialog);
   const input = dialog.locator('textarea'), apply = dialog.getByRole('button', { name: 'この式を使う', exact: true });
-  await checkClosure(dialog);
+  await checkClosure(dialog, CLOSED_CURVE_OPEN, CLOSED_CURVE_UNPROVED, CLOSED_SURFACE_OPEN);
   await apply.click(); await expect(dialog).toHaveCount(0);
 
   await page.getByRole('group', { name: 'スケッチ', exact: true }).getByRole('button', { name: '点', exact: true }).click();

@@ -18,6 +18,7 @@ import {
 import { normalizeHexColor } from '../appearance/appearancePropertyValues.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { componentRotationBusy } from './componentRotationOpen.js';
+import { applyNestedComponentEdit } from './nestedComponentEdit.js';
 
 export type ComponentLookChange =
   | { readonly kind: 'material'; readonly materialId: string | null }
@@ -65,4 +66,14 @@ export function applyComponentLook(document: AssemblyDocument, componentId: stri
   if (next === document) return false;
   state.applyAssembly(next);
   return true;
+}
+
+/**
+ * 部分組立の中の部品(道 `path`。X-07 C)の欄の 1 回の操作。条件は applyComponentLook と同じで、替えた下の組立を
+ * その配置だけへ書く(同じ部分組立のほかの配置は変わらない。nestedComponentEdit.ts)。入れた時は true。
+ */
+export function applyNestedComponentLook(document: AssemblyDocument, path: readonly string[], change: ComponentLookChange): boolean {
+  const state = useAppStore.getState();
+  if (state.assembly !== document || componentRotationBusy(state)) return false;
+  return applyNestedComponentEdit(path, (owner, component) => componentLookDocument(owner, component.id, change));
 }

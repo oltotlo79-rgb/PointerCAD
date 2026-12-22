@@ -4,7 +4,6 @@ import {
   escapeXmlAttribute,
   escapeXmlText,
   formatXmlNumber,
-  XML_INVALID_NUMBER_MESSAGE,
 } from './xmlText.js';
 
 /*
@@ -79,12 +78,12 @@ describe('数の書き方(§2.6)', () => {
   });
 
   it('有限でない数は断る', () => {
-    expect(() => formatXmlNumber(Number.NaN)).toThrow(XML_INVALID_NUMBER_MESSAGE);
-    expect(() => formatXmlNumber(Number.POSITIVE_INFINITY)).toThrow(XML_INVALID_NUMBER_MESSAGE);
-    expect(() => formatXmlNumber(Number.NEGATIVE_INFINITY)).toThrow(XML_INVALID_NUMBER_MESSAGE);
+    expect(() => formatXmlNumber(Number.NaN)).toThrow(expect.objectContaining({ code: 'number' }));
+    expect(() => formatXmlNumber(Number.POSITIVE_INFINITY)).toThrow(expect.objectContaining({ code: 'number' }));
+    expect(() => formatXmlNumber(Number.NEGATIVE_INFINITY)).toThrow(expect.objectContaining({ code: 'number' }));
   });
 
   it('指数表記になるほど大きい数は断る(10 の 21 乗以上)', () => {
-    expect(() => formatXmlNumber(1e21)).toThrow(XML_INVALID_NUMBER_MESSAGE);
+    expect(() => formatXmlNumber(1e21)).toThrow(expect.objectContaining({ code: 'number' }));
   });
 });

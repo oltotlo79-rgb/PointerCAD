@@ -9,7 +9,9 @@
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
 
+import type { ThreadRepresentation } from '../../part/types.js';
 import { addComponent, createComponentFor } from '../assemblyEdit.js';
+import { threadRepresentationOf } from '../catalog/lengthOption.js';
 import { composePlacement, type RigidPlacement } from '../placementMath.js';
 import type { StandardPartSource } from '../resolveAssembly.js';
 import { joinRigidGroup } from '../rigidGroups.js';
@@ -38,6 +40,8 @@ interface BoltFacts {
   readonly pitch: number;
   readonly dimensionSeries: FastenerDimensionSeries;
   readonly threadSeries: string;
+  /** ボルトの形の表し方(X-15e)。ナットを同じ表し方で作る(省いた形は欄を書かない)。 */
+  readonly representation: ThreadRepresentation;
   readonly plainThickness: number;
   readonly springThickness: number | null;
   readonly nutHeight: number;
@@ -56,7 +60,7 @@ function boltFacts(source: ComponentSource): Result<BoltFacts> {
   const lengthMm = Number(source.options.length);
   if (bolt === undefined || nut === undefined || plain === undefined || !(lengthMm > 0)) return { ok: false, reason: 'rowMissing' };
   return { ok: true, value: { nominal: source.size, lengthMm, pitch: bolt.pitch, dimensionSeries, threadSeries: source.options.threadSeries ?? 'coarse',
-    plainThickness: plain.thickness, springThickness: spring?.thickness ?? null, nutHeight: nut.mMax } };
+    representation: threadRepresentationOf(source.options), plainThickness: plain.thickness, springThickness: spring?.thickness ?? null, nutHeight: nut.mMax } };
 }
 
 /** 締め付ける厚さの既定(座金とナットの厚さとねじの 2 ピッチを引き、0.5 mm に切り下げる)。0 以下なら理由。 */
@@ -88,7 +92,8 @@ export function planBoltAccessories(source: ComponentSource, gripMm: number, spr
   if (f.lengthMm - (2 * f.plainThickness + gripMm + spring + f.nutHeight) < f.pitch) return { ok: false, reason: 'gripTooLong' };
   const t1 = f.plainThickness;
   const at = (z: number, rotation: readonly [number, number, number, number]): RigidPlacement => ({ position: [0, 0, z], rotation });
-  const nutOptions = { dimensionSeries: f.dimensionSeries, threadSeries: f.threadSeries };
+  // 表し方は createStandardPartSource が実際の形の時だけ書く(省いた形のナットの保存は今のまま)。
+  const nutOptions = { dimensionSeries: f.dimensionSeries, threadSeries: f.threadSeries, representation: f.representation };
   const items: BoltAccessoryItem[] = [
     { role: 'headWasher', source: createStandardPartSource('plainWasher', f.nominal, {}), local: at(t1, HALF_TURN_X) },
     { role: 'nutWasher', source: createStandardPartSource('plainWasher', f.nominal, {}), local: at(t1 + gripMm, IDENTITY) },

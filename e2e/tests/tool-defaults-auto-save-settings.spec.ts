@@ -1,10 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { toolDefaultsSettingsFlow } from './toolDefaultsSettingsFlow.js';
-import { templateToolDefaultsFlow } from './templateToolDefaultsFlow.js';
-import { drawingToolDefaultsFlow } from './drawingToolDefaultsFlow.js';
-import { coordinateToolDefaultsFlow } from './coordinateToolDefaultsFlow.js';
 
 test('P12-8 道具の数値初期値を取消・適用し、開始時の写し・保存・再読込・Undo・F1を通す', async ({ page }, info) => {
+  const { toolDefaultsSettingsFlow } = await import('./toolDefaultsSettingsFlow.js');
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     for (const name of ['showOpenFilePicker', 'showSaveFilePicker']) {
@@ -15,6 +12,7 @@ test('P12-8 道具の数値初期値を取消・適用し、開始時の写し�
 });
 
 test('P12-8 ひな形のmm初期値とinch入力を区別し、円の原式と半径を保存再開で保つ', async ({ page }, info) => {
+  const { templateToolDefaultsFlow } = await import('./templateToolDefaultsFlow.js');
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     for (const name of ['showOpenFilePicker', 'showSaveFilePicker']) {
@@ -25,6 +23,7 @@ test('P12-8 ひな形のmm初期値とinch入力を区別し、円の原式と�
 });
 
 test('P12-8 図面初期値を新規注記へ使い、入力途中と既存注記・保存再開・Undoを保つ', async ({ page }, info) => {
+  const { drawingToolDefaultsFlow } = await import('./drawingToolDefaultsFlow.js');
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     for (const name of ['showOpenFilePicker', 'showSaveFilePicker']) {
@@ -35,6 +34,7 @@ test('P12-8 図面初期値を新規注記へ使い、入力途中と既存注�
 });
 
 test('P12-8 絶対・相対・極座標の初期値を区別し、連続入力と実座標・式・保存再開を保つ', async ({ page }, info) => {
+  const { coordinateToolDefaultsFlow } = await import('./coordinateToolDefaultsFlow.js');
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     for (const name of ['showOpenFilePicker', 'showSaveFilePicker']) {

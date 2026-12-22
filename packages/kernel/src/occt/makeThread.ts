@@ -45,13 +45,15 @@ import type { CurrentOriginIndex, HolePlacementRole } from '../subShapeOrigin.js
 import type { Allocations } from './allocations.js';
 import { createAllocations } from './allocations.js';
 import type { BooleanResult } from './booleanOp.js';
-import { booleanOp } from './booleanOp.js';
+import { booleanOp, booleanOpWithTools } from './booleanOp.js';
+import { isSolidGeometryFailure, releaseGeometryOnError } from './solidGeometryFailure.js';
 import type { OcctShapeHandle } from './makeBox.js';
-import { helixAxisFrame, makeHelixWire } from './makeHelix.js';
+import { helixAxisFrame, helixSweepSpans, makeHelixWire, type HelixSpec } from './makeHelix.js';
 import type { HoleFrame } from './makeHole.js';
 import { hasHoleMaterialRemoval, holeEntryDepth, makeHoleTools, resolveHoleFrame } from './makeHole.js';
 import { resolveFaceReference } from './matchSubShape.js';
-import { measureVolume } from './solidMesh.js';
+import { isValidShape, measureVolume } from './solidMesh.js';
+import { countSolidShapes } from './solidTopology.js';
 import { anonymousToolFaceProducers, HoleOriginMapError, rebindThreadToolFaces, rebindTransformedOrigins, type NativeHoleToolFace } from './subShapeOrigins.js';
 import { OriginHistoryLimitError } from './subShapeHistory.js';
 import type { SubShapeTables } from './subShapes.js';
@@ -270,23 +272,21 @@ function makeThreadProfile(
  *
  * 返した handle の delete() で、掃引路・断面・掃引の maker と結果の形をまとめて解放する。
  */
-function makeThreadGroove(oc: OpenCascadeInstance, spec: ThreadGrooveSpec): OcctShapeHandle {
-  const { origin, direction } = spec;
+function threadGrooveSpine(spec: ThreadGrooveSpec): HelixSpec {
+  return { origin: spec.origin, direction: spec.direction, radius: grooveSweepRadius(spec.wallRadius, spec.apexRadius),
+    pitch: spec.pitch, turns: spec.length / spec.pitch, handedness: 'right' };
+}
+
+function makeThreadGroove(
+  oc: OpenCascadeInstance,
+  spec: ThreadGrooveSpec,
+  helix = threadGrooveSpine(spec),
+): OcctShapeHandle {
+  const { origin, direction, pitch } = helix;
   const { keep, release } = createAllocations();
   try {
-    const spine = makeHelixWire(
-      oc,
-      {
-        origin,
-        direction,
-        radius: grooveSweepRadius(spec.wallRadius, spec.apexRadius),
-        pitch: spec.pitch,
-        turns: spec.length / spec.pitch,
-        handedness: 'right',
-      },
-      keep,
-    );
-    const profile = makeThreadProfile(oc, spec, keep);
+    const spine = makeHelixWire(oc, helix, keep);
+    const profile = makeThreadProfile(oc, { ...spec, origin, direction, pitch }, keep);
 
     const pipe = keep(new oc.BRepOffsetAPI_MakePipeShell(spine));
     // 掃引の向きは「軸を副法線に固定」。断面はすでに軸を含む面の上に
@@ -641,6 +641,7 @@ interface ShaftAxis {
   readonly direction: Vec3Tuple;
   /** 軸の半径(mm)。**利用者に入れさせず、面から測る**(NFR-UX-4)。 */
   readonly radius: number;
+  readonly axialLength: number;
 }
 
 /** -0 を +0 へ揃える(subShapes.ts と同じ理由)。 */
@@ -748,6 +749,7 @@ function readShaftAxis(
         normalizeZero(along[2] * sign),
       ],
       radius,
+      axialLength: last - first,
     };
   } finally {
     release();
@@ -812,40 +814,271 @@ export function makeThreadShaft(
     throw new Error(SHAFT_TOO_THIN_MESSAGE);
   }
 
-  const result = ((): BooleanResult => {
-    const { keep, release } = createAllocations();
-    try {
-      const groove = keep(
-        makeThreadGroove(oc, {
-          origin: axis.start,
-          direction: axis.direction,
-          pitch: input.pitch,
-          length: input.length,
-          wallRadius: axis.radius,
-          apexRadius,
-        }),
-      );
-      return toJapaneseFailure(
-        () => booleanOp(oc, 'subtract', target, groove.shape),
-        SHAFT_FAILED_MESSAGE,
-        SHAFT_NOTHING_LEFT_MESSAGE,
-      );
-    } finally {
-      // 工具は差し引いた直後に解放してよい(makeHole.ts の実測と同じ)。
-      release();
-    }
-  })();
+  // Read the original volume before any native builders hold the target.
+  const originalVolume = measureVolume(oc, target);
+  const result = subtractExternalGroove(oc, target, {
+    origin: axis.start, direction: axis.direction, pitch: input.pitch, length: input.length,
+    wallRadius: axis.radius, apexRadius,
+  }, { originalVolume, fullCylinder: input.length <= axis.axialLength && isWholeCylinder(tables, axis) });
 
   try {
     // 結果の体積は booleanOp がすでに測ってあるので測り直さない(`BooleanResult`)。
-    const removed = measureVolume(oc, target) - result.volume;
+    const removed = originalVolume - result.volume;
     if (!(removed >= MIN_REMOVED_VOLUME_MM3)) {
       throw new Error(SHAFT_NOTHING_REMOVED_MESSAGE);
     }
     return { handle: result, mark };
   } catch (error) {
-    result.delete();
-    throw error;
+    releaseGeometryOnError(() => result.delete(), error);
+  }
+}
+
+/** Only the completely bounded, single-surface cylindrical shaft supplies a local removal guarantee. */
+function isWholeCylinder(tables: SubShapeTables, axis: ShaftAxis): boolean {
+  const cylinder = tables.faces.filter((face) => face.surfaceKind === 'cylinder');
+  const ends = tables.faces.filter((face) => face.surfaceKind === 'plane');
+  const barrel = cylinder[0];
+  if (tables.faces.length !== 3 || cylinder.length !== 1 || barrel === undefined || barrel.radius !== axis.radius
+    || barrel.cylinderExterior !== true || barrel.cylinderSpan == null || ends.length !== 2) return false;
+  const along = ends.map(({ axis: normal }) => normal?.reduce((dot, coordinate, index) => dot + coordinate * axis.direction[index], 0));
+  return along.includes(1) && along.includes(-1);
+}
+
+function externalCutFailure(stage: 'together' | 'in-order', reason: string,
+  detail?: { readonly span?: number; readonly cause?: unknown; readonly removed?: number },
+  message = SHAFT_FAILED_MESSAGE): Error {
+  return new Error(message, { cause: { kind: 'external-thread-cut', stage, reason, ...detail } });
+}
+
+/** Recover only the documented native build-status and rejected-result states of a subtraction. */
+function knownInvalidSubtraction(error: unknown): string | null {
+  if (!isSolidGeometryFailure(error) || error.code !== 'geometry-internal') return null;
+  const cause = error.cause;
+  if (typeof cause !== 'object' || cause === null || !('operation' in cause) || cause.operation !== 'subtract'
+    || !('phase' in cause)) return null;
+  if (cause.phase === 'build' && ('hasErrors' in cause && cause.hasErrors === true
+    || 'isDone' in cause && cause.isDone === false)) return 'native-build-status';
+  return cause.phase === 'result-validation' && 'valid' in cause && cause.valid === false ? 'native-invalid-result' : null;
+}
+
+function ordinaryShaftError(stage: 'together' | 'in-order', error: unknown, span?: number): Error {
+  if (isNothingLeft(error)) return new KernelStepError('nothingLeft', SHAFT_NOTHING_LEFT_MESSAGE, { cause: error });
+  const detail = span === undefined ? { cause: error } : { cause: error, span };
+  return externalCutFailure(stage, knownInvalidSubtraction(error) ?? 'subtraction-error', detail);
+}
+
+/** A strict interior band over one complete turn, clear of the previous and next cap. */
+function externalWitnessVolume(spec: ThreadGrooveSpec): number {
+  const depth = spec.wallRadius - spec.apexRadius;
+  const radialWidth = depth / 4;
+  const innerRadius = spec.apexRadius + radialWidth;
+  // The triangular section contains this band with at least twice its half-width.
+  const axialWidth = spec.pitch * PROFILE_BASE_RATIO / (8 * (1 + PROFILE_INSET_RATIO));
+  return Math.PI * radialWidth * (2 * innerRadius + radialWidth) * axialWidth;
+}
+
+function solidContainsThreadWitness(oc: OpenCascadeInstance, shape: TopoDS_Shape, point: Vec3Tuple): boolean {
+  const { keep, release } = createAllocations();
+  try {
+    let solid = shape;
+    if (shape.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_SOLID) {
+      const table = keep(new oc.TopTools_IndexedMapOfShape_1());
+      oc.TopExp.MapShapes_2(shape, table, true, true);
+      let found: TopoDS_Shape | undefined;
+      for (let index = 1; index <= table.Size(); index++) {
+        const entry = keep(table.FindKey(index));
+        if (entry.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_SOLID) continue;
+        if (found !== undefined) return false;
+        found = entry;
+      }
+      if (found === undefined) return false;
+      solid = found;
+    }
+    const candidate = keep(new oc.gp_Pnt_3(point[0], point[1], point[2]));
+    const classifier = keep(new oc.BRepClass3d_SolidClassifier_3(solid, candidate, oc.Precision.Confusion()));
+    return classifier.State() === oc.TopAbs_State.TopAbs_IN;
+  } finally {
+    release();
+  }
+}
+
+/** Use strict interior points of one complete turn, away from the shared caps and axial quadrants. */
+function hasThreadInteriorWitness(oc: OpenCascadeInstance, spec: ThreadGrooveSpec, span: HelixSpec,
+  shapes: readonly TopoDS_Shape[]): boolean {
+  const frame = helixAxisFrame(span.direction);
+  if (frame === null) return false;
+  const { xAxis, yAxis, zAxis } = frame;
+  const radius = spec.apexRadius + (spec.wallRadius - spec.apexRadius) * 3 / 8;
+  return [1 / 8, 3 / 8, 5 / 8, 7 / 8].some(phase => {
+    const u = phase * 2 * Math.PI;
+    const rise = (1 + phase) * span.pitch;
+    const x = radius * Math.cos(u), y = radius * Math.sin(u);
+    const point: Vec3Tuple = [
+      span.origin[0] + x * xAxis[0] + y * yAxis[0] + rise * zAxis[0],
+      span.origin[1] + x * xAxis[1] + y * yAxis[1] + rise * zAxis[1],
+      span.origin[2] + x * xAxis[2] + y * yAxis[2] + rise * zAxis[2],
+    ];
+    return point.every(Number.isFinite) && shapes.every(shape => solidContainsThreadWitness(oc, shape, point));
+  });
+}
+
+function cutOneOrderedSpan(oc: OpenCascadeInstance, target: TopoDS_Shape, spec: ThreadGrooveSpec,
+  span: HelixSpec, index: number): BooleanResult {
+  const tool = makeThreadGroove(oc, spec, span);
+  let result: BooleanResult | undefined;
+  try {
+    try { result = booleanOp(oc, 'subtract', target, tool.shape); }
+    catch (error) { throw ordinaryShaftError('in-order', error, index); }
+    tool.delete();
+    return result;
+  } catch (error) {
+    const unfinished = result;
+    // When the tool's release fails after a cut, the result cannot be handed to the caller.
+    if (unfinished !== undefined) releaseGeometryOnError(() => unfinished.delete(), error);
+    releaseGeometryOnError(() => tool.delete(), error);
+  }
+}
+
+function cutProvenSpansInOrder(oc: OpenCascadeInstance, target: TopoDS_Shape, spec: ThreadGrooveSpec, spans: readonly HelixSpec[],
+  originalVolume: number): BooleanResult {
+  let current: BooleanResult | undefined;
+  try {
+    for (const [index, span] of spans.entries()) {
+      const previous: BooleanResult | undefined = current;
+      const priorVolume = previous?.volume ?? originalVolume;
+      const next = cutOneOrderedSpan(oc, previous?.shape ?? target, spec, span, index);
+      current = next;
+      previous?.delete();
+      const removed = priorVolume - next.volume;
+      if (!Number.isFinite(removed)) throw externalCutFailure('in-order', 'nonfinite-volume', { span: index });
+      if (removed <= -MIN_REMOVED_VOLUME_MM3) throw externalCutFailure('in-order', 'grown-volume', { span: index, removed });
+      if (countSolidShapes(oc, next.shape, 2) !== 1) throw externalCutFailure('in-order', 'solid-count', { span: index });
+      if (!(removed > 0)) {
+        throw externalCutFailure('in-order', 'no-positive-removal', { span: index, removed }, SHAFT_NOTHING_REMOVED_MESSAGE);
+      }
+    }
+    if (current === undefined) throw externalCutFailure('in-order', 'missing-tool');
+    return current;
+  } catch (error) {
+    const unfinished = current;
+    releaseGeometryOnError(() => unfinished?.delete(), error);
+  }
+}
+
+interface ExternalCutPlan {
+  readonly spec: ThreadGrooveSpec;
+  readonly originalVolume: number;
+  readonly spans: readonly HelixSpec[];
+  readonly grooves: readonly TopoDS_Shape[];
+  readonly wholeCylinder: boolean;
+  readonly interiorBand: number;
+}
+
+type SimultaneousCut = { readonly kind: 'cut'; readonly result: BooleanResult }
+  | { readonly kind: 'invalid'; readonly rejected: Error }
+  | { readonly kind: 'insufficient'; readonly rejected: Error };
+
+function inspectSimultaneousCut(oc: OpenCascadeInstance, target: TopoDS_Shape, candidate: BooleanResult,
+  plan: ExternalCutPlan): SimultaneousCut {
+  const removed = plan.originalVolume - candidate.volume;
+  if (!Number.isFinite(removed)) throw externalCutFailure('together', 'nonfinite-volume');
+  if (removed <= -MIN_REMOVED_VOLUME_MM3) {
+    return { kind: 'invalid', rejected: externalCutFailure('together', 'grown-volume', { removed }) };
+  }
+  if (plan.wholeCylinder && countSolidShapes(oc, candidate.shape, 2) !== 1) {
+    return { kind: 'invalid', rejected: externalCutFailure('together', 'solid-count') };
+  }
+  if (removed >= MIN_REMOVED_VOLUME_MM3) return { kind: 'cut', result: candidate };
+  const first = plan.grooves[0], span = plan.spans[0];
+  const rejected = externalCutFailure('together', 'no-proven-interior-retained', { removed }, SHAFT_NOTHING_REMOVED_MESSAGE);
+  if (!plan.wholeCylinder || !(plan.interiorBand > MIN_REMOVED_VOLUME_MM3) || first === undefined || span === undefined
+    || !isValidShape(oc, first) || !hasThreadInteriorWitness(oc, plan.spec, span, [first, target, candidate.shape])) throw rejected;
+  // A surviving interior point contradicts the requested subtraction, even if the total shows a tiny positive removal.
+  return { kind: 'insufficient',
+    rejected: externalCutFailure('together', 'retained-proven-interior', { removed }, SHAFT_NOTHING_REMOVED_MESSAGE) };
+}
+
+function cutExistingGrooveTools(oc: OpenCascadeInstance, target: TopoDS_Shape, plan: ExternalCutPlan): SimultaneousCut {
+  const { grooves } = plan;
+  const first = grooves[0];
+  if (first === undefined) throw externalCutFailure('together', 'missing-tool');
+  let candidate: BooleanResult;
+  try {
+    candidate = grooves.length === 1 ? booleanOp(oc, 'subtract', target, first)
+      : booleanOpWithTools(oc, 'subtract', target, grooves);
+  } catch (error) {
+    if (grooves.length > 1 && knownInvalidSubtraction(error) !== null) {
+      return { kind: 'invalid', rejected: ordinaryShaftError('together', error) };
+    }
+    throw ordinaryShaftError('together', error);
+  }
+  let outcome: SimultaneousCut;
+  try {
+    outcome = inspectSimultaneousCut(oc, target, candidate, plan);
+  } catch (error) {
+    releaseGeometryOnError(() => candidate.delete(), error);
+  }
+  if (outcome.kind !== 'cut') releaseRejectedCut(() => candidate.delete(), outcome.rejected);
+  return outcome;
+}
+
+function toolsCutProvenCylinder(oc: OpenCascadeInstance, target: TopoDS_Shape, plan: ExternalCutPlan,
+  firstProven: boolean): boolean {
+  if (!plan.wholeCylinder || !(plan.interiorBand > MIN_REMOVED_VOLUME_MM3)
+    || !Number.isFinite(plan.originalVolume) || !(plan.originalVolume > MIN_REMOVED_VOLUME_MM3)
+    || !isValidShape(oc, target)) return false;
+  return plan.spans.every((span, index) => {
+    if (index === 0 && firstProven) return true;
+    const tool = plan.grooves[index];
+    return tool !== undefined && countSolidShapes(oc, tool, 2) === 1 && isValidShape(oc, tool)
+      && hasThreadInteriorWitness(oc, plan.spec, span, [tool, target]);
+  });
+}
+
+/** Keep a valid simultaneous cut; a diagnosed failure can select the ordered construction on certified inputs. */
+function subtractExternalGroove(oc: OpenCascadeInstance, target: TopoDS_Shape, spec: ThreadGrooveSpec,
+  input: { readonly originalVolume: number; readonly fullCylinder: boolean }): BooleanResult {
+  const spans = helixSweepSpans(threadGrooveSpine(spec));
+  const owned = createAllocations();
+  let result: BooleanResult | undefined;
+  let simultaneousRejection: Error | undefined;
+  try {
+    const grooves = spans.map(span => owned.keep(makeThreadGroove(oc, spec, span)).shape);
+    const wholeCylinder = spans.length > 1 && input.fullCylinder && countSolidShapes(oc, target, 2) === 1;
+    const band = wholeCylinder && spans.every(span => span.turns >= 3) ? externalWitnessVolume(spec) : 0;
+    const plan = { spec, spans, grooves, originalVolume: input.originalVolume, wholeCylinder,
+      interiorBand: Number.isFinite(band) ? band : 0 };
+    const outcome = cutExistingGrooveTools(oc, target, plan);
+    if (outcome.kind === 'cut') {
+      result = outcome.result;
+      owned.release();
+      return result;
+    }
+    simultaneousRejection = outcome.rejected;
+    if (!toolsCutProvenCylinder(oc, target, plan, outcome.kind === 'insufficient')) {
+      throw outcome.rejected;
+    }
+    // The Boolean is non-destructive. Retire the failed plan and rebuild one tool at a time,
+    // using the same qualified spans, so the ordered construction holds no simultaneous tool set.
+    releaseRejectedCut(owned.release, outcome.rejected);
+    return cutProvenSpansInOrder(oc, target, spec, spans, input.originalVolume);
+  } catch (error) {
+    console.error('PointerCAD external thread subtraction', {
+      ...(simultaneousRejection === undefined || simultaneousRejection === error ? {} : { rejectedPlan: simultaneousRejection.cause }),
+      failure: error instanceof AggregateError ? error.errors : error instanceof Error ? error.cause ?? error : error,
+    });
+    const unfinished = result;
+    // Ownership reaches result only when the cut returns. Its only following operation
+    // is owned.release(), which already tries every tool before throwing.
+    if (unfinished !== undefined) releaseGeometryOnError(() => unfinished.delete(), error);
+    releaseGeometryOnError(owned.release, error);
+  }
+}
+
+function releaseRejectedCut(release: () => void, rejected: Error): void {
+  try { release(); }
+  catch (error) {
+    throw new AggregateError([rejected, error], 'External thread subtraction and native disposal failed', { cause: error });
   }
 }
 

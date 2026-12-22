@@ -74,7 +74,8 @@ describe('M-28 カムフォロア 資料の表との突合せ', () => {
   it('族の版の文字列と指定を凍結する(保存されるので版の中で変えない)', () => {
     expect([CAM_FOLLOWER_FAMILY.id, CAM_FOLLOWER_FAMILY.catalogRevision, CAM_FOLLOWER_FAMILY.generatorRevision])
       .toEqual(['cam-follower-stud-metric', 'cam-follower-2026-11-r1', 'cam-follower-1']);
-    expect(CAM_FOLLOWER_FAMILY.options).toEqual([]);
+    // 欄は形の表し方だけで、欄が無い時は省いた形(X-15f。2026-12-19 22:39 の利用者の回答「2族にも足す」)。
+    expect(CAM_FOLLOWER_FAMILY.options.map((spec) => [spec.key, spec.kind, spec.defaultValue])).toEqual([['representation', 'choice', 'simplified']]);
     expect([CAM_FOLLOWER_FAMILY.group, CAM_FOLLOWER_FAMILY.stock, CAM_FOLLOWER_FAMILY.diagram])
       .toEqual(['mechanical', 'count', 'camFollower']);
   });

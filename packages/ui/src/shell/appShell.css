@@ -2829,6 +2829,21 @@ button.pcad-tree__row:focus-visible {
   font: inherit;
 }
 
+.pcad-discard-confirm[data-help-topic="save-and-open"] .pcad-restore__actions,
+.pcad-popover--placement-angle .pcad-popover__actions {
+  flex-wrap: wrap;
+}
+
+.pcad-discard-confirm[data-help-topic="save-and-open"] .pcad-restore__actions > button,
+.pcad-popover--placement-angle .pcad-popover__actions > button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 26px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .pcad-discard-confirm::backdrop {
   background: rgb(0 0 0 / 40%);
 }

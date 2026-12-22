@@ -56,9 +56,6 @@ import { INTEGRAL_SCENARIO_TIMEOUT_MS, mathIntegralsFlow } from './mathIntegrals
 import { INDEFINITE_INTEGRALS_SCENARIO_TIMEOUT_MS, mathIndefiniteIntegralsFlow } from './mathIndefiniteIntegralsFlow.js';
 import { CLOSED_INTEGRALS_SCENARIO_TIMEOUT_MS, mathClosedIntegralsFlow } from './mathClosedIntegralsFlow.js';
 import { MATH_COVERAGE_SCENARIO_TIMEOUT_MS, mathCoverageFlow } from './mathCoverageFlow.js';
-import {
-  mathGeometryComparisonFlow, mathGeometryReferenceFlow, mathGeometryToleranceFlow, mathGeometryUsageFlow,
-} from './mathGeometryReferenceFlow.js';
 
 test('ADD-24 一様・指数・ポアソン分布の条件と保存再編集・Undo・F1を実Electronで通す', async ({ playwright }, info) => {
   test.setTimeout(180_000);
@@ -615,6 +612,8 @@ test('MC-21 追加の記号の候補・内積・成分・集合の場合分け�
 // GR-24e: the same geometry-measurement flows geometry-math-input.spec.ts runs in Chromium/Firefox, in real Electron.
 test('ADD-23 図形の測定値を実Electronで通す', async ({ playwright }, info) => {
   test.setTimeout(360_000);
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { mathGeometryReferenceFlow } = contextFixtureOperations;
   const { app } = await launchDesktop(playwright, info);
   try {
     const page = await app.firstWindow(), errors: string[] = [];
@@ -624,6 +623,8 @@ test('ADD-23 図形の測定値を実Electronで通す', async ({ playwright }, 
 });
 
 test('ADD-23 図形の測定値の削除拒否を実Electronで通す', async ({ playwright }, info) => {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { mathGeometryUsageFlow } = contextFixtureOperations;
   const { app } = await launchDesktop(playwright, info);
   try {
     const page = await app.firstWindow(), errors: string[] = [];
@@ -633,6 +634,8 @@ test('ADD-23 図形の測定値の削除拒否を実Electronで通す', async ({
 });
 
 test('ADD-23 図形の測定値の比べる幅を実Electronで通す', async ({ playwright }, info) => {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { mathGeometryToleranceFlow } = contextFixtureOperations;
   const { app } = await launchDesktop(playwright, info);
   try {
     const page = await app.firstWindow(), errors: string[] = [];
@@ -642,6 +645,8 @@ test('ADD-23 図形の測定値の比べる幅を実Electronで通す', async ({
 });
 
 test('ADD-23 図形の測定値の合同相似を実Electronで通す', async ({ playwright }, info) => {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { mathGeometryComparisonFlow } = contextFixtureOperations;
   const { app } = await launchDesktop(playwright, info);
   try {
     const page = await app.firstWindow(), errors: string[] = [];
@@ -649,3 +654,18 @@ test('ADD-23 図形の測定値の合同相似を実Electronで通す', async ({
     await mathGeometryComparisonFlow(page, info, app); expect(errors).toEqual([]);
   } finally { await app.close(); }
 });
+
+async function loadContextFixtureOperations() {
+  const {
+    mathGeometryComparisonFlow,
+    mathGeometryReferenceFlow,
+    mathGeometryToleranceFlow,
+    mathGeometryUsageFlow,
+  } = await import('./mathGeometryReferenceFlow.js');
+  return {
+    mathGeometryComparisonFlow,
+    mathGeometryReferenceFlow,
+    mathGeometryToleranceFlow,
+    mathGeometryUsageFlow,
+  };
+}

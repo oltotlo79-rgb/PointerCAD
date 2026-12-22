@@ -14,7 +14,7 @@
 import { DEFAULT_CAMERA_CONTROLS, cameraSettingsError, readCameraControlSettings, type CameraControlSettings } from './cameraControlSettings.js';
 import { DEFAULT_VIEW_CONTROLS, isViewControlSettings, readStoredViewControls, type ViewControlSettings } from './viewControlSettings.js';
 
-import { belowMagnitude, LENGTH_UNITS, type LengthUnit } from '@pointercad/model';
+import { belowMagnitude, LENGTH_UNITS, type LengthUnit, type ThreadRepresentation } from '@pointercad/model';
 
 import type { MessageKey } from '../i18n/t.js';
 import { EMPTY_SHORTCUT_ASSIGNMENTS, type ShortcutAssignments } from '../commands/shortcutAssignments.js';
@@ -140,6 +140,15 @@ export interface DisplaySettings {
    * `localStorage` の鍵を増やさず同じ 1 つの `DisplaySettings` へ入れる。
    */
   readonly inferConstraints: boolean;
+  /**
+   * 規格部品を置く時のねじ山の形(X-15。2026-12-19 の利用者の指示「実際の形でデフォルトで描画」)。**既定は実際の形**。
+   * 欄より前から在るねじ山の族(ボルト・ナットなど。欄が無い時は省いた形)の、置く時の初めの値だけに効く。置いた部品は
+   * 部品ごとの「形の表し方」で切り替え、保存したファイルの形はこの設定では変わらない。
+   *
+   * **端末の設定であって文書の属性ではない**。テーマ・拡大率・刻み角度と同じ性質なので、`localStorage` の鍵を増やさず
+   * 同じ 1 つの `DisplaySettings` へ入れ、後から足した欄なので欄ごとに既定へ戻す(`readPlacementThreadRepresentation`)。
+   */
+  readonly placementThreadRepresentation: ThreadRepresentation;
 }
 
 /** 端末に保存する欄。viewControlsRecovered と shortcutAssignmentsRecovered は表示だけの値なので含まない。 */
@@ -175,6 +184,7 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   lengthUnit: 'mm',
   selectionFilter: ALL_SELECTABLE,
   inferConstraints: true,
+  placementThreadRepresentation: 'modeled',
 };
 const MIN_UI_SCALE = 90;
 const MAX_UI_SCALE = 150;
@@ -302,6 +312,12 @@ function readInferConstraints(value: object): boolean {
     return DEFAULT_DISPLAY_SETTINGS.inferConstraints;
   }
   return value.inferConstraints;
+}
+
+/** 置く時のねじ山の形を読む。無い・知らない値はこの欄だけを既定(実際の形)へ戻す(readTrackAngleStep と同じ理由)。 */
+function readPlacementThreadRepresentation(value: object): ThreadRepresentation {
+  const stored = 'placementThreadRepresentation' in value ? value.placementThreadRepresentation : undefined;
+  return stored === 'modeled' || stored === 'simplified' ? stored : DEFAULT_DISPLAY_SETTINGS.placementThreadRepresentation;
 }
 
 /**
@@ -483,6 +499,7 @@ export function loadSettings(storage: SettingsStorage | null = browserStorage())
       lengthUnit: readLengthUnit(parsed),
       selectionFilter: readSelectionFilter(parsed),
       inferConstraints: readInferConstraints(parsed),
+      placementThreadRepresentation: readPlacementThreadRepresentation(parsed),
       numericToolDefaults: readNumericToolDefaults('numericToolDefaults' in parsed ? parsed.numericToolDefaults : undefined),
       autoSaveIntervalMs: readAutoSaveIntervalMs('autoSaveIntervalMs' in parsed ? { autoSaveIntervalMs: parsed.autoSaveIntervalMs } : {}),
       stockCutting: readStockCuttingSettings('stockCutting' in parsed ? parsed.stockCutting : undefined),

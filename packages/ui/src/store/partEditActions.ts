@@ -2,7 +2,8 @@ import { canPersistAssemblyPartEdit, canPersistPartAttachments } from '@pointerc
 import {
   createAssemblyDocumentBundle, createEmptyPartDocument, createUndoStack, DEFAULT_WORK_PLANE_ID, findComponent, replacePartDocument, resolveSketch,
   pruneContextPlaneLinks, withContextPlaneLink,
-  type ContextReferenceLink, type EmbeddedPartAttachments, type EmbeddedPartFile, type PartDocument, type UndoStack,
+  type AssemblyComponent, type AssemblyDocument, type ContextReferenceLink, type EmbeddedPartAttachments, type EmbeddedPartFile,
+  type JointOccurrencePath, type PartDocument, type PartLibrary, type UndoStack,
 } from '@pointercad/model';
 import type { StoreApi } from 'zustand';
 import { sharedPartOccurrenceCount } from '../assembly/partOccurrenceCount.js';
@@ -53,7 +54,8 @@ export interface AssemblyPartEditActions {
   readonly captureEditableAssemblyPart: (componentId: string) => AssemblyPartEditCapture;
   readonly commitEditedAssemblyPart: (target: AssemblyPartEditTarget, part: PartDocument,
     attachments?: EmbeddedPartAttachments, adopt?: AssemblyPartAdoption) => Promise<AssemblyPartEditCommit>;
-  readonly beginAssemblyPartEdit: (componentId: string) => boolean;
+  /** 部分組立の中の部品は、行 ID と置いた部品までの道(nestedPartRows.ts の nestedPartOccurrencePath)を渡す。 */
+  readonly beginAssemblyPartEdit: (componentId: string, occurrencePath?: JointOccurrencePath) => boolean;
   readonly endAssemblyPartEdit: () => void;
   readonly setPartEditContextPick: (kind: PartEditContextPickKind | null) => void;
   readonly commitAssemblyPartPlacement: (placement: DocumentEditPlacement, adopt?: AssemblyPartAdoption) => Promise<AssemblyPartEditCommit>;
@@ -76,7 +78,10 @@ interface PartEditContextPick { readonly kind: PartEditContextPickKind }
 
 export interface AssemblyPartEdit {
   readonly id: symbol;
+  /** 根の部品は部品の id、部分組立の中の部品は部品の一覧と描画の行 ID(createAssemblyLayer.ts の flattenAssemblyGeometry)。 */
   readonly componentId: string;
+  /** 部分組立の中の部品を直す時だけ、根から置いた部品までの道(保存しない。行 ID の文字列を分けて作らない)。 */
+  readonly occurrencePath?: JointOccurrencePath;
   readonly partRef: string;
   readonly contextPick: PartEditContextPick | null;
   readonly retained: RetainedPart;
@@ -148,7 +153,7 @@ export function syncAssemblyPartEdit(state: AppState, stack: UndoStack<AssemblyS
   if (edit === null) return {};
   const previous = state.assemblyLibrary.parts.get(edit.partRef);
   const next = capture({ ...state, assembly: stack.present.document, assemblyLibrary: stack.present.library,
-    assemblyUndoStack: stack }, edit.componentId);
+    assemblyUndoStack: stack }, edit.componentId, edit.occurrencePath);
   if (!next.ok || next.target.file.ref !== edit.partRef) {
     return finishAssemblyPartEdit(state);
   }
@@ -172,14 +177,35 @@ function sameOtherParts(left: AssemblySnapshot['library'], right: AssemblySnapsh
     && sameOtherEntries(left.attachments, right.attachments, editRef);
 }
 
-function capture(state: AppState, componentId: string): AssemblyPartEditCapture {
+/**
+ * 道の各階を文書と library の組立の定義でたどった、置いた部品の行(X-07)。道の id は配列の要素のまま照らす。
+ * 同じ id の行が無い・2 つある・途中が部分組立でない・定義が無い時は componentMissing、途中の部分組立が抑制なら suppressed。
+ */
+function componentOnPath(assembly: AssemblyDocument, library: PartLibrary,
+  path: JointOccurrencePath): AssemblyComponent | 'componentMissing' | 'suppressed' {
+  let document = assembly;
+  for (const [index, id] of path.entries()) {
+    const rows = document.components.filter(component => component.id === id);
+    const row = rows[0];
+    if (rows.length !== 1 || row === undefined) return 'componentMissing';
+    if (index === path.length - 1) return row;
+    const child = row.source.kind === 'subAssembly' ? library.assemblies?.get(row.source.assemblyRef) : undefined;
+    if (child === undefined) return 'componentMissing';
+    if (row.suppressed) return 'suppressed';
+    document = child;
+  }
+  return 'componentMissing';
+}
+
+function capture(state: AppState, componentId: string, occurrencePath?: JointOccurrencePath): AssemblyPartEditCapture {
   const { assembly, assemblyLibrary: library, assemblyUndoStack: history } = state;
   const unavailable = (cause: AssemblyPartEditUnavailableCause): AssemblyPartEditCapture => ({ ok: false, reason: 'targetUnavailable', cause });
   if (assembly === null || history === null || history.present.document !== assembly || history.present.library !== library) {
     return unavailable('assemblyChanging');
   }
-  const component = findComponent(assembly, componentId);
-  if (component === undefined) return unavailable('componentMissing');
+  const component = occurrencePath === undefined ? findComponent(assembly, componentId) ?? 'componentMissing'
+    : componentOnPath(assembly, library, occurrencePath);
+  if (typeof component === 'string') return unavailable(component);
   if (component.suppressed) return unavailable('suppressed');
   if (component.source.kind !== 'part') return unavailable('notPart');
   const { partRef } = component.source;
@@ -209,10 +235,10 @@ function assemblyOperationBusy(state: AppState): boolean {
  * 組立の中で部品を直し始めるのを断る理由の文(W-01)。始められる時は null。beginAssemblyPartEdit と同じ順に照らす:
  * 別の部品を直している・ほかの操作の途中・capture の理由(targetUnavailable は中身ごと)・保存できない添付。
  */
-export function assemblyPartEditRefusal(state: AppState, componentId: string): MessageKey | null {
+export function assemblyPartEditRefusal(state: AppState, componentId: string, occurrencePath?: JointOccurrencePath): MessageKey | null {
   if (state.partEdit !== null) return 'assembly.partEdit.refusal.editing';
   if (assemblyOperationBusy(state)) return 'assembly.partEdit.refusal.busy';
-  const target = capture(state, componentId);
+  const target = capture(state, componentId, occurrencePath);
   if (!target.ok) {
     return target.reason === 'targetUnavailable' ? UNAVAILABLE_KEYS[target.cause]
       : target.reason === 'targetPartShared' ? 'assembly.partEdit.refusal.targetPartShared' : 'assembly.partEdit.refusal.targetCountUnknown';
@@ -262,22 +288,26 @@ export function createAssemblyPartEditActions(set: StoreApi<AppState>['setState'
     readonly isCurrent: (state: AppState) => boolean } | null = null;
   return {
     captureEditableAssemblyPart: componentId => capture(get(), componentId),
-    beginAssemblyPartEdit: componentId => {
+    beginAssemblyPartEdit: (componentId, occurrencePath) => {
       const state = get();
-      const target = capture(state, componentId);
+      const target = capture(state, componentId, occurrencePath);
       if (state.partEdit !== null || assemblyOperationBusy(state)
         || !target.ok || !canPersistPartAttachments(target.target.part, target.target.attachments, target.target.file.ref)) return false;
       // 複写して置く頼み(R-05)は、ここで消す。選択を直に空にするので、終わりで部品の選択を戻すと生き返るため。
       set({ ...attachWorkingPart(state, target.target, true), ...endCopyPick(state), canUndo: state.canUndo, canRedo: state.canRedo,
-        partEdit: { id: Symbol(), componentId, partRef: target.target.file.ref, contextPick: null,
+        partEdit: { id: Symbol(), componentId, ...(occurrencePath === undefined ? {} : { occurrencePath }),
+          partRef: target.target.file.ref, contextPick: null,
           retained: retainedPartOf(state), parentCalculation: calculationOf(state), backgroundLibrary: state.assemblyLibrary } });
       return true;
     },
     endAssemblyPartEdit: () => {
       const state = get();
       if (state.partEdit === null) return;
-      const { componentId } = state.partEdit;
-      set({ ...finishAssemblyPartEdit(state), selection: state.assembly?.components.some(component => component.id === componentId) ? [componentId] : [] });
+      const { componentId, occurrencePath } = state.partEdit;
+      // 部分組立の中の部品は、道でたどれる時だけ、直す前と同じ行を選び直す。
+      const present = occurrencePath === undefined ? state.assembly?.components.some(component => component.id === componentId) === true
+        : state.assembly !== null && typeof componentOnPath(state.assembly, state.assemblyLibrary, occurrencePath) !== 'string';
+      set({ ...finishAssemblyPartEdit(state), selection: present ? [componentId] : [] });
     },
     setPartEditContextPick: kind => {
       const state = get(), edit = state.partEdit;
@@ -298,7 +328,7 @@ export function createAssemblyPartEditActions(set: StoreApi<AppState>['setState'
       if (pending?.session === edit.id && pending.isCurrent(state)) {
         return pending.document === placement.document ? pending.result : Promise.resolve('stale');
       }
-      const captured = capture(state, edit.componentId);
+      const captured = capture(state, edit.componentId, edit.occurrencePath);
       if (!captured.ok || captured.target.file.ref !== edit.partRef) return Promise.resolve('stale');
       const next = documentWithIssuanceLedger(state, placement.document, false);
       const result = state.commitEditedAssemblyPart(captured.target, next, {

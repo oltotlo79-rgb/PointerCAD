@@ -6,7 +6,7 @@ import type { PartDocument, RuledSection } from '../../../part/types.js';
 import { absoluteCoordinate } from '../../../sketch/createSketchDocument.js';
 import { DEFAULT_WORK_PLANE_ID } from '../../../sketch/planeMath.js';
 import type { SketchLineFeature } from '../../../sketch/types.js';
-import { activeSketch, withName } from '../../standard/partPrimitives.js';
+import { activeSketch, appendCylinder, withName } from '../../standard/partPrimitives.js';
 import { buildProfileSection } from '../../standard/profileExtrusion.js';
 import type { SteelProfilePoint } from '../../standard/steelSectionProfiles.js';
 
@@ -99,6 +99,13 @@ export function straightToothPart(points: readonly SteelProfilePoint[], width: n
   return withName(buildProfileSection({
     segments: points.map((from, index) => ({ kind: 'line', from, to: points[(index + 1) % points.length] })), holes: [],
   }, expressionValueFromNumber(width)), name);
+}
+
+/**
+ * 歯車の省いた形(X-15g): 歯先円の円柱。歯の押し出し(`straightToothPart`)・ねじれ(`helicalToothPart`)と同じく z = 0 から歯幅まで。
+ */
+export function tipCylinderPart(tipRadius: number, width: number, name: string): PartDocument {
+  return withName(appendCylinder(createEmptyPartDocument(), tipRadius, expressionValueFromNumber(width)).document, name);
 }
 
 export function helicalTwist(input: ToothInput, pitchRadius: number, helixAngle: number): number | null {

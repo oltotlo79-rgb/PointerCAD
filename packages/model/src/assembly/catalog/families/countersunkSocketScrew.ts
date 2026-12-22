@@ -11,7 +11,7 @@
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(六角穴付きボルトと同じ欄)。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
-import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
+import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import { buildCountersunkSocketScrewPart, countersunkSocketScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
@@ -61,7 +61,7 @@ export const COUNTERSUNK_SOCKET_SCREW_FAMILY: CatalogFamily = {
   kindKey: 'catalog.mechanical.kind.countersunkSocketScrew',
   catalogRevision: 'countersunk-socket-screw-2026-11-r1',
   generatorRevision: 'countersunk-socket-screw-1',
-  options: [lengthOptionSpec('20')],
+  options: [lengthOptionSpec('20'), threadRepresentationOptionSpec()],
   stock: 'count',
   diagram: 'bolt',
   rows: COUNTERSUNK_SOCKET_SCREW_ROWS,
@@ -71,8 +71,10 @@ export const COUNTERSUNK_SOCKET_SCREW_FAMILY: CatalogFamily = {
   ],
   build: (row, values) => {
     const length = lengthOf(values);
-    return length === null ? null : buildCountersunkSocketScrewPart(dimensionsOf(row), length, screwName(row, values));
+    return length === null ? null : buildCountersunkSocketScrewPart(dimensionsOf(row), length, screwName(row, values),
+      threadRepresentationOf(values));
   },
-  nominalVolume: (row, values) => countersunkSocketScrewVolume(dimensionsOf(row), lengthOf(values)?.value ?? NaN),
+  nominalVolume: (row, values) => threadRepresentationOf(values) === 'modeled' ? null
+    : countersunkSocketScrewVolume(dimensionsOf(row), lengthOf(values)?.value ?? NaN),
   partName: (row, values) => screwName(row, values),
 };

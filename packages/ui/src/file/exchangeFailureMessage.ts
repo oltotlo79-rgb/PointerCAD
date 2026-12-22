@@ -1,7 +1,7 @@
 import { DxfDataError, ThreeMfDataError, ThreeMfExportLimitError,
   THREE_MF_EXPORT_BYTE_LIMIT, THREE_MF_EXPORT_TIME_LIMIT_MS, THREE_MF_EXPORT_TRIANGLE_LIMIT,
-  threeMfReadDiagnosticOf, type DxfDataErrorCode, type ThreeMfDataErrorCode, type ThreeMfReadResult } from '@pointercad/io';
-import { DrawingDxfInputError, type ShapeExportOutcome, type ShapeImportOutcome } from '@pointercad/model';
+  type DxfDataErrorCode, type ThreeMfDataErrorCode, type ThreeMfReadDiagnostic, type ThreeMfReadResult } from '@pointercad/io';
+import { DrawingDxfInputError, type ShapeExportOutcome, type ShapeImportOutcome, type SketchToDxfRefusal } from '@pointercad/model';
 import { messageText } from '../i18n/failureMessage.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { PcadSaveWorkerError } from './pcadSaveWorker.js';
@@ -16,11 +16,25 @@ const DXF_KEYS: Readonly<Record<DxfDataErrorCode, MessageKey>> = {
   controlCharacter: 'exchangeError.dxf.controlCharacter',
   invalidString: 'exchangeError.dxf.invalidString',
 };
+/** 図面の DXF の入力の断り。用紙とレイヤーの誤りは同じ 1 文で見せる。 */
+const DRAWING_DXF_INPUT_KEYS: Readonly<Record<DrawingDxfInputError['code'], MessageKey>> = {
+  invalidPaper: 'exchangeError.dxf.invalidPaperOrLayer',
+  duplicateLayer: 'exchangeError.dxf.invalidPaperOrLayer',
+};
+const SKETCH_DXF_REFUSAL_KEYS: Readonly<Record<SketchToDxfRefusal, MessageKey>> = {
+  notPlanar: 'exchangeError.dxf.notPlanar',
+};
 const THREE_MF_KEYS: Readonly<Record<ThreeMfDataErrorCode, MessageKey>> = {
   number: 'exchangeError.threeMf.number',
   positions: 'exchangeError.threeMf.positions',
   indices: 'exchangeError.threeMf.indices',
   color: 'exchangeError.threeMf.color',
+};
+/** 3MF の読み込みの断り。STL・OBJ・glTF の読み込みと同じ文を引く(書庫の大きすぎは .pcad と同じ文)。 */
+const THREE_MF_READ_KEYS: Readonly<Record<Exclude<ThreeMfReadDiagnostic['code'], 'internal' | 'triangleLimit'>, MessageKey>> = {
+  unreadable: 'exchangeError.import.unreadable',
+  tooLarge: 'exchangeError.import.archiveTooLarge',
+  noFace: 'exchangeError.import.noFace',
 };
 
 function unexpectedExchangeFailure(format: string, error: unknown): string {
@@ -94,22 +108,24 @@ export function shapeImportFailureMessage(format: 'step' | 'iges' | 'stl' | 'obj
 }
 
 export function dxfFailureMessage(error: unknown): string {
-  if (error instanceof DrawingDxfInputError) return t('exchangeError.dxf.invalidPaperOrLayer');
+  if (error instanceof DrawingDxfInputError) return t(DRAWING_DXF_INPUT_KEYS[error.code]);
   if (error instanceof DxfDataError) return t(DXF_KEYS[error.code]);
   return unexpectedExchangeFailure('DXF', error);
 }
 
+/** スケッチを DXF へ写せない理由の符号から、画面の文を引く(model は符号だけを返す)。 */
+export function sketchDxfRefusalMessage(reason: SketchToDxfRefusal): string {
+  return t(SKETCH_DXF_REFUSAL_KEYS[reason]);
+}
+
+/** 3MF を読めなかった理由の符号から、画面の文を引く(io は符号だけを返す)。 */
 export function threeMfImportFailureMessage(failure: Extract<ThreeMfReadResult, { readonly ok: false }>): string {
-  const diagnostic = threeMfReadDiagnosticOf(failure);
-  switch (diagnostic?.code) {
-    case 'unreadable': return t('exchangeError.import.unreadable');
-    case 'noFace': return t('exchangeError.import.noFace');
-    case 'tooLarge': return t('exchangeError.import.archiveTooLarge');
-    case 'triangleLimit':
-      return messageText({ key: 'exchangeError.import.triangleLimit', parameters: { count: String(diagnostic.count) } });
-    case 'internal': return unexpectedExchangeFailure('3MF', diagnostic.cause);
-    default: return failure.reason;
+  const diagnostic = failure.diagnostic;
+  if (diagnostic.code === 'internal') return unexpectedExchangeFailure('3MF', diagnostic.cause);
+  if (diagnostic.code === 'triangleLimit') {
+    return messageText({ key: 'exchangeError.import.triangleLimit', parameters: { count: String(diagnostic.count) } });
   }
+  return t(THREE_MF_READ_KEYS[diagnostic.code]);
 }
 
 function threeMfExportLimitMessage(reason: ThreeMfExportLimitError['reason']): string {

@@ -12,6 +12,7 @@ import { choice, openFramePicker, startAssembly } from './aluminumFrameCatalogFl
 import { readAssemblyStats } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome } from './boltedJointTestSupport.js';
 import { launchDesktop } from './electronAppFlow.js';
+import { useSimplifiedPlacementThreads } from './placementThreadSettingFlow.js';
 import { fieldByMessageKey } from './fieldByLabel.js';
 import type { WorldPoint } from './homeViewProjection.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -199,6 +200,7 @@ test('K-19 N-03 旧脚板5個と新しい脚板5個・断面3個を保存し冷�
   try {
     const page = await first.app.firstWindow();
     await page.setViewportSize({ width: 1440, height: 900 });
+    await useSimplifiedPlacementThreads(page);
     await startAssembly(page, first.app);
     await fixedGrid(page);
     await openSaveFlowFile(page, seed, first.app);
@@ -299,6 +301,7 @@ test('K-19 鋼脚板M12とM8を別々に選択して保存・冷再開する', a
   try {
     const page = await first.app.firstWindow();
     await page.setViewportSize({ width: 1440, height: 900 });
+    await useSimplifiedPlacementThreads(page);
     await startAssembly(page, first.app);
     await fixedGrid(page);
     await openSaveFlowFile(page, seed, first.app);

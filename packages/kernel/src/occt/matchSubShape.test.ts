@@ -28,6 +28,8 @@ import {
   scoreSize,
   scoreVertex,
   resolveEdgeReference,
+  resolveFaceReference,
+  resolveVertexReference,
 } from './matchSubShape.js';
 
 const SEMANTIC_EDGE: SubShapeOrigin = { version: 1, shapeKind: 'edge', identity: {
@@ -433,5 +435,40 @@ describe('部分形状の指紋の採点(計画書 §2.2.3、FR-502、FR-504)', 
         expect(value).toBeLessThanOrEqual(1);
       }
     });
+  });
+});
+
+/**
+ * 選び直しの印(10 巻を超えるらせんを分けた時、前の版で選んだ名前の無い参照に付く)。
+ * 指紋が完全に一致する部分形状が在っても「見つからない」で候補を返さず、印を外した同じ問いは一致する。
+ */
+describe('選び直しの印の付いた問いは見つからない', () => {
+  const face = faceInfo(0, 'plane', 1200, [20, 15, 10], [0, 0, 1]);
+  const edge = edgeInfo(3, 'line', 40, [20, 0, 10], [1, 0, 0]);
+  const vertex = vertexInfo(5, [0, 0, 10]);
+  const edgeQuery: Extract<SubShapeQuery, { kind: 'edge' }> = {
+    kind: 'edge', index: 3, curveKind: 'line', length: 40, position: [20, 0, 10], axis: [1, 0, 0], radius: null,
+  };
+  const vertexQuery: Extract<SubShapeQuery, { kind: 'vertex' }> = { kind: 'vertex', index: 5, position: [0, 0, 10] };
+
+  it('面・辺・頂点とも、印が無ければ一致し、印が在れば missing で候補が空', () => {
+    expect(resolveFaceReference([face], TOP_FACE_QUERY, 25).status).toBe('matched');
+    expect(resolveEdgeReference([edge], edgeQuery, 25).status).toBe('matched');
+    expect(resolveVertexReference([vertex], vertexQuery, 25).status).toBe('matched');
+    expect(resolveFaceReference([face], { ...TOP_FACE_QUERY, reselect: 'helixSplit' }, 25))
+      .toEqual({ status: 'missing', candidates: [] });
+    expect(resolveEdgeReference([edge], { ...edgeQuery, reselect: 'helixSplit' }, 25))
+      .toEqual({ status: 'missing', candidates: [] });
+    expect(resolveVertexReference([vertex], { ...vertexQuery, reselect: 'helixSplit' }, 25))
+      .toEqual({ status: 'missing', candidates: [] });
+  });
+
+  it('意味起点を持つ問いでも、印が先に断る(名前の表が一意に指していても候補を返さない)', () => {
+    const origins: CurrentOriginIndex = { version: 1, state: 'tracked', bindings: [
+      { origin: SEMANTIC_EDGE, state: 'unique', current: { kind: 'edge', index: 3 } },
+    ] };
+    expect(resolveEdgeReference([edge], { ...edgeQuery, origin: SEMANTIC_EDGE }, 25, origins).status).toBe('matched');
+    expect(resolveEdgeReference([edge], { ...edgeQuery, origin: SEMANTIC_EDGE, reselect: 'helixSplit' }, 25, origins))
+      .toEqual({ status: 'missing', candidates: [] });
   });
 });

@@ -5,7 +5,7 @@ import type { ImportedMeshFeature, PrimitiveFeature } from '../part/types.js';
 import { absoluteCoordinate } from '../sketch/createSketchDocument.js';
 import { createAssemblyDocument, DEFAULT_COMPONENT_PLACEMENT } from './createAssemblyDocument.js';
 import { jointOccurrencePath, resolveJointOccurrence, resolveJointOccurrenceLeaf, type JointOccurrenceInputs,
-  type JointOccurrenceView } from './jointOccurrence.js';
+  type JointOccurrenceFailureCode, type JointOccurrenceView } from './jointOccurrence.js';
 import { embedPart, EMPTY_PART_LIBRARY } from './partLibrary.js';
 import { applyPlacementToDirection, applyPlacementToPoint, type Quaternion, type RigidPlacement } from './placementMath.js';
 import { resolveAssembly } from './resolveAssembly.js';
@@ -294,6 +294,72 @@ describe('joint occurrence leaves holding triangle meshes', () => {
       .toEqual({ ok: false, code: 'stale-view', index: 0 });
     for (const ids of [[], ['A'], ['A', 'absent'], ['A', 'scan', 'extra']]) {
       expect(resolveJointOccurrenceLeaf(f.nested, ids, solved)).toEqual(resolveJointOccurrence(f.nested, ids, solved));
+    }
+  });
+});
+
+interface Refusal {
+  readonly ids: readonly string[];
+  readonly inputs: JointOccurrenceInputs;
+  readonly view: JointOccurrenceView;
+  readonly index: number;
+}
+
+/** The smallest input reaching each failure code of the shared walk, plus the analytic check of resolveJointOccurrence. */
+async function refusals(): Promise<Record<JointOccurrenceFailureCode, Refusal>> {
+  const f = await fixture();
+  const root = f.inputs.document.components[0], file = f.inputs.library.partFiles[0];
+  if (root === undefined || file === undefined) throw new Error('fixture metadata missing');
+  const viewed = (inputs: JointOccurrenceInputs, ids: readonly string[], index: number): Refusal =>
+    ({ ids, inputs, view: view(inputs), index });
+  const listed = (partFiles: typeof f.inputs.library.partFiles, index: number): Refusal => {
+    const inputs = { ...f.inputs, library: { ...f.inputs.library, partFiles } };
+    return { ids: ['A', 'plate'], inputs, view: { ...f.solved, source: inputs }, index };
+  };
+  const flat = { ...f.inputs, document: assembly([f.leaf]) };
+  const flatView = view(flat);
+  const part = flatView.resolved.parts.get(f.partRef);
+  if (part === undefined) throw new Error('resolved part missing');
+  // A child placing itself. resolveAssembly records the cycle as a view error, which the walk would refuse first as
+  // unresolved-view at index 0, so the view drops that error to reach the walk's own cycle guard.
+  const loops = new Map([['child', assembly([component('loop', { kind: 'subAssembly', assemblyRef: 'child' })])]]);
+  const cyclic = { ...f.inputs, subAssemblies: loops, library: { ...f.inputs.library, assemblies: loops } };
+  const cyclicView = view(cyclic);
+  const orphan = { ...f.inputs, subAssemblies: new Map<string, AssemblyDocument>() };
+  return {
+    'invalid-path': { ids: [], inputs: f.inputs, view: f.solved, index: 0 },
+    'stale-view': { ids: ['A', 'plate'], inputs: { ...f.inputs, document: { ...f.inputs.document } }, view: f.solved, index: 0 },
+    'depth-exceeded': { ids: Array.from({ length: 10 }, () => 'A'), inputs: f.inputs, view: f.solved, index: 8 },
+    'missing-component': { ids: ['A', 'absent'], inputs: f.inputs, view: f.solved, index: 1 },
+    'ambiguous-component': viewed({ ...f.inputs, document: assembly([root, root]) }, ['A', 'plate'], 0),
+    'suppressed-component': viewed({ ...f.inputs, document: assembly([{ ...root, suppressed: true }]) }, ['A', 'plate'], 0),
+    'invalid-placement': viewed({ ...f.inputs, document: assembly([{ ...f.leaf, placement: placement(2, 0, 0, [0, 0, 0, 0]) }]) },
+      ['plate'], 0),
+    'inconsistent-tree': { ids: ['plate'], inputs: flat,
+      view: { ...flatView, resolved: { ...flatView.resolved, placements: new Map() } }, index: 0 },
+    'not-subassembly': { ids: ['A', 'plate', 'extra'], inputs: f.inputs, view: f.solved, index: 1 },
+    'cyclic-path': { ids: ['A', 'loop', 'plate'], inputs: cyclic,
+      view: { ...cyclicView, resolved: { ...cyclicView.resolved, errors: [] } }, index: 1 },
+    'missing-subassembly': { ids: ['A', 'plate'], inputs: orphan, view: { ...f.solved, source: orphan }, index: 0 },
+    'unresolved-view': { ids: ['A', 'plate'], inputs: f.inputs, index: 0, view: { ...f.solved, resolved: { ...f.solved.resolved,
+      errors: [{ componentId: 'A', code: 'invalidValue', text: { key: 'assembly.error.invalidPlacement', parameters: {} } }] } } },
+    'unsupported-leaf': { ids: ['A'], inputs: f.inputs, view: f.solved, index: 0 },
+    'ambiguous-source': listed([file, file], 1),
+    'missing-source': listed([], 1),
+    'unsupported-geometry': { ids: ['plate'], inputs: flat, index: 0, view: { ...flatView, resolved: { ...flatView.resolved,
+      parts: new Map([[f.partRef, { ...part, steps: [], liveBodyIds: [] }]]) } } },
+  };
+}
+
+describe('joint occurrence failure codes', () => {
+  it('refuses every code at its index in both lookups, except that the leaf lookup accepts unanalysable geometry', async () => {
+    const cases = Object.entries(await refusals());
+    expect(cases).toHaveLength(16);
+    for (const [code, { ids, inputs, view: solved, index }] of cases) {
+      expect(resolveJointOccurrence(inputs, ids, solved), code).toEqual({ ok: false, code, index });
+      const leaf = resolveJointOccurrenceLeaf(inputs, ids, solved);
+      if (code === 'unsupported-geometry') expect(leaf.ok, code).toBe(true);
+      else expect(leaf, code).toEqual({ ok: false, code, index });
     }
   });
 });

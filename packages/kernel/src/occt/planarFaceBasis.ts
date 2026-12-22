@@ -1,4 +1,4 @@
-import type { OpenCascadeInstance, TopoDS_Face } from 'opencascade.js/dist/opencascade.full.js';
+import type { gp_Dir, gp_Pln, OpenCascadeInstance, TopoDS_Face } from 'opencascade.js/dist/opencascade.full.js';
 import type { PlanarFaceBasis, Vec3Tuple } from '../types.js';
 import type { Allocations } from './allocations.js';
 import { unitDirectionCleanZero } from './normalizeDirection.js';
@@ -13,15 +13,15 @@ function unit(value: Vec3Tuple): Vec3Tuple {
 /** adaptorは面のLocationを適用済み。INTERNAL/EXTERNALには外向きを定義せず、省略する。 */
 export function readNativePlanarBasis(
   oc: OpenCascadeInstance, face: TopoDS_Face, keep: Allocations['keep'],
+  currentFace?: { readonly plane: gp_Pln; readonly direction: gp_Dir },
 ): PlanarFaceBasis | null {
   const orientation = face.Orientation_1();
   if (orientation !== oc.TopAbs_Orientation.TopAbs_FORWARD && orientation !== oc.TopAbs_Orientation.TopAbs_REVERSED) {
     return null;
   }
-  const adaptor = keep(new oc.BRepAdaptor_Surface_2(face, false));
-  const plane = keep(adaptor.Plane());
-  const axis = keep(plane.Axis());
-  const direction = keep(axis.Direction());
+  // A caller that already read this exact face's plane can lend both handles for this synchronous read.
+  const plane = currentFace?.plane ?? keep(keep(new oc.BRepAdaptor_Surface_2(face, false)).Plane());
+  const direction = currentFace?.direction ?? keep(keep(plane.Axis()).Direction());
   const sign = orientation === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
   const normal = unit([direction.X() * sign, direction.Y() * sign, direction.Z() * sign]);
   const xAxisLine = keep(plane.XAxis());

@@ -1,15 +1,9 @@
 /// <reference lib="dom" />
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
-import {
-  addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, EMPTY_PART_LIBRARY,
-  type AssemblyComponent, type AssemblyDocument,
-} from '../../packages/model/src/index.js';
+import type { AssemblyComponent, AssemblyDocument } from "@pointercad/model";
 import type { StandardBeamContactDefinition } from '../../packages/model/src/analysis/beamInputs.js';
-import { testComponent, testMember, testPlacement, TEST_EVIDENCE } from '../../packages/model/src/analysis/beamInputs.testSupport.js';
 import { chooseToolMenuItem, readAssemblyStats, resetAssemblyFileGateway } from './assemblyTestSupport.js';
-import { clickWorldPointChecked, componentRows, disableFilePickers, goHome, statusText } from './boltedJointTestSupport.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { uiMessage } from './uiMessages.js';
@@ -78,6 +72,8 @@ function weldField(page: Page, testId: string): Locator {
 
 /** 規格の平鋼 2 本だけの組立(ビードと梁の入力はまだ無い)。 */
 async function flatBarAssembly(): Promise<{ bytes: Uint8Array; a: AssemblyComponent; b: AssemblyComponent }> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { createAssemblyDocument, createComponentFor, testComponent, testPlacement, addComponent, writeDocumentBundle, createAssemblyDocumentBundle, EMPTY_PART_LIBRARY } = contextFixtureOperations;
   let document: AssemblyDocument = createAssemblyDocument('溶接の層');
   const a = createComponentFor(document, testComponent('a', '20').source,
     { name: 'a', placement: testPlacement([0, ROOT_Y, ROOT_Z]) });
@@ -94,6 +90,8 @@ async function flatBarAssembly(): Promise<{ bytes: Uint8Array; a: AssemblyCompon
  * 版 5 の形は cadWeldLayer.testSupport.ts の定義と同じ。source の印は開いた後の reviewBeam が今の形で作り直す。
  */
 async function withBeamInputs(path: string, a: AssemblyComponent, b: AssemblyComponent): Promise<Uint8Array> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { readDocumentBundle, testMember, TEST_EVIDENCE, writeDocumentBundle } = contextFixtureOperations;
   const read = await readDocumentBundle(await readFile(path), 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('saved welded assembly did not decode');
   const document = read.bundle.document;
@@ -122,6 +120,8 @@ async function withBeamInputs(path: string, a: AssemblyComponent, b: AssemblyCom
 
 /** 製品のすみ肉溶接の窓で、a の面・a の辺・b の面を押して 1 本のビードを作る。各段で状態欄の数が進む。 */
 async function weldThroughDialog(page: Page): Promise<void> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { clickWorldPointChecked, statusText, componentRows } = contextFixtureOperations;
   await chooseToolMenuItem(page, '組む', TITLE);
   await expect(weldDialog(page)).toBeVisible();
   await clickWorldPointChecked(page, [...PICK.firstFace]);
@@ -268,6 +268,8 @@ async function runAndCheck(page: Page): Promise<void> {
 
 /** 製品の保存で落としたファイルの溶接の層の行。 */
 async function savedWelds(path: string): Promise<readonly unknown[]> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { readDocumentBundle } = contextFixtureOperations;
   const read = await readDocumentBundle(await readFile(path), 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('saved assembly did not decode');
   const analysis = read.bundle.document.beamAnalysisInputs?.analyses[0];
@@ -292,6 +294,8 @@ test.describe('溶接の層: 規格の平鋼の実形とすみ肉溶接の窓', 
   test.afterEach(async ({ page }) => { await resetAssemblyFileGateway(page); });
 
   test('梁の画面で溶接の層を入力して実計算し、釣り合い・反転・無効化・適用の Undo/Redo・保存・開き直しを確かめる', async ({ page }, info) => {
+    const contextFixtureOperations = await loadContextFixtureOperations();
+    const { disableFilePickers, componentRows, goHome } = contextFixtureOperations;
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -375,3 +379,45 @@ test.describe('溶接の層: 規格の平鋼の実形とすみ肉溶接の窓', 
     expect(errors).toEqual([]);
   });
 });
+
+async function loadContextFixtureOperations() {
+  const { readDocumentBundle, writeDocumentBundle } = await import('../../packages/io/src/index.js');
+  const {
+    addComponent,
+    createAssemblyDocument,
+    createAssemblyDocumentBundle,
+    createComponentFor,
+    EMPTY_PART_LIBRARY,
+  } = await import('../../packages/model/src/index.js');
+  const {
+    testComponent,
+    testMember,
+    testPlacement,
+    TEST_EVIDENCE,
+  } = await import('../../packages/model/src/analysis/beamInputs.testSupport.js');
+  const {
+    clickWorldPointChecked,
+    componentRows,
+    disableFilePickers,
+    goHome,
+    statusText,
+  } = await import('./boltedJointTestSupport.js');
+  return {
+    readDocumentBundle,
+    writeDocumentBundle,
+    addComponent,
+    createAssemblyDocument,
+    createAssemblyDocumentBundle,
+    createComponentFor,
+    EMPTY_PART_LIBRARY,
+    testComponent,
+    testMember,
+    testPlacement,
+    TEST_EVIDENCE,
+    clickWorldPointChecked,
+    componentRows,
+    disableFilePickers,
+    goHome,
+    statusText,
+  };
+}

@@ -3,12 +3,13 @@
  * 小ねじは頭を z < 0、軸を z ≥ 0 に置き、和で 1 つにする。
  * なべ: 頭は外径 dk・高さ k の円柱(丸みは入れない)、軸は呼び径 d・長さ ℓ(ℓ は頭の下から)。
  * 皿: 頭は上面の径 dk から軸の径 d へ高さ k で細くなる円すい台、軸は長さ ℓ − k(ℓ は頭の上面から。皿の角度は dk と k から
- * 決まり、呼びの 90° にはしない)。十字穴・ねじ先の形は入れず、外ねじは軸の全長に簡略の表し方で付ける。
+ * 決まり、呼びの 90° にはしない)。十字穴・ねじ先の形は入れず、外ねじは軸の全長に付ける。
+ * どの形も、外ねじは表し方(`representation`。既定は省いた形＝ねじ山を削らない円柱の軸)で付け、実際の形はねじ山を削る(X-15)。
  */
 import { expressionValueFromNumber, type ExpressionValue } from '@pointercad/expression';
 
 import { appendSolid, createEmptyPartDocument, createPrimitiveFeature } from '../../../part/createPartDocument.js';
-import type { PartDocument, PrimitiveFeature } from '../../../part/types.js';
+import type { PartDocument, PrimitiveFeature, ThreadRepresentation } from '../../../part/types.js';
 import {
   appendBoolean, appendCylinder, appendExternalThread, appendExtrude, origin, regularPolygonProfile, withName,
 } from '../../standard/partPrimitives.js';
@@ -51,7 +52,8 @@ function appendCountersunkHead(document: PartDocument, dims: ScrewDimensions): {
   return { document: appendSolid(document, feature), feature };
 }
 
-export function buildScrewPart(head: ScrewHead, dims: ScrewDimensions, length: ExpressionValue, name: string): PartDocument | null {
+export function buildScrewPart(head: ScrewHead, dims: ScrewDimensions, length: ExpressionValue, name: string,
+  representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   const shaft = shaftLength(head, dims, length);
   if (!dimensionsValid(dims) || shaft === null) return null;
   const headFeature = head === 'pan'
@@ -59,7 +61,7 @@ export function buildScrewPart(head: ScrewHead, dims: ScrewDimensions, length: E
     : appendCountersunkHead(createEmptyPartDocument(), dims);
   const body = appendCylinder(headFeature.document, dims.nominalDiameter / 2, shaft);
   const threaded = appendExternalThread(body.document, body.feature, { nominal: dims.designation, pitch: dims.pitch,
-    series: 'coarse', shaftLength: shaft, threadLength: shaft.value });
+    series: 'coarse', shaftLength: shaft, threadLength: shaft.value, modeled: representation === 'modeled' });
   const united = appendBoolean(threaded.document, 'union', headFeature.feature.id, threaded.feature.id);
   return withName(united.document, name);
 }
@@ -83,12 +85,14 @@ function socketDimensionsValid(dims: SocketHeadDimensions): boolean {
  * 六角穴を掘り、軸(呼び径 d・長さ ℓ)を z = k から伸ばす。外ねじは軸の終わりの側から min(ℓ, b) を簡略の表し方で付ける。
  * 頭の面取り・ローレット・首下の丸み・ねじ先の形は入れない。
  */
-export function buildSocketHeadScrewPart(dims: SocketHeadDimensions, length: ExpressionValue, name: string): PartDocument | null {
+export function buildSocketHeadScrewPart(dims: SocketHeadDimensions, length: ExpressionValue, name: string,
+  representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   if (!socketDimensionsValid(dims) || length.value <= 0) return null;
   const head = appendCylinder(createEmptyPartDocument(), dims.headDiameter / 2, expressionValueFromNumber(dims.headHeight));
   const body = appendCylinder(head.document, dims.nominalDiameter / 2, length, dims.headHeight);
   const threaded = appendExternalThread(body.document, body.feature, { nominal: dims.designation, pitch: dims.pitch,
-    series: 'coarse', shaftLength: length, threadLength: Math.min(length.value, dims.threadLength), shaftBase: dims.headHeight });
+    series: 'coarse', shaftLength: length, threadLength: Math.min(length.value, dims.threadLength), shaftBase: dims.headHeight,
+    modeled: representation === 'modeled' });
   const united = appendBoolean(threaded.document, 'union', head.feature.id, threaded.feature.id);
   const socket = regularPolygonProfile(united.document, 6, dims.socketWidth / 2);
   const tool = appendExtrude(socket.document, socket.profile, expressionValueFromNumber(dims.socketDepth));
@@ -100,7 +104,8 @@ export function buildSocketHeadScrewPart(dims: SocketHeadDimensions, length: Exp
  * (dk と k が規格の理論寸法なら皿の角度は 90°)、頭の上面(z = 0)から六角穴を掘り、軸(長さ ℓ − k。呼び長さ ℓ は頭を含む)を
  * z = k から伸ばす。外ねじは軸の終わりの側から min(ℓ − k, b)。頭の外周の面取りは入れない。ℓ が k 以下なら作らない。
  */
-export function buildCountersunkSocketScrewPart(dims: SocketHeadDimensions, length: ExpressionValue, name: string): PartDocument | null {
+export function buildCountersunkSocketScrewPart(dims: SocketHeadDimensions, length: ExpressionValue, name: string,
+  representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   const shaftValue = length.value - dims.headHeight;
   if (!socketDimensionsValid(dims) || !(shaftValue > 0)) return null;
   const empty = createEmptyPartDocument();
@@ -110,7 +115,8 @@ export function buildCountersunkSocketScrewPart(dims: SocketHeadDimensions, leng
   const shaft = expressionValueFromNumber(shaftValue);
   const body = appendCylinder(appendSolid(empty, cone), dims.nominalDiameter / 2, shaft, dims.headHeight);
   const threaded = appendExternalThread(body.document, body.feature, { nominal: dims.designation, pitch: dims.pitch,
-    series: 'coarse', shaftLength: shaft, threadLength: Math.min(shaftValue, dims.threadLength), shaftBase: dims.headHeight });
+    series: 'coarse', shaftLength: shaft, threadLength: Math.min(shaftValue, dims.threadLength), shaftBase: dims.headHeight,
+    modeled: representation === 'modeled' });
   const united = appendBoolean(threaded.document, 'union', cone.id, threaded.feature.id);
   const socket = regularPolygonProfile(united.document, 6, dims.socketWidth / 2);
   const tool = appendExtrude(socket.document, socket.profile, expressionValueFromNumber(dims.socketDepth));
@@ -147,13 +153,14 @@ function hexBoltValid(dims: HexBoltDimensions, length: number, threadLength: num
  * 六角ボルトの簡略形状(今の規格部品の六角ボルトと同じ置き方)。頭は二面幅 s・高さ k の六角柱を z = −k〜0 に、
  * 軸(呼び径 d・長さ ℓ)を z = 0 から伸ばし、和で 1 つにする。外ねじは軸の終わりの側から min(ℓ, b)。面取り・座面は入れない。
  */
-export function buildHexBoltPart(dims: HexBoltDimensions, length: ExpressionValue, threadLength: number, name: string): PartDocument | null {
+export function buildHexBoltPart(dims: HexBoltDimensions, length: ExpressionValue, threadLength: number, name: string,
+  representation: ThreadRepresentation = 'simplified'): PartDocument | null {
   if (!hexBoltValid(dims, length.value, threadLength)) return null;
   const profile = regularPolygonProfile(createEmptyPartDocument(), 6, dims.acrossFlats / 2);
   const head = appendExtrude(profile.document, profile.profile, expressionValueFromNumber(dims.headHeight), true);
   const shaft = appendCylinder(head.document, dims.nominalDiameter / 2, length);
   const threaded = appendExternalThread(shaft.document, shaft.feature, { nominal: dims.designation, pitch: dims.pitch,
-    series: 'coarse', shaftLength: length, threadLength: Math.min(length.value, threadLength) });
+    series: 'coarse', shaftLength: length, threadLength: Math.min(length.value, threadLength), modeled: representation === 'modeled' });
   return withName(appendBoolean(threaded.document, 'union', head.feature.id, threaded.feature.id).document, name);
 }
 

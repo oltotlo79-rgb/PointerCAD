@@ -1,16 +1,11 @@
 /// <reference lib="dom" />
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { readDocumentBundle, writeDocumentBundle } from '../../packages/io/src/index.js';
-import { createAssemblyDocumentBundle, EMPTY_PART_LIBRARY, partKeyOf } from '../../packages/model/src/index.js';
-import { cadAxialBoltFixture } from '../../packages/model/src/analysis/cadAxialBolt.testSupport.js';
 import type { CadAxialBoltInputs } from '../../packages/model/src/analysis/axialBoltInput.js';
-import { expectFemQuiet, trackFemWorkers, type AssetHold } from './analysisResultBindingFlow.js';
+import type { AssetHold } from "./analysisResultBindingFlow.js";
 import { resetAssemblyFileGateway } from './assemblyTestSupport.js';
-import { componentRows } from './boltedJointTestSupport.js';
 import { KERNEL_TIMEOUT_MS, waitForSettledRecompute } from './recompute.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
-import { confirmWeldSpanMembers, openWeldSpanPanel, weldSpanPanel } from './weldSpanAuthorFlow.js';
 
 /*
  * Axial bolt joint analysis (BeamAxialBolts) on the real UI and the real FEM Worker path, in every environment.
@@ -45,15 +40,18 @@ const CHANGED_YOUNG_MPA = 2000;
 const REFERENCE = 'Independent cadAxialBolt.test.ts fixture: E=1000 N/mm2, A=10 mm2, L=10 mm';
 const CONDITION = 'Bilateral uniform axial elastic shank; no preload, slip, buckling or certification';
 
-function panel(page: Page): Locator { return weldSpanPanel(page); }
-function status(page: Page): Locator { return panel(page).getByTestId('beam-status'); }
-function definitions(page: Page): Locator { return panel(page).getByTestId('beam-axial-bolt-definitions'); }
-function boltRows(page: Page): Locator { return definitions(page).locator('fieldset[data-axial-bolt]'); }
-function control(page: Page, label: string, kind: 'select' | 'input'): Locator {
-  return boltRows(page).first().locator('label', { hasText: label }).locator(kind);
+function panel(contextFixtureOperations: ContextFixtureOperations, page: Page): Locator {   const { weldSpanPanel } = contextFixtureOperations;
+return weldSpanPanel(page); }
+function status(contextFixtureOperations: ContextFixtureOperations, page: Page): Locator { return panel(contextFixtureOperations, page).getByTestId('beam-status'); }
+function definitions(contextFixtureOperations: ContextFixtureOperations, page: Page): Locator { return panel(contextFixtureOperations, page).getByTestId('beam-axial-bolt-definitions'); }
+function boltRows(contextFixtureOperations: ContextFixtureOperations, page: Page): Locator { return definitions(contextFixtureOperations, page).locator('fieldset[data-axial-bolt]'); }
+function control(contextFixtureOperations: ContextFixtureOperations, page: Page, label: string, kind: 'select' | 'input'): Locator {
+  return boltRows(contextFixtureOperations, page).first().locator('label', { hasText: label }).locator(kind);
 }
 
 async function fixture() {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { cadAxialBoltFixture, writeDocumentBundle, createAssemblyDocumentBundle, EMPTY_PART_LIBRARY, partKeyOf } = contextFixtureOperations;
   const f = cadAxialBoltFixture();
   // The association itself is authored through the controls; only the existing contact definition is saved.
   const document = { ...f.document, beamAnalysisInputs: { schema: 'pointercad-beam-inputs/1' as const,
@@ -79,31 +77,33 @@ async function selectEnd(select: Locator, nodeId: string): Promise<void> {
 
 /** Adds the row; before its inputs exist the review is refused (an alert, no run). Then every control is typed. */
 async function authorBolt(page: Page): Promise<string> {
-  await expect(boltRows(page)).toHaveCount(0);
-  await definitions(page).getByRole('button', { name: '軸部の結合を追加', exact: true }).click();
-  await expect(boltRows(page)).toHaveCount(1);
-  const id = await boltRows(page).first().getAttribute('data-axial-bolt');
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  await expect(boltRows(contextFixtureOperations, page)).toHaveCount(0);
+  await definitions(contextFixtureOperations, page).getByRole('button', { name: '軸部の結合を追加', exact: true }).click();
+  await expect(boltRows(contextFixtureOperations, page)).toHaveCount(1);
+  const id = await boltRows(contextFixtureOperations, page).first().getAttribute('data-axial-bolt');
   if (id === null || id.length === 0) throw new Error('Rendered bolt row without its id');
   // Incomplete input: the notice is shown and nothing can run. No claim that every alert is absent yet.
-  await panel(page).getByTestId('beam-review').click();
-  await expect(panel(page).getByRole('alert')).not.toHaveCount(0);
-  await expect(panel(page).getByTestId('beam-run')).toBeDisabled();
-  await control(page, '配置済みボルト', 'select').selectOption({ value: 'bolt' });
-  await selectEnd(control(page, '第1部材の端点', 'select'), 'a-tip');
-  await selectEnd(control(page, '第2部材の端点', 'select'), 'b-base');
-  await control(page, 'ヤング率', 'input').fill(String(FIRST_YOUNG_MPA));
-  await control(page, '有効断面積', 'input').fill(String(BOLT_AREA_MM2));
-  await control(page, '材料・断面値の根拠', 'input').fill(REFERENCE);
-  await control(page, '適用条件', 'input').fill(CONDITION);
+  await panel(contextFixtureOperations, page).getByTestId('beam-review').click();
+  await expect(panel(contextFixtureOperations, page).getByRole('alert')).not.toHaveCount(0);
+  await expect(panel(contextFixtureOperations, page).getByTestId('beam-run')).toBeDisabled();
+  await control(contextFixtureOperations, page, '配置済みボルト', 'select').selectOption({ value: 'bolt' });
+  await selectEnd(control(contextFixtureOperations, page, '第1部材の端点', 'select'), 'a-tip');
+  await selectEnd(control(contextFixtureOperations, page, '第2部材の端点', 'select'), 'b-base');
+  await control(contextFixtureOperations, page, 'ヤング率', 'input').fill(String(FIRST_YOUNG_MPA));
+  await control(contextFixtureOperations, page, '有効断面積', 'input').fill(String(BOLT_AREA_MM2));
+  await control(contextFixtureOperations, page, '材料・断面値の根拠', 'input').fill(REFERENCE);
+  await control(contextFixtureOperations, page, '適用条件', 'input').fill(CONDITION);
   return id;
 }
 
 /** All required controls are filled: review raises no alert and enables the run. */
 async function expectCompleteReview(page: Page): Promise<void> {
-  await panel(page).getByTestId('beam-review').click();
-  await expect(panel(page).getByTestId('beam-run')).toBeEnabled();
-  await expect(status(page)).toHaveAttribute('data-status', 'editing');
-  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  await panel(contextFixtureOperations, page).getByTestId('beam-review').click();
+  await expect(panel(contextFixtureOperations, page).getByTestId('beam-run')).toBeEnabled();
+  await expect(status(contextFixtureOperations, page)).toHaveAttribute('data-status', 'editing');
+  await expect(panel(contextFixtureOperations, page).getByRole('alert')).toHaveCount(0);
 }
 
 interface NodeMotion { readonly displacementM: readonly number[]; readonly rotationRad: readonly number[] }
@@ -118,7 +118,8 @@ async function values(locator: Locator): Promise<number[]> {
 }
 
 async function readState(page: Page, index: number): Promise<BoltState> {
-  const result = panel(page).getByTestId('beam-axial-bolt-results');
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const result = panel(contextFixtureOperations, page).getByTestId('beam-axial-bolt-results');
   await expect(result).toBeVisible({ timeout: RESULT_TIMEOUT_MS });
   const select = result.locator('select');
   await expect(select.locator('option')).toHaveCount(LOAD_FACTORS.length);
@@ -194,12 +195,13 @@ function checkPhysics(states: readonly BoltState[], boltId: string, youngMPa: nu
 }
 
 async function runComplete(page: Page, boltId: string, youngMPa: number): Promise<readonly BoltState[]> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
   await expectCompleteReview(page);
-  await panel(page).getByTestId('beam-run').click();
-  await expect.poll(async () => status(page).getAttribute('data-status'), { timeout: RESULT_TIMEOUT_MS })
+  await panel(contextFixtureOperations, page).getByTestId('beam-run').click();
+  await expect.poll(async () => status(contextFixtureOperations, page).getAttribute('data-status'), { timeout: RESULT_TIMEOUT_MS })
     .toMatch(/^(complete|failed|cancelled)$/u);
-  await expect(status(page)).toHaveAttribute('data-status', 'complete');
-  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await expect(status(contextFixtureOperations, page)).toHaveAttribute('data-status', 'complete');
+  await expect(panel(contextFixtureOperations, page).getByRole('alert')).toHaveCount(0);
   const states: BoltState[] = [];
   for (let index = 0; index < LOAD_FACTORS.length; index++) states.push(await readState(page, index));
   checkPhysics(states, boltId, youngMPa);
@@ -207,6 +209,8 @@ async function runComplete(page: Page, boltId: string, youngMPa: number): Promis
 }
 
 async function savedBoltInputs(path: string): Promise<CadAxialBoltInputs> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { readDocumentBundle } = contextFixtureOperations;
   const read = await readDocumentBundle(await readFile(path), 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('Actual saved assembly did not decode');
   const analyses = read.bundle.document.beamAnalysisInputs?.analyses ?? [];
@@ -222,19 +226,22 @@ async function savedBoltInputs(path: string): Promise<CadAxialBoltInputs> {
 }
 
 async function expectRestoredRow(page: Page, boltId: string, youngMPa: number): Promise<void> {
-  await expect(boltRows(page)).toHaveCount(1);
-  await expect(boltRows(page).first()).toHaveAttribute('data-axial-bolt', boltId);
-  await expect(control(page, '配置済みボルト', 'select')).toHaveValue('bolt');
-  await expect(control(page, '第1部材の端点', 'select').locator('option:checked')).toHaveText(/\/ a-tip$/u);
-  await expect(control(page, '第2部材の端点', 'select').locator('option:checked')).toHaveText(/\/ b-base$/u);
-  await expect(control(page, 'ヤング率', 'input')).toHaveValue(String(youngMPa));
-  await expect(control(page, '有効断面積', 'input')).toHaveValue(String(BOLT_AREA_MM2));
-  await expect(control(page, '材料・断面値の根拠', 'input')).toHaveValue(REFERENCE);
-  await expect(control(page, '適用条件', 'input')).toHaveValue(CONDITION);
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  await expect(boltRows(contextFixtureOperations, page)).toHaveCount(1);
+  await expect(boltRows(contextFixtureOperations, page).first()).toHaveAttribute('data-axial-bolt', boltId);
+  await expect(control(contextFixtureOperations, page, '配置済みボルト', 'select')).toHaveValue('bolt');
+  await expect(control(contextFixtureOperations, page, '第1部材の端点', 'select').locator('option:checked')).toHaveText(/\/ a-tip$/u);
+  await expect(control(contextFixtureOperations, page, '第2部材の端点', 'select').locator('option:checked')).toHaveText(/\/ b-base$/u);
+  await expect(control(contextFixtureOperations, page, 'ヤング率', 'input')).toHaveValue(String(youngMPa));
+  await expect(control(contextFixtureOperations, page, '有効断面積', 'input')).toHaveValue(String(BOLT_AREA_MM2));
+  await expect(control(contextFixtureOperations, page, '材料・断面値の根拠', 'input')).toHaveValue(REFERENCE);
+  await expect(control(contextFixtureOperations, page, '適用条件', 'input')).toHaveValue(CONDITION);
 }
 
 export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
   installHold: () => Promise<AssetHold>, app?: ElectronApplication): Promise<void> {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { trackFemWorkers, componentRows, openWeldSpanPanel, confirmWeldSpanMembers, expectFemQuiet } = contextFixtureOperations;
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [], observations: unknown[] = [];
   const pageError = (error: Error): void => { errors.push(error.message); };
@@ -247,7 +254,7 @@ export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
     await openSaveFlowFile(page, input, app);
     await expect(componentRows(page)).toHaveCount(f.componentCount);
     await openWeldSpanPanel(page);
-    await expect(panel(page).getByTestId('beam-segments')).toHaveValue('1');
+    await expect(panel(contextFixtureOperations, page).getByTestId('beam-segments')).toHaveValue('1');
     await confirmWeldSpanMembers(page);
     const boltId = await authorBolt(page);
     await expectCompleteReview(page);
@@ -257,16 +264,16 @@ export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
     // Stop during a run that cannot finish while its first real FEM asset request is held.
     const hold = await installHold();
     try {
-      await panel(page).getByTestId('beam-run').click();
+      await panel(contextFixtureOperations, page).getByTestId('beam-run').click();
       await expect.poll(() => hold.held(), { timeout: KERNEL_TIMEOUT_MS,
         message: 'the hold must keep the bolt run FEM worker asset request' }).toMatch(FEM_ASSET);
       await expect.poll(() => workers.started(), { timeout: KERNEL_TIMEOUT_MS }).toBe(base + 1);
       expect(workers.closed()).toBe(base);
-      await expect(status(page)).toHaveAttribute('data-status', 'running');
+      await expect(status(contextFixtureOperations, page)).toHaveAttribute('data-status', 'running');
       await expectNoBoltResult(page);
-      await expect(panel(page).getByTestId('beam-cancel')).toBeEnabled();
-      await panel(page).getByTestId('beam-cancel').click();
-      await expect(status(page)).toHaveAttribute('data-status', 'cancelled');
+      await expect(panel(contextFixtureOperations, page).getByTestId('beam-cancel')).toBeEnabled();
+      await panel(contextFixtureOperations, page).getByTestId('beam-cancel').click();
+      await expect(status(contextFixtureOperations, page)).toHaveAttribute('data-status', 'cancelled');
       await expectFemQuiet(workers);
       expect(await hold.holding()).toBe(true);
       await expectNoBoltResult(page);
@@ -275,7 +282,7 @@ export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
       await hold.dispose();
     }
     expect(workers.started()).toBe(base + 1);
-    await expect(status(page)).toHaveAttribute('data-status', 'cancelled');
+    await expect(status(contextFixtureOperations, page)).toHaveAttribute('data-status', 'cancelled');
     await expectNoBoltResult(page);
 
     // A real run of the typed input after the stop satisfies the independent closed form.
@@ -284,10 +291,10 @@ export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
     await expectFemQuiet(workers);
 
     // Condition change after a complete result: the result and the review are discarded at once.
-    await control(page, 'ヤング率', 'input').fill(String(CHANGED_YOUNG_MPA));
+    await control(contextFixtureOperations, page, 'ヤング率', 'input').fill(String(CHANGED_YOUNG_MPA));
     await expectNoBoltResult(page);
-    await expect(status(page)).toHaveAttribute('data-status', 'editing');
-    await expect(panel(page).getByTestId('beam-run')).toBeDisabled();
+    await expect(status(contextFixtureOperations, page)).toHaveAttribute('data-status', 'editing');
+    await expect(panel(contextFixtureOperations, page).getByTestId('beam-run')).toBeDisabled();
     await expectFemQuiet(workers);
     // The changed input is reviewed and saved without a duplicate solve; its result is checked after reopening.
     const beforeChangedSave = workers.started();
@@ -295,7 +302,7 @@ export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
     await expectNoBoltResult(page);
 
     // The typed inputs (not solver values) are what is saved.
-    await panel(page).getByTestId('beam-apply').click();
+    await panel(contextFixtureOperations, page).getByTestId('beam-apply').click();
     await waitForSettledRecompute(page);
     await expectNoBoltResult(page);
     expect(workers.started()).toBe(beforeChangedSave);
@@ -314,7 +321,7 @@ export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
     await openWeldSpanPanel(page);
     await expectRestoredRow(page, boltId, CHANGED_YOUNG_MPA);
     await expectNoBoltResult(page);
-    await expect(panel(page).getByTestId('beam-run')).toBeDisabled();
+    await expect(panel(contextFixtureOperations, page).getByTestId('beam-run')).toBeDisabled();
     await expectFemQuiet(workers);
     await confirmWeldSpanMembers(page);
     const beforeReopenRun = workers.started();
@@ -332,3 +339,31 @@ export async function analysisBoltPersistenceFlow(page: Page, info: TestInfo,
     }
   }
 }
+
+async function loadContextFixtureOperations() {
+  const { readDocumentBundle, writeDocumentBundle } = await import('../../packages/io/src/index.js');
+  const {
+    createAssemblyDocumentBundle,
+    EMPTY_PART_LIBRARY,
+    partKeyOf,
+  } = await import('../../packages/model/src/index.js');
+  const { cadAxialBoltFixture } = await import('../../packages/model/src/analysis/cadAxialBolt.testSupport.js');
+  const { expectFemQuiet, trackFemWorkers } = await import('./analysisResultBindingFlow.js');
+  const { componentRows } = await import('./boltedJointTestSupport.js');
+  const { confirmWeldSpanMembers, openWeldSpanPanel, weldSpanPanel } = await import('./weldSpanAuthorFlow.js');
+  return {
+    readDocumentBundle,
+    writeDocumentBundle,
+    createAssemblyDocumentBundle,
+    EMPTY_PART_LIBRARY,
+    partKeyOf,
+    cadAxialBoltFixture,
+    expectFemQuiet,
+    trackFemWorkers,
+    componentRows,
+    confirmWeldSpanMembers,
+    openWeldSpanPanel,
+    weldSpanPanel,
+  };
+}
+type ContextFixtureOperations = Awaited<ReturnType<typeof loadContextFixtureOperations>>;

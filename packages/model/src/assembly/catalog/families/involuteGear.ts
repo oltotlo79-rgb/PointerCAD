@@ -1,8 +1,13 @@
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { evaluateExpression } from '@pointercad/expression';
 
+import type { SteelProfilePoint } from '../../standard/steelSectionProfiles.js';
+import { isSimplifiedRepresentation, representationOptionSpec } from '../lengthOption.js';
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
-import { helicalToothPart, helicalTwist, helixFitsBudget, outlineArea, rackOutline, straightToothPart, wheelOutline, type ToothInput } from '../profiles/involuteGear.js';
+import {
+  helicalToothPart, helicalTwist, helixFitsBudget, outlineArea, rackOutline, straightToothPart, tipCylinderPart, wheelOutline,
+  type ToothInput,
+} from '../profiles/involuteGear.js';
 
 import { BASIC_RACK, MODULE_SYMBOL, NORMAL_MODULE_ROWS } from './gearNormalModule.js';
 import { buildRoundedRack, roundedRack, roundedRackArea } from '../profiles/roundedRack.js';
@@ -52,6 +57,26 @@ const MODULE_FIELDS = [{ key: 'normalModule', labelKey: 'catalog.dimension.gearN
 const names = { spur: '平歯車', helical: 'はすば歯車', rack: 'ラック' } as const;
 type Kind = keyof typeof names;
 
+/**
+ * 省いた形(X-15g。「形の表し方」の欄で省略を選んだ時)の断面: 歯車は歯先円(`disc`)、ラックは歯の並びの長さ × 歯先の線から背面までの
+ * 長方形(`block`。歯の断面と同じ向きの点の並び)。歯の形が成り立つ時だけ作る(欄の値によらず寸法は同じに確かめる)。
+ */
+type Envelope = { readonly kind: 'disc'; readonly radius: number } | { readonly kind: 'block'; readonly points: readonly SteelProfilePoint[] };
+
+function rackBlock(input: ToothInput, back: number): Envelope {
+  const length = Math.PI * input.module * input.teeth;
+  const bottom = -input.dedendum - back;
+  return { kind: 'block', points: [[0, bottom], [length, bottom], [length, input.addendum], [0, input.addendum]] };
+}
+
+function envelopePart(envelope: Envelope, width: number, name: string) {
+  return envelope.kind === 'disc' ? tipCylinderPart(envelope.radius, width, name) : straightToothPart(envelope.points, width, name);
+}
+
+function envelopeArea(envelope: Envelope): number {
+  return envelope.kind === 'disc' ? Math.PI * envelope.radius ** 2 : outlineArea(envelope.points);
+}
+
 function gearInput(kind: Kind, standard: boolean, row: CatalogItemRow, values: Readonly<Record<string, string>>): ToothInput {
   const input = toothInput(values, kind !== 'rack');
   if (!standard) return input;
@@ -67,9 +92,11 @@ function gearFamily(kind: Kind, standard = false): CatalogFamily {
   const inputOptions = standard ? options.filter(spec => !['module', 'pressureAngle', 'addendum', 'dedendum'].includes(spec.key)) : options;
   const sizedOptions = standard && kind === 'helical' ? inputOptions.map((spec): CatalogOptionSpec => spec.key !== 'width' ? spec
     : { ...spec, rowDefault: (row) => String(HELICAL_WIDTH_PER_MODULE * row.dims.normalModule) }) : inputOptions;
-  const familyOptions = kind === 'rack' ? [...sizedOptions, option('back', 'lengthExpression', '6', undefined, 1000)]
+  const kindOptions = kind === 'rack' ? [...sizedOptions, option('back', 'lengthExpression', '6', undefined, 1000)]
     : kind === 'helical' ? [...sizedOptions, option('phase', 'numberExpression', '0'), option('helixAngle', 'numberExpression', HELIX_ANGLE_EXAMPLE)]
       : [...sizedOptions, option('phase', 'numberExpression', '0')];
+  // 形の表し方の欄は最後(欄が無い時は実際の形。X-15g)。
+  const familyOptions = [...kindOptions, representationOptionSpec('catalog.mechanical.gear.representationGuide')];
   const partName: CatalogFamily['partName'] = (row, values) => {
     // 数は入れた文字のまま出す(lengthOption.ts の lengthText と同じ形。丸めていない計算の値を名前に入れない)。
     // JIS の行のはすば歯車は歯直角のモジュール(行の呼び)と規格の圧力角で呼び、軸直角の値(gearInput)は形の計算の中だけで使う。
@@ -86,17 +113,19 @@ function gearFamily(kind: Kind, standard = false): CatalogFamily {
     if (standard && kind === 'rack') {
       const rounded = roundedRack({ ...input, rootRadius: row.dims.normalModule * BASIC_RACK.rootRadius }, number(values, 'back'));
       return rounded === null || !Number.isFinite(input.width) || input.width <= 0 || input.width > 2000
-        ? null : { kind: 'roundedRack' as const, rounded, width: input.width };
+        ? null : { kind: 'roundedRack' as const, rounded, width: input.width, envelope: rackBlock(input, number(values, 'back')) };
     }
     if (kind === 'rack') {
       const outline = rackOutline(input, number(values, 'back'));
-      return outline === null ? null : { kind: 'polygon' as const, outline, width: input.width, twist: null };
+      return outline === null ? null
+        : { kind: 'polygon' as const, outline, width: input.width, twist: null, envelope: rackBlock(input, number(values, 'back')) };
     }
     const wheel = wheelOutline(input);
     if (wheel === null) return null;
     const twist = kind === 'helical' ? helicalTwist(input, wheel.pitch, number(values, 'helixAngle')) : null;
     if (kind === 'helical' && (twist === null || !helixFitsBudget(wheel.points.length, twist))) return null;
-    return { kind: 'polygon' as const, outline: wheel.points, width: input.width, twist };
+    const envelope: Envelope = { kind: 'disc', radius: wheel.tip };
+    return { kind: 'polygon' as const, outline: wheel.points, width: input.width, twist, envelope };
   }
   return {
     id: kind + (standard ? '-gear-jis-normal' : '-gear-specified'), group: 'mechanical',
@@ -113,6 +142,7 @@ function gearFamily(kind: Kind, standard = false): CatalogFamily {
       const geometry = shape(row, values);
       if (geometry === null) return null;
       const label = partName(row, values);
+      if (isSimplifiedRepresentation(values)) return envelopePart(geometry.envelope, geometry.width, label);
       if (geometry.kind === 'roundedRack') return buildRoundedRack(geometry.rounded, geometry.width, label);
       return geometry.twist === null ? straightToothPart(geometry.outline, geometry.width, label)
         : helicalToothPart(geometry.outline, geometry.twist, geometry.width, label);
@@ -120,7 +150,8 @@ function gearFamily(kind: Kind, standard = false): CatalogFamily {
     nominalVolume(row, values) {
       const geometry = shape(row, values);
       if (geometry === null) return null;
-      const area = geometry.kind === 'roundedRack' ? roundedRackArea(geometry.rounded) : outlineArea(geometry.outline);
+      const area = isSimplifiedRepresentation(values) ? envelopeArea(geometry.envelope)
+        : geometry.kind === 'roundedRack' ? roundedRackArea(geometry.rounded) : outlineArea(geometry.outline);
       return area * geometry.width;
     },
   };

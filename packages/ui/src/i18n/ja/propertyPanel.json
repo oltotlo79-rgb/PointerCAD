@@ -447,6 +447,8 @@
   "propertyPanel.assemblyLook.colorGuide": "この部品を 3D でこの色で描きます。部品のファイルの外観は変えません。元に戻す 1 回で戻ります。",
   "propertyPanel.assemblyLook.colorClear": "部品の色に戻す",
   "propertyPanel.assemblyLook.colorClearGuide": "組図の色の指定を外し、部品自身の外観で描きます。",
+  "propertyPanel.assemblyNested.scope": "部分組立の中のこの部品を、この配置だけで変えます。同じ部分組立がほかにも置かれている時は、この配置の部分組立だけを写して変え、ほかの配置は変わりません。表示・抑制・差し替えは、部品の一覧の行の「⋮」か右クリックから選びます。",
+  "propertyPanel.assemblyNested.replaceGuide": "部分組立の中のこの部品を、選んだ部品ファイルの形に差し替えます。この配置の部分組立だけを写して変え、ほかの配置は変わりません。元に戻す 1 回で戻ります。",
   "propertyPanel.assemblyPose.title": "位置と向きを打つ",
   "propertyPanel.assemblyPose.titleGuide": "選んだ部品の位置と向きを数や式で打ちます。締結で 1 つの組になった部品も一緒に動きます。",
   "propertyPanel.assemblyPose.positionX": "位置 X(mm)",

@@ -65,50 +65,65 @@ function replaceRoot(context: JointOccurrenceCommandContext, document: AssemblyD
     resolved: resolveAssembly(document, { library: inputs.library, subAssemblies: inputs.subAssemblies }) } };
 }
 
+/** 根の部品 frame と持ち主 A の原点を合わせる合致(今の配置のままで満たされている)。X-07 の入れ子の締結で止める拘束。 */
+const FRAME_MATE: Mate = { id: 'mate-1', name: 'frame mate', kind: 'coincident', flipped: false, suppressed: false,
+  a: { kind: 'origin', componentId: A, element: 'origin' }, b: { kind: 'origin', componentId: 'frame', element: 'origin' } };
+
+/**
+ * 厚さ10の板の通し穴 9 を、2 つの部分組立の葉として向かい合わせる(M8・長さ 30 の既知の組)。`withFrameMate` の時は、
+ * 根に固定の板の部品 frame を足し、持ち主 A と frame を FRAME_MATE で結ぶ。
+ */
+async function boltFixture(withFrameMate = false) {
+  const value = expressionValueFromNumber;
+  const ref = (bodyFeatureId: string, index: number): SubShapeRef => ({ bodyFeatureId, index,
+    fingerprint: { kind: 'face', surfaceKind: 'plane', area: 800, position: [20, 10, 0], axis: [0, 0, 1], radius: null } });
+  let part = createEmptyPartDocument();
+  const sketch = part.sketches[0];
+  if (sketch === undefined) throw new Error('initial sketch missing');
+  const point = createPointFeature(sketch, absoluteCoordinate(20, 10, 0));
+  part = replaceSketch(part, appendFeature(sketch, point));
+  const box: PrimitiveFeature = { id: 'base-1', name: 'plate', kind: 'primitive', suppressed: false,
+    origin: { kind: 'coordinate', value: absoluteCoordinate(0, 0, -10) }, axis: { kind: 'world', axis: 'z' },
+    shape: { kind: 'box', sizeX: value(40), sizeY: value(20), sizeZ: value(10) } };
+  const hole: HoleFeature = { id: 'hole-1', name: 'clearance', kind: 'hole', suppressed: false,
+    targetFeatureId: box.id, face: ref(box.id, 0), centers: [{ sketchId: sketch.id, pointFeatureId: point.id }],
+    diameter: value(9), depth: { kind: 'through' }, tiltAngle: value(0), tiltAzimuth: value(0) };
+  part = appendSolid(appendSolid(part, box), hole);
+  const embedded = await embedPart(EMPTY_PART_LIBRARY, part, 'plate.pcad', 'plate.pcad');
+  const child: AssemblyDocument = { ...createAssemblyDocument('plate child'),
+    components: [leaf('plate', embedded.partRef, DEFAULT_COMPONENT_PLACEMENT)] };
+  const owner = (id: string, placement: Placement): AssemblyComponent => ({ id, name: id, placement,
+    source: { kind: 'subAssembly', assemblyRef: 'child' }, fixed: false, visible: true, suppressed: false });
+  const root = { ...createAssemblyDocument('root'), components: [owner(A, DEFAULT_COMPONENT_PLACEMENT),
+    owner(B, weldTestPlacement([0, 20, 0], [1, 0, 0, 0]))] };
+  const document: AssemblyDocument = withFrameMate ? { ...root, mates: [FRAME_MATE],
+    components: [...root.components, { ...leaf('frame', embedded.partRef, DEFAULT_COMPONENT_PLACEMENT), fixed: true }] } : root;
+  const subAssemblies = new Map([['child', child]]);
+  const inputs = { document, library: { ...embedded.library, assemblies: subAssemblies }, subAssemblies };
+  const context: JointOccurrenceCommandContext = { inputs,
+    view: { source: inputs, resolved: resolveAssembly(document, { library: inputs.library, subAssemblies }) },
+    partDocument: () => part, bodiesOf: () => null, resolveWeldGeometry: () => null,
+    resolveFace: (_occurrence, reference) => reference.index === 1
+      ? { status: 'matched', geometry: { kind: 'face', surfaceKind: 'cylinder', area: 90 * Math.PI,
+        position: [20, 10, -5], axis: [0, 0, 1], axisOrigin: [20, 10, -5], cylinderSpan: [-5, 5], radius: 4.5 },
+        wall: { status: 'hole', origin: { kind: 'hole-face', featureId: hole.id,
+          center: { sketchId: sketch.id, producer: { kind: 'point', featureId: point.id } },
+          placement: { kind: 'original' }, stage: 'bore', role: 'wall' } } }
+      : { status: 'matched', geometry: { kind: 'face', surfaceKind: 'plane', area: 800,
+        position: [20, 10, 0], axis: [0, 0, 1], radius: null }, wall: { status: 'unnamed' } },
+  };
+  const pick = { componentId: 'plate', holeFeatureId: hole.id, holeFace: ref(hole.id, 1), matingFace: ref(hole.id, 2) };
+  const first: OccurrenceHolePick = { path: [A, 'plate'], pick }, second: OccurrenceHolePick = { path: [B, 'plate'], pick };
+  const choices: BoltedJointChoices = { explicitBolt: { nominal: 'M8', threadSeries: 'coarse' },
+    dimensionSeries: 'annexJA', headWashers: [], nutWashers: [], minimumProtrusion: 2,
+    engagement: 12, blindBottomClearance: 2, lengthAvailability: [{ boltRowKey: 'JIS-B-1180:2014:M8:P1.25:annexJA',
+      lengths: [30], basis: 'perDiameterEvidence', verified: true, source: 'independent test fixture, not JIS availability' }] };
+  return { context, document, child, part, first, second, choices };
+}
+
 describe('nested joint commands: zero-motion adapter', () => {
   it('commits a through bolt and nut between repeated child plates at independently known seats', async () => {
-    const value = expressionValueFromNumber;
-    const ref = (bodyFeatureId: string, index: number): SubShapeRef => ({ bodyFeatureId, index,
-      fingerprint: { kind: 'face', surfaceKind: 'plane', area: 800, position: [20, 10, 0], axis: [0, 0, 1], radius: null } });
-    let part = createEmptyPartDocument();
-    const sketch = part.sketches[0];
-    if (sketch === undefined) throw new Error('initial sketch missing');
-    const point = createPointFeature(sketch, absoluteCoordinate(20, 10, 0));
-    part = replaceSketch(part, appendFeature(sketch, point));
-    const box: PrimitiveFeature = { id: 'base-1', name: 'plate', kind: 'primitive', suppressed: false,
-      origin: { kind: 'coordinate', value: absoluteCoordinate(0, 0, -10) }, axis: { kind: 'world', axis: 'z' },
-      shape: { kind: 'box', sizeX: value(40), sizeY: value(20), sizeZ: value(10) } };
-    const hole: HoleFeature = { id: 'hole-1', name: 'clearance', kind: 'hole', suppressed: false,
-      targetFeatureId: box.id, face: ref(box.id, 0), centers: [{ sketchId: sketch.id, pointFeatureId: point.id }],
-      diameter: value(9), depth: { kind: 'through' }, tiltAngle: value(0), tiltAzimuth: value(0) };
-    part = appendSolid(appendSolid(part, box), hole);
-    const embedded = await embedPart(EMPTY_PART_LIBRARY, part, 'plate.pcad', 'plate.pcad');
-    const child: AssemblyDocument = { ...createAssemblyDocument('plate child'),
-      components: [leaf('plate', embedded.partRef, DEFAULT_COMPONENT_PLACEMENT)] };
-    const owner = (id: string, placement: Placement): AssemblyComponent => ({ id, name: id, placement,
-      source: { kind: 'subAssembly', assemblyRef: 'child' }, fixed: false, visible: true, suppressed: false });
-    const document = { ...createAssemblyDocument('root'), components: [owner(A, DEFAULT_COMPONENT_PLACEMENT),
-      owner(B, weldTestPlacement([0, 20, 0], [1, 0, 0, 0]))] };
-    const subAssemblies = new Map([['child', child]]);
-    const inputs = { document, library: { ...embedded.library, assemblies: subAssemblies }, subAssemblies };
-    const context: JointOccurrenceCommandContext = { inputs,
-      view: { source: inputs, resolved: resolveAssembly(document, { library: inputs.library, subAssemblies }) },
-      partDocument: () => part, bodiesOf: () => null, resolveWeldGeometry: () => null,
-      resolveFace: (_occurrence, reference) => reference.index === 1
-        ? { status: 'matched', geometry: { kind: 'face', surfaceKind: 'cylinder', area: 90 * Math.PI,
-          position: [20, 10, -5], axis: [0, 0, 1], axisOrigin: [20, 10, -5], cylinderSpan: [-5, 5], radius: 4.5 },
-          wall: { status: 'hole', origin: { kind: 'hole-face', featureId: hole.id,
-            center: { sketchId: sketch.id, producer: { kind: 'point', featureId: point.id } },
-            placement: { kind: 'original' }, stage: 'bore', role: 'wall' } } }
-        : { status: 'matched', geometry: { kind: 'face', surfaceKind: 'plane', area: 800,
-          position: [20, 10, 0], axis: [0, 0, 1], radius: null }, wall: { status: 'unnamed' } },
-    };
-    const pick = { componentId: 'plate', holeFeatureId: hole.id, holeFace: ref(hole.id, 1), matingFace: ref(hole.id, 2) };
-    const first: OccurrenceHolePick = { path: [A, 'plate'], pick }, second: OccurrenceHolePick = { path: [B, 'plate'], pick };
-    const choices: BoltedJointChoices = { explicitBolt: { nominal: 'M8', threadSeries: 'coarse' },
-      dimensionSeries: 'annexJA', headWashers: [], nutWashers: [], minimumProtrusion: 2,
-      engagement: 12, blindBottomClearance: 2, lengthAvailability: [{ boltRowKey: 'JIS-B-1180:2014:M8:P1.25:annexJA',
-        lengths: [30], basis: 'perDiameterEvidence', verified: true, source: 'independent test fixture, not JIS availability' }] };
+    const { context, document, child, part, first, second, choices } = await boltFixture();
     const before = JSON.stringify([document, child, part]);
     const preview = previewOccurrenceBoltedJoint(context, first, second, choices);
     if (!preview.ok) throw new Error(JSON.stringify(preview));
@@ -126,6 +141,30 @@ describe('nested joint commands: zero-motion adapter', () => {
     const refused = commitOccurrenceBoltedJoint(changed, first, second, choices, preview);
     expect(refused).toEqual({ ok: false, document: changed.inputs.document, reason: 'preview-changed' });
     expect(refused.document).toBe(changed.inputs.document);
+  });
+
+  it('bolts owners held by a mate only after the user selects the mate, which is suppressed and kept (X-07)', async () => {
+    const { context, document, first, second, choices } = await boltFixture(true);
+    const refused = previewOccurrenceBoltedJoint(context, first, second, choices);
+    // 溶接と同じく、持ち主を決める拘束を消さずに断り、止める拘束を選ぶための計画(今の文書・持ち主・当たる拘束の行)を添える。
+    expect(refused).toEqual({ ok: false, reason: 'owner-constrained', rejections: [], conflictPlan: {
+      document, owners: [A, B], conflicts: [{ kind: 'mate', id: 'mate-1', names: ['frame mate'] }] } });
+    if (refused.ok || refused.conflictPlan === undefined) throw new Error('the frame mate must be offered');
+    const plan = refused.conflictPlan;
+    expect(plan.document).toBe(context.inputs.document);
+    const unselected = previewOccurrenceBoltedJoint({ ...context, weldConstraintChoice: { plan, selected: [] } }, first, second, choices);
+    expect(unselected.ok ? null : unselected.reason).toBe('owner-constrained');
+    const chosen: JointOccurrenceCommandContext = { ...context,
+      weldConstraintChoice: { plan, selected: [{ kind: 'mate', id: 'mate-1' }] } };
+    const preview = previewOccurrenceBoltedJoint(chosen, first, second, choices);
+    if (!preview.ok) throw new Error(JSON.stringify(preview));
+    const result = commitOccurrenceBoltedJoint(chosen, first, second, choices, preview);
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.document.mates).toEqual([{ ...FRAME_MATE, suppressed: true }]);
+    expect(result.componentIds).toHaveLength(2);
+    expect(result.connection).toEqual({ kind: 'bolt', firstPath: [A, 'plate'], secondPath: [B, 'plate'], componentIds: result.componentIds });
+    expect(document.mates[0]).toBe(FRAME_MATE);
+    expect(FRAME_MATE.suppressed).toBe(false);
   });
 
   it('composes noncommuting ancestor rotations in order before committing the world-space bead', async () => {

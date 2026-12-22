@@ -1,19 +1,16 @@
 /// <reference lib="dom" />
 import { writeFile } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
-import { writeDocumentBundle } from '../../packages/io/src/index.js';
-import { createAssemblyDocumentBundle, EMPTY_PART_LIBRARY } from '../../packages/model/src/index.js';
 import type { StandardBeamContactDefinition } from '../../packages/model/src/analysis/beamInputs.js';
-import { cadJointContactFixture } from '../../packages/model/src/analysis/cadJointContact.testSupport.js';
-import { chooseToolMenuItem, resetAssemblyFileGateway } from './assemblyTestSupport.js';
-import { componentRows } from './boltedJointTestSupport.js';
-import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 
 const RESULT_TIMEOUT_MS = 120_000;
 const RELATIVE = 1e-9;
 
 /** Real standard-part sources and saved CAD weld associations; no injected solver result or store. */
 async function savedFixture(initial: boolean): Promise<Uint8Array> {
+  const { writeDocumentBundle } = await import('../../packages/io/src/index.js');
+  const { createAssemblyDocumentBundle, EMPTY_PART_LIBRARY } = await import('../../packages/model/src/index.js');
+  const { cadJointContactFixture } = await import('../../packages/model/src/analysis/cadJointContact.testSupport.js');
   const fixture = cadJointContactFixture();
   const definition: StandardBeamContactDefinition = {
     ...fixture.definition,
@@ -30,6 +27,9 @@ async function savedFixture(initial: boolean): Promise<Uint8Array> {
 
 export async function combinedWeldStressFlow(page: Page, info: TestInfo, initial: boolean,
   app?: ElectronApplication): Promise<void> {
+  const { chooseToolMenuItem, resetAssemblyFileGateway } = await import('./assemblyTestSupport.js');
+  const { componentRows } = await import('./boltedJointTestSupport.js');
+  const { openSaveFlowFile, saveFlowFile } = await import('./saveResponsivenessFlow.js');
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

@@ -39,9 +39,18 @@ export type DxfDataErrorCode =
   | 'unsupported' | 'tooLarge' | 'nonUniformScale' | 'tooManyEntities' | 'blockNesting'
   | 'invalidWriteValue' | 'controlCharacter' | 'invalidString';
 
-/** 元の公開例外文を保ち、画面では符号から文言を引けるようにする。 */
+/**
+ * DXF の読み書きの断り。**文は持たず、理由の符号だけを持つ**(message も符号の文字)。
+ * 利用者へ見せる文は画面の側が符号ごとに 1 つの一覧で持つ(rules/04・NFR-MA-5)。
+ * - `unsupported`: 形式として読めない(バイナリ DXF・行数が奇数・コードが整数でない・必要な値が無い 等)。
+ *   利用者にとっては「この入れ物では開けない」という同じ 1 つの事実のため、1 つの符号にまとめる。
+ * - `tooLarge`: 本文が上限を超えた(`split` 用の巨大な配列を作る前に断る)。
+ * - `nonUniformScale`・`tooManyEntities`・`blockNesting`: ブロックの展開の断り(`readDxf.ts`)。
+ * - `invalidWriteValue`: 書き出せない値の図形(`writeDxf.ts`)。
+ * - `controlCharacter`・`invalidString`: 書き出す文字列の制御文字・壊れたサロゲート(`dxfDrawingTypes.ts`)。
+ */
 export class DxfDataError extends Error {
-  constructor(readonly code: DxfDataErrorCode, message: string) { super(message); }
+  constructor(readonly code: DxfDataErrorCode) { super(code); }
 }
 
 /** DXF のタグ 1 つ。`code` がグループコード、`value` は値の文字列(数値への変換は実体の段で行う)。 */
@@ -49,16 +58,6 @@ export interface DxfTag {
   readonly code: number;
   readonly value: string;
 }
-
-/**
- * 字句として読めなかったときに利用者へ見せる日本語(NFR-UX-5)。
- * バイナリ DXF・行数が奇数・コードが整数でない、のいずれもこの 1 文で断る
- * (利用者にとっては「この入れ物では開けない」という同じ 1 つの事実のため)。
- */
-export const DXF_UNSUPPORTED_FORMAT_MESSAGE = 'この DXF の形式には対応していません。';
-
-/** `split` 用の巨大な配列を作る前に断るときの文言。 */
-export const DXF_TOO_LARGE_MESSAGE = 'この DXF は大きすぎて開けません。';
 
 /** 書き出すときの改行。DXF の慣習に合わせて `\r\n` に固定する。 */
 const OUTPUT_LINE_BREAK = '\r\n';
@@ -78,8 +77,8 @@ const GROUP_CODE_PATTERN = /^[+-]?[0-9]+$/;
  *
  * @param text DXF のテキスト全体。
  * @returns 読めたタグの列(前から順)。
- * @throws {Error} 本文が上限を超えたときは `DXF_TOO_LARGE_MESSAGE`、行数が奇数、
- *   またはコードの行が 10 進の整数でないときは `DXF_UNSUPPORTED_FORMAT_MESSAGE`。
+ * @throws {DxfDataError} 本文が上限を超えたときは符号 `tooLarge`、行数が奇数、
+ *   またはコードの行が 10 進の整数でないときは符号 `unsupported`。
  *   **途中まで読めた分を返さない**のは、対応がずれたまま実体の段へ渡すと、別の図形として
  *   読めてしまうため。
  */
@@ -88,22 +87,22 @@ export function parseDxfTags(
   maximumCharacters: number = IO_LIMITS.dxfTextCharacters,
 ): readonly DxfTag[] {
   if (text.length > maximumCharacters) {
-    // DXF の既存契約は日本語の Error を上の層が捕捉する形。配列を作る前に同じ形で断る。
-    throw new DxfDataError('tooLarge', DXF_TOO_LARGE_MESSAGE);
+    // 配列を作る前に、符号つきの例外で断る(上の層が符号から文を引く)。
+    throw new DxfDataError('tooLarge');
   }
   // `String.prototype.split` は必ず 1 個以上返すので、末尾の要素は常に存在する。
   const lines = text.split(INPUT_LINE_BREAK);
   // 末尾の改行 1 つぶんの空文字だけを落とす(`"0\nEOF\n"` の最後の要素)。
   const lineCount = lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
   if (lineCount % 2 !== 0) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
 
   const tags: DxfTag[] = [];
   for (let index = 0; index < lineCount; index += 2) {
     const codeText = lines[index].trim();
     if (!GROUP_CODE_PATTERN.test(codeText)) {
-      throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+      throw new DxfDataError('unsupported');
     }
     const parsed = Number.parseInt(codeText, 10);
     // `"-0"` は `-0` になる。以後の比較(`Object.is`)で 0 と食い違うので 0 へ寄せる。

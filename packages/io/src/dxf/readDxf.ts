@@ -19,7 +19,7 @@
  *   `skippedEntityCount` に残し、利用者へ知らせるかどうかは上の段が決める。
  * - **`INSERT` はここで展開する。** ブロックの中身を「倍率 → 回転 → 移動」の順で写した
  *   実体に置き換えるので、この段より上はブロックを知らなくてよい。**入れ子は 8 段まで。**
- *   9 段目と自己参照は `DXF_BLOCK_NESTING_MESSAGE` で断る。
+ *   9 段目と自己参照は符号 `blockNesting` で断る。
  * - **多角形(`LWPOLYLINE` / `POLYLINE`)は線分と円弧の並びへ開く。** 写し先の
  *   `SketchFeature` に多角形の種類が無く(「`line` と `arc` の並び」と決めている)、
  *   ふくらみ(bulge)の換算をこの段で済ませておけば、上の段は 1 対 1 で写すだけで済むため。
@@ -36,7 +36,7 @@
  * ## 断りと、黙って飛ばすものの線引き
  *
  * **形式として読めないもの**(`ENDSEC` が無い、`ENDBLK` が無い、既知の実体に必要な
- * グループコードが無い、半径が 0 以下)は `DXF_UNSUPPORTED_FORMAT_MESSAGE` で断る。
+ * グループコードが無い、半径が 0 以下)は符号 `unsupported` で断る。
  * 壊れた対応のまま読み進めると、別の図形として「読めた」ことになってしまうため
  * (字句の段と同じ考え方)。
  * 一方、**知らない実体**は正常な DXF にも必ず入っているので飛ばす。
@@ -63,7 +63,7 @@ import {
   type DxfPoint2d,
   type DxfSplineGeometry,
 } from './dxfCurves.js';
-import { DxfDataError, DXF_UNSUPPORTED_FORMAT_MESSAGE, type DxfTag } from './dxfTags.js';
+import { DxfDataError, type DxfTag } from './dxfTags.js';
 import { decodeDxfString } from './dxfDrawingTypes.js';
 
 /** すべての実体が持つ欄。 */
@@ -136,28 +136,25 @@ export interface DxfReadResult {
   readonly blockCount: number;
 }
 
-/** ブロックの入れ子が深すぎるときに利用者へ見せる日本語。 */
-export const DXF_BLOCK_NESTING_MESSAGE = 'ブロックの入れ子が深すぎます。';
-
-/**
- * ブロックの配置の倍率が縦と横で違う(または軸が直交しない)ときに見せる日本語。
+/*
+ * ブロックの展開の断り(`DxfDataError` の符号。利用者へ見せる文は画面の側が符号ごとに持つ)。
+ *
+ * 符号 `blockNesting`: ブロックの入れ子が深すぎる(9 段目と自己参照)。
+ *
+ * 符号 `nonUniformScale`: ブロックの配置の倍率が縦と横で違う(または軸が直交しない)。
  *
  * **なぜ断るのか:** 縦横で倍率が違う配置に置かれた円・円弧は**円ではなく楕円**になり、
  * 楕円はさらに軸の向きが変わった別の楕円になる。近い形に落として黙って取り込むと、
  * 図面の寸法が静かに狂う。**点・線分・自由曲線は倍率が違っても厳密に写せる**(アフィン変換で
  * 制御点をそのまま動かせるため)ので、**円弧・楕円を含む配置に出会ったときだけ**断る。
  * 元の CAD で「分解」してから書き出せば取り込めるので、直し方も利用者に分かる。
- */
-export const DXF_NON_UNIFORM_SCALE_MESSAGE = 'ブロックの縦横で倍率が違う配置には対応していません。';
-
-/**
- * 展開した実体が多すぎるときに見せる日本語。
+ *
+ * 符号 `tooManyEntities`: 展開した実体が多すぎる。
  *
  * **なぜ要るのか:** ブロックが入れ子で互いを何度も置くと、8 段の制限の中でも
  * 実体の数は掛け算で増える(1 段あたり 6 個置くだけで 8 段目には 6⁷ = 27 万個になる)。
  * 上限が無いと、読み込みが終わらないように見えてしまう(NFR-PF)。
  */
-export const DXF_TOO_MANY_ENTITIES_MESSAGE = 'この DXF は図形が多すぎて取り込めません。';
 
 /** `INSERT` の入れ子の深さの上限。 */
 export const DXF_MAX_BLOCK_NESTING_DEPTH = 8;
@@ -222,7 +219,7 @@ interface PolylineVertex {
 }
 
 function unsupported(): Error {
-  return new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+  return new DxfDataError('unsupported');
 }
 
 /** `-0` を `0` へ寄せる(`dxfTags.ts` / `dxfCurves.ts` の決めと揃える)。 */
@@ -339,7 +336,7 @@ function determinant(transform: DxfTransform): number {
 /**
  * 相似変換(回転 + 等倍率、鏡像を含む)なら倍率を返し、そうでなければ `null` を返す。
  * 2 本の軸の像が**直交していて長さが等しい**ことが条件で、これが崩れると
- * 円が楕円へ、楕円が別の楕円へ化ける(`DXF_NON_UNIFORM_SCALE_MESSAGE` の理由)。
+ * 円が楕円へ、楕円が別の楕円へ化ける(符号 `nonUniformScale` で断る理由)。
  */
 function similarityScale(transform: DxfTransform): number | null {
   const firstLength = Math.hypot(transform.a, transform.b);
@@ -360,7 +357,7 @@ function similarityScale(transform: DxfTransform): number | null {
 function transformArc(entity: DxfArcEntity, transform: DxfTransform): DxfArcEntity {
   const scale = similarityScale(transform);
   if (scale === null) {
-    throw new DxfDataError('nonUniformScale', DXF_NON_UNIFORM_SCALE_MESSAGE);
+    throw new DxfDataError('nonUniformScale');
   }
   const center = applyTransform(transform, entity.center);
   // 始点の像から開始角を測り直す。回転角を足し算で求めるより、鏡像も同じ 1 本の式で扱える。
@@ -380,7 +377,7 @@ function transformArc(entity: DxfArcEntity, transform: DxfTransform): DxfArcEnti
 function transformEllipse(entity: DxfEllipseEntity, transform: DxfTransform): DxfEllipseEntity {
   const scale = similarityScale(transform);
   if (scale === null) {
-    throw new DxfDataError('nonUniformScale', DXF_NON_UNIFORM_SCALE_MESSAGE);
+    throw new DxfDataError('nonUniformScale');
   }
   const center = applyTransform(transform, entity.center);
   const majorEnd = applyTransform(
@@ -802,7 +799,7 @@ function pushEntities(
   for (const entity of entities) {
     state.entities.push(transformEntity(entity, transform));
     if (state.entities.length > DXF_MAX_ENTITY_COUNT) {
-      throw new DxfDataError('tooManyEntities', DXF_TOO_MANY_ENTITIES_MESSAGE);
+      throw new DxfDataError('tooManyEntities');
     }
   }
 }
@@ -876,7 +873,7 @@ function expandRecords(
       case 'INSERT': {
         if (depth + 1 > DXF_MAX_BLOCK_NESTING_DEPTH) {
           // 自分自身を置くブロックもここで止まる(段数だけを見るので無限に回らない)。
-          throw new DxfDataError('blockNesting', DXF_BLOCK_NESTING_MESSAGE);
+          throw new DxfDataError('blockNesting');
         }
         const name = (firstTagValue(record.tags, 2) ?? '').trim().toUpperCase();
         const block = state.blocks.get(name);
@@ -919,10 +916,10 @@ function expandRecords(
  *
  * @param tags `parseDxfTags` が読んだタグの列。
  * @returns 実体・単位・数え上げ(`DxfReadResult`)。**座標は換算していない。**
- * @throws {Error} `DXF_UNSUPPORTED_FORMAT_MESSAGE`(`ENDSEC` / `ENDBLK` が無い、
- *   既知の実体に必要な値が無い、半径が 0 以下)、`DXF_BLOCK_NESTING_MESSAGE`(入れ子が 9 段)、
- *   `DXF_NON_UNIFORM_SCALE_MESSAGE`(縦横で倍率の違う配置の中に円弧・楕円がある)、
- *   `DXF_TOO_MANY_ENTITIES_MESSAGE`(展開後の実体が上限を超えた)のいずれかを持つ例外。
+ * @throws {DxfDataError} 符号 `unsupported`(`ENDSEC` / `ENDBLK` が無い、
+ *   既知の実体に必要な値が無い、半径が 0 以下)、`blockNesting`(入れ子が 9 段)、
+ *   `nonUniformScale`(縦横で倍率の違う配置の中に円弧・楕円がある)、
+ *   `tooManyEntities`(展開後の実体が上限を超えた)のいずれかを持つ例外。
  */
 export function readDxf(tags: readonly DxfTag[]): DxfReadResult {
   let insUnits: number | null = null;

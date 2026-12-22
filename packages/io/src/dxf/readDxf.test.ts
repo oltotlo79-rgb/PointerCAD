@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { DXF_UNSUPPORTED_FORMAT_MESSAGE, parseDxfTags, type DxfTag } from './dxfTags.js';
+import { parseDxfTags, type DxfTag } from './dxfTags.js';
 import {
-  DXF_BLOCK_NESTING_MESSAGE,
   DXF_MAX_ENTITY_COUNT,
-  DXF_NON_UNIFORM_SCALE_MESSAGE,
-  DXF_TOO_MANY_ENTITIES_MESSAGE,
   readDxf,
   type DxfEntity,
 } from './readDxf.js';
@@ -80,12 +77,12 @@ describe('セクションの骨', () => {
 
   it('ENDSEC が無い DXF を断る', () => {
     const tags = toTags(['0', 'SECTION', '2', 'ENTITIES', ...LINE_10, '0', 'EOF']);
-    expect(() => readDxf(tags)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('セクションの名前(グループ 2)が無い DXF を断る', () => {
     const tags = toTags(['0', 'SECTION', '0', 'ENDSEC', '0', 'EOF']);
-    expect(() => readDxf(tags)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('知らないセクションは丸ごと飛ばし、EOF より後ろは読まない', () => {
@@ -110,7 +107,7 @@ describe('セクションの骨', () => {
       '0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC',
       '0', 'EOF',
     ]);
-    expect(() => readDxf(tags)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('改行が `\\r\\n` の DXF も同じに読める', () => {
@@ -229,13 +226,13 @@ describe('実体(§2.7 の表)', () => {
 
   it('半径が 0 以下の CIRCLE を断る', () => {
     const tags = buildDxf({ entities: ['0', 'CIRCLE', '10', '0', '20', '0', '40', '0'] });
-    expect(() => readDxf(tags)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('必要なグループコードが欠けた LINE を断る', () => {
     // 終点の Y(グループ 21)が無い。
     const tags = buildDxf({ entities: ['0', 'LINE', '10', '0', '20', '0', '11', '10'] });
-    expect(() => readDxf(tags)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('ELLIPSE を長軸・短軸・傾きへ直す', () => {
@@ -541,7 +538,7 @@ describe('INSERT の展開(計画書 §0.a-0.32)', () => {
       entities: ['0', 'INSERT', '2', 'A', '41', '2', '42', '3'],
     });
     // 円は楕円へ、楕円は別の楕円へ化けるので、黙って形を変えずに断る。
-    expect(() => readDxf(tags)).toThrow(DXF_NON_UNIFORM_SCALE_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'nonUniformScale' }));
   });
 
   it('縦横で倍率が違っても、点・線分・自由曲線は写せる', () => {
@@ -568,7 +565,7 @@ describe('INSERT の展開(計画書 §0.a-0.32)', () => {
 
   it('入れ子 9 段は断る', () => {
     const tags = buildDxf({ blocks: nestedBlocks(9), entities: ['0', 'INSERT', '2', 'B1'] });
-    expect(() => readDxf(tags)).toThrow(DXF_BLOCK_NESTING_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'blockNesting' }));
   });
 
   it('自分自身を置くブロックは 8 段で止まって断る(無限に回らない)', () => {
@@ -576,7 +573,7 @@ describe('INSERT の展開(計画書 §0.a-0.32)', () => {
       blocks: block('SELF', [...LINE_10, '0', 'INSERT', '2', 'SELF']),
       entities: ['0', 'INSERT', '2', 'SELF'],
     });
-    expect(() => readDxf(tags)).toThrow(DXF_BLOCK_NESTING_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'blockNesting' }));
   });
 
   it('定義の無いブロックを置く INSERT は飛ばす', () => {
@@ -615,6 +612,6 @@ describe('INSERT の展開(計画書 §0.a-0.32)', () => {
     }
     const tags = buildDxf({ blocks: lines, entities: ['0', 'INSERT', '2', 'B1'] });
     expect(6 ** 7).toBeGreaterThan(DXF_MAX_ENTITY_COUNT);
-    expect(() => readDxf(tags)).toThrow(DXF_TOO_MANY_ENTITIES_MESSAGE);
+    expect(() => readDxf(tags)).toThrow(expect.objectContaining({ code: 'tooManyEntities' }));
   });
 });

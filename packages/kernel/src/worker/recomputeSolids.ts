@@ -6,7 +6,7 @@ import type {
 } from 'opencascade.js/dist/opencascade.full.js';
 
 import { createAllocations } from '../occt/allocations.js';
-import { booleanOp, type BooleanResult } from '../occt/booleanOp.js';
+import { booleanOp } from '../occt/booleanOp.js';
 import { recordSweptCylinderPhase } from '../occt/buildBooleanShape.js';
 import { booleanPattern } from '../occt/booleanPattern.js';
 import { readBrepBytes } from '../occt/brepBytes.js';
@@ -47,6 +47,7 @@ import { boundingBoxOf, boundingBoxRange } from '../occt/placeBodies.js';
 import { makeSweep } from '../occt/makeSweep.js';
 import { makeThinExtrude } from '../occt/makeThinExtrude.js';
 import { makeThreadHole, makeThreadShaft } from '../occt/makeThread.js';
+import { retainsExternalUnionMark } from '../occt/unionThreadMark.js';
 import { makeThruSections, sectionWireFromFace } from '../occt/makeThruSections.js';
 import { makeVariableFillet } from '../occt/makeVariableFillet.js';
 import { resolveFaceReference } from '../occt/matchSubShape.js';
@@ -55,8 +56,9 @@ import { mirrorShape, scaleShape, transformShape } from '../occt/transformShape.
 import { rebindTransformedOrigins } from '../occt/subShapeOrigins.js';
 import { buildSolidBodyMesh, measureArea, type SolidMeshJsAdmission } from '../occt/solidMesh.js';
 import { planarMomentBytes, tessellate, type SurfaceMesh, type TessellationAdmission } from '../occt/tessellate.js';
+import { collectExpandedNativeTopology, type ExpandedNativeTopology } from '../occt/expandedNativeTopology.js';
 import { rememberTriangulation, type KnownTriangulation } from '../occt/triangulationReuse.js';
-import { boundingDiagonal, faceAt } from '../occt/subShapes.js';
+import { ADJACENCY_LINK_LIMIT, boundingDiagonal, faceAt } from '../occt/subShapes.js';
 import type {
   AppearanceMatch,
   AppearanceQuery,
@@ -198,14 +200,15 @@ function hasDeflection(options: TessellationOptions | undefined): options is Tes
   );
 }
 
-async function createExpandedMetalStep(oc: OpenCascadeInstance, recipe: RaisedExpandedMetalSpec, shouldCancel?: SolidCancelToken) {
+async function createExpandedMetalStep(oc: OpenCascadeInstance, recipe: RaisedExpandedMetalSpec, retainWorldRingProof: boolean,
+  shouldCancel?: SolidCancelToken) {
   const checkpoint = async (): Promise<boolean> => {
     if (shouldCancel === undefined) return false;
     await yieldToMessages();
     return shouldCancel();
   };
   const boundary = await expandedMetalBoundary(recipe, checkpoint);
-  const solid = boundary === null ? null : await makeExpandedMetalBoundary(oc, boundary, checkpoint);
+  const solid = boundary === null ? null : await makeExpandedMetalBoundary(oc, boundary, checkpoint, retainWorldRingProof);
   return solid === null ? { status: 'cancelled' } as const : noMarks(solid, solid.volume);
 }
 
@@ -263,7 +266,8 @@ function withMeasuredArea(
  * delete() は形と、形を作るために確保した領域(maker 等)の両方を手放す
  * (makeBox.ts の OcctShapeHandle と同じ約束)。
  */
-type PrepareExactSurface = (admission?: TessellationAdmission, frame?: MeshCoordinateFrame) => SurfaceMesh | undefined;
+type PrepareExactSurface = (admission?: TessellationAdmission, frame?: MeshCoordinateFrame,
+  topology?: ExpandedNativeTopology) => SurfaceMesh | undefined;
 
 export interface CachedSolid {
   readonly prepareSurface?: PrepareExactSurface;
@@ -526,8 +530,37 @@ function inheritedSweptVolume(proofs: WeakMap<TopoDS_Shape, number> | undefined,
 
 interface SolidStepContext {
   readonly featureId: string | undefined;
+  readonly stepsByKey: ReadonlyMap<string, SolidStepSpec>;
   readonly useOrientedBounds: boolean;
   readonly sweptToolVolumes: WeakMap<TopoDS_Shape, number> | undefined;
+}
+
+/** ねじ段を直接一方の入力に使う一度の和だけを調べる。 */
+function prepareUnionThreadMark(
+  oc: OpenCascadeInstance,
+  spec: BooleanStepSpec,
+  context: SolidStepContext,
+  target: CachedSolid,
+  tool: CachedSolid,
+): { readonly observe: NonNullable<Parameters<typeof booleanOp>[5]>; readonly marks: () => readonly ThreadMarkInfo[] } | undefined {
+  if (spec.operation !== 'union') return undefined;
+  const targetStep = context.stepsByKey.get(spec.targetKey);
+  const toolStep = context.stepsByKey.get(spec.toolKey);
+  const targetIsShaft = targetStep?.kind === 'threadShaft';
+  const toolIsShaft = toolStep?.kind === 'threadShaft';
+  if (targetIsShaft === toolIsShaft) return undefined;
+  const [shaft, other] = targetIsShaft ? [target, tool] : [tool, target];
+  const shaftStep = targetIsShaft ? targetStep : toolStep;
+  if (shaftStep?.kind !== 'threadShaft') return undefined;
+  const [mark] = shaft.mesh.threadMarks;
+  if (shaft.mesh.threadMarks.length !== 1 || mark?.drawing?.kind !== 'external') return undefined;
+  let retained = false;
+  return {
+    observe: (maker, output) => {
+      retained = retainsExternalUnionMark(oc, shaft.shape, other.shape, output, mark, shaftStep.modeled ? undefined : maker);
+    },
+    marks: () => retained ? [mark] : [],
+  };
 }
 
 function createBooleanSolid(
@@ -535,25 +568,29 @@ function createBooleanSolid(
   spec: BooleanStepSpec,
   cache: ShapeCache<CachedSolid>,
   failedLabels: ReadonlyMap<string, string>,
-  { featureId, useOrientedBounds }: SolidStepContext,
-): BooleanResult {
+  context: SolidStepContext,
+): StepSolidResult {
+  const { featureId, useOrientedBounds } = context;
   const pattern = spec.transforms !== undefined;
   const target = findStepInput(cache, failedLabels, spec.targetKey, pattern);
   const tool = findStepInput(cache, failedLabels, spec.toolKey, pattern);
   if (spec.transforms !== undefined) {
     const shape = spec.patternTool === 'rib' ? tool.ribTool : tool.shape;
     const transforms = spec.transforms;
-    return runGeometryProducer('boolean-pattern', () => {
+    const combined = runGeometryProducer('boolean-pattern', () => {
       if (shape === undefined) throw new Error(MISSING_INPUT_MESSAGE);
       return booleanPattern(oc, spec, transforms, { shape: target.shape, origins: target.mesh.origins }, shape, featureId);
     });
+    return noMarks(combined, combined.volume);
   }
   const semantic = featureId !== undefined && target.mesh.origins?.state === 'tracked'
     && tool.mesh.origins?.state === 'tracked'
     ? { featureId, target: target.mesh.origins, tool: tool.mesh.origins } : undefined;
+  const thread = prepareUnionThreadMark(oc, spec, context, target, tool);
   // 「何も削れない差」の断りは、段の欄が立っているときだけ頼む(既定は従来どおり)。
-  return runGeometryProducer(spec.operation, () => booleanOp(oc, spec.operation, target.shape, tool.shape, semantic, undefined,
+  const combined = runGeometryProducer(spec.operation, () => booleanOp(oc, spec.operation, target.shape, tool.shape, semantic, thread?.observe,
     spec.requireRemoval === true ? { requireRemoval: true } : useOrientedBounds ? { useOrientedBounds: true } : undefined));
+  return { handle: combined, volume: combined.volume, threadMarks: thread?.marks() ?? [] };
 }
 
 /**
@@ -813,11 +850,11 @@ function createImportedSolid(
 }
 
 /**
- * 1 段ぶんの作り手の結果。ねじ穴(FR-406)だけが画面へ返すねじの印を持つので、
- * それ以外の段は空配列で揃える(createStepSolid が返す形を 1 つに揃えるための入れ物)。
+ * 1 段ぶんの作り手の結果。ねじ穴・おねじ、おねじを端でつないだ和は画面へ返すねじの印を持つ。
+ * 印のない段は空配列で揃える。
  */
 type StepShapeHandle = OcctShapeHandle & { readonly ribTool?: TopoDS_Shape;
-  readonly prepareSurface?: PrepareExactSurface };
+  readonly prepareSurface?: PrepareExactSurface; readonly linearExpandedBoundary?: true };
 
 interface StepSolidResult {
   readonly handle: StepShapeHandle;
@@ -964,10 +1001,8 @@ function createStepSolid(
       return noMarks(makeRevolveSolid(oc, spec, options));
     case 'sew':
       return createSewStep(oc, spec, options, cache, failedLabels);
-    case 'boolean': {
-      const combined = createBooleanSolid(oc, spec, cache, failedLabels, context);
-      return noMarks(combined, combined.volume);
-    }
+    case 'boolean':
+      return createBooleanSolid(oc, spec, cache, failedLabels, context);
     case 'hole': {
       const target = findStepInput(cache, failedLabels, spec.targetKey, spec.transforms.length > 0);
       // 入口の形(ざぐり・皿もみ、FR-422)。省かれていれば makeHole が真っ直ぐな穴にする。
@@ -1177,7 +1212,7 @@ interface SolidOriginAdmission {
  * 立体になっているかの確認(hasSolid / isValidShape / 体積)は、
  * それぞれの作り手(makeExtrudeSolid・sewSolid・booleanOp・makeHole 等)が済ませている。
  *
- * `threadMarks` はねじ穴の段だけが非空。それ以外は `noMarks` が空配列にする。
+ * `threadMarks` には段の作り手が確定したねじの印が入る。印のない段は `noMarks` が空配列にする。
  * `measureAreas` は依頼が表面積を求めたかどうか(`SolidRecomputeRequest` の注釈)。
  * `knownVolume` / `knownArea` は作り手がすでに測ってある体積・表面積
  * (`StepSolidResult.volume` / `.area` の注釈)。
@@ -1197,6 +1232,7 @@ function buildCachedSolid(
     readonly retainedReplyBytes: number; readonly reservePeak: (bytes: number) => void;
     readonly isolatedCut?: IsolatedCutTessellation | undefined },
 ): CachedSolid {
+  let topology: ExpandedNativeTopology | undefined;
   try {
     const boundedOrigins = handle.origins === undefined ? undefined : withinBodyOriginBudget(handle.origins);
     const originBytes = boundedOrigins === undefined ? 0
@@ -1216,7 +1252,14 @@ function buildCachedSolid(
       remainingJsBytes: memoryBudget.maximumLiveMeshBytes - baseBytes,
       checkDeadline: (): void => {},
     };
-    const prepared = handle.prepareSurface?.(admission);
+    if (handle.linearExpandedBoundary === true && admission === undefined && handle.prepareSurface !== undefined) {
+      topology = collectExpandedNativeTopology(oc, handle.shape, ADJACENCY_LINK_LIMIT);
+    }
+    const prepared = handle.prepareSurface?.(admission, undefined, topology);
+    if (prepared === undefined) {
+      topology?.delete();
+      topology = undefined;
+    }
     const meshOptions = admission === undefined ? options : { ...options, admission };
     const isolated = memoryBudget?.isolatedCut;
     const surface = prepared ?? readIsolatedCutSurface(oc, isolated, meshOptions)
@@ -1240,17 +1283,21 @@ function buildCachedSolid(
       admitSubShapes: (entries): void => reserveWorld(entries),
     };
     reserveWorld(0);
+    const bodyOptions = { ...options, ...(jsAdmission === undefined ? {} : { jsAdmission }),
+      ...(topology === undefined ? {} : { expandedTopology: topology }) };
     const mesh = buildSolidBodyMesh(
       oc,
       id,
       handle.shape,
-      jsAdmission === undefined ? options : { ...options, jsAdmission },
+      bodyOptions,
       threadMarks,
       measureAreas,
       knownVolume,
       knownArea,
       surface,
     );
+    topology?.delete();
+    topology = undefined;
     const bounded = withinBodyOriginBudget(handle.origins
       ?? { version: 1, state: 'untracked', reason: 'unsupported-producer' });
     const origins = originBudget === undefined ? bounded
@@ -1268,7 +1315,11 @@ function buildCachedSolid(
       },
     };
   } catch (error) {
-    handle.delete();
+    try {
+      topology?.delete();
+    } finally {
+      handle.delete();
+    }
     throw error;
   }
 }
@@ -1943,10 +1994,11 @@ export async function recomputeSolids(
       const sameTool = sweptTools.has(step.key) && stepsByKey.get(step.key) === step.step;
       if (useOrientedBounds) recordSweptCylinderPhase('cut-step-start');
       const stepResult = step.step.kind === 'raisedExpandedMetal'
-        ? await createExpandedMetalStep(oc, step.step.recipe, shouldCancel)
+        ? await createExpandedMetalStep(oc, step.step.recipe,
+          localBudget === undefined && !hasDeflection(resolveTessellationOptions(options, step)), shouldCancel)
         : step.step.kind === 'blend' ? await createBlendStep(oc, step.step, cache, failedLabels, shouldCancel)
           : reused === null ? createStepSolid(oc, step.step, options, cache, failedLabels,
-            { featureId: step.id, useOrientedBounds, sweptToolVolumes: sameTool ? sweptToolVolumes : undefined })
+            { featureId: step.id, stepsByKey, useOrientedBounds, sweptToolVolumes: sameTool ? sweptToolVolumes : undefined })
             : noMarks(reused, reused.volume);
       if ('status' in stepResult) {
         if (stepResult.status === 'cancelled') {

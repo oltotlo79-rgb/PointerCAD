@@ -84,7 +84,10 @@ describe('M-03 十字穴付き小ねじ 資料の表との突合せ', () => {
     ]);
     for (const family of FAMILIES) {
       expect(family.options).toEqual([{ key: 'length', kind: 'lengthExpression', labelKey: 'catalog.mechanical.length',
-        defaultValue: '10' }]);
+        defaultValue: '10' }, { key: 'representation', kind: 'choice', labelKey: 'catalog.representation.label',
+        guideKey: 'catalog.mechanical.thread.representationGuide', choices: ['modeled', 'simplified'],
+        choiceLabelKeys: { modeled: 'catalog.representation.modeled', simplified: 'catalog.representation.simplified' },
+        defaultValue: 'simplified', optional: true, shownInPicker: true }]);
     }
   });
 

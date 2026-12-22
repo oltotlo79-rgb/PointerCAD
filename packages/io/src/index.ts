@@ -158,8 +158,6 @@ export {
 export {
   DxfDataError,
   type DxfDataErrorCode,
-  DXF_TOO_LARGE_MESSAGE,
-  DXF_UNSUPPORTED_FORMAT_MESSAGE,
   formatDxfTags,
   parseDxfTags,
   type DxfTag,
@@ -181,11 +179,8 @@ export {
   type DxfSplineInput,
 } from './dxf/dxfCurves.js';
 export {
-  DXF_BLOCK_NESTING_MESSAGE,
   DXF_MAX_BLOCK_NESTING_DEPTH,
   DXF_MAX_ENTITY_COUNT,
-  DXF_NON_UNIFORM_SCALE_MESSAGE,
-  DXF_TOO_MANY_ENTITIES_MESSAGE,
   readDxf,
   type DxfEntity,
   type DxfEntityBase,
@@ -203,7 +198,6 @@ export {
 export {
   DXF_WRITE_ACAD_VERSION,
   DXF_WRITE_INSUNITS,
-  DXF_WRITE_INVALID_VALUE_MESSAGE,
   dxfFlattenedCurveMessage,
   formatDxfNumber,
   writeDxf,
@@ -219,16 +213,12 @@ export {
   escapeXmlAttribute,
   escapeXmlText,
   formatXmlNumber,
-  XML_INVALID_NUMBER_MESSAGE,
   ThreeMfDataError,
   type ThreeMfDataErrorCode,
 } from './threemf/xmlText.js';
 export {
   DEFAULT_THREE_MF_COLOR,
   THREE_MF_CONTENT_TYPES_ENTRY,
-  THREE_MF_INVALID_COLOR_MESSAGE,
-  THREE_MF_INVALID_INDICES_MESSAGE,
-  THREE_MF_INVALID_POSITIONS_MESSAGE,
   THREE_MF_MODEL_ENTRY,
   THREE_MF_RELS_ENTRY,
   writeThreeMf,
@@ -250,13 +240,10 @@ export {
 export {
   readAttributes,
   readThreeMf,
-  threeMfReadDiagnosticOf,
   THREE_MF_MAX_TRIANGLE_COUNT,
-  THREE_MF_NO_FACE_MESSAGE,
-  THREE_MF_READ_FAILED_MESSAGE,
-  threeMfTooLargeMessage,
   type ThreeMfLengthUnit,
   type ThreeMfMesh,
+  type ThreeMfReadDiagnostic,
   type ThreeMfReadResult,
   type ReadThreeMfOptions,
 } from './threemf/readThreeMf.js';
@@ -267,6 +254,7 @@ export { type DxfWriteEntity, type DxfWriteOptions } from './dxf/dxfDrawingTypes
 export * from './pcad/drawingTemplateJson.js';
 export * from './pcad/drawingTemplateFile.js';
 export { readDrawingBundle, readDrawingFromSource, writeDrawingBundle } from './pcad/drawingBundle.js';
+export { helixSplitFamiliesUnread } from './pcad/helixSplitReselect.js';
 export { decodeScriptFile, encodeScriptFile, ScriptFileWriteError } from './script/scriptFile.js';
 
 export { ARCHIVE_READ_CHUNK_BYTES, validArchiveReadRange } from './limits.js';

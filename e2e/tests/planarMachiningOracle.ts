@@ -1,14 +1,10 @@
 import { createHash } from 'node:crypto';
 import { expect, type TestInfo } from '@playwright/test';
 import { expressionValueFromNumber } from '../../packages/expression/src/index.js';
-import { appendSolid, createEmptyPartDocument, createSubShapeReference,
-  type HoleFeature, type ThreadHoleFeature, type SubShapeRef } from '../../packages/model/src/index.js';
+import type { HoleFeature, ThreadHoleFeature, SubShapeRef } from "@pointercad/model";
 import type { PartDocument } from '../../packages/model/src/part/types.js';
 import type { ResolvedPart } from '../../packages/model/src/part/resolvePart.js';
-import { recomputePart } from '../../packages/model/src/part/recomputePart.js';
 import { toSolidStepRequest } from '../../packages/model/src/kernelBridge/solidRequests.js';
-import { createInspectableNativeKernelForNodeTests } from '../../packages/model/src/testing/createNativeKernelBridge.node.js';
-import { writePcadFile } from '../../packages/io/src/index.js';
 import { createAllocations } from '../../packages/kernel/src/occt/allocations.js';
 import { loadOcctForNode } from '@pointercad/kernel/testing/occt-node';
 import { readBrepBytes, writeBrepBytes } from '../../packages/kernel/src/occt/brepBytes.js';
@@ -17,8 +13,6 @@ import { tessellate } from '../../packages/kernel/src/occt/tessellate.js';
 import { extractEdges } from '../../packages/kernel/src/occt/extractEdges.js';
 import { resolveHoleFrame } from '../../packages/kernel/src/occt/makeHole.js';
 import type { Vec3Tuple } from '../../packages/kernel/src/types.js';
-import { ex18ReadPart } from './ex18RoutesOracle.js';
-import { machiningOracleMath } from './machiningSurfaceOracle.js';
 
 export type PlanarOperation = 'plain' | 'thread';
 export type PlanarPhase = 'blank' | 'single-created' | 'single-edited'
@@ -30,6 +24,14 @@ export const TWO_ID = 'planar-two-machining';
 
 /** native平面を固定入力で構成する。期待は後から読んだ面の値から作らない。 */
 export async function createPlanarFixture(operation: PlanarOperation, kind: 'stock' | 'two' | 'missing'): Promise<Uint8Array> {
+  const {
+    appendSolid,
+    createEmptyPartDocument,
+    createSubShapeReference,
+  } = await import('../../packages/model/src/index.js');
+  const { recomputePart } = await loadModelPartRecomputePartForTest();
+  const { createInspectableNativeKernelForNodeTests } = await loadModelTestingCreateNativeKernelBridgeNodeForTest();
+  const { writePcadFile } = await import('../../packages/io/src/index.js');
   const oc = await loadOcctForNode(), owned = createAllocations();
   const native = await createInspectableNativeKernelForNodeTests();
   try {
@@ -108,6 +110,11 @@ export function planarFeature(document: PartDocument) {
 /** 毎回新native session/空cacheで、UIが保存した文書を実再生成する。 */
 export async function expectPlanarNative(bytes: Uint8Array, operation: PlanarOperation,
   phase: PlanarPhase, info: TestInfo, label: string) {
+  const { recomputePart } = await loadModelPartRecomputePartForTest();
+  const { createInspectableNativeKernelForNodeTests } = await loadModelTestingCreateNativeKernelBridgeNodeForTest();
+  const { ex18ReadPart } = await import('./ex18RoutesOracle.js');
+  const { machiningOracleMath } = await import('./machiningSurfaceOracle.js');
+  const worker = await machiningOracleMath();
   const read = ex18ReadPart(bytes), native = await createInspectableNativeKernelForNodeTests();
   const entries = expectedLocations(phase), radius = operation === 'plain' ? 3 : (6 - 1.0825317547305482) / 2;
   if (entries.length === 2) {
@@ -118,7 +125,7 @@ export async function expectPlanarNative(bytes: Uint8Array, operation: PlanarOpe
   try {
     let resolved: ResolvedPart | undefined;
     const result = await recomputePart(read.document, native.bridge, {
-      importedShapes: read.attachments.shapes, math: machiningOracleMath(read.document),
+      importedShapes: read.attachments.shapes, math: worker.forDocument(read.document),
       onResolved: value => { resolved = value; },
     });
     expect(result.errors).toEqual([]); expect(result.cancelled).toBe(false); expect(result.cacheHits).toBe(0);
@@ -160,7 +167,7 @@ export async function expectPlanarNative(bytes: Uint8Array, operation: PlanarOpe
         const tables = collectSubShapes(oc, target, mesh.faceRanges, edges.edgeRanges), faces = tables.faces;
         const featureIndex = read.document.solids.findIndex(item => item.id === feature.id);
         const prefix = await recomputePart({ ...read.document, solids: read.document.solids.slice(0, featureIndex) }, native.bridge,
-          { importedShapes: read.attachments.shapes, math: machiningOracleMath(read.document) });
+          { importedShapes: read.attachments.shapes, math: worker.forDocument(read.document) });
         expect(prefix.errors).toEqual([]);
         const stock = prefix.bodies.find(item => item.featureId === STOCK_ID);
         if (stock === undefined) throw new Error('素材の参照履歴がありません');
@@ -191,4 +198,16 @@ export async function expectPlanarNative(bytes: Uint8Array, operation: PlanarOpe
       contentType: 'application/json' });
     return observation;
   } finally { native.dispose(); }
+}
+
+async function loadModelPartRecomputePartForTest() {
+  const { recomputePart } = await import('../../packages/model/src/part/recomputePart.js');
+  return { recomputePart };
+}
+
+async function loadModelTestingCreateNativeKernelBridgeNodeForTest() {
+  const {
+    createInspectableNativeKernelForNodeTests,
+  } = await import('../../packages/model/src/testing/createNativeKernelBridge.node.js');
+  return { createInspectableNativeKernelForNodeTests };
 }

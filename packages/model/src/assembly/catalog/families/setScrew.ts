@@ -13,7 +13,7 @@
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(4 族とも同じ欄。長さは指定の欄のまま)。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
-import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
+import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import { buildSetScrewPart, setScrewVolume, type SetScrewDimensions, type SetScrewPoint } from '../profiles/setScrew.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
@@ -125,7 +125,7 @@ function familyOf(kind: SetScrewPointKind): CatalogFamily {
     catalogRevision: 'set-screw-2026-11-r1',
     generatorRevision: 'set-screw-1',
     // 既定の長さは呼びごとの範囲の最も短い長さ(範囲が呼びで大きく違い、全ての呼びで作れる 1 つの長さが無いため)。
-    options: [lengthOptionSpec('10', (row) => String(row.dims.lengthMin))],
+    options: [lengthOptionSpec('10', (row) => String(row.dims.lengthMin)), threadRepresentationOptionSpec()],
     stock: 'count',
     diagram: 'bolt',
     rows: rowsOf(kind),
@@ -136,9 +136,11 @@ function familyOf(kind: SetScrewPointKind): CatalogFamily {
     build: (row, values) => {
       const length = lengthOf(values);
       const dims = length === null ? null : dimensionsOf(kind, row, length.value);
-      return length === null || dims === null ? null : buildSetScrewPart(dims, length, partName(row, values));
+      return length === null || dims === null ? null : buildSetScrewPart(dims, length, partName(row, values),
+        threadRepresentationOf(values));
     },
     nominalVolume: (row, values) => {
+      if (threadRepresentationOf(values) === 'modeled') return null;
       const length = lengthOf(values)?.value ?? NaN;
       const dims = dimensionsOf(kind, row, length);
       return dims === null ? null : setScrewVolume(dims, length);

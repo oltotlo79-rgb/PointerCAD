@@ -74,6 +74,11 @@ export interface DrawingSubShapeRef {
   readonly index: number;
   readonly fingerprint: DrawingSubShapeFingerprint;
   readonly origin?: SubShapeOrigin;
+  /**
+   * 選び直しの印(model の SubShapeRef と同じ)。10 巻を超えるらせんを分けて作る形に直したため、前の版で選んだ名前の無い参照に
+   * 開く時に付く(io の drawingHelixSplit.ts)。印の付いた参照は「見つからない」になり、選び直すと消える。
+   */
+  readonly reselect?: 'helixSplit';
 }
 
 /** P10: 抱き込んだ元部品から展開を導出する入力。 */

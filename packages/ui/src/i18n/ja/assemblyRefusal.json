@@ -19,6 +19,8 @@
   "assembly.boltedJoint.occurrence.invalid-pick": "選んだ穴または当てる面はこの締結に使えません。選び直してください。",
   "assembly.boltedJoint.occurrence.geometry-rejected": "選んだ穴と当てる面の形では締結できません。穴と当てる面を選び直してください。",
   "assembly.boltedJoint.nested.suppressed": "選んだ入れ子の部品か、それを含む部分組立が抑制されています。抑制を外してから選び直してください。",
+  "assembly.boltedJoint.constraints.conflicts": "締結と競合する拘束",
+  "assembly.boltedJoint.constraints.choose": "締結のために止める拘束を選びます。選んだ拘束は消さずに抑制します。競合が残っている間は締結を確定できません。",
   "assembly.drag.selectionKind": "「選ぶもの」が「ソリッド」でない間(面・辺・頂点を選んでいる間)は部品を動かせません。「選ぶもの」を「ソリッド」に戻してからドラッグしてください。",
   "assembly.drag.tool": "部品を動かせるのは「選択」の道具を使っている時だけです。道具を「選択」に戻してからドラッグしてください。",
   "assembly.drag.operation": "部品を置く途中か合致を作る途中なので、部品を動かせません。その操作を終えるか取り消してからドラッグしてください。",

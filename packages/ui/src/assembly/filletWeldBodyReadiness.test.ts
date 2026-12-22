@@ -1,12 +1,13 @@
 import { placement } from './weldPlacement.testSupport.js';
 import { expressionValueFromNumber as number } from '@pointercad/expression';
+import { writeDocumentBundle } from '@pointercad/io';
 import {
   absoluteCoordinate, addComponent, appendSolid, createAssemblyDocument, createComponentFor, createEmptyPartDocument,
-  embedPart, EMPTY_PART_LIBRARY, resolveAssembly, type AssemblyComponent, type AssemblyDocument, type ImportedMeshFeature,
-  type PartLibrary, type PrimitiveFeature, type SolidBody,
+  createPartDocumentBundle, embedPart, EMPTY_PART_LIBRARY, resolveAssembly, type AssemblyComponent, type AssemblyDocument,
+  type ImportedMeshFeature, type PartLibrary, type PrimitiveFeature, type SolidBody,
 } from '@pointercad/model';
 import { weldTestBox } from '@pointercad/model/testing/ui-fixtures';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
@@ -14,7 +15,7 @@ import { useAppStore } from '../store/useAppStore.js';
 import { assemblyBuildReadiness, chooseAssemblyBuild } from '../shell/menus/assemblyToolActions.js';
 import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 import { planeBody } from './filletWeldBodies.testSupport.js';
-import { showWeldMeshGuide } from './weldMeshReplacement.js';
+import { chooseWeldMeshReplacement, confirmWeldMeshReplacement, showWeldMeshGuide } from './weldMeshReplacement.js';
 
 beforeEach(resetTestStore);
 
@@ -145,16 +146,43 @@ describe('weld mesh guide target lookup', () => {
     expect(useAppStore.getState().assemblyWeldMeshGuide).toBeNull();
   });
 
-  it('keeps a nested mesh-only placement out of the guide while its scoped replacement can only refuse', async () => {
+  it('opens the guide for a nested mesh-only placement, which its own subassembly scope can replace', async () => {
     const refs = await openMeshAssembly(true), before = useAppStore.getState();
-    expect(showWeldMeshGuide(before, { occurrencePath: ['A', 'mesh'], partKey: refs.mesh, bodyFeatureId: MESH.id })).toBe(false);
+    expect(showWeldMeshGuide(before, { occurrencePath: ['A', 'mesh'], partKey: refs.mesh, bodyFeatureId: MESH.id })).toBe(true);
     const after = useAppStore.getState();
-    expect(after.assemblyWeldMeshGuide).toBeNull();
+    expect(after.assemblyWeldMeshGuide).toMatchObject({ phase: 'choose', target: { path: ['A', 'mesh'], meshOnly: true } });
     expect(after.assemblyFilletWeldDraft).toBe(before.assemblyFilletWeldDraft);
     expect(after.selection).toBe(before.selection);
     expect(after.assembly).toBe(before.assembly);
     // The nested mixed part reaches the same lookup but offers no replacement, only the way back to its exact faces.
     expect(showWeldMeshGuide(before, { occurrencePath: ['A', 'mixed'], partKey: refs.mixed, bodyFeatureId: MESH.id })).toBe(true);
     expect(useAppStore.getState().assemblyWeldMeshGuide?.target).toMatchObject({ path: ['A', 'mixed'], meshOnly: false });
+  });
+
+  it('replaces the nested mesh-only placement in its subassembly definition and leaves the root rows alone', async () => {
+    const refs = await openMeshAssembly(true), before = useAppStore.getState();
+    const bytes = await writeDocumentBundle(createPartDocumentBundle(appendSolid(createEmptyPartDocument(), BOX)));
+    useAppStore.setState({
+      fileGateway: { ...before.fileGateway, openFile: () => Promise.resolve({ kind: 'pcad', fileName: 'box.pcad', bytes }) },
+      assemblyReplacementRunner: { resolve: vi.fn(() => Promise.resolve([BOX_BODY])) },
+    });
+    expect(showWeldMeshGuide(useAppStore.getState(), { occurrencePath: ['A', 'mesh'], partKey: refs.mesh, bodyFeatureId: MESH.id }))
+      .toBe(true);
+    const choose = useAppStore.getState().assemblyWeldMeshGuide;
+    if (choose?.phase !== 'choose') throw new Error('Missing nested mesh guide');
+    await chooseWeldMeshReplacement(choose);
+    // The exact-face scope refuses this leaf; only the triangle-tolerant scope prepares the copy, so a refusal shows up here.
+    expect(useAppStore.getState().assemblyWeldMeshGuide).toMatchObject({ phase: 'confirm', target: { path: ['A', 'mesh'] } });
+    const confirm = useAppStore.getState().assemblyWeldMeshGuide;
+    if (confirm?.phase !== 'confirm') throw new Error('Missing nested replacement preview');
+    confirmWeldMeshReplacement(confirm);
+    const after = useAppStore.getState(), child = after.assemblyLibrary.assemblies?.get('child');
+    const added = [...after.assemblyLibrary.parts.keys()].filter(ref => !before.assemblyLibrary.parts.has(ref));
+    expect(after.assemblyWeldMeshGuide?.phase).toBe('done');
+    expect(added).toHaveLength(1);
+    expect(child?.components.find(row => row.id === 'mesh')?.source).toMatchObject({ kind: 'part', partRef: added[0] });
+    expect(child?.components.find(row => row.id === 'mixed')?.source).toEqual({ kind: 'part', partRef: refs.mixed });
+    expect(after.assembly?.components).toEqual(before.assembly?.components);
+    expect(after.canUndo).toBe(true);
   });
 });

@@ -88,7 +88,10 @@ function geometryComponent(occurrence: ResolvedJointOccurrence): AssemblyCompone
     fixed: true, visible: true, suppressed: false };
 }
 
-/** Zero-motion insertion only. Existing flat commands retain their alignment route. */
+/**
+ * Zero-motion insertion only. Existing flat commands retain their alignment route. Constraints on the owners need the
+ * same explicitly selected suspension as a new weld (X-07: suppressed, never deleted).
+ */
 export function prepareJointOccurrencePair(context: JointOccurrenceCommandContext,
   firstPath: JointOccurrencePath, secondPath: JointOccurrencePath): JointOccurrencePairResult {
   return prepareOccurrencePair(context, firstPath, secondPath, 'insert');
@@ -130,20 +133,16 @@ function prepareOccurrencePair(context: JointOccurrenceCommandContext, firstPath
     const written = operation === 'replace' ? null : solvedPlacementToStore(component.placement, solved);
     if (written !== null) ownerPlacements.set(id, written);
   }
-  // A new rigid union can remove a mechanism degree of freedom even without movement.
-  // This bounded route refuses affected constraints instead of dropping them.
-  if (operation === 'insert' && [...document.mates, ...document.joints].some(entry => !entry.suppressed
-      && (owners.has(entry.a.componentId) || owners.has(entry.b.componentId)))) {
-    return { ok: false, reason: 'owner-constrained' };
-  }
-  const weld = operation === 'weld' ? checkedWeldSuspension(context, [a.motionOwnerId, b.motionOwnerId]) : null;
-  if (weld !== null && !weld.ok) return weld;
+  // A new rigid union can remove a mechanism degree of freedom even without movement. A new bolt or weld refuses the
+  // affected constraints with their plan until the user selects every row to suspend; it never drops them.
+  const suspension = operation === 'replace' ? null : checkedWeldSuspension(context, [a.motionOwnerId, b.motionOwnerId]);
+  if (suspension !== null && !suspension.ok) return suspension;
   const revisions = new Map(context.inputs.library.partFiles.map(file => [file.ref,
     `${file.contentHash}:${file.attachmentsDigest}`]));
   const geometryDocument = { ...createAssemblyDocument('joint geometry evaluation'),
     components: [geometryComponent(a), geometryComponent(b)] };
   return { ok: true, pair: { first: a, second: b, geometryDocument, revisions, ownerPlacements,
-    ...(weld === null || weld.suspended.length === 0 ? {} : { weldSuspension: weld }) } };
+    ...(suspension === null || suspension.suspended.length === 0 ? {} : { weldSuspension: suspension }) } };
 }
 
 function checkedWeldSuspension(context: JointOccurrenceCommandContext, owners: readonly [string, string]) {
@@ -220,7 +219,7 @@ export function appendJointOccurrenceComponents(context: JointOccurrenceCommandC
   const connection: JointOccurrenceConnection = { kind, firstPath: [...pair.first.path],
     secondPath: [...pair.second.path], componentIds };
   next = joinRigidGroup(next, [pair.first.motionOwnerId, pair.second.motionOwnerId, ...componentIds]);
-  if (kind === 'weld' && !preservesWeldConstraints(afterSuspension, next)) {
+  if (!preservesWeldConstraints(afterSuspension, next)) {
     return { ok: false, document, reason: 'invalid-generated-components' };
   }
   return { ok: true, document: { ...next,

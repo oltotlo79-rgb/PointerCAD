@@ -3,8 +3,10 @@ import { useAppStore } from '../store/useAppStore.js';
 import type { AppState } from '../store/appState.js';
 import { WeldConstraintConflictFields } from './WeldConstraintConflictFields.js';
 
-type Mode = 'straight' | 'circle';
-type Draft = NonNullable<AppState['assemblyFilletWeldDraft'] | AppState['assemblyCircularWeldDraft']>;
+/** 直線・円の溶接と、入れ子の締結(X-07。溶接と同じ止める拘束の選び方)。 */
+type Mode = 'straight' | 'circle' | 'bolt';
+type Draft = NonNullable<AppState['assemblyFilletWeldDraft'] | AppState['assemblyCircularWeldDraft']
+  | AppState['assemblyNestedBoltDraft']>;
 interface SelectionOwner {
   readonly draft: Draft;
   readonly documentVersion: number;
@@ -12,7 +14,8 @@ interface SelectionOwner {
 }
 
 function currentDraft(state: AppState, mode: Mode) {
-  return mode === 'straight' ? state.assemblyFilletWeldDraft : state.assemblyCircularWeldDraft;
+  return mode === 'straight' ? state.assemblyFilletWeldDraft
+    : mode === 'circle' ? state.assemblyCircularWeldDraft : state.assemblyNestedBoltDraft;
 }
 
 function sameConstraintPlan(left: WeldConstraintSuspensionPlan | undefined, right: WeldConstraintSuspensionPlan) {
@@ -22,6 +25,12 @@ function sameConstraintPlan(left: WeldConstraintSuspensionPlan | undefined, righ
 }
 
 function displayedPlan(state: AppState, mode: Mode): WeldConstraintSuspensionPlan | undefined {
+  if (mode === 'bolt') {
+    // 入れ子の締結の新しい置き方だけ(直す締結は入れ子の下書きを持たない)。
+    const preview = state.assemblyNestedBoltPreview;
+    if (state.assemblyNestedBoltDraft === null || preview?.kind !== 'plan') return undefined;
+    return (preview.result.ok ? undefined : preview.result.conflictPlan) ?? state.assemblyWeldConstraintChoice?.plan;
+  }
   if (state.assemblyWeldMeshGuide !== null) return undefined;
   if (mode === 'straight') {
     const preview = state.assemblyNestedWeldPreview;
@@ -42,7 +51,8 @@ function changeConstraintSelection(mode: Mode, owner: SelectionOwner, plan: Weld
     || selected.some(ref => !plan.conflicts.some(row => row.id === ref.id && row.kind === ref.kind))) return;
   useAppStore.setState({ assemblyWeldConstraintChoice: { plan, selected: selected.map(({ id, kind }) => ({ id, kind })) } });
   if (mode === 'straight') useAppStore.getState().updateFilletWeldDraft({});
-  else useAppStore.getState().refreshCircularWeldConstraintPreview();
+  else if (mode === 'circle') useAppStore.getState().refreshCircularWeldConstraintPreview();
+  else useAppStore.getState().updateBoltedJointDraft({});
 }
 
 export function WeldConstraintSelection({ mode }: { readonly mode: Mode }): React.JSX.Element | null {
@@ -54,6 +64,7 @@ export function WeldConstraintSelection({ mode }: { readonly mode: Mode }): Reac
   if (plan === undefined || draft === null || plan.conflicts.length === 0) return null;
   const selected = sameConstraintPlan(selection?.plan, plan) ? selection?.selected ?? [] : [];
   return <WeldConstraintConflictFields plan={plan} selected={selected} disabled={disabled}
+    joint={mode === 'bolt' ? 'bolt' : 'weld'}
     onSelectionChange={next => changeConstraintSelection(mode, { draft, documentVersion, choice: selection }, plan, next)} />;
 }
 

@@ -1,11 +1,12 @@
 import type {
-  BRep_Builder, OpenCascadeInstance, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire,
+  BRepAdaptor_Surface, BRep_Builder, OpenCascadeInstance, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire,
   TopTools_IndexedMapOfShape,
 } from 'opencascade.js/dist/opencascade.full.js';
 
 import type { Vec3Tuple } from '../types.js';
 import { createAllocations, type Allocations } from './allocations.js';
 import { EXPANDED_METAL_MAX_FACES } from './expandedMetalBoundary.js';
+import type { ExpandedNativeTopology } from './expandedNativeTopology.js';
 import { exceedsMagnitude, GEOMETRIC_CONFUSION_MM } from './tolerances.js';
 import type { OcctShapeHandle } from './makeBox.js';
 import { writeLocalFloat32, type MeshCoordinateFrame } from './meshCoordinateFrame.js';
@@ -21,7 +22,9 @@ export interface ExpandedIndexedBoundary {
 
 interface ExpandedBoundarySolid extends OcctShapeHandle {
   readonly volume: number;
-  readonly prepareSurface: (admission?: TessellationAdmission, frame?: MeshCoordinateFrame) => SurfaceMesh | undefined;
+  readonly linearExpandedBoundary?: true;
+  readonly prepareSurface: (admission?: TessellationAdmission, frame?: MeshCoordinateFrame,
+    topology?: ExpandedNativeTopology) => SurfaceMesh | undefined;
 }
 
 const MIN_VOLUME_MM3 = 1e-9;
@@ -90,34 +93,68 @@ async function verifyBoundary(boundary: ExpandedIndexedBoundary, isCancelled: ()
  * only by line pcurves needs the ordinary exact OCCT volume integral, without
  * searching the whole solid for periodic/spline integration alternatives.
  */
-function hasLinearPlanarBoundary(oc: OpenCascadeInstance, face: TopoDS_Face): boolean {
-  const { keep, release } = createAllocations();
+type CertifyExpandedWire = (wire: TopoDS_Wire, edges: readonly TopoDS_Shape[], surface: BRepAdaptor_Surface) => void;
+
+function hasLinearPlanarBoundary(oc: OpenCascadeInstance, face: TopoDS_Face, certify?: CertifyExpandedWire): boolean {
+  const local = createAllocations();
   try {
-    const surface = keep(new oc.BRepAdaptor_Surface_2(face, false));
-    if (surface.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return false;
-    const wire = keep(new oc.TopoDS_Iterator_2(face, true, true));
-    if (!wire.More()) return false;
-    const boundary = keep(wire.Value());
-    if (boundary.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_WIRE) return false;
-    wire.Next();
-    if (wire.More()) return false;
-    const edges = keep(new oc.TopoDS_Iterator_2(boundary, true, true));
-    if (!edges.More()) return false;
-    while (edges.More()) {
-      const part = keep(edges.Value());
-      if (part.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_EDGE) return false;
-      const edge = keep(oc.TopoDS.Edge_1(part));
-      const curve = keep(new oc.BRepAdaptor_Curve2d_2(edge, face));
-      if (curve.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line) return false;
-      edges.Next();
+    let planar: CheckedLinearFace | null;
+    try {
+      planar = checkedLinearFace(oc, local, face, certify !== undefined);
+    } catch {
+      // As before, uncertified native curves still use the original solid integral.
+      return false;
     }
+    if (planar === null) return false;
+    attestCheckedWire(oc, local, face, planar, certify);
     return true;
-  } catch {
-    // A face that cannot be certified here still uses the original solid integral.
-    return false;
   } finally {
-    release();
+    local.release();
   }
+}
+
+interface CheckedLinearFace {
+  readonly surface: BRepAdaptor_Surface;
+  readonly wire: TopoDS_Shape;
+  readonly occurrences: readonly TopoDS_Shape[];
+}
+
+function checkedLinearFace(oc: OpenCascadeInstance, local: Allocations, face: TopoDS_Face,
+  includeOccurrences: boolean): CheckedLinearFace | null {
+  const surface = local.keep(new oc.BRepAdaptor_Surface_2(face, false));
+  if (surface.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return null;
+  const wire = local.keep(new oc.TopoDS_Iterator_2(face, true, true));
+  if (!wire.More()) return null;
+  const boundary = local.keep(wire.Value());
+  if (boundary.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_WIRE) return null;
+  wire.Next();
+  if (wire.More()) return null;
+  const edges = local.keep(new oc.TopoDS_Iterator_2(boundary, true, true));
+  if (!edges.More()) return null;
+  const occurrences: TopoDS_Shape[] = [];
+  while (edges.More()) {
+    const part = local.keep(edges.Value());
+    if (part.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_EDGE) return null;
+    const edge = local.keep(oc.TopoDS.Edge_1(part));
+    const curve = local.keep(new oc.BRepAdaptor_Curve2d_2(edge, face));
+    if (curve.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line) return null;
+    if (includeOccurrences) occurrences.push(part);
+    edges.Next();
+  }
+  return { surface, wire: boundary, occurrences };
+}
+
+function attestCheckedWire(oc: OpenCascadeInstance, local: Allocations, face: TopoDS_Face,
+  planar: CheckedLinearFace, certify: CertifyExpandedWire | undefined): void {
+  if (certify === undefined) return;
+  let wire: TopoDS_Wire;
+  try {
+    if (face.Orientation_1() !== oc.TopAbs_Orientation.TopAbs_FORWARD) return;
+    wire = local.keep(oc.TopoDS.Wire_1(planar.wire));
+  } catch {
+    return;
+  }
+  certify(wire, planar.occurrences, planar.surface);
 }
 
 interface IndexedFaceConstruction {
@@ -191,7 +228,7 @@ function buildIndexedExpandedFace(oc: OpenCascadeInstance, local: Allocations,
   for (const [index, from] of polygon.entries()) {
     const to = polygon[(index + 1) % polygon.length];
     const forward = edge(from, to);
-    const directed = from < to ? forward : local.keep(oc.TopoDS.Edge_1(local.keep(forward.Reversed())));
+    const directed = from < to ? forward : local.keep(forward.Reversed());
     builder.Add(wire, directed);
   }
   wire.Closed_2(true);
@@ -215,6 +252,22 @@ function storePlanePcurves(oc: OpenCascadeInstance, face: TopoDS_Face, polygon: 
   }
 }
 
+async function storeExpandedPcurves(oc: OpenCascadeInstance, boundary: ExpandedIndexedBoundary,
+  nativeFaces: TopTools_IndexedMapOfShape, edge: IndexedFaceConstruction['edge'],
+  isCancelled: () => boolean | Promise<boolean>): Promise<boolean> {
+  for (let index = 1; index <= boundary.faces.length; index++) {
+    if (index % 128 === 0 && await isCancelled()) return false;
+    const local = createAllocations();
+    try {
+      const face = local.keep(oc.TopoDS.Face_1(local.keep(nativeFaces.FindKey(index))));
+      storePlanePcurves(oc, face, boundary.faces[index - 1], edge);
+    } finally {
+      local.release();
+    }
+  }
+  return true;
+}
+
 /** Elapsed milliseconds per construction phase, written once for slow-run diagnosis. */
 function createPhaseClock() {
   const phases: Record<string, number> = {};
@@ -234,7 +287,7 @@ function createPhaseClock() {
 
 /** Build shared CAD topology directly, without thousands of fuses or a separate STL attachment. */
 export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundary: ExpandedIndexedBoundary,
-  isCancelled: () => boolean | Promise<boolean>): Promise<ExpandedBoundarySolid | null> {
+  isCancelled: () => boolean | Promise<boolean>, retainWorldRingProof = false): Promise<ExpandedBoundarySolid | null> {
   const clock = createPhaseClock();
   if (!(await verifyBoundary(boundary, isCancelled))) return null;
   clock.lap('verify');
@@ -250,6 +303,9 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
     const nativeFaces = proofOwner.keep(new oc.TopTools_IndexedMapOfShape_1());
     const vertices = new Map<number, TopoDS_Vertex>();
     const edges = new Map<number, TopoDS_Edge>();
+    const exactPoints = retainWorldRingProof ? new Uint8Array(boundary.vertices.length) : undefined;
+    const ringProof = retainWorldRingProof ? new Uint8Array(boundary.faces.length) : undefined;
+    const planeProof = retainWorldRingProof ? new Float64Array(boundary.faces.length * 6) : undefined;
     function vertex(index: number): TopoDS_Vertex {
       const known = vertices.get(index);
       if (known !== undefined) return known;
@@ -259,6 +315,9 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
         const maker = local.keep(new oc.BRepBuilderAPI_MakeVertex(point));
         const created = topology.keep(maker.Vertex());
         vertices.set(index, created);
+        if (exactPoints !== undefined) {
+          exactPoints[index] = Number(sameNativeVertexPoint(oc, local, created, boundary.vertices[index]));
+        }
         return created;
       } finally {
         local.release();
@@ -305,6 +364,12 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
       }
     }
     clock.lap('faces');
+    // Later faces may add pcurves to a shared edge. Certify the world wire only after the final write.
+    if (ringProof !== undefined && !(await storeExpandedPcurves(oc, boundary, nativeFaces, edge, isCancelled))) {
+      owner.release();
+      return null;
+    }
+    if (ringProof !== undefined) clock.lap('pcurves');
     for (let index = 1; index <= boundary.faces.length; index++) {
       if (index % 128 === 0 && await isCancelled()) {
         owner.release();
@@ -313,9 +378,24 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
       const local = createAllocations();
       try {
         const nativeFace = local.keep(oc.TopoDS.Face_1(local.keep(nativeFaces.FindKey(index))));
-        storePlanePcurves(oc, nativeFace, boundary.faces[index - 1], edge);
-        clock.lap('pcurves');
-        linearPlanarBoundary = linearPlanarBoundary && hasLinearPlanarBoundary(oc, nativeFace);
+        const polygon = boundary.faces[index - 1];
+        if (ringProof === undefined) {
+          storePlanePcurves(oc, nativeFace, polygon, edge);
+          clock.lap('pcurves');
+        }
+        const certify = ringProof === undefined || planeProof === undefined || exactPoints === undefined ? undefined
+          : (wire: TopoDS_Wire, occurrences: readonly TopoDS_Shape[], surface: BRepAdaptor_Surface): void => {
+            const evidence = { face: nativeFace, wire, occurrences, polygon, vertices, exactPoints };
+            const code = readConstructedRing(oc, evidence);
+            if (code === 0) return;
+            const points = decodedRing(boundary.vertices, polygon, code);
+            const plane = provisionalPlane(oc, nativeFace, points, surface);
+            if (plane === undefined) return;
+            planeProof.set(plane.origin, (index - 1) * 6);
+            planeProof.set(plane.normal, (index - 1) * 6 + 3);
+            ringProof[index - 1] = code;
+          };
+        linearPlanarBoundary = linearPlanarBoundary && hasLinearPlanarBoundary(oc, nativeFace, certify);
         clock.lap('linearCheck');
       } finally {
         local.release();
@@ -343,10 +423,13 @@ export async function makeExpandedMetalBoundary(oc: OpenCascadeInstance, boundar
     const nodes = boundary.faces.reduce((count, face) => count + face.length, 0);
     const maximumFaceNodes = boundary.faces.reduce((maximum, face) => Math.max(maximum, face.length), 0);
     const prepareSurface = prepareExpandedSurface(oc, { shape, faceCount, nodes, maximumFaceNodes },
-      { boundary, createdFaces: nativeFaces, release: proofOwner.release });
+      { boundary, createdFaces: nativeFaces, release: proofOwner.release,
+        ...(shape === raw && linearPlanarBoundary && ringProof !== undefined && planeProof !== undefined
+          ? { faceProof: { rings: ringProof, planes: planeProof } } : {}) });
     clock.report({ faces: faceCount, edges: edges.size, vertices: vertices.size, linearPlanar: linearPlanarBoundary ? 1 : 0,
       searchedPlanes });
-    return { shape, volume, delete: owner.release, prepareSurface };
+    return { shape, volume, delete: owner.release, prepareSurface,
+      ...(linearPlanarBoundary ? { linearExpandedBoundary: true as const } : {}) };
   } catch (error) {
     owner.release();
     throw error;
@@ -361,28 +444,33 @@ function surfaceError(): UnprovenExpandedSurface {
 
 /** The native plane's origin and its normal turned outward by the face orientation. */
 function faceOutwardPlane(oc: OpenCascadeInstance, face: TopoDS_Face, points: readonly Vec3Tuple[]): FacePlane {
-  const { keep, release } = createAllocations();
+  const owner = createAllocations();
   try {
-    const location = keep(face.Location_1());
-    const orientation = face.Orientation_1();
-    const forward = orientation === oc.TopAbs_Orientation.TopAbs_FORWARD;
-    if (!location.IsIdentity() || (!forward && orientation !== oc.TopAbs_Orientation.TopAbs_REVERSED)) throw surfaceError();
-    // Only the plane itself is read, so skip the face's parameter bounds (same Plane()).
-    const surface = keep(new oc.BRepAdaptor_Surface_2(face, false));
-    if (surface.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) throw surfaceError();
-    const plane = keep(surface.Plane());
-    const origin = keep(plane.Location());
-    const direction = keep(keep(plane.Axis()).Direction());
-    const normal: Vec3Tuple = [direction.X(), direction.Y(), direction.Z()];
-    const tolerance = oc.BRep_Tool.Tolerance_1(face);
-    const [x, y, z] = [origin.X(), origin.Y(), origin.Z()];
-    if (!Number.isFinite(tolerance) || tolerance <= 0 || !normal.every(Number.isFinite)
-      || points.some(point => exceedsMagnitude((point[0] - x) * normal[0] + (point[1] - y) * normal[1]
-        + (point[2] - z) * normal[2], tolerance))) throw surfaceError();
-    return { origin: [x, y, z], normal: forward ? normal : [-normal[0], -normal[1], -normal[2]] };
+    return readNativeFacePlane(oc, owner, face, points);
   } finally {
-    release();
+    owner.release();
   }
+}
+
+function readNativeFacePlane(oc: OpenCascadeInstance, { keep }: Allocations, face: TopoDS_Face,
+  points: readonly Vec3Tuple[], surfaceProof?: BRepAdaptor_Surface): FacePlane {
+  const location = keep(face.Location_1());
+  const orientation = face.Orientation_1();
+  const forward = orientation === oc.TopAbs_Orientation.TopAbs_FORWARD;
+  if (!location.IsIdentity() || (!forward && orientation !== oc.TopAbs_Orientation.TopAbs_REVERSED)) throw surfaceError();
+  // Only the plane itself is read, so skip the face's parameter bounds (same Plane()).
+  const surface = surfaceProof ?? keep(new oc.BRepAdaptor_Surface_2(face, false));
+  if (surface.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) throw surfaceError();
+  const plane = keep(surface.Plane());
+  const origin = keep(plane.Location());
+  const direction = keep(keep(plane.Axis()).Direction());
+  const normal: Vec3Tuple = [direction.X(), direction.Y(), direction.Z()];
+  const tolerance = oc.BRep_Tool.Tolerance_1(face);
+  const [x, y, z] = [origin.X(), origin.Y(), origin.Z()];
+  if (!Number.isFinite(tolerance) || tolerance <= 0 || !normal.every(Number.isFinite)
+    || points.some(point => exceedsMagnitude((point[0] - x) * normal[0] + (point[1] - y) * normal[1]
+      + (point[2] - z) * normal[2], tolerance))) throw surfaceError();
+  return { origin: [x, y, z], normal: forward ? normal : [-normal[0], -normal[1], -normal[2]] };
 }
 
 function planeTurn(normal: Vec3Tuple) {
@@ -519,14 +607,15 @@ interface ExpandedPlanarGeometry {
 interface ExpandedConstructionProof {
   readonly boundary: ExpandedIndexedBoundary;
   readonly createdFaces: TopTools_IndexedMapOfShape;
+  readonly faceProof?: { readonly rings: Uint8Array; readonly planes: Float64Array };
   readonly release: () => void;
 }
 
 function prepareExpandedSurface(oc: OpenCascadeInstance, geometry: ExpandedPlanarGeometry,
   construction: ExpandedConstructionProof | undefined): ExpandedBoundarySolid['prepareSurface'] {
-  return (admission, frame) => {
+  return (admission, frame, topology) => {
     const started = performance.now();
-    try { return recoverExactSurface(oc, geometry, { admission, frame, construction }); }
+    try { return recoverExactSurface(oc, geometry, { admission, frame, construction, topology }); }
     catch (error) {
       // Only the first world build may select the unchanged native mesher. An exact
       // cached world surface must use the same proof for a later frame.
@@ -554,7 +643,111 @@ function verifyRing(points: readonly Vec3Tuple[], polygon: readonly number[], ve
     samePoint(points[(start + direction * index + points.length) % points.length], vertices[vertex])))) throw surfaceError();
 }
 
-function faceVertices(oc: OpenCascadeInstance, face: TopoDS_Face, maximum: number): readonly Vec3Tuple[] {
+interface ConstructedRingEvidence {
+  readonly face: TopoDS_Face;
+  readonly wire: TopoDS_Wire;
+  readonly occurrences: readonly TopoDS_Shape[];
+  readonly polygon: readonly number[];
+  readonly vertices: ReadonlyMap<number, TopoDS_Vertex>;
+  readonly exactPoints: Uint8Array;
+}
+
+const REVERSE_RING_BIT = 16;
+
+function ringVertex(polygon: readonly number[], start: number, direction: number, offset: number): number {
+  return polygon[(start + direction * offset + polygon.length) % polygon.length];
+}
+
+/** The existing wire walk certifies its start, direction, and complete native edge consumption. */
+function readConstructedRing(oc: OpenCascadeInstance, evidence: ConstructedRingEvidence): number {
+  const { wire, face, occurrences, polygon, vertices, exactPoints } = evidence;
+  const length = polygon.length;
+  const owner = createAllocations();
+  try {
+    if (!wire.Closed_1() || occurrences.length !== length || polygon.some(index => exactPoints[index] !== 1)) return 0;
+    const walk = owner.keep(new oc.BRepTools_WireExplorer_3(wire, face));
+    const consumed = new Set<number>();
+    let start = -1, direction = 1, offset = 0;
+    while (walk.More()) {
+      if (offset >= length) return 0;
+      const edge = owner.keep(walk.Current());
+      const occurrence = occurrences.findIndex(candidate => candidate.IsEqual(edge));
+      if (occurrence < 0 || consumed.has(occurrence)) return 0;
+      consumed.add(occurrence);
+      const vertex = owner.keep(walk.CurrentVertex());
+      if (vertex.IsNull()) return 0;
+      if (offset === 0) start = polygon.findIndex(id => {
+        const expected = vertices.get(id);
+        return expected !== undefined && vertex.IsSame(expected);
+      });
+      if (start < 0) return 0;
+      if (offset > 0) {
+        const forward = vertices.get(ringVertex(polygon, start, direction, offset));
+        if (forward === undefined || !vertex.IsSame(forward)) {
+          const reverse = vertices.get(ringVertex(polygon, start, -1, offset));
+          if (offset !== 1 || reverse === undefined || !vertex.IsSame(reverse)) return 0;
+          direction = -1;
+        }
+      }
+      offset++;
+      walk.Next();
+    }
+    return offset === length ? start + 1 + (direction < 0 ? REVERSE_RING_BIT : 0) : 0;
+  } catch {
+    return 0;
+  } finally {
+    owner.release();
+  }
+}
+
+function sameNativeVertexPoint(oc: OpenCascadeInstance, owner: Allocations, vertex: TopoDS_Vertex,
+  expected: Vec3Tuple): boolean {
+  try {
+    const native = owner.keep(oc.BRep_Tool.Pnt(vertex));
+    return Object.is(native.X(), expected[0]) && Object.is(native.Y(), expected[1]) && Object.is(native.Z(), expected[2]);
+  } catch {
+    return false;
+  }
+}
+
+function provisionalPlane(oc: OpenCascadeInstance, face: TopoDS_Face, points: readonly Vec3Tuple[],
+  surface: BRepAdaptor_Surface): FacePlane | undefined {
+  const owner = createAllocations();
+  try {
+    return readNativeFacePlane(oc, owner, face, points, surface);
+  } catch {
+    return undefined;
+  } finally {
+    owner.release();
+  }
+}
+
+function decodedRing(vertices: readonly Vec3Tuple[], polygon: readonly number[], code: number): readonly Vec3Tuple[] {
+  const start = (code & ~REVERSE_RING_BIT) - 1;
+  const direction = (code & REVERSE_RING_BIT) === 0 ? 1 : -1;
+  return polygon.map((_, offset) => vertices[ringVertex(polygon, start, direction, offset)]);
+}
+
+interface SurfaceFacePoints {
+  readonly points: readonly Vec3Tuple[];
+  readonly plane?: FacePlane;
+}
+
+function provenRing(owner: Allocations, construction: ExpandedConstructionProof,
+  entry: TopoDS_Shape, nativeIndex: number, polygon: readonly number[]): SurfaceFacePoints | undefined {
+  const proof = construction.faceProof;
+  const code = proof?.rings[nativeIndex - 1] ?? 0;
+  if (code === 0 || proof === undefined || !entry.IsEqual(owner.keep(construction.createdFaces.FindKey(nativeIndex)))) return undefined;
+  // Only a forward occurrence can acquire a proof. IsEqual also matches that occurrence's orientation and location.
+  const at = (nativeIndex - 1) * 6;
+  const values = proof.planes;
+  return { points: decodedRing(construction.boundary.vertices, polygon, code), plane: {
+    origin: [values[at], values[at + 1], values[at + 2]], normal: [values[at + 3], values[at + 4], values[at + 5]],
+  } };
+}
+
+function faceVertices(oc: OpenCascadeInstance, face: TopoDS_Face, maximum: number,
+  topology?: ExpandedNativeTopology): readonly Vec3Tuple[] {
   const { keep, release } = createAllocations();
   try {
     const orientation = face.Orientation_1();
@@ -569,11 +762,12 @@ function faceVertices(oc: OpenCascadeInstance, face: TopoDS_Face, maximum: numbe
     const wire = keep(oc.TopoDS.Wire_1(value));
     if (!wire.Closed_1()) throw surfaceError();
     const edges = keep(new oc.TopoDS_Iterator_2(wire, true, true));
-    const occurrences: TopoDS_Edge[] = [];
+    const occurrences: TopoDS_Shape[] = [];
     while (edges.More()) {
       const member = keep(edges.Value());
       if (occurrences.length >= maximum || member.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_EDGE) throw surfaceError();
-      occurrences.push(keep(oc.TopoDS.Edge_1(member)));
+      // Both IsEqual and the shared shape map use TopoDS_Shape. The native occurrence is already checked as an edge.
+      occurrences.push(member);
       edges.Next();
     }
     const walk = keep(new oc.BRepTools_WireExplorer_3(wire, forward));
@@ -587,8 +781,11 @@ function faceVertices(oc: OpenCascadeInstance, face: TopoDS_Face, maximum: numbe
         consumed.add(index);
         const vertex = step.keep(walk.CurrentVertex());
         if (vertex.IsNull()) throw surfaceError();
-        const point = step.keep(oc.BRep_Tool.Pnt(vertex));
-        const coordinates: Vec3Tuple = [point.X(), point.Y(), point.Z()];
+        let coordinates = topology?.vertexPoint(vertex);
+        if (coordinates === undefined) {
+          const point = step.keep(oc.BRep_Tool.Pnt(vertex));
+          coordinates = [point.X(), point.Y(), point.Z()];
+        }
         if (!coordinates.every(Number.isFinite)) throw surfaceError();
         points.push(coordinates);
       } finally {
@@ -597,6 +794,7 @@ function faceVertices(oc: OpenCascadeInstance, face: TopoDS_Face, maximum: numbe
       walk.Next();
     }
     if (points.length < 3 || points.length !== occurrences.length) throw surfaceError();
+    topology?.observeFaceEdges(occurrences);
     return points;
   } finally {
     release();
@@ -605,36 +803,58 @@ function faceVertices(oc: OpenCascadeInstance, face: TopoDS_Face, maximum: numbe
 
 interface ExpandedPass {
   readonly ordered: TopTools_IndexedMapOfShape;
+  readonly facePositions?: readonly number[] | undefined;
+  readonly topology?: ExpandedNativeTopology | undefined;
   readonly deadline?: TessellationAdmission['checkDeadline'];
   readonly construction?: ExpandedConstructionProof;
   readonly visit: (points: readonly Vec3Tuple[], plane: FacePlane) => void;
+}
+
+interface SurfaceFaceRead {
+  readonly entry: TopoDS_Shape;
+  readonly face: TopoDS_Face;
+  readonly construction: ExpandedConstructionProof | undefined;
+  readonly topology: ExpandedNativeTopology | undefined;
+  readonly consumed: Set<number>;
+}
+
+function surfaceFacePoints(oc: OpenCascadeInstance, owner: Allocations, geometry: ExpandedPlanarGeometry,
+  { entry, face, construction, topology, consumed }: SurfaceFaceRead): SurfaceFacePoints {
+  if (construction === undefined) return { points: faceVertices(oc, face, geometry.maximumFaceNodes, topology) };
+  const nativeIndex = construction.createdFaces.FindIndex(entry);
+  const polygon = construction.boundary.faces[nativeIndex - 1];
+  if (polygon === undefined || consumed.has(nativeIndex)) throw surfaceError();
+  consumed.add(nativeIndex);
+  const cached = provenRing(owner, construction, entry, nativeIndex, polygon);
+  if (cached !== undefined) {
+    // Distinct verified edges of this same final face all belong to its final shape index.
+    topology?.observeCertifiedFaceEdgeCount(cached.points.length);
+    return cached;
+  }
+  const points = faceVertices(oc, face, geometry.maximumFaceNodes, topology);
+  verifyRing(points, polygon, construction.boundary.vertices);
+  return { points };
 }
 
 /** Read native double vertices in one face order shared by world and every cached frame. */
 function visitOrderedFaces(
   oc: OpenCascadeInstance, geometry: ExpandedPlanarGeometry, pass: ExpandedPass,
 ): void {
-  const { construction, deadline, ordered, visit } = pass;
+  const { construction, deadline, ordered, facePositions, topology, visit } = pass;
   const consumed = new Set<number>();
   let faces = 0, nodes = 0;
-  for (let index = 1; index <= ordered.Size(); index++) {
+  const count = facePositions?.length ?? ordered.Size();
+  for (let offset = 0; offset < count; offset++) {
     deadline?.();
     const local = createAllocations();
     try {
-      const entry = local.keep(ordered.FindKey(index));
-      if (entry.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_FACE) continue;
+      const entry = local.keep(ordered.FindKey(facePositions?.[offset] ?? offset + 1));
+      if (facePositions === undefined && entry.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_FACE) continue;
       const face = local.keep(oc.TopoDS.Face_1(entry));
-      const points = faceVertices(oc, face, geometry.maximumFaceNodes);
-      if (construction !== undefined) {
-        const nativeIndex = construction.createdFaces.FindIndex(entry);
-        const polygon = construction.boundary.faces[nativeIndex - 1];
-        if (polygon === undefined || consumed.has(nativeIndex)) throw surfaceError();
-        consumed.add(nativeIndex);
-        verifyRing(points, polygon, construction.boundary.vertices);
-      }
+      const { points, plane } = surfaceFacePoints(oc, local, geometry, { entry, face, construction, topology, consumed });
       nodes += points.length;
       faces++;
-      visit(points, faceOutwardPlane(oc, face, points));
+      visit(points, plane ?? faceOutwardPlane(oc, face, points));
     } finally {
       local.release();
     }
@@ -646,6 +866,7 @@ interface ExpandedSurfaceOptions {
   readonly admission?: TessellationAdmission;
   readonly frame?: MeshCoordinateFrame;
   readonly construction?: ExpandedConstructionProof;
+  readonly topology?: ExpandedNativeTopology | undefined;
 }
 
 interface ExpandedFanWrite {
@@ -706,22 +927,24 @@ function writeFanIndices(fan: ExpandedFanWrite, nodes: number, deadline?: Tessel
 }
 
 function recoverExactSurface(oc: OpenCascadeInstance, geometry: ExpandedPlanarGeometry,
-  { admission, frame, construction }: ExpandedSurfaceOptions): SurfaceMesh {
+  { admission, frame, construction, topology }: ExpandedSurfaceOptions): SurfaceMesh {
   const { shape, faceCount, nodes } = geometry;
   const fixedBytes = nodes * 24 + faceCount * (64 + (frame === undefined ? PLANAR_MOMENT_BYTES : 0));
   admission?.checkDeadline();
   if (admission !== undefined) checkTessellationCapacity(admission, 0, fixedBytes);
   const { keep, release } = createAllocations();
   try {
-    const ordered = keep(new oc.TopTools_IndexedMapOfShape_1());
-    oc.TopExp.MapShapes_2(shape, ordered, true, true);
+    const sameShape = topology?.shape === shape ? topology : undefined;
+    const ordered = sameShape?.index ?? keep(new oc.TopTools_IndexedMapOfShape_1());
+    if (sameShape === undefined) oc.TopExp.MapShapes_2(shape, ordered, true, true);
+    const facePositions = sameShape?.faces;
     const deadline = admission === undefined ? undefined : () => admission.checkDeadline();
     const commandBytes = faceCount * Uint16Array.BYTES_PER_ELEMENT;
     const maximumTriangles = nodes - 2 * faceCount;
     // Use the existing count-first path when admitting temporary fan commands
     // could consume memory needed by the exact mesh itself.
     if (admission === undefined || fixedBytes + commandBytes + maximumTriangles * 12 <= admission.remainingJsBytes) {
-      const fan = prepareFanWrite(oc, geometry, { ordered, deadline, frame, construction });
+      const fan = prepareFanWrite(oc, geometry, { ordered, deadline, frame, construction, facePositions, topology: sameShape });
       deadline?.();
       if (admission !== undefined) checkTessellationCapacity(admission, fan.triangles, fixedBytes + commandBytes + fan.triangles * 12);
       const { indices, faceRanges } = writeFanIndices(fan, nodes, deadline);
@@ -731,14 +954,15 @@ function recoverExactSurface(oc: OpenCascadeInstance, geometry: ExpandedPlanarGe
     }
     let triangles = 0;
     // Count only the nondegenerate fan triangles before allocating any backing buffers.
-    visitOrderedFaces(oc, geometry, { ordered, deadline, construction, visit: (points, plane) => {
+    visitOrderedFaces(oc, geometry, { ordered, deadline, construction, facePositions, visit: (points, plane) => {
       triangles += visitFan(points, plane.normal);
     } });
     deadline?.();
     if (admission !== undefined) checkTessellationCapacity(admission, triangles, fixedBytes + triangles * 12);
     const buffers: ExactSurfaceBuffers = { frame, positions: new Float32Array(nodes * 3), normals: new Float32Array(nodes * 3),
       indices: new Uint32Array(triangles * 3), moments: worldMomentTable(faceCount, frame), ranges: [], nodes: 0, index: 0 };
-    visitOrderedFaces(oc, geometry, { ordered, deadline, visit: (points, plane) => appendPolygon(buffers, points, plane) });
+    visitOrderedFaces(oc, geometry, { ordered, deadline, facePositions,
+      visit: (points, plane) => appendPolygon(buffers, points, plane) });
     deadline?.();
     if (buffers.nodes !== nodes || buffers.index !== buffers.indices.length || buffers.ranges.length !== faceCount) {
       throw surfaceError();

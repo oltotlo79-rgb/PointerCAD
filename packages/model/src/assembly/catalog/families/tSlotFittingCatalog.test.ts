@@ -33,10 +33,10 @@ describe('資料 1 のジョイントバー・スタッド・ローレットナ�
   it('族は 3 つで、版・欄・線図・数え方を凍結し、行の数は 6・2・1、行は規格の行を名乗らず、密度は行の材料', () => {
     expect(FAMILIES.map((family) => [family.id, family.group, family.kindKey, family.catalogRevision, family.generatorRevision, family.stock,
       family.diagram, family.options.length, family.rows.length])).toEqual([
-      ['t-slot-joint-bar', 'aluminumFrame', 'catalog.frame.kind.jointBar', 't-slot-joint-bar-2026-11-r1', 't-slot-fitting-1', 'count', 'jointBar', 0, 6],
+      ['t-slot-joint-bar', 'aluminumFrame', 'catalog.frame.kind.jointBar', 't-slot-joint-bar-2026-11-r1', 't-slot-fitting-1', 'count', 'jointBar', 1, 6],
       ['t-slot-knurled-nut', 'aluminumFrame', 'catalog.frame.kind.knurledNut', 't-slot-knurled-nut-2026-11-r1', 't-slot-fitting-1', 'count',
-        'knurledNut', 0, 1],
-      ['t-slot-stud', 'aluminumFrame', 'catalog.frame.kind.tSlotStud', 't-slot-stud-2026-11-r1', 't-slot-fitting-1', 'count', 'tSlotStud', 0, 2],
+        'knurledNut', 1, 1],
+      ['t-slot-stud', 'aluminumFrame', 'catalog.frame.kind.tSlotStud', 't-slot-stud-2026-11-r1', 't-slot-fitting-1', 'count', 'tSlotStud', 1, 2],
     ]);
     for (const family of FAMILIES) {
       expect(new Set(family.rows.map((row) => row.size)).size).toBe(family.rows.length);

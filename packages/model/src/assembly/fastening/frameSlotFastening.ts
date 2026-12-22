@@ -15,7 +15,9 @@
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
 
+import type { ThreadRepresentation } from '../../part/types.js';
 import type { TSlotNutRecord } from '../catalog/families/framePartCatalog.js';
+import { modeledRepresentationField, withRepresentationValue } from '../catalog/lengthOption.js';
 import { createCatalogItemSource } from '../catalog/source.js';
 import type { CatalogFamily, CatalogItemRow } from '../catalog/types.js';
 import type { FrameSlotLine } from '../frame/frameSlots.js';
@@ -62,6 +64,8 @@ export interface FrameSlotFasteningRequest {
   readonly nutEntry: string;
   readonly nutMaterial: string;
   readonly partRevisions: ReadonlyMap<string, string>;
+  /** 置くボルト・ナットの形の表し方(X-15e。画面の置く時の設定)。無い時は今までの保存の形。 */
+  readonly representation?: ThreadRepresentation;
 }
 
 type FrameSlotCode = 'holeNotClearance' | 'holeNotPlaceable' | 'notOnSlotFace' | 'offSlot' | 'outsideSlotEnd' | 'slotWidthUnknown'
@@ -220,10 +224,15 @@ HolePlan {
   if ('code' in length) return fail('noBoltLength', {}, length);
   const placement = nutPlacement(hit, shape);
   if (placement === null) return fail('notOnSlotFace');
+  // 形の表し方(X-15e)。ボルトは実際の形の時だけ欄に書く。ナットは族に欄が在る時だけ族の既定と違う値を書く
+  // (createCatalogItemSource が族の欄だけを書き、既定の値を書かない。溝用のナットの族は X-15f で欄を持ち、既定は省いた形なので、
+  // 実際の形の時だけ書く)。
+  const boltValues = { length: String(length.length), ...modeledRepresentationField(request.representation) };
+  const nutValues = request.representation === undefined ? {} : withRepresentationValue({}, request.representation);
   return { entry: {
     holeIndex, frameComponentId: hit.frame.componentId, face: hit.line.face,
-    nut: { source: createCatalogItemSource(request.nutFamily, nut.row), placement, name: request.nutFamily.partName(nut.row, {}) },
-    bolt: { source: createCatalogItemSource(head.family, head.row, { length: String(length.length) }), length: length.length,
+    nut: { source: createCatalogItemSource(request.nutFamily, nut.row, nutValues), placement, name: request.nutFamily.partName(nut.row, {}) },
+    bolt: { source: createCatalogItemSource(head.family, head.row, boltValues), length: length.length,
       placement: placementOnAxis(hole.matingPoint, hole.into, thickness + (head.includesHead ? head.seatDepth : head.headHeight),
         scaleVec3(hole.into, -1)),
       name: head.family.partName(head.row, { length: String(length.length) }) },

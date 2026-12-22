@@ -102,10 +102,10 @@ export function showWeldMeshGuide(state: AppState, hit: MeshHit | null): boolean
   const draft = currentWeldCreation(state);
   if (draft === null || hit === null || state.assembly === null) return false;
   const found = meshAt(state, hit);
-  // A nested placement is replaced through the scoped weld edit. While that scope refuses the leaf (it needs analytic faces),
-  // choosing a file could only end in a refusal, so the press stays as before: consumed without a guide.
+  // A nested placement is replaced in its own copy of the nearest owning subassembly (X-07 A). The scope accepts a
+  // triangle-only leaf here; only a placement that no scope can reach (shared row, suppressed branch) stays without a guide.
   if (found === null || (found.meshOnly && found.occurrence.path.length > 1
-    && bodyWeldOccurrenceScope(found.context, found.occurrence.path) === null)) return false;
+    && bodyWeldOccurrenceScope(found.context, found.occurrence.path, 'anyBody') === null)) return false;
   const target: Target = { documentId: state.activeDocumentId, assembly: state.assembly, library: state.assemblyLibrary,
     draft, path: found.occurrence.path, hostPartRef: found.partRef, bodyFeatureId: hit.bodyFeatureId,
     partKey: hit.partKey, name: found.part.name, meshOnly: found.meshOnly };
@@ -169,7 +169,7 @@ function preparesExactReplacement(target: Target, partRef: string, library: Part
   });
   if (prepared === null || prepared.requiresConfirmation) return null;
   const local = confirmComponentReplacement(prepared);
-  const scope = target.path.length === 1 ? null : bodyWeldOccurrenceScope(item.context, target.path);
+  const scope = target.path.length === 1 ? null : bodyWeldOccurrenceScope(item.context, target.path, 'anyBody');
   if (target.path.length > 1 && scope?.context.inputs.document !== owner) return null;
   const scoped = scope?.commit(local);
   if (scope !== null && (scoped === null || scoped === undefined)) return null;

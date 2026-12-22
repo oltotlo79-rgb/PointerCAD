@@ -1,13 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
-import { analysisResourcesAssemblyFile, RESOURCE_MEMBER_COUNT } from './analysisResourcesFixture.js';
-import { analysisResultBindingFlow } from './analysisResultBindingFlow.js';
-import { readAssemblyStats } from './assemblyTestSupport.js';
-import { disableFilePickers } from './boltedJointTestSupport.js';
 import { holdElectronFemAsset } from './electronFemAssetHold.js';
 import { linuxSampler, windowsSampler, type RawFrame } from './processResourceSampler.js';
-import { openSaveFlowFile } from './saveResponsivenessFlow.js';
 import { readViewportRenderStats } from './viewportRenderStats.js';
 
 interface StageObservation { readonly atEpochMs: number; readonly stage: string | null; readonly result: boolean }
@@ -27,6 +22,11 @@ function resourceIntervalPeak(frames: readonly RawFrame[], start: number | undef
 
 /** Separate scenarios: 1000 CAD parts, then a new document with one real solid FEM analysis. */
 export async function analysisResourcesFlow(page: Page, info: TestInfo, app?: ElectronApplication): Promise<void> {
+  const { analysisResourcesAssemblyFile, RESOURCE_MEMBER_COUNT } = await import('./analysisResourcesFixture.js');
+  const { analysisResultBindingFlow } = await import('./analysisResultBindingFlow.js');
+  const { readAssemblyStats } = await import('./assemblyTestSupport.js');
+  const { disableFilePickers } = await import('./boltedJointTestSupport.js');
+  const { openSaveFlowFile } = await import('./saveResponsivenessFlow.js');
   await page.addInitScript(() => {
     const host = window as Window & { pcadW70Stages?: StageObservation[] };
     const rows: StageObservation[] = [];

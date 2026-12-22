@@ -7,6 +7,7 @@
  */
 
 import { occurrenceEditScope } from '../welding/isolatedWeldScope.js';
+import type { WeldConstraintSuspensionPlan } from '../welding/weldConstraintSuspension.js';
 import { applyBoltedJoint, type ApplyBoltedJointResult } from './applyBoltedJoint.js';
 import { bindHoleSelection, type FasteningHolePick } from './bindHoleSelection.js';
 import { withBoltedJointRecord } from './boltedJointRecord.js';
@@ -61,7 +62,9 @@ export interface OccurrenceHolePick {
 export type OccurrenceBoltedJointPreview =
   | { readonly ok: true; readonly plan: BoltedJointPlan; readonly stamp: JointOccurrencePreviewStamp }
   | { readonly ok: false; readonly reason: JointOccurrenceCommandFailure | 'invalid-pick' | 'geometry-rejected';
-      readonly rejections: readonly TypeBoltedJointRejection[] };
+      readonly rejections: readonly TypeBoltedJointRejection[];
+      /** X-07: the constraints the user may select to suspend, as for a new weld (owner-constrained only). */
+      readonly conflictPlan?: WeldConstraintSuspensionPlan };
 
 /** Nested zero-motion route. The existing flat alignment command above is unchanged. */
 function previewOccurrenceBoltInOwner(context: JointOccurrenceCommandContext,

@@ -11,7 +11,7 @@
 import { exactExpressionValueFromNumber, expressionValueFromNumber } from '@pointercad/expression';
 
 import { replaceSketch } from '../../../part/createPartDocument.js';
-import type { PartDocument } from '../../../part/types.js';
+import type { PartDocument, ThreadRepresentation } from '../../../part/types.js';
 import type { CoordinateInput, SketchFeature } from '../../../sketch/types.js';
 import { activeSketch, withName } from '../../standard/partPrimitives.js';
 import { buildProfileSection, type ProfileLoops } from '../../standard/profileExtrusion.js';
@@ -100,7 +100,7 @@ function outline(shape: GrooveShape, toothCount: number): readonly SteelProfileS
   return segments;
 }
 
-function boreLoop(diameter: number): readonly SteelProfileSegment[] {
+function circleLoop(diameter: number): readonly SteelProfileSegment[] {
   const r = diameter / 2;
   return [
     { kind: 'arc', from: [r, 0], to: [-r, 0], center: [0, 0], radius: r, startAngle: 0, endAngle: Math.PI },
@@ -137,11 +137,16 @@ function withExactOutline(document: PartDocument, segments: readonly SteelProfil
   return replaceSketch(document, { ...sketch, features });
 }
 
-/** 形を作る。形が成り立たない時は null。 */
-export function buildTimingPulleyPart(dims: TimingPulleyDimensions, name: string): PartDocument | null {
+/**
+ * 形を作る。形が成り立たない時は null。`representation` が省いた形(X-15g)の時は、外形の輪を外径の円にする(溝を描かない。
+ * 穴・面の幅・置き方は同じ)。形が成り立つかは、どちらの形でも溝の寸法で確かめる。
+ */
+export function buildTimingPulleyPart(dims: TimingPulleyDimensions, name: string,
+  representation: ThreadRepresentation = 'modeled'): PartDocument | null {
   const shape = grooveShape(dims);
   if (shape === null) return null;
-  const section: ProfileLoops = { segments: outline(shape, dims.toothCount), holes: [boreLoop(dims.boreDiameter)] };
+  const segments = representation === 'simplified' ? circleLoop(dims.outsideDiameter) : outline(shape, dims.toothCount);
+  const section: ProfileLoops = { segments, holes: [circleLoop(dims.boreDiameter)] };
   const document = withExactOutline(buildProfileSection(section, expressionValueFromNumber(dims.faceWidth)), section.segments);
   if (document === null) return null;
   // 本体は面の幅を両側へ半分ずつ。穴の工具は 2 倍の長さを両側へ伸ばし、工具の端面が本体の面と重ならないようにする
@@ -167,4 +172,10 @@ export function timingPulleyVolume(dims: TimingPulleyDimensions): number | null 
   const segment = outerRadius ** 2 / 2 * (2 * topAngle - Math.sin(2 * topAngle));
   const area = Math.PI * outerRadius ** 2 - dims.toothCount * (trapezoid + segment) - Math.PI * (dims.boreDiameter / 2) ** 2;
   return area * dims.faceWidth;
+}
+
+/** 省いた形(X-15g)の体積(mm³): (外径の円 − 穴) × 面の幅。溝の形が成り立たない時は null(省いた形も作らない)。 */
+export function timingPulleyEnvelopeVolume(dims: TimingPulleyDimensions): number | null {
+  if (grooveShape(dims) === null) return null;
+  return Math.PI * ((dims.outsideDiameter / 2) ** 2 - (dims.boreDiameter / 2) ** 2) * dims.faceWidth;
 }

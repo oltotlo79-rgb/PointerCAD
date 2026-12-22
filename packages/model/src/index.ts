@@ -589,6 +589,8 @@ export {
   resolveRevolveAxis, resolveSpringLength, resolveSpringOrigin, resolveTiltedDirection,
   translateCurve,
 } from './part/resolvePart.js';
+/** 10 巻を超えるらせんを分けて作るのに伴う、前の版の参照の選び直しの印(io が付け、ui が数を知らせる)。 */
+export { countHelixSplitMarks, helixSplitBodies } from './part/helixSplitReselect.js';
 /**
  * タイムライン(FR-507)と途中までの文書(FR-506、ロールバック)。
  * 帯の並び・依存グラフ・並べ替えの可否・つまみの位置での差し込み。
@@ -994,7 +996,7 @@ export {
  * `ja.json` には持たない(「文言の正本の層」)。
  *
  * `dxfToSketch` は単位の換算(inch は 25.4 倍)と案内の組み立てまでを行い、`sketchToDxf` は
- * **構築線を書き出さず、平らでない形を `DXF_NOT_PLANAR_MESSAGE` で断る。** どちらも
+ * **構築線を書き出さず、平らでない形を理由の符号 `notPlanar` で断る**(文は画面の側)。どちらも
  * 画面を持たない純関数で、作図面の選ばせ方・単位の訊き方・案内の出し方は
  * `packages/ui`の仕事。
  */
@@ -1006,9 +1008,9 @@ export {
   DXF_SPLINE_DEGREE_REDUCED_MESSAGE, dxfDroppedEntitiesMessage, dxfOffPlaneMessage, dxfToSketch,
   MAX_SUPPORTED_SPLINE_DEGREE,
 } from './exchange/dxfToSketch.js';
-export type { SketchToDxfInput } from './exchange/sketchToDxf.js';
+export type { SketchToDxfInput, SketchToDxfRefusal } from './exchange/sketchToDxf.js';
 export {
-  DXF_NOT_PLANAR_MESSAGE, ellipseParameterToAzimuth, sketchToDxf,
+  ellipseParameterToAzimuth, sketchToDxf,
 } from './exchange/sketchToDxf.js';
 
 /**
@@ -1187,6 +1189,11 @@ export { applyReplacement, planReplacement } from './assembly/replaceComponent.j
 export {
   ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement, type CatalogVariantReplacement,
 } from './assembly/catalogVariantReplacement.js';
+export {
+  componentRepresentation, keptFastenerRepresentation, planRepresentationChange, representationChanges, splitRepresentationChanges,
+  withKeptFastenerRepresentations,
+  type RepresentationReferenceKind,
+} from './assembly/representationChange.js';
 export { placedPartName, type ReplacementPartNames } from './assembly/componentNames.js';
 
 export type {
@@ -1239,6 +1246,11 @@ export { CATALOG_ITEM_REJECTION_CODES } from './assembly/catalog/rejection.js';
 export { CatalogDefinitionError, PRODUCT_CATALOG_REGISTRY } from './assembly/catalog/registry.js';
 export type { CatalogRegistry } from './assembly/catalog/registry.js';
 export { CATALOG_FAMILY_ID, STANDARD_CATALOG_ID } from './assembly/catalog/familyIds.js';
+/**
+ * 形の表し方の欄(X-15): io の書き出しが保存の版を決め、ui の選ぶ窓が置く時の設定を入れる欄を見分け、選んだ形で当たる簡略の所を
+ * 出す(X-15f)。
+ */
+export { hasRepresentationSource, isRepresentationOption, simplifiedPartsOf } from './assembly/catalog/lengthOption.js';
 /**
  * 読み込んだ族と行から、置く族の部品の保存の形を作る(ui の選ぶ画面が使う。版の書き忘れを起こさない)。
  * catalogItemNominalMass は族が持つ 1 個の質量(持つ部品は材質の密度が質量に効かないので、ui は材質の欄から外す)。
@@ -1623,6 +1635,7 @@ export { placementFingerprint as weldPlacementFingerprint } from './assembly/fas
 
 export { jointOccurrencePath, resolveJointOccurrence, resolveJointOccurrenceLeaf } from './assembly/jointOccurrence.js';
 export { occurrenceEditScope } from './assembly/welding/isolatedWeldScope.js';
+export { nestedComponentEditScope, type NestedComponentEditScope } from './assembly/welding/scopedAssemblyCommit.js';
 export type {
   JointOccurrenceInputs,
   JointOccurrencePath,

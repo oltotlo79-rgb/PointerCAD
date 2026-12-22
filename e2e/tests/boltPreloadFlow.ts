@@ -3,10 +3,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
-import { readArchive, readDocumentBundle, writeAssemblyDocument, writePcadaFile } from '../../packages/io/src/index.js';
 import { withBeamAnalysisInputs } from '../../packages/model/src/analysis/beamInputs.js';
-import { savedBoltFixture } from '../../packages/model/src/analysis/cadNativeBoltPreloadInput.testSupport.js';
-import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { beginRecompute, KERNEL_TIMEOUT_MS, waitForRecompute, waitForSettledRecompute } from './recompute.js';
 import { assertRenderedControlDescriptions } from './controlDescriptions.js';
 import { collectFailedRequests, recordRequestFailures } from './networkFailureEvidence.js';
@@ -69,6 +66,7 @@ AAAIAABgIgBVV8iBOgsAALFlAAANAAAAAAAAAAAAAAAAAAAAAABkb2N1bWVudC5qc29uUEsFBgAAAAAB
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 async function readBoltFixture(bytes: Uint8Array, expected: { readonly bytes: number; readonly sha256: string }) {
+  const { readArchive, readDocumentBundle } = await loadIoIndexForTest();
   expect({ bytes: bytes.byteLength, sha256: hash(bytes) }).toEqual(expected);
   const archive = readArchive(bytes, { shouldExtract: () => true });
   if (!archive.ok) throw new Error(`The bolt fixture ZIP was rejected: ${archive.error.reason}`);
@@ -83,6 +81,10 @@ async function readBoltFixture(bytes: Uint8Array, expected: { readonly bytes: nu
  * Independent approved fixture: two FB50x6/50mm members, E200000MPa/A300mm²;
  * 100mm bolt E200000MPa/A100mm² plus explicit 2+1+2nm/N. Fi4000N, cm=1/600000000m/N, cb=1e-8m/N. */
 export async function boltPreloadFixture() {
+  const { writePcadaFile } = await loadIoIndexForTest();
+  const {
+    savedBoltFixture,
+  } = await import('../../packages/model/src/analysis/cadNativeBoltPreloadInput.testSupport.js');
   const f = savedBoltFixture(), bolts = f.saved.cadDefinition.axialBolts;
   if (bolts === undefined) throw new Error('Approved CAD fixture lacks explicit bolt geometry');
   const document = withBeamAnalysisInputs(f.document, { schema: 'pointercad-beam-inputs/1', analyses: [
@@ -105,6 +107,8 @@ async function workers(page: Page) {
   });
 }
 async function saved(page: Page, info: TestInfo, step: string, app?: ElectronApplication) {
+  const { readDocumentBundle, writeAssemblyDocument } = await loadIoIndexForTest();
+  const { saveFlowFile } = await loadSaveResponsivenessFlowForTest();
   const bytes = await saveFlowFile(page, info.outputPath(`bolt-${step}.pcada`), app);
   const read = await readDocumentBundle(bytes, 'assembly');
   if (!read.ok || read.bundle.kind !== 'assembly') throw new Error(`${step}: saved assembly could not be decoded`);
@@ -142,6 +146,7 @@ async function confirmReview(page: Page): Promise<void> {
 }
 /** Normal file open, visible controls, real native Worker dispatch; read-only diagnostics are never setters. */
 export async function boltPreloadFlow(page: Page, info: TestInfo, app?: ElectronApplication): Promise<void> {
+  const { openSaveFlowFile } = await loadSaveResponsivenessFlowForTest();
   await page.setViewportSize({ width: 1440, height: 900 });
   // Worker の資産の取得を含む失敗した要求を集める(run 43711424272 は python_stdlib.zip の net::ERR_NO_BUFFER_SPACE で断られた)。
   const failed = collectFailedRequests(page);
@@ -211,4 +216,19 @@ export async function boltPreloadFlow(page: Page, info: TestInfo, app?: Electron
   expect((await saved(page, info, 'undo-once', app)).canonical).toBe(before.canonical);
   await info.attach('bolt-real-native-observation', { body: Buffer.from(JSON.stringify({ forceN: force, contactN: contact,
     workers: await workers(page), nativeWasMocked: false, inputSaveOneUndo: true })), contentType: 'application/json' });
+}
+
+async function loadIoIndexForTest() {
+  const {
+    readArchive,
+    readDocumentBundle,
+    writeAssemblyDocument,
+    writePcadaFile,
+  } = await import('../../packages/io/src/index.js');
+  return { readArchive, readDocumentBundle, writeAssemblyDocument, writePcadaFile };
+}
+
+async function loadSaveResponsivenessFlowForTest() {
+  const { openSaveFlowFile, saveFlowFile } = await import('./saveResponsivenessFlow.js');
+  return { openSaveFlowFile, saveFlowFile };
 }

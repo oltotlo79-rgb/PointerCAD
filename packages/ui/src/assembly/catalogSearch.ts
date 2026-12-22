@@ -7,13 +7,14 @@
  * (今の分類の窓は寸法の欄を持たない)。
  */
 import {
-  ALL_STEEL_PRODUCTS, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry, type FastenerDimensionSeries, type SteelSectionCatalog, type ThreadSeries,
+  ALL_STEEL_PRODUCTS, isRepresentationOption, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry, type FastenerDimensionSeries,
+  type SteelSectionCatalog, type ThreadRepresentation, type ThreadSeries,
 } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
 import {
   ALUMINUM_FRAME_PICKER_CATEGORY, catalogRowLabel, familyKindKey, familyMaterials, familyPickerCategory, isFamilyPickerCategory, listedRows,
-  MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, STEEL_STOCK_PICKER_CATEGORY, type FamilyPickerCategory,
+  MECHANICAL_PICKER_CATEGORY, PIPING_PICKER_CATEGORY, STEEL_STOCK_PICKER_CATEGORY, withPlacementRepresentation, type FamilyPickerCategory,
 } from './catalogFamilyChoices.js';
 import type { DimensionDraft } from './catalogRowFilter.js';
 import {
@@ -160,12 +161,25 @@ function steelEntries(): PickerSearchEntry[] {
   return [...graded, ...legacy];
 }
 
-function familyEntries(registry: CatalogRegistry): PickerSearchEntry[] {
+type LoadedFamily = NonNullable<ReturnType<CatalogRegistry['loaded']>>;
+
+/**
+ * 族の行の名前(種類と呼び)。置く時の形の表し方 `setting` で、簡略の書き添えが変わる(実際の形の時は「ねじの山」を出さない。X-15h。
+ * 選ぶ窓の呼びの欄と同じ withPlacementRepresentation)。`values` は窓で選んだ表し方の欄だけを見る(ほかの欄の値は名前に入れない)。
+ */
+function familyRowLabel(family: LoadedFamily, row: LoadedFamily['rows'][number], registry: CatalogRegistry,
+  values: Readonly<Record<string, string>>, setting: ThreadRepresentation): string {
+  const spec = family.options.find((option) => isRepresentationOption(option));
+  const chosen = spec === undefined ? undefined : values[spec.key];
+  const kept: Readonly<Record<string, string>> = spec === undefined || chosen === undefined ? {} : { [spec.key]: chosen };
+  return `${t(familyKindKey(family.kindKey))} ${catalogRowLabel(family, row, registry, withPlacementRepresentation(family, kept, setting))}`;
+}
+
+function familyEntries(registry: CatalogRegistry, setting: ThreadRepresentation): PickerSearchEntry[] {
   return registry.entries.flatMap((familyEntry) => {
     const group = familyPickerCategory(familyEntry.group);
     const family = registry.loaded(familyEntry.id);
     if (group === null || family === undefined) return [];
-    const kind = t(familyKindKey(family.kindKey));
     const withMaterial = familyMaterials(family).length >= 2;
     const fields = family.filterFields;
     return listedRows(family).map((row) => {
@@ -174,7 +188,7 @@ function familyEntries(registry: CatalogRegistry): PickerSearchEntry[] {
       const stockDetails = stock === undefined ? [] : [
         t(`catalog.steel.${stock.availability}`), t(`catalog.steel.${stock.geometry}`),
       ];
-      const found = entry(`${family.id}|${row.key}`, `${kind} ${catalogRowLabel(family, row, registry)}`,
+      const found = entry(`${family.id}|${row.key}`, familyRowLabel(family, row, registry, {}, setting),
         [row.standardLabel, material, ...stockDetails].filter((part) => part !== '').join(' · '), row.size, [row.size, row.materialLabel ?? ''],
         { kind: 'family', group, start: { familyId: family.id, material, itemKey: row.key, values: {} } });
       return fields === undefined ? found : { ...found, dimensions: { fields, values: row.dims } };
@@ -182,16 +196,35 @@ function familyEntries(registry: CatalogRegistry): PickerSearchEntry[] {
   });
 }
 
-const cache = new WeakMap<CatalogRegistry, { readonly loaded: number; readonly entries: readonly PickerSearchEntry[] }>();
+interface CachedEntries { readonly loaded: number; readonly entries: readonly PickerSearchEntry[] }
+const cache = new WeakMap<CatalogRegistry, Map<ThreadRepresentation, CachedEntries>>();
 
-/** 検索の並び(今の 8 分類 → 鋼材 → 族の順)。読み込んだ族の数が変わった時だけ作り直す。 */
-export function pickerSearchEntries(registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): readonly PickerSearchEntry[] {
+/**
+ * 検索の並び(今の 8 分類 → 鋼材 → 族の順)。読み込んだ族の数が変わった時だけ作り直す。置く時の形の表し方 `setting` ごとに覚える
+ * (族の行の名前が変わる。X-15h。渡さない呼び手は今までの省いた形の名前)。
+ */
+export function pickerSearchEntries(registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY,
+  setting: ThreadRepresentation = 'simplified'): readonly PickerSearchEntry[] {
   const loaded = registry.entries.filter((familyEntry) => registry.loaded(familyEntry.id) !== undefined).length;
-  const cached = cache.get(registry);
+  const bySetting = cache.get(registry) ?? new Map<ThreadRepresentation, CachedEntries>();
+  const cached = bySetting.get(setting);
   if (cached !== undefined && cached.loaded === loaded) return cached.entries;
-  const entries = [...standardEntries(), ...steelEntries(), ...familyEntries(registry)];
-  cache.set(registry, { loaded, entries });
+  const entries = [...standardEntries(), ...steelEntries(), ...familyEntries(registry, setting)];
+  cache.set(registry, bySetting.set(setting, { loaded, entries }));
   return entries;
+}
+
+/**
+ * 最近使った物の今の名前。族の行は、窓で選んだ表し方の欄が在ればそれ、無ければ今の置く時の設定 `setting` で名前を作る(覚えた時の
+ * 名前は省いた形の名前。X-15h)。族が読めない・行が並びに無い時と、族でない物は覚えた名前のまま。
+ */
+export function recentPartLabel(part: RecentPart, setting: ThreadRepresentation,
+  registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): string {
+  if (part.target.kind !== 'family') return part.label;
+  const { familyId, itemKey, values } = part.target.start;
+  const family = registry.loaded(familyId);
+  const row = family === undefined ? undefined : listedRows(family).find((candidate) => candidate.key === itemKey);
+  return family === undefined || row === undefined ? part.label : familyRowLabel(family, row, registry, values, setting);
 }
 
 /** 検索の結果(上から `limit` 件)と、出しきれなかった数。 */

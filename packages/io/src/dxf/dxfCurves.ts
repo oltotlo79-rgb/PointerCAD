@@ -32,7 +32,7 @@
 
 import { magnitudeAtLeast, ellipseParameterToAzimuth } from '@pointercad/model';
 
-import { DxfDataError, DXF_UNSUPPORTED_FORMAT_MESSAGE } from './dxfTags.js';
+import { DxfDataError } from './dxfTags.js';
 
 /** 作図面の上の 2 次元の点(mm)。 */
 export interface DxfPoint2d {
@@ -134,17 +134,17 @@ function makePoint(x: number, y: number): DxfPoint2d {
  * 壊れたファイルを「読めた」ことにするため。`Number` + 形の点検 + `Number.isFinite` で、
  * **空・空白だけ・`NaN`・`Infinity`・16 進**をすべて断る。
  *
- * @throws {Error} `DXF_UNSUPPORTED_FORMAT_MESSAGE` を持つ例外。
+ * @throws {DxfDataError} 符号 `unsupported` の例外。
  */
 export function parseDxfNumber(value: string): number {
   const text = value.trim();
   if (!DECIMAL_PATTERN.test(text)) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   const parsed = Number(text);
   if (!Number.isFinite(parsed)) {
     // 桁が大きすぎて `Infinity` になった場合(`'1e400'`)もここで断る。
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   return normalizeZero(parsed);
 }
@@ -153,16 +153,16 @@ export function parseDxfNumber(value: string): number {
  * DXF の値の文字列を整数へ直す(グループ 70 の旗、71 の次数など)。
  * 小数点付きの値は認めない(旗や個数に小数が来るファイルは壊れているため)。
  *
- * @throws {Error} `DXF_UNSUPPORTED_FORMAT_MESSAGE` を持つ例外。
+ * @throws {DxfDataError} 符号 `unsupported` の例外。
  */
 export function parseDxfInteger(value: string): number {
   const text = value.trim();
   if (!INTEGER_PATTERN.test(text)) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   const parsed = Number(text);
   if (!Number.isFinite(parsed)) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   return normalizeZero(parsed);
 }
@@ -210,7 +210,7 @@ export function parseDxfInteger(value: string): number {
  * @returns 円弧。**`bulge` が 0 のときは `null`**(定義どおり直線区間なので、
  *   呼び出し側が線分として扱えるようにする)。**始点と終点が重なるときも `null`**
  *   (長さ 0 の区間は円弧が決まらない。重複した頂点として捨てられるようにする)。
- * @throws {Error} `DXF_UNSUPPORTED_FORMAT_MESSAGE` を持つ例外。座標か bulge が
+ * @throws {DxfDataError} 符号 `unsupported` の例外。座標か bulge が
  *   有限の数でないとき(`NaN` の幾何を下流へ流さないため)。
  */
 export function bulgeToArc(
@@ -225,7 +225,7 @@ export function bulgeToArc(
     !Number.isFinite(end.y) ||
     !Number.isFinite(bulge)
   ) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   if (bulge === 0) {
     return null;
@@ -243,7 +243,7 @@ export function bulgeToArc(
   if (!Number.isFinite(radius)) {
     // `|bulge|` が極端(1e−154 未満か 1e154 超)で、半径が倍精度で表せないとき。
     // どちらも円弧として持てないので断る(`Infinity` の幾何を下流へ流さない)。
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   // 弦の中点から中心までの符号つきの高さ。弦の左向きを正に取る。
   const height = (chordLength * (1 - bulge * bulge)) / (4 * bulge);
@@ -286,11 +286,11 @@ export function bulgeToArc(
  * @param arc 円弧(角度は度、`endAngle − startAngle` が符号つきの中心角)。
  * @returns グループ 42 に書く値。**中心角が 0 なら `0`**(bulge の定義どおり直線区間)。
  *   **全周以上(`|Δθ| ≥ 360°`)なら `null`。**
- * @throws {Error} `DXF_UNSUPPORTED_FORMAT_MESSAGE` を持つ例外。角度が有限の数でないとき。
+ * @throws {DxfDataError} 符号 `unsupported` の例外。角度が有限の数でないとき。
  */
 export function arcToBulge(arc: DxfArcGeometry): number | null {
   if (!Number.isFinite(arc.startAngle) || !Number.isFinite(arc.endAngle)) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   const sweepDegrees = arc.endAngle - arc.startAngle;
   if (magnitudeAtLeast(sweepDegrees, FULL_TURN_DEGREES)) {
@@ -321,7 +321,7 @@ function toRadians(degrees: number): number {
  * @param ratio グループ 40。`0 < ratio ≤ 1`。
  * @param startParameter グループ 41(ラジアン)。
  * @param endParameter グループ 42(ラジアン)。全周なら `2π`。
- * @throws {Error} `DXF_UNSUPPORTED_FORMAT_MESSAGE` を持つ例外。値が有限でない、
+ * @throws {DxfDataError} 符号 `unsupported` の例外。値が有限でない、
  *   長軸の長さが 0、または比が `(0, 1]` の外のとき。DXF の仕様が比を 1 以下と
  *   定めており、1 を超える値は「どちらが長軸か」が決まらないため断る。
  */
@@ -341,11 +341,11 @@ export function ellipseFromDxf(
     !Number.isFinite(startParameter) ||
     !Number.isFinite(endParameter)
   ) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   const majorRadius = Math.hypot(majorEnd.x, majorEnd.y);
   if (majorRadius === 0 || ratio <= 0 || ratio > 1) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
 
   const minorRadius = majorRadius * ratio;
@@ -390,25 +390,25 @@ export function ellipseFromDxf(
  * - **点の個数の上限(`model` の `MAX_SPLINE_POINTS`)はここでは見ない。**
  *   上限は写し先の都合なので、`model` 側が見る。
  *
- * @throws {Error} `DXF_UNSUPPORTED_FORMAT_MESSAGE` を持つ例外。次数が 1 以上の整数でない、
+ * @throws {DxfDataError} 符号 `unsupported` の例外。次数が 1 以上の整数でない、
  *   座標が有限でない、または点が 1 つも無いとき。
  */
 export function splineFromDxf(input: DxfSplineInput): DxfSplineGeometry {
   if (!Number.isInteger(input.degree) || input.degree < 1) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
 
   const fitPoints = input.fitPoints ?? [];
   const source = input.controlPoints.length > 0 ? input.controlPoints : fitPoints;
   if (source.length === 0) {
-    throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    throw new DxfDataError('unsupported');
   }
   const mode = input.controlPoints.length > 0 ? 'control' : 'interpolate';
 
   const points: DxfPoint2d[] = [];
   for (const point of source) {
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-      throw new DxfDataError('unsupported', DXF_UNSUPPORTED_FORMAT_MESSAGE);
+      throw new DxfDataError('unsupported');
     }
     points.push(makePoint(point.x, point.y));
   }

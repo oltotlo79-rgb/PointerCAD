@@ -100,6 +100,7 @@ import {
 import { readSheetUnfolds, serializeSheetUnfold } from './codecs/sheetUnfold.js';
 import { assertReferenceOriginVersion } from './referenceOriginVersion.js';
 import { assertSketchFaceHolesVersion, hasSketchFaceHolesField } from './sketchFaceHolesVersion.js';
+import { helixSplitSavedDocument, readHelixSplitMarked } from './helixSplitReselect.js';
 
 export { serializeExpression } from './codecs/fields.js';
 export { serializeRevolveAxis } from './codecs/shapeReferences.js';
@@ -315,7 +316,8 @@ function serializeToolDefaults(toolDefaults: PcadToolDefaults): PcadToolDefaults
  * 部品文書を `.pcad` の `document.json` の中身へ書き出す(UTF-8、インデント 2、末尾に改行 1 つ)。
  * 同じ文書からは必ず同じ文字列ができる(欄を決まった順で組み立てるため)。
  */
-export function serializeDocument(document: PartDocument, options: SerializeOptions = {}): string {
+export function serializeDocument(source: PartDocument, options: SerializeOptions = {}): string {
+  const document = helixSplitSavedDocument(source); // 長いらせんか選び直しの印を含む部品は版 30 以上で書く。
   assertReferenceOriginVersion(document, document.schemaVersion);
   assertSketchFaceHolesVersion(document);
   const saved = extrudeSpanSavedDocument(document, serializePartDocument(document));
@@ -853,9 +855,9 @@ function decodeFile(raw: unknown): ParseDocumentResult {
     if (lifted === null) {
       return fail('unsupportedOldVersion', `対応していない古い版です(版 ${String(schema.value)})。`);
     }
-    return readEnvelope(lifted, PCAD_SCHEMA_VERSION);
+    return readHelixSplitMarked(lifted, fieldSchema, envelope => readEnvelope(envelope, PCAD_SCHEMA_VERSION));
   }
-  return readEnvelope(raw, schema.value);
+  return readHelixSplitMarked(raw, fieldSchema, envelope => readEnvelope(envelope, schema.value));
 }
 
 /**

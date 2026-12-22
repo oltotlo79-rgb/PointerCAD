@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  DXF_TOO_LARGE_MESSAGE,
-  DXF_UNSUPPORTED_FORMAT_MESSAGE,
   formatDxfTags,
   parseDxfTags,
 } from './dxfTags.js';
@@ -94,26 +92,26 @@ describe('parseDxfTags', () => {
 
   it('行が奇数個なら断る', () => {
     // コードと値が対で来ないと、どこからずれたのか分からないため読まない。
-    expect(() => parseDxfTags('0\nSECTION\n2\n')).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => parseDxfTags('0\nSECTION\n2\n')).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('末尾に余分な空行があると行数が奇数になり断る', () => {
     // 空行を黙って読み飛ばすと、対応がずれた壊れたファイルを「読めた」ことにしてしまう。
-    expect(() => parseDxfTags('0\nEOF\n\n')).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+    expect(() => parseDxfTags('0\nEOF\n\n')).toThrow(expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('コードが整数でなければ断る(小数・文字・空・指数・16 進)', () => {
     for (const text of ['1.5\nA\n', 'ABC\nA\n', '\nA\n', '1e3\nA\n', '0x10\nA\n']) {
-      expect(() => parseDxfTags(text)).toThrow(DXF_UNSUPPORTED_FORMAT_MESSAGE);
+      expect(() => parseDxfTags(text)).toThrow(expect.objectContaining({ code: 'unsupported' }));
     }
   });
 
-  it('断りの文言は定数のとおり(NFR-UX-5)', () => {
-    expect(DXF_UNSUPPORTED_FORMAT_MESSAGE).toBe('この DXF の形式には対応していません。');
+  it('断りは文を持たず符号だけを持つ(文は画面の側が符号から引く。NFR-UX-5)', () => {
+    expect(() => parseDxfTags('0\nSECTION\n2\n')).toThrow(expect.objectContaining({ code: 'unsupported', message: 'unsupported' }));
   });
 
   it('本文の文字数が上限を超えると split の前に「大きすぎる」で断る', () => {
-    expect(() => parseDxfTags('0\nEOF', 4)).toThrow(DXF_TOO_LARGE_MESSAGE);
+    expect(() => parseDxfTags('0\nEOF', 4)).toThrow(expect.objectContaining({ code: 'tooLarge' }));
   });
 });
 

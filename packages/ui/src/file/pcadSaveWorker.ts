@@ -200,7 +200,7 @@ function threeMfReplyError(reply: Extract<PcadThreeMfReply, { kind: 'export3mfFa
   if (diagnostic === undefined || diagnostic === 'internal')
     return new PcadSaveWorkerError('rejected', message, diagnostic === 'internal');
   const cause = diagnostic === 'triangles' || diagnostic === 'bytes' || diagnostic === 'deadline'
-    ? new ThreeMfExportLimitError(diagnostic) : new ThreeMfDataError(diagnostic, message);
+    ? new ThreeMfExportLimitError(diagnostic) : new ThreeMfDataError(diagnostic);
   return new PcadSaveWorkerError('rejected', message, false, { cause });
 }
 

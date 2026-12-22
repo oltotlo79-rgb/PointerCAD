@@ -7,7 +7,6 @@ import {
   dxfFlattenedCurveMessage,
   DXF_WRITE_ACAD_VERSION,
   DXF_WRITE_INSUNITS,
-  DXF_WRITE_INVALID_VALUE_MESSAGE,
   formatDxfNumber,
   writeDxf,
   writeDxfDocument,
@@ -70,7 +69,7 @@ describe('formatDxfNumber', () => {
 
   it('有限でない数と、指数表記になる大きさを断る', () => {
     for (const value of [Number.NaN, Number.POSITIVE_INFINITY, 1e21]) {
-      expect(() => formatDxfNumber(value)).toThrow(DXF_WRITE_INVALID_VALUE_MESSAGE);
+      expect(() => formatDxfNumber(value)).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
     }
   });
 });
@@ -450,9 +449,7 @@ describe('writeDxf の曲線の落とし方(R12 に ELLIPSE / SPLINE が無い)'
 
 describe('writeDxf が断るもの', () => {
   it('有限でない座標を断る', () => {
-    expect(() => writeDxf([{ ...LINE, end: { x: Number.NaN, y: 0 } }])).toThrow(
-      DXF_WRITE_INVALID_VALUE_MESSAGE,
-    );
+    expect(() => writeDxf([{ ...LINE, end: { x: Number.NaN, y: 0 } }])).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
   });
 
   it('半径が 0 以下の円弧・楕円を断る', () => {
@@ -469,7 +466,7 @@ describe('writeDxf が断るもの', () => {
           endAngle: 90,
         },
       ]),
-    ).toThrow(DXF_WRITE_INVALID_VALUE_MESSAGE);
+    ).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
     expect(() =>
       writeDxf([
         {
@@ -484,7 +481,7 @@ describe('writeDxf が断るもの', () => {
           endAngle: 360,
         },
       ]),
-    ).toThrow(DXF_WRITE_INVALID_VALUE_MESSAGE);
+    ).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
   });
 
   it('点が 1 つしかない自由曲線を断る', () => {
@@ -502,16 +499,14 @@ describe('writeDxf が断るもの', () => {
           warnings: [],
         },
       ]),
-    ).toThrow(DXF_WRITE_INVALID_VALUE_MESSAGE);
+    ).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
   });
 
   it('改行を含むレイヤー名と、範囲の外の色を断る', () => {
     // 改行の入った名前を書くと、タグの対応がずれた読めないファイルになる。
-    expect(() => writeDxf([{ ...LINE, layer: '外\n形' }])).toThrow(
-      DXF_WRITE_INVALID_VALUE_MESSAGE,
-    );
-    expect(() => writeDxf([{ ...LINE, color: 300 }])).toThrow(DXF_WRITE_INVALID_VALUE_MESSAGE);
-    expect(() => writeDxf([{ ...LINE, color: 1.5 }])).toThrow(DXF_WRITE_INVALID_VALUE_MESSAGE);
+    expect(() => writeDxf([{ ...LINE, layer: '外\n形' }])).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
+    expect(() => writeDxf([{ ...LINE, color: 300 }])).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
+    expect(() => writeDxf([{ ...LINE, color: 1.5 }])).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
   });
 
   it('レイヤー名が空なら `0` として書く(DXF は空の名前を持てない)', () => {
@@ -592,7 +587,7 @@ describe('関数曲線の書き出し(次数と明示節点を保ったまま R1
       { ...base, points, curveDegree: 3, knots: [0, Number.NaN] },
     ];
     for (const entity of malformed) {
-      expect(() => writeDxfDocument([entity])).toThrow(DXF_WRITE_INVALID_VALUE_MESSAGE);
+      expect(() => writeDxfDocument([entity])).toThrow(expect.objectContaining({ code: 'invalidWriteValue' }));
     }
   });
 });

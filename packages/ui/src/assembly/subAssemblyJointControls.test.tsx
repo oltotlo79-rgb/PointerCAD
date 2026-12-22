@@ -124,10 +124,18 @@ describe('flexible subassembly joint controls at any depth', () => {
 
   it('keeps an unrelated or stale selection on the empty placeholder', async () => {
     await publish();
-    for (const row of ['A/mid-base', 'A/M/arm', 'X/M']) {
+    for (const row of ['X/M']) {
       useAppStore.setState({ selection: [row] });
       const panel = renderToStaticMarkup(<AssemblyPropertyPanel />);
       expect(panel).toContain(t('propertyPanel.empty'));
+      expect(panel).not.toContain('data-testid="assembly-subjoint-controls"');
+    }
+    // A part row inside a subassembly shows the section of that one occurrence, still without the subassembly drive.
+    for (const row of ['A/mid-base', 'A/M/arm']) {
+      useAppStore.setState({ selection: [row] });
+      const panel = renderToStaticMarkup(<AssemblyPropertyPanel />);
+      expect(panel).toContain(`data-testid="assembly-nested-component" data-nested-path="${row}"`);
+      expect(panel).not.toContain(t('propertyPanel.empty'));
       expect(panel).not.toContain('data-testid="assembly-subjoint-controls"');
     }
     // A recomputed view of another document (stale) gives no nested path either.

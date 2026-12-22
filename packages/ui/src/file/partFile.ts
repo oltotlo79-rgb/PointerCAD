@@ -24,7 +24,7 @@ import {
   type SaveDocumentEncoder,
   type PcadAttachments,
 } from '@pointercad/io';
-import { createEmptyPartDocument, type PartDocument } from '@pointercad/model';
+import { countHelixSplitMarks, createEmptyPartDocument, type PartDocument } from '@pointercad/model';
 
 import { openErrorMessage, openErrorMessageKey } from './documentReadError.js';
 import { hasUnsavedChanges } from './partDocumentDirty.js';
@@ -352,6 +352,9 @@ export async function openPart(deps: PartFileDeps): Promise<void> {
   store.applyDocument(loaded.document, { opensDocument: true, preparedSession });
   store.setFileState(picked.name, loaded.document);
   const opened = useAppStore.getState();
+  // 10 巻を超えるらせんの作り方を直したため、前の版で選んだ面・辺・頂点に付いた選び直しの印の数を知らせる。
+  const reselect = countHelixSplitMarks(loaded.document);
+  if (reselect > 0) opened.setFileMessage({ key: 'file.helixSplitReselect', failed: false, parameters: { count: String(reselect) } });
   rememberOpenedOrigin(opened, loaded.document, picked.origin ?? null,
     { sourceKind: 'part', document: result.document, attachments: result.attachments });
   // Asset collision normalization can rewrite the document after the saved bytes were verified.

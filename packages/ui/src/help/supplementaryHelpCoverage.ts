@@ -13,6 +13,8 @@ export const SETTINGS_HELP_BINDINGS = {
   autoSaveIntervalMs: ['save-and-open', 'display-settings'],
   // 切断の一覧の定尺・切断代(J-01)は、規格部品の窓の切断の一覧の章。
   stockCutting: ['standard-parts'], favoriteStandardPartKeys: ['standard-parts'],
+  // 置く時のねじ山の形(X-15)は、規格部品の章(設定の窓では「道具の初期値」の見出しの中)。
+  placementThreadRepresentation: ['standard-parts', 'display-settings'],
   selectionModifier: ['select-subshape', 'shortcuts'],
   // 吸着を一時止める修飾キー(B-09 3-2)は、吸着の章と、操作の割り当ての窓の章。
   snapPauseModifier: ['snap', 'shortcuts'],

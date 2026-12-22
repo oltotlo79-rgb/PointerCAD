@@ -1,17 +1,19 @@
 import { createAllocations } from './allocations.js';
 import { countSolidShapes } from './solidTopology.js';
 import { shapeBodyKind, measureClosedBodyVolume } from './shapeBodyKind.js';
+import type { ExpandedNativeTopology } from './expandedNativeTopology.js';
 import type { OpenCascadeInstance, TopoDS_Shape } from 'opencascade.js/dist/opencascade.full.js';
 
 import type {
   SolidBodyKind,
   SolidBodyMesh,
+  SolidEdgeInfo,
   TessellationOptions,
   ThreadMarkInfo,
 } from '../types.js';
-import { extractEdges } from './extractEdges.js';
+import { extractEdges, extractExpandedEdges } from './extractEdges.js';
 import type { MeshCoordinateFrame } from './meshCoordinateFrame.js';
-import { collectSubShapes } from './subShapes.js';
+import { buildEdgeInfo, collectSubShapes } from './subShapes.js';
 import { tessellate, type SurfaceMesh, type TessellationAdmission } from './tessellate.js';
 
 export interface SolidMeshJsAdmission {
@@ -144,7 +146,7 @@ export function buildSolidBodyMesh(
   id: string,
   shape: TopoDS_Shape,
   options: TessellationOptions & { readonly admission?: TessellationAdmission;
-    readonly jsAdmission?: SolidMeshJsAdmission } = {},
+    readonly jsAdmission?: SolidMeshJsAdmission; readonly expandedTopology?: ExpandedNativeTopology } = {},
   threadMarks: readonly ThreadMarkInfo[] = [],
   measureAreas = true,
   knownVolume?: number,
@@ -159,9 +161,19 @@ export function buildSolidBodyMesh(
   }
   const surface = typeof preparedSurface === 'function'
     ? preparedSurface(frame) : preparedSurface ?? tessellate(oc, shape, options, undefined, frame);
-  const edges = extractEdges(oc, shape, options, frame, options.jsAdmission?.admitEdges);
+  const topology = options.expandedTopology?.shape === shape ? options.expandedTopology : undefined;
+  const canShareEdges = topology !== undefined && frame === undefined && options.admission === undefined
+    && options.jsAdmission === undefined && options.linearDeflection === undefined && options.angularDeflection === undefined;
+  const precomputedEdges: SolidEdgeInfo[] = [];
+  const sharedEdges = canShareEdges ? extractExpandedEdges(oc, topology, ({ edge, index, range, owner, line }) => {
+    precomputedEdges.push(buildEdgeInfo(oc, edge, index, range, owner, line));
+  }) : undefined;
+  if (sharedEdges === undefined) precomputedEdges.length = 0;
+  const edges = sharedEdges ?? extractEdges(oc, shape, options, frame, options.jsAdmission?.admitEdges, topology);
   const subShapes = collectSubShapes(oc, shape, surface.faceRanges, edges.edgeRanges,
-    undefined, options.jsAdmission?.admitSubShapes);
+    undefined, topology === undefined ? options.jsAdmission?.admitSubShapes
+      : { topology, admitEntries: options.jsAdmission?.admitSubShapes,
+        sharedEdges: sharedEdges === undefined ? undefined : { ranges: sharedEdges.edgeRanges, entries: precomputedEdges } });
   const bodyKind: SolidBodyKind = shapeBodyKind(oc, shape);
 
   return {

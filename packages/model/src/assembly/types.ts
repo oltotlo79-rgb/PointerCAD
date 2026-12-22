@@ -292,6 +292,9 @@ export const ASSEMBLY_EXTENSION_SCHEMAS = Object.freeze({
   workerPoses: 31,
   extendedFeatures: 32,
   bodyWeld: 33,
+  // 10 巻を超えるらせんの立体を指す名前の無い参照か選び直しの印を持つ組立(io の helixSplitReselect.ts)。30〜33 は
+  // 分けて作る前のアプリも書くので、分けた形で選んだ参照の組立はこの版で見分ける。
+  helixSplit: 34,
 });
 
 /** 作業員を配置した組立だけが名乗る封筒の版。 */

@@ -24,9 +24,10 @@ import type {
 import type { CurrentOriginIndex } from '../subShapeOrigin.js';
 import type { Allocations } from './allocations.js';
 import { createAllocations } from './allocations.js';
+import type { ExpandedNativeTopology } from './expandedNativeTopology.js';
 import { cylindricalFaceAxialExtent, cylindricalFaceSpan } from './cylindricalFaceSpan.js';
 import { readCylinderDisplayBasis } from './cylinderDisplayBasis.js';
-import type { EdgeSegmentRange } from './extractEdges.js';
+import type { EdgeSegmentRange, ExpandedEdgeLine } from './extractEdges.js';
 import type { FaceTriangleRange } from './tessellate.js';
 
 /**
@@ -133,7 +134,7 @@ function readFaceGeometry(
     const plane = keep(adaptor.Plane());
     const axis = keep(plane.Axis());
     const direction = keep(axis.Direction());
-    const planarBasis = readNativePlanarBasis(oc, face, keep);
+    const planarBasis = readNativePlanarBasis(oc, face, keep, { plane, direction });
     return { surfaceKind: 'plane', axis: directionToTuple(direction, reversed), axisOrigin: null, radius: null,
       ...(planarBasis === null ? {} : { planarBasis }) };
   }
@@ -245,15 +246,16 @@ function readEdgeGeometry(
   oc: OpenCascadeInstance,
   edge: TopoDS_Edge,
   allocations: Allocations,
+  linear?: ExpandedEdgeLine,
 ): EdgeGeometry {
   const { keep } = allocations;
   // 3D 曲線を持たない辺ではこの構築が C++ の例外を投げる。その例外は段の失敗として
   // recomputeSolids が受け止めるので、アプリは落ちない(NFR-RE-1)。
-  const curve = keep(new oc.BRepAdaptor_Curve_2(edge));
-  const curveType = curve.GetType();
+  const curve = linear?.curve ?? keep(new oc.BRepAdaptor_Curve_2(edge));
   const kinds = oc.GeomAbs_CurveType;
-  const start = pointToTuple(keep(curve.Value(curve.FirstParameter())));
-  const end = pointToTuple(keep(curve.Value(curve.LastParameter())));
+  const curveType = linear === undefined ? curve.GetType() : kinds.GeomAbs_Line;
+  const start = linear === undefined ? pointToTuple(keep(curve.Value(curve.FirstParameter()))) : zeroNormalized(linear.start);
+  const end = linear === undefined ? pointToTuple(keep(curve.Value(curve.LastParameter()))) : zeroNormalized(linear.end);
 
   if (curveType === kinds.GeomAbs_Line) {
     const line = keep(curve.Line());
@@ -297,7 +299,7 @@ function readEdgeGeometry(
 }
 
 /** 隣の面の数え上げの上限(面と辺の組の総数)。超えた形では隣の面を持たせない(形の計算は続ける)。 */
-const ADJACENCY_LINK_LIMIT = 400_000;
+export const ADJACENCY_LINK_LIMIT = 400_000;
 
 /** 面の辺の通し番号(`collectSubShapes` の形全体の並び)。seam の辺も1度だけ数える。 */
 function faceEdgeIndices(
@@ -401,14 +403,15 @@ function buildFaceInfo(
 }
 
 /** 辺 1 本の素性を組み立てる。 */
-function buildEdgeInfo(
+export function buildEdgeInfo(
   oc: OpenCascadeInstance,
   edge: TopoDS_Edge,
   index: number,
   range: EdgeSegmentRange,
   allocations: Allocations,
+  linear?: ExpandedEdgeLine,
 ): SolidEdgeInfo {
-  const geometry = readEdgeGeometry(oc, edge, allocations);
+  const geometry = readEdgeGeometry(oc, edge, allocations, linear);
   const properties = allocations.keep(new oc.GProp_GProps_1());
   oc.BRepGProp.LinearProperties(edge, properties, false, false);
   const length = normalizeZero(properties.Mass());
@@ -443,12 +446,19 @@ function buildEdgeInfo(
 }
 
 /** 頂点 1 つの素性を組み立てる。 */
+function zeroNormalized([x, y, z]: Vec3Tuple): Vec3Tuple {
+  return [normalizeZero(x), normalizeZero(y), normalizeZero(z)];
+}
+
 function buildVertexInfo(
   oc: OpenCascadeInstance,
   vertex: TopoDS_Vertex,
   index: number,
   allocations: Allocations,
+  topology?: ExpandedNativeTopology,
 ): SolidVertexInfo {
+  const cached = topology?.vertexPoint(vertex);
+  if (cached !== undefined) return { index, position: zeroNormalized(cached) };
   const point = allocations.keep(oc.BRep_Tool.Pnt(vertex));
   return { index, position: pointToTuple(point) };
 }
@@ -472,10 +482,17 @@ export function collectSubShapes(
   edgeRanges: readonly EdgeSegmentRange[],
   // 所有権の検査で確保・解放を数える口。各部分形状の寿命は既定と同じに保つ。
   allocationsFactory: () => Allocations = createAllocations,
-  admitEntries?: (entries: number) => void,
+  admission?: ((entries: number) => void) | {
+    readonly topology: ExpandedNativeTopology;
+    readonly admitEntries?: ((entries: number) => void) | undefined;
+    readonly sharedEdges?: { readonly ranges: readonly EdgeSegmentRange[]; readonly entries: SolidEdgeInfo[] } | undefined;
+  },
 ): SubShapeTables {
+  const topology = typeof admission === 'object' ? admission.topology : undefined;
+  const admitEntries = typeof admission === 'function' ? admission : admission?.admitEntries;
   const faces: SolidFaceInfo[] = [];
-  const edges: SolidEdgeInfo[] = [];
+  const sharedEdges = typeof admission === 'object' && topology?.shape === shape ? admission.sharedEdges : undefined;
+  const edges = sharedEdges?.ranges === edgeRanges && sharedEdges.entries.length === edgeRanges.length ? sharedEdges.entries : [];
   const vertices: SolidVertexInfo[] = [];
   admitEntries?.(0);
 
@@ -484,18 +501,19 @@ export function collectSubShapes(
   try {
     // 第 3・第 4 引数は「向きと位置を親からたどって積み上げる」指定で、
     // tessellate.ts / extractEdges.ts と同じ並びになる。
-    const subShapes = shared.keep(new oc.TopTools_IndexedMapOfShape_1());
-    oc.TopExp.MapShapes_2(shape, subShapes, true, true);
+    const sameShape = topology?.shape === shape ? topology : undefined;
+    const subShapes = sameShape?.index ?? shared.keep(new oc.TopTools_IndexedMapOfShape_1());
+    if (sameShape === undefined) oc.TopExp.MapShapes_2(shape, subShapes, true, true);
     const faceType = oc.TopAbs_ShapeEnum.TopAbs_FACE;
     const edgeType = oc.TopAbs_ShapeEnum.TopAbs_EDGE;
     const vertexType = oc.TopAbs_ShapeEnum.TopAbs_VERTEX;
-    const subShapeCount = subShapes.Size();
+    const subShapeCount = sameShape === undefined ? subShapes.Size() : 0;
 
     // 1 周目: どの位置が面・辺・頂点かを数えるだけ。範囲表と食い違うなら、
     // 重い素性の計算を始める前に断る。
-    const facePositions: number[] = [];
-    const edgePositions: number[] = [];
-    const vertexPositions: number[] = [];
+    const nativeFaces: number[] = [];
+    const nativeEdges: number[] = [];
+    const nativeVertices: number[] = [];
     let entryCount = 0;
     for (let position = 1; position <= subShapeCount; position += 1) {
       const subShape = subShapes.FindKey(position);
@@ -504,15 +522,19 @@ export function collectSubShapes(
         if (shapeType === faceType || shapeType === edgeType || shapeType === vertexType) {
           admitEntries?.(entryCount + 1);
           entryCount += 1;
-          if (shapeType === faceType) facePositions.push(position);
-          else if (shapeType === edgeType) edgePositions.push(position);
-          else vertexPositions.push(position);
+          if (shapeType === faceType) nativeFaces.push(position);
+          else if (shapeType === edgeType) nativeEdges.push(position);
+          else nativeVertices.push(position);
         }
       } finally {
         subShape.delete();
       }
     }
 
+    const facePositions = sameShape?.faces ?? nativeFaces;
+    const edgePositions = sameShape?.edges ?? nativeEdges;
+    const vertexPositions = sameShape?.vertices ?? nativeVertices;
+    if (sameShape !== undefined) admitEntries?.(facePositions.length + edgePositions.length + vertexPositions.length);
     if (facePositions.length !== faceRanges.length) {
       throw taggedSolidGeometryError(
         'geometry-internal',
@@ -528,7 +550,9 @@ export function collectSubShapes(
 
     // 2 周目: 素性を読む。1 つぶんの確保はその場で作った順の逆に返し、
     // 面が数百枚ある形でも控えが伸び続けないようにする。
-    const edgeIndexByPosition = new Map<number, number>(edgePositions.map((position, index) => [position, index]));
+    const adjacencyDiscarded = sameShape?.adjacencyLimitExceeded === true;
+    const edgeIndexByPosition = adjacencyDiscarded ? undefined
+      : new Map<number, number>(edgePositions.map((position, index) => [position, index]));
     const faceEdges: (readonly number[])[] = [];
     const completeBoundaries: boolean[] = [];
     let adjacencyLinks = 0;
@@ -538,7 +562,7 @@ export function collectSubShapes(
         const subShape = perItem.keep(subShapes.FindKey(position));
         const face = perItem.keep(oc.TopoDS.Face_1(subShape));
         faces.push(buildFaceInfo(oc, face, index, faceRanges[index], perItem));
-        if (adjacencyLinks <= ADJACENCY_LINK_LIMIT) {
+        if (edgeIndexByPosition !== undefined && adjacencyLinks <= ADJACENCY_LINK_LIMIT) {
           const edgesOfFace = faceEdgeIndices(oc, face, subShapes, edgeIndexByPosition, perItem);
           adjacencyLinks += edgesOfFace.indices.length;
           faceEdges.push(edgesOfFace.indices);
@@ -548,7 +572,7 @@ export function collectSubShapes(
         perItem.release();
       }
     }
-    if (adjacencyLinks <= ADJACENCY_LINK_LIMIT) {
+    if (!adjacencyDiscarded && adjacencyLinks <= ADJACENCY_LINK_LIMIT) {
       attachAdjacency(faces, faceEdges);
       for (const [index, face] of faces.entries()) {
         if (completeBoundaries[index]) faces[index] = { ...face,
@@ -557,11 +581,12 @@ export function collectSubShapes(
     }
 
     for (const [index, position] of edgePositions.entries()) {
+      if (edges[index] !== undefined) continue;
       const perItem = allocationsFactory();
       try {
         const subShape = perItem.keep(subShapes.FindKey(position));
         const edge = perItem.keep(oc.TopoDS.Edge_1(subShape));
-        edges.push(buildEdgeInfo(oc, edge, index, edgeRanges[index], perItem));
+        edges[index] = buildEdgeInfo(oc, edge, index, edgeRanges[index], perItem);
       } finally {
         perItem.release();
       }
@@ -572,7 +597,7 @@ export function collectSubShapes(
       try {
         const subShape = perItem.keep(subShapes.FindKey(position));
         const vertex = perItem.keep(oc.TopoDS.Vertex_1(subShape));
-        vertices.push(buildVertexInfo(oc, vertex, index, perItem));
+        vertices.push(buildVertexInfo(oc, vertex, index, perItem, sameShape));
       } finally {
         perItem.release();
       }

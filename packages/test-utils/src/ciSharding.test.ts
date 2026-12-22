@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -36,6 +37,26 @@ function workflowShardDeclarations(workflow: string): { matrices: number[][]; to
   return { matrices, totals, shardArguments: workflow.split('-E2EShard').length - 1 };
 }
 
+/** 終了コードが失敗のときも、Playwright は JSON reporter の errors を標準出力へ返す。 */
+function reporterErrors(stdout: unknown): { readonly count: number; readonly messages: readonly string[] } | undefined {
+  if (typeof stdout !== 'string' || stdout.length === 0) return undefined;
+  try {
+    const report: unknown = JSON.parse(stdout);
+    if (typeof report !== 'object' || report === null || !('errors' in report) || !Array.isArray(report.errors)) return undefined;
+    const errors: readonly unknown[] = report.errors;
+    const messages = errors.slice(0, 6).flatMap(reporterErrorMessage);
+    return { count: errors.length, messages };
+  } catch {
+    return undefined;
+  }
+}
+
+function reporterErrorMessage(entry: unknown): string[] {
+  if (typeof entry !== 'object' || entry === null) return [];
+  if ('message' in entry && typeof entry.message === 'string') return [entry.message.slice(0, 1_000)];
+  return 'value' in entry && typeof entry.value === 'string' ? [entry.value.slice(0, 1_000)] : [];
+}
+
 function listFailure(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const code = 'code' in error ? error.code : null;
@@ -48,14 +69,16 @@ function listFailure(error: unknown): string {
     signal: typeof signal === 'string' ? signal : null,
     killed: typeof killed === 'boolean' ? killed : null,
     stderr: stderr.slice(0, 4_000), stderrLength: stderr.length,
-    stdoutLength: typeof stdout === 'string' || stdout instanceof Uint8Array ? stdout.length : null });
+    stdoutLength: typeof stdout === 'string' || stdout instanceof Uint8Array ? stdout.length : null,
+    reporterErrors: reporterErrors(stdout) });
 }
 
-async function listCases(shard?: number): Promise<Listing> {
+async function listCases(shard?: number, isolatedCache?: string): Promise<Listing> {
   const cli = createRequire(new URL('package.json', root)).resolve('@playwright/test/cli');
   const { stdout, stderr } = await execFileAsync(process.execPath, [cli, 'test', '--config=e2e/playwright.config.ts',
     '--list', '--reporter=json', ...(shard === undefined ? [] : [`--shard=${shard}/${SHARD_TOTAL}`])], {
     cwd: fileURLToPath(root), encoding: 'utf8', windowsHide: true, timeout: LIST_TIMEOUT_MS, maxBuffer: 8_000_000,
+    env: isolatedCache === undefined ? process.env : { ...process.env, PWTEST_CACHE_DIR: isolatedCache },
   });
   if (stderr.trim() !== '') throw new Error(`Playwright列挙 stderr (${shard ?? 'whole'}): ${stderr}`);
   const report = JSON.parse(stdout) as ListedReport;
@@ -76,6 +99,22 @@ async function listCases(shard?: number): Promise<Listing> {
 
 let listingsOnce: Promise<PromiseSettledResult<Listing>[]> | undefined;
 
+function directChildDirectory(parent: string, name: string): string {
+  const directory = join(parent, name);
+  mkdirSync(directory, { recursive: true });
+  if (realpathSync(directory) !== directory) throw new Error(`列挙キャッシュの一時保存先が別の場所を指しています: ${directory}`);
+  return directory;
+}
+
+function isolatedListingParent(): string {
+  const project = realpathSync(fileURLToPath(root));
+  const scratchpad = directChildDirectory(project, 'scratchpad');
+  // 先行の子孫の終了を証明できない時は、同じ木で隔離先を増やさず、既存の先にも触れない。
+  const directory = join(directChildDirectory(scratchpad, 'temp'), 'ci-list-incomplete');
+  mkdirSync(directory);
+  return directory;
+}
+
 /** 全体と各組の列挙。下の 2 つの検査で共有し、Playwright の列挙は 1 回の実行で 1 度だけ流す。 */
 function listWholeAndShards(): Promise<PromiseSettledResult<Listing>[]> {
   listingsOnce ??= (async () => {
@@ -87,7 +126,19 @@ function listWholeAndShards(): Promise<PromiseSettledResult<Listing>[]> {
     const firstWave = await Promise.allSettled([listCases()]);
     console.log('[CI分割] 列挙wave1', { elapsedMs: Date.now() - firstWaveStartedAt });
     const secondWaveStartedAt = Date.now();
-    const secondWave = await Promise.allSettled(shardNumbers.map(number => listCases(number)));
+    // 全体が失敗した時も各組を捕捉する。完成した変換キャッシュが無いので、組ごとに書込み先を分ける。
+    const [whole] = firstWave;
+    let isolated: string | undefined;
+    if (whole.status === 'rejected') {
+      try {
+        isolated = isolatedListingParent();
+      } catch (error) {
+        throw new AggregateError([whole.reason, error],
+          `全体列挙が失敗し分割用の書込み先を作れません: ${listFailure(whole.reason)}`, { cause: error });
+      }
+    }
+    const secondWave = await Promise.allSettled(shardNumbers.map(number => listCases(number,
+      isolated === undefined ? undefined : join(isolated, String(number)))));
     console.log('[CI分割] 列挙wave2', { elapsedMs: Date.now() - secondWaveStartedAt });
     return [...firstWave, ...secondWave];
   })();

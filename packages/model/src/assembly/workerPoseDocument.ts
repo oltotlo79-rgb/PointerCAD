@@ -1,4 +1,5 @@
 import { ASSEMBLY_SCHEMA_VERSION } from './createAssemblyDocument.js';
+import { hasRepresentationSource } from './catalog/lengthOption.js';
 import { MANUAL_ORTHOGONAL_JOINT_SCHEMA } from './frame/manualOrthogonalJoint.js';
 import {
   ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_FEATURE_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION,
@@ -20,6 +21,8 @@ export function assemblySchemaWithoutWorkerPoses(document: AssemblyDocument): nu
   if (document.manualOrthogonalJoints?.length) required = Math.max(required, MANUAL_ORTHOGONAL_JOINT_SCHEMA);
   for (const dimension of document.assemblyDimensions ?? []) required = Math.max(required, assemblyDimensionRequiredSchema(dimension.kind));
   if (document.drives?.length) required = Math.max(required, DRIVE_RECORDS_SCHEMA);
+  // 形の表し方の欄を保存する規格部品(X-15。2026-12-19 の利用者の回答「使ったファイルだけ新形式」)も、ベルト・チェーンと同じ版。
+  if (hasRepresentationSource(document)) required = Math.max(required, DRIVE_RECORDS_SCHEMA);
   if (document.jointDatums?.length || document.mechanismCouplings?.some((entry) => entry.kind !== 'gear')) required = Math.max(required, ASSEMBLY_FEATURE_SCHEMA);
   return required;
 }

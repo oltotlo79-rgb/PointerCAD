@@ -27,6 +27,7 @@ import type { EntryHoleSelection, FasteningHoleEntry } from '../fastening/holeEn
 import { quaternionFromBasis, type RigidPlacement } from '../placementMath.js';
 import type { AssemblyComponent, AssemblyDocument } from '../types.js';
 import type { SubShapeRef } from '../../geometry/subShapeRef.js';
+import type { ThreadRepresentation } from '../../part/types.js';
 import { withinMagnitude } from '../../numericTolerance.js';
 import { addVec3, crossVec3, dotVec3, lengthVec3, normalizeVec3, scaleVec3, subVec3, type Vec3 } from '../../sketch/vec3.js';
 import type { FrameJointFace, FrameJointRecord } from './frameJointRecord.js';
@@ -183,6 +184,8 @@ export interface JointBracketChoices {
   readonly nominal: string | null;
   readonly nutEntry: string;
   readonly nutMaterial: string;
+  /** 置く溝用のナット・ボルトの形の表し方(X-15e。結合の入れ替えが古い部品の表し方を渡す)。無い時は今までの保存の形。記録しない。 */
+  readonly representation?: ThreadRepresentation;
 }
 
 export interface JointBracketInputs {
@@ -463,7 +466,8 @@ function planPlacement(document: AssemblyDocument, inputs: JointBracketInputs, b
     return byFace.filter((frame) => frame.componentId === bracket.faces[faceIndex]?.componentId);
   });
   return { component, result: planFrameSlotHoles(addComponent(document, component), { holes, frames, framesByHole,
-    choices: { nominal, nutEntry: inputs.choices.nutEntry, nutMaterial: inputs.choices.nutMaterial },
+    choices: { nominal, nutEntry: inputs.choices.nutEntry, nutMaterial: inputs.choices.nutMaterial,
+      ...(inputs.choices.representation === undefined ? {} : { representation: inputs.choices.representation }) },
     nutFamily: inputs.nutFamily, nutRecords: inputs.nutRecords, partRevisions: inputs.partRevisions }) };
 }
 

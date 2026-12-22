@@ -99,6 +99,8 @@ export const PCAD_SCHEMA_VERSION = 22;
  * priorExtrudeSchemaVersion に残す(codecs/extrudeSpanSchema.ts)。組立は直角・対称・幅の合致、合致の限度、関節の基準、
  * 歯車でない連動を使った文書。図面は第一角法・加工の注記・分解の段の図・足した寸法の
  * 種類を使った文書で、元の版を priorDrawingSchemaVersion に残す(drawing の drawingFeatureSchema.ts)。
+ * 組立の版 34 は、10 巻を超えるらせんの立体を指す名前の無い参照か選び直しの印を持つ組立だけが名乗る(helixSplitReselect.ts。
+ * 部品と図面の同じ欄は版 30)。
  */
 // Schema 27 preserves manual orthogonal joint records.
 export const PCAD_MAX_SCHEMA_VERSION = DRIVE_RECORDS_SCHEMA;
@@ -270,7 +272,7 @@ export interface PcadPartFile {
  * 持たない——ひな形は部品の話であり、アセンブリのひな形は要件に無いため。
  */
 export interface PcadAssemblyEnvelope {
-  /** 版31だけが持つ、作業員を除いた組立の版。 */
+  /** 作業員を持つ組立(封筒の版 31 以上)だけが持つ、作業員を除いた組立の版。版 32〜34 では封筒の版と同じ値。 */
   readonly workerBaseSchemaVersion?: number;
   /** 書式の版。アセンブリ文書の `schemaVersion` と同じ値(部品と同じ系列)。 */
   readonly schema: number;

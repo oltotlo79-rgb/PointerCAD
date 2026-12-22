@@ -52,20 +52,6 @@ export const THREE_MF_RELS_ENTRY = '_rels/.rels';
 /** 同上。形そのものはここに入る。 */
 export const THREE_MF_MODEL_ENTRY = '3D/3dmodel.model';
 
-/** 頂点の並びが 3 の倍数でないときの断り(FR-504、NFR-UX-5)。 */
-export const THREE_MF_INVALID_POSITIONS_MESSAGE = '書き出す三角形の頂点の並びが正しくありません。';
-
-/** 添字の並びが 3 の倍数でない・頂点を指していないときの断り。 */
-export const THREE_MF_INVALID_INDICES_MESSAGE = '書き出す三角形の添字の並びが正しくありません。';
-
-/**
- * 色の値が 0〜1 の数でないときの断り。
- *
- * `packages/kernel` の `writeCafMesh.ts` / `xcafDocument.ts` の同じ断りと 1 字も違わないが、
- * io は kernel へ依存できないので写しを置くほかない(依存方向は一方向、rules/04-設計の規律.md)。
- */
-export const THREE_MF_INVALID_COLOR_MESSAGE = '書き出しの色の値が正しくありません。';
-
 /**
  * 色を指定しなかった立体の色。
  *
@@ -158,7 +144,7 @@ function formatDisplayColor(color: ThreeMfColor): string {
   let text = '#';
   for (const value of color) {
     if (!Number.isFinite(value) || value < 0 || value > 1) {
-      throw new ThreeMfDataError('color', THREE_MF_INVALID_COLOR_MESSAGE);
+      throw new ThreeMfDataError('color');
     }
     text += Math.round(value * 255)
       .toString(16)
@@ -175,7 +161,7 @@ function resolveName(name: string | null, index: number): string {
 /** 頂点の行を書き出す。長さの検査もここで行う。 */
 function pushVertices(lines: string[], positions: ArrayLike<number>, deadlineAt: number): number {
   if (positions.length % 3 !== 0) {
-    throw new ThreeMfDataError('positions', THREE_MF_INVALID_POSITIONS_MESSAGE);
+    throw new ThreeMfDataError('positions');
   }
   const vertexCount = positions.length / 3;
   for (let index = 0; index < vertexCount; index += 1) {
@@ -192,7 +178,7 @@ function pushVertices(lines: string[], positions: ArrayLike<number>, deadlineAt:
 /** 添字が頂点を指していることを確かめて返す。 */
 function checkIndex(value: number, vertexCount: number): number {
   if (!Number.isInteger(value) || value < 0 || value >= vertexCount) {
-    throw new ThreeMfDataError('indices', THREE_MF_INVALID_INDICES_MESSAGE);
+    throw new ThreeMfDataError('indices');
   }
   return value;
 }
@@ -214,7 +200,7 @@ function pushTriangles(
   deadlineAt: number,
 ): void {
   if (indices.length % 3 !== 0) {
-    throw new ThreeMfDataError('indices', THREE_MF_INVALID_INDICES_MESSAGE);
+    throw new ThreeMfDataError('indices');
   }
   const triangleCount = indices.length / 3;
   for (let index = 0; index < triangleCount; index += 1) {
@@ -360,8 +346,8 @@ function buildModelXml(parts: readonly ThreeMfMeshInput[], withColors: boolean, 
  * 書く側が形式ごとに違う判断をすると、形式を変えただけで断り方が変わってしまう。
  *
  * 入力の作り間違い(頂点の並びが 3 の倍数でない・添字が頂点を指していない・色が 0〜1 でない)
- * は日本語の理由を添えて投げる。壊れた 3MF を無音で作らないためで、`buildExportMesh` が
- * 品質の値を断るのと同じ流儀である。
+ * は理由の符号を持つ `ThreeMfDataError` で投げる(画面の文は ui の側の一覧が持つ)。
+ * 壊れた 3MF を無音で作らないためで、`buildExportMesh` が品質の値を断るのと同じ流儀である。
  */
 export function writeThreeMf(
   parts: readonly ThreeMfMeshInput[],

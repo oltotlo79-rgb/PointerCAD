@@ -11,6 +11,7 @@
  */
 
 import { withinMagnitude } from '../../numericTolerance.js';
+import { isSimplifiedRepresentation, withRepresentationValue } from '../catalog/lengthOption.js';
 import { rigidPlacementOf } from '../fastening/frames.js';
 import type { RigidPlacement } from '../placementMath.js';
 import type { AssemblyComponent, AssemblyDocument, Placement } from '../types.js';
@@ -79,6 +80,16 @@ function sameSource(left: AssemblyComponent['source'], right: AssemblyComponent[
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+/**
+ * 作り直した部品の出どころに、今の部品で選んだ省いた形(形の表し方の欄。X-15g)を残す。命令が書く欄の値は表し方を持たないので、
+ * 残さないと、部品ごとに選んだ省いた形が追従のたびに実際の形へ戻る。同じ族の部品で、今の部品が省いた形を選んでいる時だけ。
+ */
+function keptRepresentation(current: AssemblyComponent['source'], planned: AssemblyComponent['source']): AssemblyComponent['source'] {
+  if (current.kind !== 'standardPart' || planned.kind !== 'standardPart' || current.options.family !== planned.options.family
+    || !isSimplifiedRepresentation(current.options)) return planned;
+  return { ...planned, options: withRepresentationValue(planned.options, 'simplified') };
+}
+
 function failed(code: DriveSyncIssueCode, detail: Readonly<Record<string, number>> = {}): RecordSync {
   return { ok: false, issue: { code, detail } };
 }
@@ -102,9 +113,10 @@ function syncRecord(document: AssemblyDocument, components: Components, placemen
   for (const [index, part] of parts.entries()) {
     const component = existing[index];
     if (component === undefined) continue;
-    const keepSource = sameSource(component.source, part.source);
+    const source = keptRepresentation(component.source, part.source);
+    const keepSource = sameSource(component.source, source);
     if (keepSource && samePlacement(component.placement, part.placement)) continue;
-    changed.set(component.id, { ...component, ...(keepSource ? {} : { source: part.source }), placement: part.placement });
+    changed.set(component.id, { ...component, ...(keepSource ? {} : { source }), placement: part.placement });
   }
   return { ok: true, components: changed, notices: plan.notices };
 }

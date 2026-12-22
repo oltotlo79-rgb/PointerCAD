@@ -82,6 +82,8 @@ import {
 } from './assemblyJson.js';
 import { parseDocument, serializeDocument, type ParseError, type ParseErrorCode } from './documentJson.js';
 import { parseDrawingWithDiagnostic, serializeDrawing } from './drawingJson.js';
+import { assemblyHelixSplitIndex, loadHelixSplitFamilies, readAssembliesHelixSplitMarked,
+  type HelixSplitIndex } from './helixSplitReselect.js';
 import { readDiagnosticMessage, type ArchiveDocumentDiagnostic } from './readDiagnostics.js';
 import {
   PCAD_TEMPLATE_KIND,
@@ -1332,9 +1334,10 @@ function appendAssemblies(
   entries: PcadZipEntries,
   assemblies: ReadonlyMap<string, AssemblyDocument>,
   savedAt: string,
+  helixSplitBodies: HelixSplitIndex,
 ): void {
   for (const [ref, document] of sortedEntries(assemblies)) {
-    const text = writeAssemblyDocument(document, { savedAt, partFiles: [] });
+    const text = writeAssemblyDocument(document, { savedAt, partFiles: [], helixSplitBodies });
     const name = `${PCAD_PART_ENTRY_PREFIX}${ref}${PCAD_PART_ENTRY_SUFFIX}`;
     entries.set(name, assemblyEnvelopeEntry(name, text));
   }
@@ -1422,7 +1425,9 @@ export async function writePcadaFile(
   document: AssemblyDocument,
   options: WritePcadaFileOptions = {},
 ): Promise<Uint8Array> {
-  // 待つのは添付のダイジェストだけにする(以前と同じ待ちの段数で書き終える)。
+  // 待つのは添付のダイジェストと、要る時だけの規格部品の族の表(以前と同じ待ちの段数で書き終える)。
+  const loading = loadHelixSplitFamilies(savedAssemblies(document, options));
+  if (loading !== null) await loading;
   const entries = pcadaDocumentEntries(document, options);
   if (options.partAttachments !== undefined) {
     await appendPartAttachments(entries, options.partAttachments, encodeImportedMeshBytes);
@@ -1438,6 +1443,8 @@ async function pcadaEntries<Extra extends ZipChunkedBytes>(
   encodeMesh: MeshEntryEncoder<Extra>,
   digestAttachments: typeof attachmentsDigestOf,
 ): Promise<PcadZipEntries<Extra>> {
+  const loading = loadHelixSplitFamilies(savedAssemblies(document, options));
+  if (loading !== null) await loading;
   const entries: PcadZipEntries<Extra> = pcadaDocumentEntries(document, options);
   if (options.partAttachments !== undefined) {
     await appendPartAttachments(entries, options.partAttachments, encodeMesh, digestAttachments);
@@ -1467,6 +1474,11 @@ export function dropAssemblySaveExtras(entries: PcadZipEntries<ZipChunkedBytes>,
   return removed;
 }
 
+/** 書く組立の本体と副組立。 */
+function savedAssemblies(document: AssemblyDocument, options: WritePcadaFileOptions): AssemblyDocument[] {
+  return [document, ...(options.assemblies?.values() ?? [])];
+}
+
 /** アセンブリの封筒・サムネイル・抱き込んだ文書の項目(添付の項目の前まで)。 */
 function pcadaDocumentEntries(
   document: AssemblyDocument,
@@ -1474,7 +1486,10 @@ function pcadaDocumentEntries(
 ): PcadZipEntries {
   // 封筒と抱き込んだ部品で**同じ保存時刻**を使うため、既定値をここで 1 回だけ決める。
   const savedAt = options.savedAt ?? new Date().toISOString();
-  const text = writeAssemblyDocument(document, { savedAt, partFiles: options.partFiles });
+  // 10 巻を超えるらせんの立体を指す参照を含む組立だけを版 34 で書くための、部品ごとの表(要らない時は組まずに空)。
+  const helixSplitBodies = assemblyHelixSplitIndex(savedAssemblies(document, options), options.parts ?? new Map(),
+    options.assemblies ?? new Map());
+  const text = writeAssemblyDocument(document, { savedAt, partFiles: options.partFiles, helixSplitBodies });
   const entries: PcadZipEntries = new Map([
     [PCAD_DOCUMENT_ENTRY, assemblyEnvelopeEntry(PCAD_DOCUMENT_ENTRY, text)],
   ]);
@@ -1485,7 +1500,7 @@ function pcadaDocumentEntries(
     appendParts(entries, options.parts, savedAt);
   }
   if (options.assemblies !== undefined) {
-    appendAssemblies(entries, options.assemblies, savedAt);
+    appendAssemblies(entries, options.assemblies, savedAt, helixSplitBodies);
   }
   return entries;
 }
@@ -1727,6 +1742,12 @@ export function readPcadaFile(
   return readPcadaEntries(archive.entries, archive.omittedOptional === true);
 }
 
+/** 抱き込んだ副組立の保存の文字列(collectParts が同じ項目を読み終えているので、必ず在って UTF-8 として読める)。 */
+function embeddedText(entries: ReadonlyMap<string, Uint8Array>, ref: string): string {
+  const bytes = findEntry(entries, `${PCAD_PART_ENTRY_PREFIX}${ref}${PCAD_PART_ENTRY_SUFFIX}`);
+  return (bytes === null ? null : decodeUtf8(bytes)) ?? '';
+}
+
 /** 取り出し済みの項目からアセンブリ文書と抱き込んだ部品を読む(`readPcadaFile` の ZIP を開いた後の段)。 */
 async function readPcadaEntries(
   entries: ReadonlyMap<string, Uint8Array>, omitted = false,
@@ -1766,6 +1787,14 @@ async function readPcadaEntries(
       `部品が見つかりません(${PCAD_PART_ENTRY_PREFIX}${missing}${PCAD_PART_ENTRY_SUFFIX})。`,
     );
   }
+  // 10 巻を超えるらせんの作り方を直したため、前の版の本体・副組立の参照に選び直しの印を付けて読み直す(helixSplitReselect.ts)。
+  const subs = new Map<string, { readonly document: AssemblyDocument; readonly text: string }>();
+  for (const [ref, document] of collected.assemblies) subs.set(ref, { document, text: embeddedText(entries, ref) });
+  const marked = await readAssembliesHelixSplitMarked({ document: parsed.document, text }, subs, collected.parts,
+    readAssemblyDocument);
+  if (!marked.ok) {
+    return { ok: false, error: marked.error };
+  }
   const collectedAttachments = await collectPartAttachments(entries, collected.parts);
   if ('code' in collectedAttachments) {
     return { ok: false, error: collectedAttachments };
@@ -1773,11 +1802,11 @@ async function readPcadaEntries(
   const thumbnail = findEntry(entries, PCAD_THUMBNAIL_ENTRY);
   return {
     ok: true,
-    document: parsed.document,
+    document: marked.document,
     savedAt: parsed.savedAt,
     partFiles: parsed.partFiles,
     parts: collected.parts,
-    assemblies: collected.assemblies,
+    assemblies: marked.assemblies,
     partAttachments: collectedAttachments.attachments,
     partAttachmentDigests: collectedAttachments.digests,
     ...(savedResultsOf(entries, omitted)),
@@ -1822,7 +1851,11 @@ export function pcaddEntries(
   }
   const sourceText = options.source.sourceKind === 'part'
     ? serializeDocument(options.source.document, { savedAt })
-    : writeAssemblyDocument(options.source.document, { savedAt, partFiles: [] });
+    : writeAssemblyDocument(options.source.document, { savedAt, partFiles: [],
+      // 図面に抱えた元の組立も、長いらせんの立体を指す参照が在れば版 34 で書く(開き直した時に印を付け直さない)。
+      // 同期の口なので族の表は待たない(読めていない族の部品を指す名前の無い参照は 34 の側に倒れる)。
+      helixSplitBodies: assemblyHelixSplitIndex([options.source.document, ...(options.source.library?.assemblies?.values() ?? [])],
+        options.source.library?.parts ?? new Map(), options.source.library?.assemblies ?? new Map()) });
   const entries: PcadZipEntries = new Map([
     [PCAD_DOCUMENT_ENTRY, zipEntry(strToU8(serializeDrawing(document, { savedAt })), DOCUMENT_LEVEL)],
   ]);

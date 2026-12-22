@@ -8,6 +8,7 @@ import { bundleEntriesWithMeshes, encodeImportedMeshBytes, FIXED_ENTRY_MTIME, is
   nativeArchiveFailure, readDocumentBundleEntries, readPcaddEntries, readPcaddFile, zipPcadEntries, type ImportedMeshBytes, type PcadZipEntries, type ReadPcadFileOptions,
   type ReadPcaddFileResult, type WritePcaddFileOptions } from './pcadFile.js';
 import type { ZipChunkedBytes } from './zipSteps.js';
+import { helixSplitMarkedDrawing, helixSplitSavedDrawing } from './drawingHelixSplit.js';
 import { ARCHIVE_TOO_LARGE_MESSAGE, openArchiveSource, readArchive, type ArchiveReadLimits } from './readArchive.js';
 
 /**
@@ -76,8 +77,10 @@ export async function drawingEntriesWithMeshes<Extra extends ZipChunkedBytes>(do
     ? createPartDocumentBundle(source.document, source.attachments)
     : createAssemblyDocumentBundle(source.document, source.library);
   const native = await bundleEntriesWithMeshes(bundle, { savedAt }, encodeMesh, digestAttachments);
+  // 10 巻を超えるらせんの立体を指す参照・選び直しの印を含む図面だけ欄の版 30 で書く(drawingHelixSplit.ts)。
+  const written = await helixSplitSavedDrawing(document, source);
   const entries: PcadZipEntries<Extra> = new Map();
-  for (const [name, [bytes]] of pcaddEntries(document, { ...options, savedAt })) {
+  for (const [name, [bytes]] of pcaddEntries(written, { ...options, savedAt })) {
     entries.set(name, [bytes, { level: BUNDLE_LEVEL, mtime: FIXED_ENTRY_MTIME }]);
   }
   // 参照元の document.json は図面側の同じ名前の封筒を置き換える(位置は図面側のまま。以前と同じ)。
@@ -136,7 +139,10 @@ async function applyDrawingSource(drawing: Extract<ReadPcaddFileResult, { ok: tr
     ? { sourceKind: 'part', document: bundle.document, attachments: bundle.attachments,
         ...(drawing.document.source.flatSheet === undefined ? {} : { flatSheet: drawing.document.source.flatSheet }) }
     : { sourceKind: 'assembly', document: bundle.document, library: partLibraryOfBundle(bundle) };
-  return { ...drawing, source };
+  // 10 巻を超えるらせんの作り方を直したため、前の版の図面の参照に選び直しの印を付けて読み直す(drawingHelixSplit.ts)。
+  const marked = await helixSplitMarkedDrawing(drawing.document, source);
+  if (!marked.ok) return { ok: false, error: marked.error };
+  return { ...drawing, document: marked.document, source };
 }
 
 export async function readDrawingFromSource(source: ArchiveReadSource): Promise<ReadPcaddFileResult> {

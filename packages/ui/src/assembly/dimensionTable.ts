@@ -9,7 +9,8 @@ import { evaluateExpression } from '@pointercad/expression';
 import {
   ALL_DEEP_GROOVE_BALL_BEARINGS, buildStandardPartFromSource, CHANNEL_TABLE, createCatalogItemSource, EQUAL_ANGLE_TABLE,
   type CatalogRegistry, type FastenerDimensionSeries, HEX_BOLT_TABLE, HEX_NUT_TABLE, H_BEAM_TABLE, PAN_HEAD_SCREW_TABLE,
-  type PartDocument, PLAIN_WASHER_TABLE, SOCKET_HEAD_CAP_SCREW_TABLE, SPRING_WASHER_TABLE, type SteelProduct, type ThreadSeries,
+  type PartDocument, PLAIN_WASHER_TABLE, simplifiedPartsOf, SOCKET_HEAD_CAP_SCREW_TABLE, SPRING_WASHER_TABLE, type SteelProduct,
+  type ThreadSeries,
 } from '@pointercad/model';
 
 import { messageKeyOr } from './catalogFamilyChoices.js';
@@ -260,7 +261,9 @@ export function standardFigurePart(category: StandardPartCategory, choice: Stand
 export function familyFigurePart(family: LoadedFamily, row: FamilyRow, values: Readonly<Record<string, string>>): DimensionFigurePart {
   const marks: DimensionMark[] = [];
   if (!row.verified) marks.push({ kind: 'unverified', parts: [row.note] });
-  if (row.simplified !== undefined && row.simplified.length > 0) marks.push({ kind: 'simplified', parts: row.simplified });
+  // 簡略にした所は選んだ形で当たる物だけ(X-15f: 実際の形ではねじ山を省いていない)。
+  const simplified = simplifiedPartsOf(row, values);
+  if (simplified.length > 0) marks.push({ kind: 'simplified', parts: simplified });
   const source = row.valueSource;
   if (source !== undefined) {
     marks.push({ kind: 'toolScreen', parts: source.fields.flatMap((key) => DIMENSION_LABELS.get(key)?.label ?? []) });

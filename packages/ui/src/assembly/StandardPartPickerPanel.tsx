@@ -390,14 +390,17 @@ function submitStandardPickerChoice({
     });
     return;
   }
-  const result = commitStandardPartChoice(category, choice.key, lengthSource, dimensionSeries, threadSeries);
+  // ねじ山を持つ 4 種の形の表し方は、押した時の置く時の設定(X-15e)。
+  const representation = useAppStore.getState().displaySettings.placementThreadRepresentation;
+  const result = commitStandardPartChoice(category, choice.key, lengthSource, dimensionSeries, threadSeries, representation);
   if (!result.ok) {
     setError(result.reason);
     return;
   }
   if (useAppStore.getState().placeStandardPart(
     category, choice.key, lengthSource, dimensionSeries, threadSeries,
-    { accessory: pickedAccessory(standardAccessoryOptionsFor(category, choice.key, lengthSource, dimensionSeries, threadSeries)) },
+    { accessory: pickedAccessory(standardAccessoryOptionsFor(category, choice.key, lengthSource, dimensionSeries, threadSeries)),
+      representation },
   )) { setError(null); rememberPlacedPart(standardPlacedTarget(category, choice.key, dimensionSeries, { material: steelMaterial, shape: activeShape ?? null }, lengthSource, threadSeries)); }
 }
 

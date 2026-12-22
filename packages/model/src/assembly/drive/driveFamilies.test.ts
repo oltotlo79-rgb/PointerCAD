@@ -59,7 +59,8 @@ describe('ベルト・チェーンの族', () => {
     const ribbed = createDriveBeltFamily('vRibbedBelt', { ...IDENTITY, id: 'test-r' }, [RIBBED_ROW]);
     const chain = createDriveChainLinkFamily({ ...IDENTITY, id: 'test-c' }, [CHAIN_ROW]);
     expect(vBelt.options.map((option) => option.key)).toEqual(['sheave0', 'sheave1', 'length']);
-    expect(timing.options.map((option) => option.key)).toEqual(['pulleyTeeth0', 'pulleyTeeth1', 'teeth', 'width']);
+    // 歯付きベルトだけ形の表し方の欄を持つ(X-15g。2026-12-19 の利用者の回答「9か所に欄を書き足す」)。
+    expect(timing.options.map((option) => option.key)).toEqual(['pulleyTeeth0', 'pulleyTeeth1', 'teeth', 'width', 'representation']);
     expect(ribbed.options.map((option) => option.key)).toEqual(['ribCount', 'sheave0', 'sheave1', 'length']);
     expect(chain.options.map((option) => option.key)).toEqual(['link', 'links']);
     expect([vBelt, timing, ribbed, chain].map((family) => family.rows.map((familyRow) => familyRow.listed))).toEqual([[false], [false], [false], [false]]);

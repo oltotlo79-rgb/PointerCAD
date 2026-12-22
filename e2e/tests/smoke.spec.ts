@@ -1,18 +1,18 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { readPcadFile } from '../../packages/io/src/index.js';
 import { installStartupDiagnostics, waitForStartupHealth } from './startupHealth.js';
-import { startupRecoveryFlow } from './startupRecoveryFlow.js';
 import { beginRecompute, readRecomputeStats, waitForRecompute } from './recompute.js';
 
 test.beforeEach(async({page})=>{await installStartupDiagnostics(page);});
 
 test('起動ファイルの一時的な取得失敗から一度だけ復旧し、登録した道具を保持する', async ({ page }, info) => {
+  const { startupRecoveryFlow } = await loadStartupRecoveryFlowForTest();
   await startupRecoveryFlow(page, info, false);
 });
 
 test('起動ファイルの取得失敗が続いても案内を残し、手動で復旧して登録した道具を使える', async ({ page }, info) => {
+  const { startupRecoveryFlow } = await loadStartupRecoveryFlowForTest();
   await startupRecoveryFlow(page, info, true);
 });
 
@@ -110,6 +110,7 @@ test('Web 版が起動し、空のスケッチの案内が出る', async ({ page
 });
 
 test('3D表示の初期化に失敗しても作図と保存が残り、再試行で同じ文書を表示する', async ({ page }, info) => {
+  const { readPcadFile } = await import('../../packages/io/src/index.js');
   await page.addInitScript(() => {
     Object.defineProperty(globalThis, 'showSaveFilePicker', { configurable: true, value: undefined });
     sessionStorage.setItem('pcad-test-block-webgl', '1');
@@ -195,3 +196,8 @@ test('計算状態の読取り口が遅れて現れても実際の世代を待�
   expect(token.requestedGeneration).toBe(actual.requestedGeneration);
   expect(await readRecomputeStats(page)).toEqual(actual);
 });
+
+async function loadStartupRecoveryFlowForTest() {
+  const { startupRecoveryFlow } = await import('./startupRecoveryFlow.js');
+  return { startupRecoveryFlow };
+}

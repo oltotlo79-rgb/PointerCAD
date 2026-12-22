@@ -1,17 +1,35 @@
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useRef } from 'react';
 import { expressionValueFromNumber } from '@pointercad/expression';
-import { t } from '../i18n/t.js';
+import { t, type MessageKey } from '../i18n/t.js';
 import { useDialogFocus } from '../shell/dialogFocus.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { catalogSourceLabel } from './catalogFamilyChoices.js';
 import { cancelReplacementPreview, confirmReplacementPreview, startReplaceSelectedComponent } from './replaceActions.js';
 
-export function replacementPreviewText(total: number, unmatched: number): string {
-  return t('assemblyError.replaceUnmatchedMates')
+export function replacementPreviewText(total: number, unmatched: number,
+  key: MessageKey = 'assemblyError.replaceUnmatchedMates'): string {
+  return t(key)
     .replace('{total}', String(total))
     .replace('{count}', String(unmatched));
 }
+
+/** 窓の題・説明・釦の文言。部品の差し替え(A-46)と、形の表し方の切り替え(X-15c。同じ部品のまま形だけ替える)で分ける。 */
+interface PopoverKeys {
+  readonly title: MessageKey;
+  readonly unmatched: MessageKey;
+  readonly confirm: MessageKey;
+  readonly confirmGuide: MessageKey;
+  readonly cancelGuide: MessageKey;
+}
+const REPLACEMENT_KEYS: PopoverKeys = {
+  title: 'assembly.tool.replacePart', unmatched: 'assemblyError.replaceUnmatchedMates', confirm: 'assembly.replace.confirm',
+  confirmGuide: 'controlGuide.button.replacementApply', cancelGuide: 'controlGuide.button.replacementCancel',
+};
+const REPRESENTATION_KEYS: PopoverKeys = {
+  title: 'assembly.representation.title', unmatched: 'assembly.representation.unmatched', confirm: 'assembly.representation.confirm',
+  confirmGuide: 'controlGuide.button.representationApply', cancelGuide: 'controlGuide.button.representationCancel',
+};
 
 export async function chooseFileForReplacementPreview(startFile = startReplaceSelectedComponent): Promise<void> {
   const state = useAppStore.getState();
@@ -35,11 +53,13 @@ export function ReplacementPopover(): React.JSX.Element | null {
   const endCapLengthChange = preview.prepared?.endCapLengthChange;
   const catalogBatchCount = preview.prepared?.catalogBatchCount;
   const blocked = preview.refusal !== undefined;
+  // 形の表し方の切り替え(replaceActions.ts の startRepresentationChange)だけが、替えた部品の一覧を持つ。
+  const keys = preview.prepared?.changedComponentIds === undefined ? REPLACEMENT_KEYS : REPRESENTATION_KEYS;
   const batchDescription = catalogBatchCount === undefined || plan?.nextSource.kind !== 'standardPart' ? null
     : t('assembly.replace.catalogBatchPreview').replace('{count}', String(catalogBatchCount))
       .replace('{target}', catalogSourceLabel(plan.nextSource));
   const description = preview.refusal !== undefined ? t(preview.refusal.key) : batchDescription ?? (endCapLengthChange === undefined
-    ? replacementPreviewText(plan?.affectedCount ?? 0, plan?.unmatchedCount ?? 0)
+    ? replacementPreviewText(plan?.affectedCount ?? 0, plan?.unmatchedCount ?? 0, keys.unmatched)
     : t('assembly.replace.endCapPreview')
       .replace('{before}', expressionValueFromNumber(endCapLengthChange.before).display)
       .replace('{after}', expressionValueFromNumber(endCapLengthChange.after).display));
@@ -48,7 +68,7 @@ export function ReplacementPopover(): React.JSX.Element | null {
       ref={root}
       className="pcad-popover"
       role="dialog"
-      aria-label={t('assembly.tool.replacePart')}
+      aria-label={t(keys.title)}
       style={{ left: '16px', top: '16px' }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -62,7 +82,7 @@ export function ReplacementPopover(): React.JSX.Element | null {
         }
       }}
     >
-      <DraggableWindowTitle className="pcad-popover__title">{t('assembly.tool.replacePart')}</DraggableWindowTitle>
+      <DraggableWindowTitle className="pcad-popover__title">{t(keys.title)}</DraggableWindowTitle>
       <p className="pcad-popover__hint">
         {description}
       </p>
@@ -70,9 +90,9 @@ export function ReplacementPopover(): React.JSX.Element | null {
         {blocked || endCapLengthChange !== undefined || catalogBatchCount !== undefined
           ? <button title={t('controlGuide.button.replacementFromFile')} type="button" className="pcad-button"
             onClick={() => { void chooseFileForReplacementPreview(); }}>{t('assembly.replace.chooseFileInstead')}</button> : null}
-        {blocked ? null : <button title={t('controlGuide.button.replacementApply')} type="button" className="pcad-button pcad-button--action"
-          onClick={confirmReplacementPreview}>{t('assembly.replace.confirm')}</button>}
-        <button title={t('controlGuide.button.replacementCancel')} type="button" className="pcad-button"
+        {blocked ? null : <button title={t(keys.confirmGuide)} type="button" className="pcad-button pcad-button--action"
+          onClick={confirmReplacementPreview}>{t(keys.confirm)}</button>}
+        <button title={t(keys.cancelGuide)} type="button" className="pcad-button"
           onClick={cancelReplacementPreview}>{t('assembly.place.cancel')}</button>
       </div>
     </div>

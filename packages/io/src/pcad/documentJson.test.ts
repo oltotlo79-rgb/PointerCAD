@@ -3,7 +3,7 @@ import type { CutFeature } from '@pointercad/model';
 import { buildStandardPartFromSource, createStandardPartSource, steelProducts, steelProductOptions } from '@pointercad/model';
 import { addComponent, createAssemblyDocument, createComponentFor, resolveAssembly } from '@pointercad/model';
 import { buildStandardPartFromSourceWithReason } from '@pointercad/model/testing/io-operations';
-import { allocatePatternPointSlots } from '@pointercad/model';
+import { allocatePatternPointSlots, countHelixSplitMarks } from '@pointercad/model';
 import { absoluteCoordinate, appendFeature, appendSolid, createDefaultConfigurations, createPointFeature, replaceSketch,
   type CoordinateInput, type SketchLineFeature } from '@pointercad/model';
 import {
@@ -4269,7 +4269,8 @@ describe('Should 群の読み書き(P5 §2.11、タスク43)', () => {
       fromEnd: 'last',
       modeled: true,
     });
-    expect(roundTrip(document)).toEqual(document);
+    // 実らせん 16 巻(20 / 1.25)は 10 巻を超えるので分けて作る。その部品は版 30 で書く(読むと版 30)。
+    expect(roundTrip(document)).toEqual({ ...document, schemaVersion: 30 });
   });
 
   it('曲面(FR-428)は 5 種の作り方すべてが往復で一致する', () => {
@@ -5346,7 +5347,8 @@ describe('26 種すべての読み書き(P5 タスク47・P6 タスク20、FR-80
     const document = documentWithAllSolids();
     // M-08 の板金へ変換(sheetConvert)を足して 37。
     expect(document.solids).toHaveLength(37);
-    expect(roundTrip(document)).toEqual({ ...document, patternSlotHighWater: { 'pattern-1': 7 } });
+    // 外ねじの実らせん 16 巻(20 / 1.25)は 10 巻を超えるので、版 24 の文書も版 30 で書く。
+    expect(roundTrip(document)).toEqual({ ...document, schemaVersion: 30, patternSlotHighWater: { 'pattern-1': 7 } });
   });
 
   it('26 種すべての kind が書き出しに現れる(種類を取りこぼしていない)', () => {
@@ -7169,5 +7171,103 @@ describe('schema22 point-curve persistence', () => {
     if (!isRecord(raw) || !isRecord(raw['document'])) throw new Error('invalid envelope');
     expect(parseDocument(JSON.stringify({ ...raw, schema: 21,
       document: { ...raw['document'], schemaVersion: 21 } })).ok).toBe(false);
+  });
+});
+
+/**
+ * 10 巻を超えるらせんを分けて作るのに伴う、前の版の参照の選び直しの印(版 30)。
+ * 期待は手で数えた値: 巻数を変えるばね(spring-1)を R 面取り(fillet-1)が消費し、その R 面取りを C 面取り(chamfer-1)が
+ * 消費する。名前の無い参照は fillet の 2 つ(spring-1)と chamfer の 1 つ(fillet-1)で 3 つ。extrude-1 を指す面の移動の参照は印の外。
+ */
+function helixDocument(turns: number): PartDocument {
+  const solids: SolidFeature[] = [
+    {
+      id: 'spring-1', kind: 'spring', name: 'ばね1', suppressed: false,
+      origin: { sketchId: 'sketch-1', pointFeatureId: 'point-1' }, axis: { kind: 'world', axis: 'z' },
+      tiltAngle: ev('0', 0), tiltAzimuth: ev('0', 0), length: ev(String(turns * 5), turns * 5), pitch: ev('5', 5),
+      turns: ev(String(turns), turns), derived: 'length', coilDiameter: ev('20', 20), wireDiameter: ev('2', 2),
+      handedness: 'right',
+    },
+    {
+      id: 'fillet-1', kind: 'fillet', name: 'R面取り1', suppressed: false, targetFeatureId: 'spring-1',
+      targets: [edgeRef('spring-1', 2), { bodyFeatureId: 'spring-1', index: 7, fingerprint: { kind: 'vertex', position: [4, 5, 6] } }],
+      radius: ev('2', 2), radiusEnd: ev('5', 5),
+    },
+    {
+      id: 'chamfer-1', kind: 'chamfer', name: 'C面取り1', suppressed: false, targetFeatureId: 'fillet-1',
+      targets: [edgeRef('fillet-1', 0)], size: { kind: 'distanceAngle', distance: ev('1', 1), angle: ev('45', 45) },
+      swapReferenceFace: true,
+    },
+    movedFace(),
+  ];
+  return { ...createEmptyPartDocument(), schemaVersion: 24, solids };
+}
+
+function movedFace(): SolidFeature {
+  return { id: 'faceOffset-1', kind: 'faceOffset', name: '面の移動1', suppressed: false, targetFeatureId: 'extrude-1',
+    face: faceRef('extrude-1', 3), offset: ev('-2.5', -2.5) };
+}
+
+/** 前の版のアプリが書いたファイル(版 24。長いらせんを 1 本の辺で作っていた版)。 */
+function olderFile(document: PartDocument): string {
+  const raw: unknown = JSON.parse(serializeDocument(document, { savedAt: SAVED_AT }));
+  if (!isRecord(raw) || !isRecord(raw['document'])) throw new Error('invalid envelope');
+  return JSON.stringify({ ...raw, schema: 24, document: { ...raw['document'], schemaVersion: 24 } });
+}
+
+/** R 面取りの 1 つ目の参照だけを差し替えた部品(選び直し・印だけ残した部品を作る)。 */
+function withFirstFilletTarget(document: PartDocument, target: SubShapeRef): PartDocument {
+  return { ...document, solids: document.solids.map((solid): SolidFeature => solid.kind === 'fillet'
+    ? { ...solid, targets: [target, solid.targets[1]] } : solid) };
+}
+
+describe('10 巻を超えるらせんの選び直しの印(版 30)', () => {
+  it('版 24 の 24 巻のばねを読むと、ばねと続く立体を指す名前の無い参照 3 つに印が付く', () => {
+    const opened = expectOk(parseDocument(olderFile(helixDocument(24))));
+    expect(opened.schemaVersion).toBe(24);
+    expect(countHelixSplitMarks(opened)).toBe(3);
+    const [, fillet, chamfer, moved] = opened.solids;
+    expect(fillet.kind === 'fillet' ? fillet.targets.map((target) => target.reselect) : null).toEqual(['helixSplit', 'helixSplit']);
+    expect(chamfer.kind === 'chamfer' ? chamfer.targets[0].reselect : null).toBe('helixSplit');
+    expect(moved).toEqual(movedFace());
+  });
+
+  it.each([10, 8])('%i 巻のばね(10 巻以下は 1 本の辺のまま)は印を付けず、版 24 のまま同じバイトで書く', (turns) => {
+    const document = helixDocument(turns);
+    const text = serializeDocument(document, { savedAt: SAVED_AT });
+    expect(text).toContain('"schema": 24');
+    expect(text).not.toContain('reselect');
+    expect(expectOk(parseDocument(olderFile(document)))).toEqual(document);
+    expect(serializeDocument(roundTrip(document), { savedAt: SAVED_AT })).toBe(text);
+  });
+
+  it('らせんの無い部品は印を付けず、版 24 のまま同じバイトで書く', () => {
+    const document: PartDocument = { ...documentWithSolid(movedFace()), schemaVersion: 24 };
+    const text = serializeDocument(document, { savedAt: SAVED_AT });
+    expect(text).toContain('"schema": 24');
+    expect(roundTrip(document)).toEqual(document);
+    expect(serializeDocument(roundTrip(document), { savedAt: SAVED_AT })).toBe(text);
+  });
+
+  it('印の付いた部品は版 30 で書き、開き直しても印が残る。1 つを選び直すと残りの 2 つだけになる', () => {
+    const opened = expectOk(parseDocument(olderFile(helixDocument(24))));
+    const reopened = roundTrip(opened);
+    expect(reopened.schemaVersion).toBe(30);
+    expect(countHelixSplitMarks(reopened)).toBe(3);
+    const reselected = withFirstFilletTarget(opened, edgeRef('spring-1', 4));
+    const saved = roundTrip(reselected);
+    expect(saved.schemaVersion).toBe(30);
+    expect(countHelixSplitMarks(saved)).toBe(2);
+    expect(saved.solids[1]).toEqual(reselected.solids[1]);
+  });
+
+  it('印だけが残った部品(らせんを短くした)も版 30 で書き、版 30 未満のファイルに印が書いてあれば読まずに断る', () => {
+    const marked: SubShapeRef = { ...edgeRef('spring-1', 2), reselect: 'helixSplit' };
+    const document = withFirstFilletTarget(helixDocument(8), marked);
+    expect(serializeDocument(document, { savedAt: SAVED_AT })).toContain('"schema": 30');
+    expect(countHelixSplitMarks(roundTrip(document))).toBe(1);
+    const error = expectError(parseDocument(olderFile(document)));
+    expect(error.code).toBe('notPcad');
+    expect(error.message).toContain('版30');
   });
 });

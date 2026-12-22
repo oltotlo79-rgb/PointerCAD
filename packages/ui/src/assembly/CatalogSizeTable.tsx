@@ -66,13 +66,15 @@ function dimensionCell(row: Row, column: Column, onFocus?: (focus: DimensionFocu
   </td>;
 }
 
-export function CatalogSizeTable({ family, rows, selectedKey, onSelect, onDimensionFocus, focusableDimensions }: {
+export function CatalogSizeTable({ family, rows, selectedKey, onSelect, onDimensionFocus, focusableDimensions, values }: {
   readonly family: Family;
   readonly rows: readonly Row[];
   readonly selectedKey: string;
   readonly onSelect: (key: string) => void;
   readonly onDimensionFocus?: (focus: DimensionFocus | null) => void;
   readonly focusableDimensions?: readonly string[];
+  /** 選ぶ窓の置く物の値(X-15f。行の呼びの簡略の印を選んだ形に合わせる)。 */
+  readonly values?: Readonly<Record<string, string>>;
 }): React.JSX.Element {
   const [sort, setSort] = useState<Sort | null>(null);
   const columns = columnsOf(family, rows);
@@ -100,7 +102,7 @@ export function CatalogSizeTable({ family, rows, selectedKey, onSelect, onDimens
       <tbody>{sortedRows(rows, sort).map((row) => <tr key={row.key}>
         <th scope="row"><button type="button" className="pcad-button" aria-pressed={row.key === selectedKey}
           title={t('catalog.sizeTable.selectGuide').replace('{size}', row.size)}
-          onClick={() => onSelect(row.key)}>{catalogRowLabel(family, row)}</button></th>
+          onClick={() => onSelect(row.key)}>{catalogRowLabel(family, row, undefined, values)}</button></th>
         <td>{row.standardLabel || t('catalog.sizeTable.unset')}</td>
         {columns.map((column) => dimensionCell(row, column,
           row.key === selectedKey && focusableDimensions?.includes(column.key) && column.unit === 'mm' ? onDimensionFocus : undefined))}

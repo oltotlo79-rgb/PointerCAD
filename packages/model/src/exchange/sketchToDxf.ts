@@ -16,8 +16,8 @@
  * - **座標は作図面の上の 2 次元**(作図面の原点と 2 軸で写した X・Y)。Z は書かない。
  * - **構築線(FR-320)は書き出さない**(実体にならない補助線なので)。
  * - **3D スケッチ(FR-330)は書き出さない。** 平面が決まらないので `plane` に `null` が
- *   来たら `DXF_NOT_PLANAR_MESSAGE` で断る。作図面のある要素でも、その作図面が
- *   書き出し先の平面と違って**形が平面から浮いていれば**同じ文言で断る(利用者から見ると
+ *   来たら理由の符号 `notPlanar` で断る。作図面のある要素でも、その作図面が
+ *   書き出し先の平面と違って**形が平面から浮いていれば**同じ符号で断る(利用者から見ると
  *   「この形は平らではない」という同じ 1 つの事実のため)。
  * - **円は「開始 0 度・終了 360 度の円弧」**として出す(実体の種類を増やさない。
  *   R12 の `CIRCLE` へ落とすのは `io` の `writeDxf` の役目)。
@@ -70,11 +70,10 @@ import type {
 } from './dxfTypes.js';
 
 /**
- * 平らでない形を DXF に書き出そうとしたときの断り。
- * **文言の正本はこの層に置く**(
- * kernel / io / model が組み立てる文は `ja.json` に持たない)。
+ * `sketchToDxf` が断る理由の符号。`notPlanar` は平らでない形を DXF に書き出そうとしたとき。
+ * **文は持たない**(利用者へ見せる文は画面の側が符号ごとに 1 つの一覧で持つ。rules/04・NFR-MA-5)。
  */
-export const DXF_NOT_PLANAR_MESSAGE = 'この形は平らではないので DXF に書き出せません。';
+export type SketchToDxfRefusal = 'notPlanar';
 
 /** 書き出す実体のレイヤー(「レイヤーは 1 枚(`0`)だけ」)。 */
 const EXPORT_LAYER = '0';
@@ -106,10 +105,10 @@ export interface SketchToDxfInput {
   readonly plane: WorkPlane | null;
 }
 
-/** `sketchToDxf` の結果。断りは日本語 1 文で返す(NFR-UX-5)。 */
+/** `sketchToDxf` の結果。断りは理由の符号で返す(NFR-UX-5。文は画面の側)。 */
 type SketchToDxfResult =
   | { readonly ok: true; readonly entities: readonly SketchDxfEntity[] }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: SketchToDxfRefusal };
 
 /** `-0` を `0` へ寄せる(`io` の DXF の段と揃える。同じ形から違うバイト列を作らないため)。 */
 function normalizeZero(value: number): number {
@@ -367,7 +366,7 @@ function groupCurves(resolved: ResolvedSketch): ReadonlyMap<string, readonly Res
 export function sketchToDxf(input: SketchToDxfInput): SketchToDxfResult {
   const { document, resolved, plane } = input;
   if (plane === null) {
-    return { ok: false, reason: DXF_NOT_PLANAR_MESSAGE };
+    return { ok: false, reason: 'notPlanar' };
   }
   const pointsByFeature = groupPoints(resolved.points);
   const curvesByFeature = groupCurves(resolved);
@@ -379,14 +378,14 @@ export function sketchToDxf(input: SketchToDxfInput): SketchToDxfResult {
     for (const point of pointsByFeature.get(feature.id) ?? []) {
       const entity = pointEntity(plane, point);
       if (entity === null) {
-        return { ok: false, reason: DXF_NOT_PLANAR_MESSAGE };
+        return { ok: false, reason: 'notPlanar' };
       }
       entities.push(entity);
     }
     for (const curve of curvesByFeature.get(feature.id) ?? []) {
       const entity = curveEntity(plane, curve);
       if (entity === null) {
-        return { ok: false, reason: DXF_NOT_PLANAR_MESSAGE };
+        return { ok: false, reason: 'notPlanar' };
       }
       entities.push(entity);
     }

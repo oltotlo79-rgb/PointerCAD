@@ -63,7 +63,7 @@ import {
 } from '@pointercad/model';
 
 import { t, type MessageKey } from '../i18n/t.js';
-import { dxfFailureMessage, ExchangeExportError, ExchangeImportError, shapeExportFailureMessage, shapeImportFailureMessage, threeMfFailureMessage, threeMfImportFailureMessage } from './exchangeFailureMessage.js';
+import { dxfFailureMessage, ExchangeExportError, ExchangeImportError, shapeExportFailureMessage, shapeImportFailureMessage, sketchDxfRefusalMessage, threeMfFailureMessage, threeMfImportFailureMessage } from './exchangeFailureMessage.js';
 import { hasSaveRecoveryCopy } from './saveFailure.js';
 import type { ThreeMfWorkControl } from './pcadSaveWorker.js';
 import {
@@ -722,7 +722,7 @@ export function dxfExportRefusal(
   } catch {
     return null;
   }
-  if (!converted.ok) return t('exchangeError.dxf.notPlanar');
+  if (!converted.ok) return sketchDxfRefusalMessage(converted.reason);
   return converted.entities.length === 0 ? messageOf(DXF_EXPORT_EMPTY_KEY) : null;
 }
 
@@ -749,7 +749,7 @@ export async function runExportDxf(
   let written: DxfWriteResult;
   try {
     const converted = sketchToDxf(input);
-    if (!converted.ok) return { ok: false, message: t('exchangeError.dxf.notPlanar') };
+    if (!converted.ok) return { ok: false, message: sketchDxfRefusalMessage(converted.reason) };
     if (converted.entities.length === 0) return { ok: false, message: deps.messageOf(DXF_EXPORT_EMPTY_KEY) };
     written = writeDxfDocument(converted.entities);
   } catch (error) {

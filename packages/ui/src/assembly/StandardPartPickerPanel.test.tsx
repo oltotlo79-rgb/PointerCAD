@@ -204,6 +204,8 @@ function toggleStockReport(nodes: Element[], open: boolean): Element[] {
 beforeEach(() => {
   hooks.values = []; hooks.state = 0;
   resetTestStore();
+  // 置く時のねじ山は省いた形(X-15。画面検査の storageState と同じ。実際の形を確かめる検査は、その検査の中で設定を替える)。
+  useAppStore.getState().setDisplaySettings({ ...useAppStore.getState().displaySettings, placementThreadRepresentation: 'simplified' });
   vi.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, getSnapshot) => getSnapshot());
   useAppStore.getState().openAssembly(createAssemblyDocument('Steel selection'));
   expect(useAppStore.getState().openStandardPartPicker()).toBe(true);

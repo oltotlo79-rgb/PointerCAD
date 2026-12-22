@@ -12,9 +12,15 @@ import {
   appendSolid,
   emptyAppearanceTable,
   PART_SCHEMA_VERSION,
+  buildStandardPartFromSource,
+  countHelixSplitMarks,
+  createCatalogItemSource,
+  helixSplitBodies,
+  PRODUCT_CATALOG_REGISTRY,
   type AssemblyDocument,
   type DrawingSource,
   type PartDocument,
+  type SubShapeRef,
 } from '@pointercad/model';
 import { expectWithinBudget } from '@pointercad/test-utils';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
@@ -1928,5 +1934,195 @@ describe('閉じた輪郭の切断の残す側(差・積・対の結び)を保�
     entries[PCAD_DOCUMENT_ENTRY] = strToU8(broken);
     expect(readPcadFile(zipSync(entries))).toMatchObject({ ok: false, error: { code: 'invalidField' } });
     expect(parseDocument(broken)).toMatchObject({ ok: false, error: { code: 'invalidField' } });
+  });
+});
+
+/**
+ * 10 巻を超えるらせんを分けて作るのに伴う、前の版の組立の参照の選び直しの印(組立の版 34)。
+ * 抱えた部品(part-1)は巻数を変えるばね(spring-1)1 本。合致 1 本の a が spring-1 の面を名前なしで指す。
+ */
+describe('10 巻を超えるらせんの選び直しの印(組立。版 34)', () => {
+  const value = (n: number) => ({ source: String(n), value: n, display: String(n) });
+  const springFace: SubShapeRef = { bodyFeatureId: 'spring-1', index: 3,
+    fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1200, position: [0, 0, 10], axis: [0, 0, 1], radius: null } };
+
+  function springPart(turns: number): PartDocument {
+    const spring: PartDocument['solids'][number] = { id: 'spring-1', kind: 'spring', name: 'ばね1', suppressed: false,
+      origin: { sketchId: 'sketch-1', pointFeatureId: 'point-1' }, axis: { kind: 'world', axis: 'z' },
+      tiltAngle: value(0), tiltAzimuth: value(0), length: value(turns * 5), pitch: value(5), turns: value(turns),
+      derived: 'length', coilDiameter: value(20), wireDiameter: value(2), handedness: 'right' };
+    return { ...createEmptyPartDocument(), schemaVersion: 24, solids: [spring] };
+  }
+
+  function component(id: string, source: AssemblyDocument['components'][number]['source']): AssemblyDocument['components'][number] {
+    return { id, name: `${id}:1`, source, placement: { position: [value(0), value(0), value(0)], rotation: [0, 0, 0, 1] },
+      fixed: id === 'component-1', visible: true, suppressed: false };
+  }
+
+  /** 合致の a を component-1 の ref にした組立(b は component-2 の原点の XY 平面)。 */
+  function helixAssembly(ref: SubShapeRef, first: AssemblyDocument['components'][number]['source'] = { kind: 'part', partRef: 'part-1' }): AssemblyDocument {
+    return { ...createAssemblyDocument('組立1'),
+      components: [component('component-1', first), component('component-2', { kind: 'part', partRef: 'part-2' })],
+      mates: [{ id: 'mate-1', name: '合致1', kind: 'coincident', a: { kind: 'subShape', componentId: 'component-1', ref },
+        b: { kind: 'origin', componentId: 'component-2', element: 'xy' }, value: value(5), flipped: true, suppressed: false }] };
+  }
+
+  /** helixAssembly に、抱えた部品 part-2(component-2)の面 2 つと辺の溶接(溶け込みは component-3)を足した組立(版 33 の欄)。 */
+  function weldedAssembly(): AssemblyDocument {
+    const document = helixAssembly(springFace);
+    const face = (bodyFeatureId: string): SubShapeRef => ({ ...springFace, bodyFeatureId, index: 0 });
+    const bead = component('component-3', { kind: 'standardPart', catalog: 'filletWeld', size: 'fixture', options: {},
+      catalogRevision: 'test-catalog', generatorRevision: 'test-generator' });
+    return { ...document, components: [...document.components, bead],
+      jointOccurrenceConnections: [{ kind: 'weld', firstPath: ['component-2'], secondPath: ['component-2'], componentIds: [bead.id],
+        bodyWeld: { shape: 'straight', firstFace: face('body-1'), secondFace: face('body-2'),
+          edge: { bodyFeatureId: 'body-1', index: 0, fingerprint: { kind: 'edge', curveKind: 'line', length: 10,
+            position: [0, 0, 0], axis: null, radius: null } } } }] };
+  }
+
+  function write(document: AssemblyDocument, parts: ReadonlyMap<string, PartDocument>): Promise<Uint8Array> {
+    return writePcadaFile(document, { savedAt: SAVED_AT, parts });
+  }
+
+  function springParts(turns: number): ReadonlyMap<string, PartDocument> {
+    return new Map([['part-1', springPart(turns)], ['part-2', createEmptyPartDocument()]]);
+  }
+
+  async function open(bytes: Uint8Array): Promise<Extract<ReadPcadaFileResult, { readonly ok: true }>> {
+    const result = await readPcadaFile(bytes);
+    if (!result.ok) throw new Error(`読み込みに失敗しました: ${result.error.code} / ${result.error.message}`);
+    return result;
+  }
+
+  /**
+   * 前の版のアプリが書いた組立(本体の版 22。30・33 は、らせんを分けて作る前の main がベルト・チェーン・溶接で書く版)。
+   * 抱えた部品の文字列は今の書き手のまま。
+   */
+  function older(bytes: Uint8Array, schema = 22): Uint8Array {
+    const entries = unzipSync(bytes);
+    const original = entries[PCAD_DOCUMENT_ENTRY];
+    if (original === undefined) throw new Error('document.json がありません');
+    const envelope: unknown = JSON.parse(strFromU8(original));
+    if (typeof envelope !== 'object' || envelope === null) throw new Error('封筒がありません');
+    const document: unknown = Reflect.get(envelope, 'document');
+    if (typeof document !== 'object' || document === null) throw new Error('文書がありません');
+    entries[PCAD_DOCUMENT_ENTRY] = strToU8(JSON.stringify({ ...envelope, schema, document: { ...document, schemaVersion: schema } }));
+    return zipSync(entries);
+  }
+
+  it('版 22 の組立で 24 巻のばねを指す名前の無い合致に印が付き、書くと版 34 で印が残る', async () => {
+    const opened = await open(older(await write(helixAssembly(springFace), springParts(24))));
+    expect(opened.document.schemaVersion).toBe(22);
+    expect(opened.document.mates[0].a).toEqual({ kind: 'subShape', componentId: 'component-1',
+      ref: { ...springFace, reselect: 'helixSplit' } });
+    expect(countHelixSplitMarks(opened.document)).toBe(1);
+    const reopened = await open(await write(opened.document, opened.parts));
+    expect(reopened.document.schemaVersion).toBe(34);
+    expect(reopened.document.mates).toEqual(opened.document.mates);
+  });
+
+  it('選び直した合致は版 34 で書き、開き直しても印は付かない(また外れない)', async () => {
+    const opened = await open(older(await write(helixAssembly(springFace), springParts(24))));
+    const picked: SubShapeRef = { ...springFace, index: 5 };
+    const reselected: AssemblyDocument = { ...opened.document, mates: opened.document.mates.map((mate): AssemblyDocument['mates'][number] => ({
+      ...mate, a: { kind: 'subShape', componentId: 'component-1', ref: picked } })) };
+    const reopened = await open(await write(reselected, opened.parts));
+    expect(reopened.document.schemaVersion).toBe(34);
+    expect(reopened.document.mates[0].a).toEqual({ kind: 'subShape', componentId: 'component-1', ref: picked });
+    expect(countHelixSplitMarks(reopened.document)).toBe(0);
+  });
+
+  it('8 巻のばね(10 巻以下は 1 本の辺のまま)の組立は版 22 のまま書き、印を付けずに同じ文書を読む', async () => {
+    const document = helixAssembly(springFace);
+    const opened = await open(older(await write(document, springParts(8))));
+    expect(opened.document).toEqual(document);
+    expect((await open(await write(document, springParts(8)))).document.schemaVersion).toBe(22);
+  });
+
+  it('24 巻と 8 巻のばね(どちらも立体の id は spring-1)を組んだ組立では、24 巻の側の合致だけに印が付く', async () => {
+    const parts = new Map([['part-1', springPart(24)], ['part-2', springPart(8)]]);
+    const document: AssemblyDocument = { ...helixAssembly(springFace), mates: [
+      ...helixAssembly(springFace).mates,
+      { id: 'mate-2', name: '合致2', kind: 'coincident', a: { kind: 'subShape', componentId: 'component-2', ref: springFace },
+        b: { kind: 'origin', componentId: 'component-1', element: 'xy' }, value: value(0), flipped: false, suppressed: false }] };
+    const opened = await open(older(await write(document, parts)));
+    expect(opened.document.mates.map((mate) => mate.a)).toEqual([
+      { kind: 'subShape', componentId: 'component-1', ref: { ...springFace, reselect: 'helixSplit' } },
+      { kind: 'subShape', componentId: 'component-2', ref: springFace }]);
+    expect(countHelixSplitMarks(opened.document)).toBe(1);
+  });
+
+  it('版 34 未満の組立に印が書いてあれば読まずに断る', async () => {
+    const opened = await open(older(await write(helixAssembly(springFace), springParts(24))));
+    const error = await readPcadaFile(older(await write(opened.document, opened.parts)));
+    expect(error).toMatchObject({ ok: false, error: { code: 'notPcad' } });
+  });
+
+  it('規格部品(寸法指定のボールねじ。溝 20 巻)の立体を指す名前の無い合致にも、族の表を読んで印を付ける', async () => {
+    await PRODUCT_CATALOG_REGISTRY.ensure(['ball-screw-specified']);
+    const family = PRODUCT_CATALOG_REGISTRY.loaded('ball-screw-specified'), row = family?.rows[0];
+    if (family === undefined || row === undefined) throw new Error('ball screw family is missing');
+    const source = createCatalogItemSource(family, row, { shaftDiameter: '20', shaftLength: '60*2', lead: '5', grooveDepth: '1',
+      endMargin: '10', nutDiameter: '34', nutBore: '20.5', nutLength: '24', nutStart: '37' });
+    const built = buildStandardPartFromSource(source);
+    const [body] = built === null ? [] : [...helixSplitBodies(built)];
+    if (body === undefined) throw new Error('ball screw has no long helix');
+    const ref: SubShapeRef = { ...springFace, bodyFeatureId: body };
+    const parts = new Map([['part-2', createEmptyPartDocument()]]);
+    const opened = await open(older(await write(helixAssembly(ref, source), parts)));
+    expect(opened.document.mates[0].a).toEqual({ kind: 'subShape', componentId: 'component-1', ref: { ...ref, reselect: 'helixSplit' } });
+  });
+
+  // らせんを分けて作る前の main は、ベルト・チェーンの組立を版 30、溶接の組立を版 33 で書く(分けた形の参照とは見分けられない)。
+  it.each([30, 33])('分けて作る前の main が書いた版 %i の組立でも、24 巻のばねを指す名前の無い合致に印が付き、書くと版 34 になる',
+    async (schema) => {
+      const document = schema === 33 ? weldedAssembly() : helixAssembly(springFace);
+      const opened = await open(older(await write(document, springParts(24)), schema));
+      expect(opened.document.schemaVersion).toBe(schema);
+      expect(opened.document.mates[0].a).toEqual({ kind: 'subShape', componentId: 'component-1',
+        ref: { ...springFace, reselect: 'helixSplit' } });
+      expect(countHelixSplitMarks(opened.document)).toBe(1);
+      expect((await open(await write(opened.document, opened.parts))).document.schemaVersion).toBe(34);
+    });
+
+  it('溶接の組立が長いらせんを指せば版 34 で書き、開いても印は付かない。指す合致を外して書くと溶接の版 33 へ下がる', async () => {
+    const opened = await open(await write(weldedAssembly(), springParts(24)));
+    expect(opened.document.schemaVersion).toBe(34);
+    expect(opened.document.mates[0].a).toEqual({ kind: 'subShape', componentId: 'component-1', ref: springFace });
+    expect(countHelixSplitMarks(opened.document)).toBe(0);
+    expect(opened.document.jointOccurrenceConnections).toEqual(weldedAssembly().jointOccurrenceConnections);
+    const dropped = await open(await write({ ...opened.document, mates: [] }, opened.parts));
+    expect(dropped.document.schemaVersion).toBe(33);
+  });
+
+  // 直角の合致を持つ組立は、らせんを分けて作る前から版 32 で書く(assemblyJson.ts:541・:543-546、workerPoseDocument.ts:16)。
+  it.each([[24, 34], [8, 32]])('版 32 で書く組立(直角の合致)が %i 巻のばねを名前なしで指すと、版 %i で書く', async (turns, schema) => {
+    const document: AssemblyDocument = { ...helixAssembly(springFace), mates: [...helixAssembly(springFace).mates,
+      { id: 'mate-2', name: '合致2', kind: 'perpendicular', a: { kind: 'origin', componentId: 'component-1', element: 'z' },
+        b: { kind: 'origin', componentId: 'component-2', element: 'x' }, flipped: false, suppressed: false }] };
+    const opened = await open(await write(document, springParts(turns)));
+    expect(opened.document.schemaVersion).toBe(schema);
+    expect(opened.document.mates).toEqual(document.mates);
+  });
+
+  /** 上の組立と、それが component-1 に置く副組立 sub-1 を書く(抱えた部品は springParts)。 */
+  function writeNested(upper: AssemblyDocument, sub: AssemblyDocument, turns: number): Promise<Uint8Array> {
+    return writePcadaFile(upper, { savedAt: SAVED_AT, parts: springParts(turns), assemblies: new Map([['sub-1', sub]]) });
+  }
+
+  it('上の組立の合致が副組立の中の 24 巻のばねを名前なしで指すと、上は版 34 で書き、指さない副組立は版 22 のまま', async () => {
+    const sub: AssemblyDocument = { ...createAssemblyDocument('副組立'),
+      components: [component('component-1', { kind: 'part', partRef: 'part-1' })] };
+    const opened = await open(await writeNested(helixAssembly(springFace, { kind: 'subAssembly', assemblyRef: 'sub-1' }), sub, 24));
+    expect([opened.document.schemaVersion, opened.assemblies.get('sub-1')?.schemaVersion]).toEqual([34, 22]);
+    expect(countHelixSplitMarks(opened.document)).toBe(0);
+  });
+
+  it('副組立の中の合致だけが 24 巻のばねを名前なしで指すと、副組立だけ版 34 で書き、上の組立は版 22 のまま', async () => {
+    const upper: AssemblyDocument = { ...createAssemblyDocument('組立1'),
+      components: [component('component-1', { kind: 'subAssembly', assemblyRef: 'sub-1' })] };
+    const opened = await open(await writeNested(upper, helixAssembly(springFace), 24));
+    expect([opened.document.schemaVersion, opened.assemblies.get('sub-1')?.schemaVersion]).toEqual([22, 34]);
+    expect(countHelixSplitMarks(opened.assemblies.get('sub-1'))).toBe(0);
   });
 });

@@ -14,13 +14,14 @@
 
 export type ThreeMfDataErrorCode = 'number' | 'positions' | 'indices' | 'color';
 
-/** 公開のメッセージと、Workerを越えて伝える診断の符号を持つ。 */
+/**
+ * 書き出す値の誤りの断り。持つのは理由の符号だけで(Worker を越えてもそのまま伝わる)、
+ * 画面の文は ui の側の一覧が符号ごとに持つ。`number` は、数が有限でない・XML へ書けないほど
+ * 大きいとき(FR-504、NFR-UX-5)。
+ */
 export class ThreeMfDataError extends Error {
-  constructor(readonly code: ThreeMfDataErrorCode, message: string) { super(message); }
+  constructor(readonly code: ThreeMfDataErrorCode) { super(code); }
 }
-
-/** 数が有限でない・XML へ書けないほど大きいときの断り(FR-504、NFR-UX-5)。 */
-export const XML_INVALID_NUMBER_MESSAGE = 'ファイルへ書けない数が含まれています。';
 
 /** 小数点以下の桁数(「小数点以下 6 桁で丸める」= 0.001µm)。 */
 const DECIMALS = 6;
@@ -99,7 +100,7 @@ export function escapeXmlAttribute(value: string): string {
  */
 export function formatXmlNumber(value: number): string {
   if (!Number.isFinite(value)) {
-    throw new ThreeMfDataError('number', XML_INVALID_NUMBER_MESSAGE);
+    throw new ThreeMfDataError('number');
   }
   const rounded = Math.round(value * SCALE) / SCALE;
   // `-0 === 0` なので、丸めて 0 になった負の数もここで符号が消える。
@@ -109,7 +110,7 @@ export function formatXmlNumber(value: number): string {
   const text = rounded.toString();
   if (text.includes('e')) {
     // 10 の 21 乗以上でしか起きない。mm の座標としては現実に無い大きさなので、書かずに断る。
-    throw new ThreeMfDataError('number', XML_INVALID_NUMBER_MESSAGE);
+    throw new ThreeMfDataError('number');
   }
   return text;
 }

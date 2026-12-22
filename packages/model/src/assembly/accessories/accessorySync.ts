@@ -11,6 +11,7 @@
  */
 import { evaluateExpression, expressionValueFromNumber } from '@pointercad/expression';
 
+import { REPRESENTATION_KEY } from '../catalog/lengthOption.js';
 import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from '../catalog/registry.js';
 import { createCatalogItemSource } from '../catalog/source.js';
 import type { CatalogFamily, CatalogItemRow } from '../catalog/types.js';
@@ -50,6 +51,19 @@ function sameSource(left: AssemblyComponent['source'], right: AssemblyComponent[
 }
 
 /**
+ * 付け直す座金・ナットの元に、今の部品の形の表し方の欄を、保存どおりに残す(X-15c・X-15e: 部品ごとに替えた表し方を、付け直しで
+ * 替えない。計画はナットをボルトの表し方に揃えるが、それは置く時だけ)。欄が同じ時と種類が違う時は計画の元のまま。欄は最後に書く
+ * (旧い形式のねじの欄の並び。createStandardPartSource と同じ)。
+ */
+function withCurrentRepresentation(current: ComponentSource, planned: ComponentSource): ComponentSource {
+  if (current.kind !== 'standardPart' || planned.kind !== 'standardPart' || current.catalog !== planned.catalog) return planned;
+  const kept = current.options[REPRESENTATION_KEY];
+  if (planned.options[REPRESENTATION_KEY] === kept) return planned;
+  const others = Object.entries(planned.options).filter(([key]) => key !== REPRESENTATION_KEY);
+  return { ...planned, options: { ...Object.fromEntries(others), ...(kept === undefined ? {} : { [REPRESENTATION_KEY]: kept }) } };
+}
+
+/**
  * ボルトの座金とナットの記録の付け直し(A4)。ボルトの今の呼び・長さで、記録の締め付ける厚さとばね座金のまま座金とナットを作り直し、ボルトの軸に沿って置き直す。
  * 呼びが変われば座金とナットの呼びも替わる。ねじが 1 ピッチ出ない(ボルトを短くした)時は理由を返す(推測で厚さを変えない)。
  */
@@ -64,9 +78,10 @@ function syncBoltRecord(document: AssemblyDocument, record: AccessorySetRecord):
     const component = document.components.find((candidate) => candidate.id === item.componentId);
     if (target === undefined || component === undefined) continue;
     const world = composePlacement(rigidOf(host), target.local);
-    const keepSource = sameSource(component.source, target.source);
+    const source = withCurrentRepresentation(component.source, target.source);
+    const keepSource = sameSource(component.source, source);
     if (keepSource && samePlacement(rigidOf(component), world)) continue;
-    components.set(component.id, { ...component, ...(keepSource ? {} : { source: target.source }),
+    components.set(component.id, { ...component, ...(keepSource ? {} : { source }),
       placement: { position: [expressionValueFromNumber(world.position[0]), expressionValueFromNumber(world.position[1]),
         expressionValueFromNumber(world.position[2])], rotation: world.rotation } });
   }

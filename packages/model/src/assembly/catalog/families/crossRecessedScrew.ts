@@ -14,7 +14,7 @@
  * 選ぶ画面の寸法の欄(P-03): 呼び径・ピッチを表の値で絞る(3 族とも同じ欄。長さは指定の欄のまま)。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
-import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
+import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import { buildScrewPart, screwVolume, type ScrewDimensions, type ScrewHead } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
@@ -91,7 +91,7 @@ function familyOf(style: HeadStyle, rows: readonly Row[]): CatalogFamily {
     kindKey,
     catalogRevision: 'cross-recessed-screw-2026-11-r1',
     generatorRevision: 'screw-1',
-    options: [lengthOptionSpec('10')],
+    options: [lengthOptionSpec('10'), threadRepresentationOptionSpec()],
     stock: 'count',
     diagram: 'bolt',
     rows: rowsOf(rows),
@@ -101,9 +101,11 @@ function familyOf(style: HeadStyle, rows: readonly Row[]): CatalogFamily {
     ],
     build: (row, values) => {
       const length = lengthOf(values);
-      return length === null ? null : buildScrewPart(head, dimensionsOf(row), length, screwName(style, row, values));
+      return length === null ? null : buildScrewPart(head, dimensionsOf(row), length, screwName(style, row, values),
+        threadRepresentationOf(values));
     },
-    nominalVolume: (row, values) => screwVolume(head, dimensionsOf(row), lengthOf(values)?.value ?? NaN),
+    nominalVolume: (row, values) => threadRepresentationOf(values) === 'modeled' ? null
+      : screwVolume(head, dimensionsOf(row), lengthOf(values)?.value ?? NaN),
     partName: (row, values) => screwName(style, row, values),
   };
 }

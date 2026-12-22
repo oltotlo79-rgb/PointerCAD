@@ -14,6 +14,8 @@ import * as ts from 'typescript';
  *   入れ子のうち一番内側の「ほぼ全部」の配列だけを照らす。
  * - 末尾から数える切り出し: `catalogFamilyEntries('<分類>').slice(a, b).map((entry) => entry.id)).toEqual(<期待>)` の期待を、
  *   登録の表のその分類の並びの同じ切り出しと比べる。期待は配列の文字か、同じファイルの `const 名前 = [...]` の id の並び。
+ * - 族の表から引く製品のファイル(FAMILY_ID_READERS): 登録の表の族の id と規格部品の種類(STANDARD_CATALOG_ID の値)を、
+ *   文字(文字列と、置き換えの無いテンプレート)や表を通さない名前で直書きしない。族の表(familyIds.ts)の宣言から引く。
  * 製品のモジュールは読み込まない(test-utils は製品のパッケージに依存しない)。登録の表もファイルの文字として読む。
  */
 
@@ -569,6 +571,69 @@ function registryFixtureFiles(packs: readonly FixturePack[]): Readonly<Record<st
   return files;
 }
 
+/** 族の id と規格部品の種類の宣言(族の表)。 */
+const FAMILY_ID_TABLE = 'packages/model/src/assembly/catalog/familyIds.ts';
+/** 族の id・規格部品の種類を、族の表の宣言から引く画面と組立の層のファイル。 */
+const FAMILY_ID_READERS = [
+  'packages/ui/src/assembly/catalogDimensionFocus.ts',
+  'packages/ui/src/assembly/catalogFamilyGroups.tsx',
+  'packages/ui/src/assembly/mechanicalMount.ts',
+  'packages/ui/src/assembly/mountReleasedComponent.ts',
+  'packages/ui/src/assembly/standardPartPicker.ts',
+  'packages/ui/src/viewport/createAssemblyLayer.ts',
+];
+
+/** 族の表の STANDARD_CATALOG_ID の値(規格部品の種類)。表を読めなければ投げる(0 件のまま素通りしない)。 */
+function standardCatalogIds(text: string): string[] {
+  const source = ts.createSourceFile(FAMILY_ID_TABLE, text, ts.ScriptTarget.Latest, true);
+  const initializer = source.statements.filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((item) => ts.isIdentifier(item.name) && item.name.text === 'STANDARD_CATALOG_ID')?.initializer;
+  const table = initializer === undefined ? undefined : bareExpression(initializer);
+  if (table === undefined || !ts.isObjectLiteralExpression(table) || table.properties.length === 0) {
+    throw new Error(`規格部品の種類の表を読めない: ${FAMILY_ID_TABLE}`);
+  }
+  return table.properties.map((property) => {
+    if (!ts.isPropertyAssignment(property) || !ts.isStringLiteral(property.initializer)) {
+      throw new Error(`規格部品の種類の値を読めない: ${FAMILY_ID_TABLE}: ${property.getText(source)}`);
+    }
+    return property.initializer.text;
+  });
+}
+
+/** 族の表の宣言の名前。`表.鍵` の鍵は、表から引く書き方なので数えない。 */
+const FAMILY_ID_TABLE_NAMES: ReadonlySet<string> = new Set(['CATALOG_FAMILY_ID', 'STANDARD_CATALOG_ID']);
+
+/** 族の表の宣言を引く `表.鍵` の鍵か(型の位置の `typeof 表.鍵` を含む)。 */
+function familyTableKey(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent)) {
+    return parent.name === node && ts.isIdentifier(parent.expression) && FAMILY_ID_TABLE_NAMES.has(parent.expression.text);
+  }
+  return ts.isQualifiedName(parent) && parent.right === node && ts.isIdentifier(parent.left)
+    && FAMILY_ID_TABLE_NAMES.has(parent.left.text);
+}
+
+/**
+ * 族の id・規格部品の種類を直書きした場所: 文字(文字列と、置き換えの無いテンプレート)と、族の表を通さない名前
+ * (`CHOICES.hexBolt` の hexBolt など)。注釈は数えない。
+ */
+function hardcodedFamilyIds(path: string, text: string, ids: ReadonlySet<string>): string[] {
+  const kind = path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const literal = ts.isStringLiteralLike(node) && ids.has(node.text);
+    const name = ts.isIdentifier(node) && ids.has(node.text) && !familyTableKey(node);
+    if (literal || name) {
+      found.push(`${path}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1} ${node.getText(source)}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
 describe('規格部品の族の一覧と登録の表', () => {
   it('検査が持つ族のほぼ全部の一覧と末尾から数える切り出しは、登録の表の並びと同じ', () => {
     const findings = audit((path) => readFileSync(resolve(root, path), 'utf8'), sourceTestFiles());
@@ -657,5 +722,26 @@ describe('規格部品の族の一覧と登録の表', () => {
       .toEqual(['読みの表の無い族の例外 gamma が登録の表に無い']);
     expect(coverageOf({ ...coverageFiles, [`${FAMILIES_DIR}/gamma.ts`]: 'export const GAMMA_FAMILY = createGamma(ROWS);' }))
       .toEqual([`${FAMILIES_DIR}/gamma.ts の GAMMA_FAMILY が登録の表に無い`]);
+  });
+
+  it('族の表から引く画面と組立のファイルは、族の id と規格部品の種類を直書きしない', () => {
+    const read = (path: string): string => readFileSync(resolve(root, path), 'utf8');
+    const ids = new Set([...registryEntries(read).map((entry) => entry.id), ...standardCatalogIds(read(FAMILY_ID_TABLE))]);
+    expect(FAMILY_ID_READERS.flatMap((path) => hardcodedFamilyIds(path, read(path), ids))).toEqual([]);
+  });
+
+  it('自己試験: 直書きの族の id と種類は拾い、表から引く書き方・注釈・違う文字は拾わない', () => {
+    const text = [
+      "const RADIAL = new Set(['a0', CATALOG_FAMILY_ID.a1, CATALOG_FAMILY_ID.hexBolt]);",
+      '// a0 と hexBolt は注釈の中',
+      "const choices = source.catalog === `hexBolt` ? CHOICES[STANDARD_CATALOG_ID.hexBolt] : CHOICES.hexBolt;",
+      "type Bolt = typeof STANDARD_CATALOG_ID.hexBolt | 'a0-extra';",
+      '<option value="a0">{label}</option>;',
+    ].join('\n');
+    expect(hardcodedFamilyIds('x.tsx', text, new Set(['a0', 'hexBolt'])))
+      .toEqual(["x.tsx:1 'a0'", 'x.tsx:3 `hexBolt`', 'x.tsx:3 hexBolt', 'x.tsx:5 "a0"']);
+    expect(standardCatalogIds("export const STANDARD_CATALOG_ID = { hexBolt: 'hexBolt', channel: 'channel' } as const satisfies Table;"))
+      .toEqual(['hexBolt', 'channel']);
+    expect(() => standardCatalogIds("export const STANDARD_CATALOG_ID = { hexBolt: HEX_BOLT } as const;")).toThrow();
   });
 });

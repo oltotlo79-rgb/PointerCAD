@@ -31,7 +31,8 @@ export function placementSourceFor(placement: PickPart): StandardPartSource | nu
   const known = sources.get(placement);
   if (known !== undefined) return known;
   const selected = placement.kind === 'standardPart'
-    ? commitStandardPartChoice(placement.category, placement.choiceKey, placement.lengthSource, placement.dimensionSeries, placement.threadSeries)
+    ? commitStandardPartChoice(placement.category, placement.choiceKey, placement.lengthSource, placement.dimensionSeries, placement.threadSeries,
+      placement.representation)
     : commitCatalogItemChoice(placement.familyId, placement.itemKey, placement.values);
   const source = selected.ok ? selected.value.source : null;
   sources.set(placement, source);

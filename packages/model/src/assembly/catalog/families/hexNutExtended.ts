@@ -9,9 +9,11 @@
  * 頁の画像から読んだ 1 回目の転記。2 回目の独立の読み(文字の流れから)は catalogOracles.fixture.ts の hexNut で、検査が照らす。
  * M1.6 はねじの表(`thread/metricThread.ts`、M2〜M64)に無いので入れない。ねじは並目だけ(細目は今の分類で選べる M3〜M20)。
  * 形は今の六角ナットと同じ作り(`buildHexNutBody`: 対辺 S の六角柱・高さ m 最大・下穴径の通しのねじ穴)。
+ * ねじ穴の形の表し方の欄(X-15d)を持つ。欄の無い保存は省いた形(前の保存のまま)。
  * 選ぶ画面の寸法の欄(P-03): 呼び径・対辺(二面幅)は表の値で、高さ(m の最大)は範囲で絞る(3 族とも同じ欄)。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
+import { threadRepresentationOf, threadRepresentationOptionSpec } from '../lengthOption.js';
 import { findMetricThread, threadMinorDiameter } from '../../../thread/metricThread.js';
 import { buildHexNutBody } from '../../standard/partPrimitives.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
@@ -96,16 +98,17 @@ function hexNutFamily(style: NutStyle, id: string, kindKey: string, rows: readon
   const pitchOf = (row: CatalogItemRow): number => row.dims.pitch ?? NaN;
   return {
     id, group: 'mechanical', kindKey, catalogRevision: 'hex-nut-2026-11-r1', generatorRevision: 'hex-nut-1',
-    options: [], stock: 'count', diagram: 'nut', rows,
+    options: [threadRepresentationOptionSpec()], stock: 'count', diagram: 'nut', rows,
     filterFields: [
       { key: 'nominalDiameter', labelKey: 'catalog.dimension.nominalDiameter', unit: 'mm', kind: 'exact' },
       { key: 'acrossFlats', labelKey: 'catalog.dimension.acrossFlats', unit: 'mm', kind: 'exact' },
       { key: 'heightMax', labelKey: 'catalog.dimension.height', unit: 'mm', kind: 'range' },
     ],
-    build: (row) => (Number.isFinite(pitchOf(row)) ? buildHexNutBody({ designation: row.size,
+    build: (row, values) => (Number.isFinite(pitchOf(row)) ? buildHexNutBody({ designation: row.size,
       nominalDiameter: row.dims.nominalDiameter ?? NaN, acrossFlats: row.dims.acrossFlats ?? NaN, height: row.dims.heightMax ?? NaN },
-    { series: 'coarse', pitch: pitchOf(row) }, NAMES[style](row.size)) : null),
-    nominalVolume: (row) => {
+    { series: 'coarse', pitch: pitchOf(row) }, NAMES[style](row.size), threadRepresentationOf(values)) : null),
+    nominalVolume: (row, values) => {
+      if (threadRepresentationOf(values) === 'modeled') return null;
       const s = row.dims.acrossFlats ?? NaN, m = row.dims.heightMax ?? NaN;
       const hole = threadMinorDiameter(row.dims.nominalDiameter ?? NaN, pitchOf(row));
       const volume = (Math.sqrt(3) / 2 * s ** 2 - Math.PI * (hole / 2) ** 2) * m;

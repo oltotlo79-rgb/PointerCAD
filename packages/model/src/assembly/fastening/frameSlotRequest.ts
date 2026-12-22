@@ -17,6 +17,7 @@ import type { AssemblyComponent, AssemblyDocument } from '../types.js';
 import type { SubShapeRef } from '../../geometry/subShapeRef.js';
 import type { SolidEdgeEntry, SolidFaceEntry } from '../../kernelBridge/solidContracts.js';
 import { withinMagnitude } from '../../numericTolerance.js';
+import type { ThreadRepresentation } from '../../part/types.js';
 import { addVec3, dotVec3, scaleVec3, subVec3, type Vec3 } from '../../sketch/vec3.js';
 import { findMetricThread, metricThreadPitch } from '../../thread/metricThread.js';
 import { entryLengthAvailability } from './entryBoltLength.js';
@@ -37,6 +38,8 @@ interface FrameSlotChoices {
   readonly nominal: string;
   readonly nutEntry: string;
   readonly nutMaterial: string;
+  /** 置くボルト・ナットの形の表し方(X-15e。画面の置く時の設定)。無い時は今までの保存の形。 */
+  readonly representation?: ThreadRepresentation;
 }
 
 /** 六角穴付きボルトの族の呼びの並び(重複を除く)。画面の選択肢に使う。 */
@@ -244,6 +247,7 @@ export function planFrameSlotHoles(document: AssemblyDocument, inputs: FrameSlot
       holes: [hole], frames: inputs.framesByHole?.[index] ?? inputs.frames, partRevisions: inputs.partRevisions,
       bolt: { head, availability: entryLengthAvailability() },
       nutFamily: inputs.nutFamily, nutRecords: inputs.nutRecords, nutEntry: inputs.choices.nutEntry, nutMaterial: inputs.choices.nutMaterial,
+      ...(inputs.choices.representation === undefined ? {} : { representation: inputs.choices.representation }),
     });
     if (result.ok) entries.push(...result.entries.map((entry) => ({ ...entry, holeIndex: index })));
     else failures.push(...result.failures.map((failure) => ({ ...failure, holeIndex: index })));

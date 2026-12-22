@@ -14,11 +14,12 @@ import { createElectronAppFixture } from './electronAppFixture.js';
 import { chooseToolMenuItem, readAssemblyStats, standardPartFamilyField, twoBoxAssemblyFile, showStandardPartFields } from './assemblyTestSupport.js';
 import { clickWorldPointChecked, componentRows, goHome, homeViewPagePoint } from './boltedJointTestSupport.js';
 import { launchDesktop } from './electronAppFlow.js';
+import { useSimplifiedPlacementThreads } from './placementThreadSettingFlow.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
 import { openSaveFlowFile, saveFlowFile } from './saveResponsivenessFlow.js';
 import { uiMessage } from './uiMessages.js';
 
-const { test, applicationFor } = createElectronAppFixture();
+const { test, applicationFor } = createElectronAppFixture(useSimplifiedPlacementThreads);
 
 registerAluminumFrameCatalogTests(test, (page) => applicationFor(page));
 
@@ -53,6 +54,7 @@ async function configuredPage(app: ElectronApplication, errors: string[]): Promi
   page.on('pageerror', error => errors.push(error.message));
   expect(page.url()).toBe('app://pointercad/index.html');
   await page.setViewportSize({ width: 1440, height: 900 });
+  await useSimplifiedPlacementThreads(page);
   return page;
 }
 

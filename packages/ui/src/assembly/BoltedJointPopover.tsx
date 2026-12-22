@@ -16,6 +16,7 @@ import {
 import { pendingBoltedJointRebuilds } from './boltedJointRebuild.js';
 import { nestedBoltedJointRefusalKey } from './nestedBoltedJointDisplay.js';
 import { SuppressedJointActions } from './SuppressedJointActions.js';
+import { WeldConstraintSelection } from './weldConstraintWorkflow.js';
 
 const WASHER_CHOICES = ['none', 'plainWasher', 'springWasher'] as const;
 type WasherChoice = typeof WASHER_CHOICES[number];
@@ -291,6 +292,8 @@ export function BoltedJointPopover(): React.JSX.Element | null {
           : <p role="alert" data-testid="bolted-joint-nested-refusal">{t(nestedRefusal)}</p>}
         <SuppressedJointActions joint="boltedJoint" />
       </div>
+      {/* 入れ子の締結で持ち主が合致・ジョイントで決められている時の、止める拘束の選択(X-07。溶接の窓と同じく確定・取消のすぐ上)。 */}
+      <WeldConstraintSelection mode="bolt" />
       <div className="pcad-popover__actions">
         <button type="submit" className="pcad-button" disabled={!ready} title={t('assembly.boltedJoint.commitTooltip')}
           data-testid="bolted-joint-commit">{t('assembly.boltedJoint.commit')}</button>

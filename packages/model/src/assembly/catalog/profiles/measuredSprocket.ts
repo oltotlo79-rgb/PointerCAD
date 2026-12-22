@@ -2,7 +2,7 @@ import { exactExpressionValueFromNumber } from '@pointercad/expression';
 
 import { withinMagnitude } from '../../../numericTolerance.js';
 import { replaceSketch } from '../../../part/createPartDocument.js';
-import type { PartDocument } from '../../../part/types.js';
+import type { PartDocument, ThreadRepresentation } from '../../../part/types.js';
 import { absoluteCoordinate, appendFeature, nextFeatureId, nextFeatureName } from '../../../sketch/createSketchDocument.js';
 import { DEFAULT_WORK_PLANE_ID } from '../../../sketch/planeMath.js';
 import { SKETCH_TOLERANCE_MM } from '../../../sketch/vec3.js';
@@ -113,12 +113,18 @@ export function measuredSprocketProfile(dimensions: MeasuredSprocketDimensions):
   return { pitchRadius, step, tooth: [mirrored, seat, flank, arc(ORIGIN, tip, opening, step - opening)] };
 }
 
-/** 歯幅の中央が z=0。軸穴は同じ +Z 軸に沿って両端の面を貫く。 */
-export function buildMeasuredSprocket(dimensions: MeasuredSprocketDimensions, name: string): PartDocument | null {
+/**
+ * 歯幅の中央が z=0。軸穴は同じ +Z 軸に沿って両端の面を貫く。`representation` が省いた形(X-15g)の時は、外形を歯先円にする
+ * (歯を描かない。軸穴・歯幅・ピッチ円の補助線は同じ)。形が成り立つかは、どちらの形でも歯の寸法で確かめる。
+ */
+export function buildMeasuredSprocket(dimensions: MeasuredSprocketDimensions, name: string,
+  representation: ThreadRepresentation = 'modeled'): PartDocument | null {
   const profile = measuredSprocketProfile(dimensions);
   if (profile === null) return null;
-  const segments = Array.from({ length: dimensions.teeth }, (_, index) =>
-    profile.tooth.map((segment) => rotateArc(segment, index * profile.step))).flat();
+  const tip = dimensions.tipDiameter / 2;
+  const segments = representation === 'simplified' ? [arc(ORIGIN, tip, 0, Math.PI), arc(ORIGIN, tip, Math.PI, TURN)]
+    : Array.from({ length: dimensions.teeth }, (_, index) =>
+      profile.tooth.map((segment) => rotateArc(segment, index * profile.step))).flat();
   const bore = dimensions.boreDiameter / 2;
   const document = buildProfileSection({ segments, holes: [[arc(ORIGIN, bore, 0, Math.PI), arc(ORIGIN, bore, Math.PI, TURN)]] },
     exactExpressionValueFromNumber(dimensions.faceWidth));
@@ -134,4 +140,10 @@ export function buildMeasuredSprocket(dimensions: MeasuredSprocketDimensions, na
     return feature.kind === 'boolean' && feature.operation === 'subtract'
       ? { ...feature, requireRemoval: true as const } : feature;
   }) }, name);
+}
+
+/** 省いた形(X-15g)の体積(mm³): (歯先円 − 軸穴) × 歯幅。歯の形が成り立たない時は null(省いた形も作らない)。 */
+export function measuredSprocketEnvelopeVolume(dimensions: MeasuredSprocketDimensions): number | null {
+  if (measuredSprocketProfile(dimensions) === null) return null;
+  return Math.PI * ((dimensions.tipDiameter / 2) ** 2 - (dimensions.boreDiameter / 2) ** 2) * dimensions.faceWidth;
 }

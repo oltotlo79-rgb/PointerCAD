@@ -65,7 +65,8 @@ describe('P-07 歯付きプーリー(台形歯形)', () => {
       TIMING_PULLEY_FAMILY.diagram, TIMING_PULLEY_FAMILY.stock, TIMING_PULLEY_FAMILY.group])
       .toEqual([TIMING_PULLEY_FAMILY_ID, 'timing-pulley-trapezoidal-2026-12-r1', 'timing-pulley-1', 'toothedPulley', 'count', 'mechanical']);
     expect(TIMING_PULLEY_FAMILY.options.map((spec) => [spec.key, spec.kind, spec.min, spec.max, spec.defaultValue]))
-      .toEqual([['bore', 'lengthExpression', undefined, undefined, '4']]);
+      // 形の表し方(X-15g。2026-12-19 の利用者の回答「9か所に欄を書き足す」。欄が無い時は実際の形)。
+      .toEqual([['bore', 'lengthExpression', undefined, undefined, '4'], ['representation', 'choice', undefined, undefined, 'modeled']]);
     const groups = new Map<string, number[]>();
     for (const row of ROWS) {
       const [profile = '', code = ''] = row.key.split('-');

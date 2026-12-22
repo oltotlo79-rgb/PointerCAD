@@ -256,7 +256,7 @@ describe('toExchangeExportOutcome(書き出しの結果を手続きの形へ直�
       positions: new Float32Array([0, 0, 0]), indices: new Uint32Array(triangles * 3) });
     expect(() => toExchangeExportOutcome({ kind: 'meshes', bodies: [
       body(600_000), body(THREE_MF_EXPORT_TRIANGLE_LIMIT - 600_000 + 1),
-    ] })).toThrow('3MFの三角形は100万枚までです。');
+    ] })).toThrow(expect.objectContaining({ reason: 'triangles' }));
   });
 
   it('断りは日本語の理由の例外で投げる(画面はそのまま帯へ出す)', () => {

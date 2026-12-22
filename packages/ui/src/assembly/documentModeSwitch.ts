@@ -5,13 +5,14 @@
  * 「アセンブリ」は「組立に戻る」と同じ道(endAssemblyPartEdit)で組立へ戻る。保存の形は変えない(表示と操作の入口だけ)。
  * 断る時は理由の文を返す(部品を直すのを断る文〔W-01〕を使い回す)。
  */
-import { findComponent } from '@pointercad/model';
+import { findComponent, type JointOccurrencePath } from '@pointercad/model';
 import type { ToolbarCommandExecutionResult } from '../commands/toolbarCommandExecution.js';
 import type { MessageKey } from '../i18n/t.js';
 import type { AppState } from '../store/appState.js';
 import { activeDocumentKind } from '../store/documentKind.js';
 import { assemblyPartEditRefusal } from '../store/partEditActions.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { nestedPartOccurrencePath } from './nestedPartRows.js';
 
 export type DocumentMode = 'assembly' | 'part';
 
@@ -21,22 +22,34 @@ export function currentDocumentMode(state: AppState): DocumentMode | null {
   return state.partEdit === null ? 'assembly' : 'part';
 }
 
-/** 「部品」で直す部品: 選択が組立の(一番上の)部品 1 つの時の id。ほかは null。 */
-function documentModePartTarget(state: AppState): string | null {
+/** 「部品」で直す部品の行 ID と、部分組立の中の部品なら置いた部品までの道(根の部品は undefined)。 */
+interface DocumentModePartTarget {
+  readonly id: string;
+  readonly path: JointOccurrencePath | undefined;
+}
+
+/**
+ * 「部品」で直す部品: 選択が 1 つで、組立の一番上の部品か、部分組立の中に在る部品のファイルの行(X-07)の時。ほかは null。
+ * 一番上に同じ id の部品が在れば、その部品を先に取る(今までと同じ)。
+ */
+function documentModePartTarget(state: AppState): DocumentModePartTarget | null {
   const document = state.assembly;
   const id = state.selection.length === 1 ? state.selection[0] : undefined;
   if (document === null || id === undefined) return null;
-  return findComponent(document, id) === undefined ? null : id;
+  if (findComponent(document, id) !== undefined) return { id, path: undefined };
+  const path = nestedPartOccurrencePath(state, id);
+  return path === null ? null : { id, path };
 }
 
 /**
  * 形の計算が終わり、その部品の位置と網が今の組立の物か(右の区画の「組立内で編集」を押せる時と同じ条件。
- * AssemblyPropertyPanel.tsx の釦もこれを使う)。
+ * AssemblyPropertyPanel.tsx の釦もこれを使う)。部分組立の中の部品は、今の表示の展開に行が在る時(X-07)。
  */
 export function partEditViewReady(state: AppState, componentId: string): boolean {
   const view = state.assemblyView;
   return !state.isComputing && view !== null && view.sourceDocument === state.assembly
-    && view.resolved.placements.has(componentId) && view.meshOwnership?.publicationCurrent() !== false;
+    && (view.resolved.placements.has(componentId) || nestedPartOccurrencePath(state, componentId) !== null)
+    && view.meshOwnership?.publicationCurrent() !== false;
 }
 
 /**
@@ -50,7 +63,7 @@ export function documentModeQuickRefusal(state: AppState, mode: DocumentMode): M
   if (state.strengthSession !== null) return 'assembly.modeTabs.refusal.strength';
   const target = documentModePartTarget(state);
   if (target === null) return 'assembly.modeTabs.refusal.noPart';
-  return partEditViewReady(state, target) ? null : 'assembly.partEdit.refusal.assemblyChanging';
+  return partEditViewReady(state, target.id) ? null : 'assembly.partEdit.refusal.assemblyChanging';
 }
 
 /** そのタブへ移れない理由の文。移れる時(今のタブを押した時を含む)は null。 */
@@ -58,7 +71,7 @@ function documentModeRefusal(state: AppState, mode: DocumentMode): MessageKey | 
   const quick = documentModeQuickRefusal(state, mode);
   if (quick !== null || mode === 'assembly' || currentDocumentMode(state) === 'part') return quick;
   const target = documentModePartTarget(state);
-  return target === null ? 'assembly.modeTabs.refusal.noPart' : assemblyPartEditRefusal(state, target);
+  return target === null ? 'assembly.modeTabs.refusal.noPart' : assemblyPartEditRefusal(state, target.id, target.path);
 }
 
 /** そのタブへ移る。今のタブなら何もせず成功。断った時は理由の文を返す(出すのは呼び手)。 */
@@ -72,9 +85,9 @@ function switchDocumentMode(mode: DocumentMode): ToolbarCommandExecutionResult {
     return { ready: true, reasonKey: null };
   }
   const target = documentModePartTarget(state);
-  if (target !== null && state.beginAssemblyPartEdit(target)) return { ready: true, reasonKey: null };
+  if (target !== null && state.beginAssemblyPartEdit(target.id, target.path)) return { ready: true, reasonKey: null };
   // 照らした後に状態が替わった時だけ。理由を決められなければ、右の区画の釦と同じ今までの文。
-  const after = target === null ? null : assemblyPartEditRefusal(useAppStore.getState(), target);
+  const after = target === null ? null : assemblyPartEditRefusal(useAppStore.getState(), target.id, target.path);
   return { ready: false, reasonKey: after ?? 'assembly.partEdit.unavailable' };
 }
 

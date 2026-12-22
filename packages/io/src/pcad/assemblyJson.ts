@@ -11,7 +11,7 @@ import { assertFrameJointsVersion, hasFrameJointsField, readFrameJointRecords, s
 import { assertAccessorySetsVersion, hasAccessorySetsField, readAccessorySetRecords, serializeAccessorySetRecords } from './codecs/accessorySetRecords.js';
 import {
   ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_FEATURE_SCHEMA, assemblySchemaWithoutWorkerPoses, DRIVE_RECORDS_SCHEMA,
-  fixedDatumJointFrames, WORKER_POSES_SCHEMA, type AssemblyJointDatum,
+  fixedDatumJointFrames, hasRepresentationSource, WORKER_POSES_SCHEMA, type AssemblyJointDatum,
 } from '@pointercad/model';
 import { readWorkerPoses, writeWorkerPoses } from './codecs/workerPoses.js';
 import { assertDriveRecordsVersion, hasDriveRecordsField, readDriveRecords, serializeDriveRecords } from './codecs/driveRecords.js';
@@ -40,6 +40,7 @@ import { assertDriveRecordsVersion, hasDriveRecordsField, readDriveRecords, seri
 import { readOptionalBeamAnalysisInputs, serializeBeamAnalysisInputs } from './codecs/beamAnalysis.js';
 import { readNamedViews, serializeNamedViews } from './documentMetadataJson.js';
 import { assertReferenceOriginVersion } from './referenceOriginVersion.js';
+import { ASSEMBLY_HELIX_SPLIT_SCHEMA, helixSplitAssemblySchema, type HelixSplitIndex } from './helixSplitReselect.js';
 import {
   BOM_COLUMN_IDS,
   BOM_SORT_KEYS,
@@ -518,6 +519,12 @@ export interface WriteAssemblyDocumentOptions {
    * ここへ渡すのは「どのファイルから取り込んだか」だけ。渡さなければ空の一覧を書く。
    */
   readonly partFiles?: readonly PcadPartFile[];
+  /**
+   * 組立から届く部品ごとの、10 巻を超えるらせんから出た立体の表(helixSplitReselect.ts の assemblyHelixSplitIndex)。
+   * それを指す名前の無い参照が在れば版 34 で書く(開き直した時に選び直しの印を付けないため)。族の表を読めない部品を指す
+   * 名前の無い参照も版 34。渡さなければ印の有無だけで決める(汚れの比べなど、ファイルへ書かない呼び手)。
+   */
+  readonly helixSplitBodies?: HelixSplitIndex;
 }
 
 /**
@@ -533,9 +540,15 @@ export function writeAssemblyDocument(
   const extendedMechanism = document.mechanismCouplings?.some((entry) => entry.kind !== 'gear');
   const extendedMate = document.mates.some((mate) => mate.kind === 'perpendicular' || mate.kind === 'symmetric' || mate.kind === 'width' || mate.limits !== undefined);
   const bodyWeld = document.jointOccurrenceConnections?.some(connection => connection.bodyWeld !== undefined);
-  const baseSchema = feature || extendedMate || extendedMechanism || bodyWeld || records.length > 0
+  const derivedSchema = feature || extendedMate || extendedMechanism || bodyWeld || records.length > 0
     || document.schemaVersion === ASSEMBLY_FEATURE_SCHEMA || document.schemaVersion === ASSEMBLY_BODY_WELD_SCHEMA
+    || document.schemaVersion === ASSEMBLY_HELIX_SPLIT_SCHEMA
     ? assemblySchemaWithoutWorkerPoses(document) : document.schemaVersion;
+  // 形の表し方の欄を保存する規格部品が在る文書だけを版 30 以降で書く(X-15。2026-12-19 の利用者の回答「使ったファイルだけ新形式」)。
+  // 置く道が多いので文書の版を置く時に上げず、書く時に中身から決める。ほかの機能の版は下げない(Math.max)。
+  // 10 巻を超えるらせんの立体を指す参照・選び直しの印を含む組立だけ版 34 で書く(使ったファイルだけ新形式。指さなくなれば下がる)。
+  const representationSchema = hasRepresentationSource(document) ? Math.max(derivedSchema, DRIVE_RECORDS_SCHEMA) : derivedSchema;
+  const baseSchema = helixSplitAssemblySchema(document, representationSchema, options.helixSplitBodies);
   if (feature && (baseSchema < ASSEMBLY_FEATURE_SCHEMA || invalidJointDatumReference(document) !== null)) {
     throw new Error('Invalid assembly joint datum');
   }
@@ -1393,7 +1406,8 @@ function readAssemblyDocumentBody(value: unknown, path: string): Checked<Assembl
     : { ok: true, value: undefined };
   if (!occurrenceConnections.ok) return occurrenceConnections;
   const bodyWeld = occurrenceConnections.value?.some(connection => connection.bodyWeld !== undefined) ?? false;
-  if (bodyWeld !== (schemaVersion.value === ASSEMBLY_BODY_WELD_SCHEMA)) {
+  // 溶接の組立は版 33。長いらせんの立体も指す時は版 34(helixSplitReselect.ts)。溶接の無い組立は版 33 を名乗らない。
+  if (bodyWeld !== (schemaVersion.value === ASSEMBLY_BODY_WELD_SCHEMA || (bodyWeld && schemaVersion.value === ASSEMBLY_HELIX_SPLIT_SCHEMA))) {
     return fieldProblem(joinPath(path, 'jointOccurrenceConnections'), 'type');
   }
   const boltedJoints: Checked<readonly TypeBoltedJointRecord[] | undefined> =
@@ -1834,8 +1848,9 @@ function decodeFile(raw: unknown): ReadAssemblyDocumentResult {
   }
   const body = raw['document'];
   if (schema.value === WORKER_POSES_SCHEMA) return decodeWorkerAssembly(raw, schema.value);
-  if ((schema.value === ASSEMBLY_FEATURE_SCHEMA || schema.value === ASSEMBLY_BODY_WELD_SCHEMA)
-    && Object.hasOwn(raw, 'workerBaseSchemaVersion')) {
+  // 版 31 より上の拡張(32・33・34)で作業員を持つ組立は、作業員を除いた版が封筒の版と同じ(decodeWorkerAssembly)。
+  if ((schema.value === ASSEMBLY_FEATURE_SCHEMA || schema.value === ASSEMBLY_BODY_WELD_SCHEMA
+    || schema.value === ASSEMBLY_HELIX_SPLIT_SCHEMA) && Object.hasOwn(raw, 'workerBaseSchemaVersion')) {
     return decodeWorkerAssembly(raw, schema.value);
   }
   if (Object.hasOwn(raw, 'workerBaseSchemaVersion') || (isRecord(body) && Object.hasOwn(body, 'workerPoses'))) {

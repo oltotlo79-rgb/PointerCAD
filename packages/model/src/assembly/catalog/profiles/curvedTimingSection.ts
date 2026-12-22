@@ -1,6 +1,6 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 
-import type { PartDocument } from '../../../part/types.js';
+import type { PartDocument, ThreadRepresentation } from '../../../part/types.js';
 import { withName } from '../../standard/partPrimitives.js';
 import { buildProfileSection } from '../../standard/profileExtrusion.js';
 import type { SteelProfilePoint, SteelProfileSegment } from '../../standard/steelSectionProfiles.js';
@@ -86,18 +86,33 @@ function grooveOutline(dims: CurvedGrooveDimensions): readonly SteelProfileSegme
   return outer;
 }
 
-export function buildCurvedTimingPulley(dims: CurvedGrooveDimensions, name: string): PartDocument | null {
+/** 原点を中心とする円の輪(半円の弧 2 つ)。 */
+function circleLoop(radius: number): readonly SteelProfileSegment[] {
+  const first: SteelProfilePoint = [radius, 0], second: SteelProfilePoint = [-radius, 0];
+  return [{ kind: 'arc', from: first, to: second, center: [0, 0], radius, startAngle: 0, endAngle: Math.PI },
+    { kind: 'arc', from: second, to: first, center: [0, 0], radius, startAngle: Math.PI, endAngle: 2 * Math.PI }];
+}
+
+/**
+ * 形を作る。`representation` が省いた形(X-15g)の時は、外形の輪を外径の円にする(溝を描かない。穴・面の幅・置き方は同じ)。
+ * 形が成り立つかは、どちらの形でも溝の寸法で確かめる。
+ */
+export function buildCurvedTimingPulley(dims: CurvedGrooveDimensions, name: string,
+  representation: ThreadRepresentation = 'modeled'): PartDocument | null {
   const outline = grooveOutline(dims);
   if (outline === null || !Number.isFinite(dims.faceWidth) || dims.faceWidth <= 0) return null;
-  const bore = dims.boreDiameter / 2;
-  const first: SteelProfilePoint = [bore, 0], second: SteelProfilePoint = [-bore, 0];
-  const document = buildProfileSection({ segments: outline,
-    holes: [[{ kind: 'arc', from: first, to: second, center: [0, 0], radius: bore, startAngle: 0, endAngle: Math.PI },
-      { kind: 'arc', from: second, to: first, center: [0, 0], radius: bore, startAngle: Math.PI, endAngle: 2 * Math.PI }]] },
-  expressionValueFromNumber(dims.faceWidth));
+  const segments = representation === 'simplified' ? circleLoop(dims.outsideDiameter / 2) : outline;
+  const document = buildProfileSection({ segments, holes: [circleLoop(dims.boreDiameter / 2)] },
+    expressionValueFromNumber(dims.faceWidth));
   return withName({ ...document, solids: document.solids.map((feature, index) => {
     if (feature.kind === 'extrude') return index === 0 ? { ...feature, symmetric: true }
       : { ...feature, symmetric: true, distance: expressionValueFromNumber(dims.faceWidth * 2) };
     return feature.kind === 'boolean' && feature.operation === 'subtract' ? { ...feature, requireRemoval: true } : feature;
   }) }, name);
+}
+
+/** 省いた形(X-15g)の体積(mm³): (外径の円 − 穴) × 面の幅。溝の形が成り立たない時は null(省いた形も作らない)。 */
+export function curvedTimingPulleyEnvelopeVolume(dims: CurvedGrooveDimensions): number | null {
+  if (grooveOutline(dims) === null || !Number.isFinite(dims.faceWidth) || dims.faceWidth <= 0) return null;
+  return Math.PI * ((dims.outsideDiameter / 2) ** 2 - (dims.boreDiameter / 2) ** 2) * dims.faceWidth;
 }

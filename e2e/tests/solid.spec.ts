@@ -23,8 +23,29 @@ import { watchPreviewLoadFailure } from './networkFailureEvidence.js';
 import { disableFilePickers } from './filePickers.js';
 import { openToolMenu, toolMenuPanel, toolMenuTrigger } from './toolMenus.js';
 import { fillFields, popover, popoverInputs } from './popoverFields.js';
-import { updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8, reopenHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMate, reopenHoleWallMateScenario, createCylinderColdScenario, createImportedHoleScenario, inspectFreshNativeCylinderOrigins,
-  createHoleWallMateFromCandidate, reopenCylinderColdScenario, reopenImportedHoleScenario, type CylinderColdOperation } from './cylinderSubshapeColdFlow.js';
+import type { CylinderColdOperation } from './cylinderSubshapeColdFlow.js';
+async function loadCylinderColdFlow() {
+  const {
+    updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8,
+    reopenHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMate,
+    reopenHoleWallMateScenario, createCylinderColdScenario, createImportedHoleScenario,
+    inspectFreshNativeCylinderOrigins, createHoleWallMateFromCandidate,
+    reopenCylinderColdScenario, reopenImportedHoleScenario, createHoleRimScenario,
+    inspectFreshNativeHoleRim, reopenHoleRimScenario, updateHoleRimPhi8Scenario,
+    updateIndependentHoleWallMatePhi8Scenario, inspectIndependentHoleWallMatePhi8,
+    reopenIndependentHoleWallMatePhi8Scenario,
+  } = await import('./cylinderSubshapeColdFlow.js');
+  return {
+    updateHoleWallMatePhi8Scenario, inspectFreshNativeHoleWallMatePhi8,
+    reopenHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMate,
+    reopenHoleWallMateScenario, createCylinderColdScenario, createImportedHoleScenario,
+    inspectFreshNativeCylinderOrigins, createHoleWallMateFromCandidate,
+    reopenCylinderColdScenario, reopenImportedHoleScenario, createHoleRimScenario,
+    inspectFreshNativeHoleRim, reopenHoleRimScenario, updateHoleRimPhi8Scenario,
+    updateIndependentHoleWallMatePhi8Scenario, inspectIndependentHoleWallMatePhi8,
+    reopenIndependentHoleWallMatePhi8Scenario,
+  };
+}
 import { fieldByLabel } from './fieldByLabel.js';
 
 /**
@@ -647,6 +668,7 @@ test('点→線→面→押し出し→保存→再読込→編集ができる(�
 
 for (const operation of ['hole', 'threadShaft'] as const satisfies readonly CylinderColdOperation[]) {
   test(`実PCAD ZIPの円柱A/B所有と${operation}を新しいWeb画面で再開する`, async ({ page, context }, info) => {
+    const { createCylinderColdScenario, inspectFreshNativeCylinderOrigins, reopenCylinderColdScenario } = await loadCylinderColdFlow();
     const errors = collectErrors(page);
     await disableFilePickers(page);
     await page.goto('/');
@@ -668,6 +690,7 @@ for (const operation of ['hole', 'threadShaft'] as const satisfies readonly Cyli
 }
 
 test('実PCAD ZIPの輸入形状(履歴なし)の穴は指紋補助の参照のまま新しいWeb画面で再開する', async ({ page, context }, info) => {
+  const { createImportedHoleScenario, reopenImportedHoleScenario } = await loadCylinderColdFlow();
   const errors = collectErrors(page);
   await disableFilePickers(page);
   await page.goto('/');
@@ -1870,6 +1893,7 @@ async function withR18ColdPage<T>(browser: Browser, info: TestInfo, run: (page: 
 }
 
 test('2つの穴壁で一致からおすすめの同心に切り替えて合致を1本作る', async ({ page }, info) => {
+  const { createHoleWallMateFromCandidate } = await loadCylinderColdFlow();
   const errors = collectErrors(page);
   const markPhase = watchPreviewLoadFailure(page, info, 'hole-wall-concentric');
   try {
@@ -1886,6 +1910,7 @@ test('2つの穴壁で一致からおすすめの同心に切り替えて合致�
 });
 
 test('R18 actual new hole walls concentric mate survives PCADA full Web process restart', async ({ playwright, browserName }, info) => {
+  const { createHoleWallMateScenario, inspectFreshNativeHoleWallMate, reopenHoleWallMateScenario } = await loadCylinderColdFlow();
   const use = info.project.use;
   const launch = () => playwright[browserName].launch({ ...use.launchOptions,
     ...(use.headless === undefined ? {} : { headless: use.headless }), ...(use.channel === undefined ? {} : { channel: use.channel }) });
@@ -1908,6 +1933,7 @@ test('R18 actual new hole walls concentric mate survives PCADA full Web process 
 });
 
 test('R18 same hole phi6 to expression phi8 preserves old mate refs, one Undo and actual process-cold ZIP', async ({ playwright, browserName }, info) => {
+  const { updateHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMatePhi8, reopenHoleWallMatePhi8Scenario } = await loadCylinderColdFlow();
   const use = info.project.use;
   const launch = () => playwright[browserName].launch({ ...use.launchOptions,
     ...(use.headless === undefined ? {} : { headless: use.headless }), ...(use.channel === undefined ? {} : { channel: use.channel }) });
@@ -1931,6 +1957,7 @@ test('R18 same hole phi6 to expression phi8 preserves old mate refs, one Undo an
 });
 
 test('R18 legacy native confirmation Escape Cancel doubleclick and phi6 to expression phi8 preserves old mate refs, one Undo and actual process-cold ZIP', async ({ playwright, browserName }, info) => {
+  const { updateHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectFreshNativeHoleWallMatePhi8, reopenHoleWallMatePhi8Scenario } = await loadCylinderColdFlow();
   const use = info.project.use;
   const launch = () => playwright[browserName].launch({ ...use.launchOptions,
     ...(use.headless === undefined ? {} : { headless: use.headless }), ...(use.channel === undefined ? {} : { channel: use.channel }) });
@@ -1952,10 +1979,11 @@ test('R18 legacy native confirmation Escape Cancel doubleclick and phi6 to expre
     expect(errors).toEqual([]);
   }); } finally { await second.close(); }
 });
-import { createHoleRimScenario, inspectFreshNativeHoleRim, reopenHoleRimScenario, updateHoleRimPhi8Scenario } from './cylinderSubshapeColdFlow.js';
+
 
 for (const operation of ['R面取り', 'C面取り'] as const) {
   test(`R18 actual hole rim ${operation} native semantic owner and expression UndoRedo survive full Web process-cold ZIP`, async ({ playwright, browserName }, info) => {
+    const { createHoleRimScenario, inspectFreshNativeHoleRim, updateHoleRimPhi8Scenario, reopenHoleRimScenario } = await loadCylinderColdFlow();
     const use = info.project.use;
     const launch = () => playwright[browserName].launch({ ...use.launchOptions,
       ...(use.headless === undefined ? {} : { headless: use.headless }), ...(use.channel === undefined ? {} : { channel: use.channel }) });
@@ -1980,9 +2008,10 @@ for (const operation of ['R面取り', 'C面取り'] as const) {
   });
 }
 
-import { updateIndependentHoleWallMatePhi8Scenario, inspectIndependentHoleWallMatePhi8, reopenIndependentHoleWallMatePhi8Scenario } from './cylinderSubshapeColdFlow.js';
+
 
 test('R18 independent A phi6 to expression phi8 preserves old mate refs, one Undo and actual process-cold ZIP', async ({ playwright, browserName }, info) => {
+  const { updateIndependentHoleWallMatePhi8Scenario, createHoleWallMateScenario, inspectIndependentHoleWallMatePhi8, reopenIndependentHoleWallMatePhi8Scenario } = await loadCylinderColdFlow();
   const use = info.project.use;
   const launch = () => playwright[browserName].launch({ ...use.launchOptions,
     ...(use.headless === undefined ? {} : { headless: use.headless }), ...(use.channel === undefined ? {} : { channel: use.channel }) });

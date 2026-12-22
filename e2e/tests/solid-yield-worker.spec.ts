@@ -2,13 +2,17 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { FemClient, type FemWorkerPort } from '../../packages/fem/src/client.js';
 import type { FemPhase, FemRequest } from '../../packages/fem/src/protocol.js';
 import type { SolidAnalysisInput } from '../../packages/fem/src/solidAnalysisModel.js';
 import type { AnalysisMaterialCapacity } from '../../packages/model/src/analysis/analysisModel.js';
-import { solidInputSha256 } from '../../packages/fem/src/solidAnalysisTranslation.js';
-import { summarizeSolidYield } from '../../packages/fem/src/solidYieldSummary.js';
-import { SOLID_ASSETS } from '../../packages/fem/src/assets.js';
+
+const loadFemClient = async () => {
+  const { FemClient } = await import('../../packages/fem/src/client.js');
+  return { FemClient };
+};
+type FemClientConstructor = Awaited<ReturnType<typeof loadFemClient>>['FemClient'];
+type FemClient = InstanceType<FemClientConstructor>;
+type FemWorkerPort = ReturnType<ConstructorParameters<FemClientConstructor>[0]>;
 
 // Same real browser Worker/FemClient split as solid-modal-worker and solid-buckling-worker.
 // Only the response returned by packaged Pyodide/NumPy/OOFEM is decoded: no Response/route/solver stub.
@@ -104,7 +108,22 @@ async function persist(info: TestInfo, name: string, value: unknown): Promise<st
 
 test.describe('solid yield on actual browser Worker and packaged native OOFEM', () => {
   for (const value of CASES) test(`source-bound unit-tet benchmark ${value.name}`, async ({ page }, info) => {
-    const startedAt = performance.now();
+    const budgetStartedAt = performance.now();
+    const [{ solidInputSha256 }, { summarizeSolidYield }, { SOLID_ASSETS }] = await Promise.all([
+      (async () => {
+        const { solidInputSha256 } = await import('../../packages/fem/src/solidAnalysisTranslation.js');
+        return { solidInputSha256 };
+      })(),
+      (async () => {
+        const { summarizeSolidYield } = await import('../../packages/fem/src/solidYieldSummary.js');
+        return { summarizeSolidYield };
+      })(),
+      (async () => {
+        const { SOLID_ASSETS } = await import('../../packages/fem/src/assets.js');
+        return { SOLID_ASSETS };
+      })(),
+    ]);
+    const { FemClient: SolverClient } = await loadFemClient();
     const input = inputOf(value), before = JSON.stringify(input);
     // Independent one-DOF analytic tet: L=1mm, nu=0, K=E*L/6, V=L^3/6.
     // Elastic E is this explicit benchmark parameter; no catalog E is inferred from the yield condition.
@@ -134,10 +153,10 @@ test.describe('solid yield on actual browser Worker and packaged native OOFEM', 
     try {
       artifacts.push(await persist(info, 'solid-yield-input.json', { input, expected }));
       await page.goto('/'); origin = new URL(page.url()).origin;
-      bridge = await browserWorkers(page); client = new FemClient(bridge.create);
+      bridge = await browserWorkers(page); client = new SolverClient(bridge.create);
       // Retain the configured 180s test and original client 60s solve limit. Reserve its existing
       // expect(30s) window for owned cleanup; this is a finite functional budget, not a speed score.
-      const remainingMs = info.timeout - (performance.now() - startedAt) - 30_000;
+      const remainingMs = info.timeout - (performance.now() - budgetStartedAt) - 30_000;
       if (remainingMs <= 0) throw new Error('No remaining functional budget before actual request');
       raw.requestBudgetMs = remainingMs;
       deadline = setTimeout(() => { controller.abort(); }, remainingMs);

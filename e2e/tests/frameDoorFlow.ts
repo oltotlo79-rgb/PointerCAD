@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { ex18ReadAssembly } from './ex18RoutesOracle.js';
 import { choice, openFramePicker, startAssembly } from './aluminumFrameCatalogFlow.js';
 import { componentRows } from './boltedJointTestSupport.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -52,6 +51,8 @@ async function partitionPreview(page: Page, dialog: Locator): Promise<Locator> {
 }
 
 async function readPartitionAssembly(bytes: Uint8Array) {
+  const contextFixtureOperations = await loadContextFixtureOperations();
+  const { ex18ReadAssembly } = contextFixtureOperations;
   const bundle = await ex18ReadAssembly(bytes).catch((cause: unknown) => {
     throw new Error('保存したパーティションの組立を読み戻せません。', { cause });
   });
@@ -151,4 +152,11 @@ export function registerFrameDoorTests(test: typeof base,
       await expect(undo).toBeDisabled();
     });
   });
+}
+
+async function loadContextFixtureOperations() {
+  const { ex18ReadAssembly } = await import('./ex18RoutesOracle.js');
+  return {
+    ex18ReadAssembly,
+  };
 }

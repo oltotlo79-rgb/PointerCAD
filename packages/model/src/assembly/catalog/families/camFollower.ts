@@ -10,6 +10,7 @@
  * 選ぶ画面の寸法の欄(P-03): 外径・外輪の幅・全長は範囲で、スタッドのねじの呼び径とピッチは表の値で絞る。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
+import { withThreadRepresentationOption } from '../lengthOption.js';
 import { buildCamFollowerPart, camFollowerVolume, type CamFollowerDimensions } from '../profiles/camFollower.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
@@ -58,7 +59,8 @@ const CAM_FOLLOWER_ROWS: readonly CatalogItemRow[] = ROWS.map(([D, C, d, pitch, 
 
 function dimensionsOf(row: CatalogItemRow): CamFollowerDimensions {
   return { outsideDiameter: row.dims.outsideDiameter ?? NaN, ringWidth: row.dims.ringWidth ?? NaN,
-    studDiameter: row.dims.studDiameter ?? NaN, overallLength: row.dims.overallLength ?? NaN };
+    studDiameter: row.dims.studDiameter ?? NaN, overallLength: row.dims.overallLength ?? NaN,
+    thread: { pitch: row.dims.threadPitch ?? NaN, length: row.dims.threadLength ?? NaN } };
 }
 
 /** ねじの呼び(例 M6×1.0)。ピッチは資料の印刷の形(整数は小数 1 桁)で書く。 */
@@ -71,7 +73,8 @@ function camFollowerName(row: CatalogItemRow): string {
   return `カムフォロア 外径${row.dims.outsideDiameter} ${camFollowerThreadLabel(row)}`;
 }
 
-export const CAM_FOLLOWER_FAMILY: CatalogFamily = {
+/** ねじ山の族(X-15f)。形の表し方の欄を最後に持つ(既定は省いた形。2026-12-19 22:39 の利用者の回答「2族にも足す」)。 */
+export const CAM_FOLLOWER_FAMILY: CatalogFamily = withThreadRepresentationOption({
   id: 'cam-follower-stud-metric',
   group: 'mechanical',
   kindKey: 'catalog.mechanical.kind.camFollower',
@@ -88,7 +91,6 @@ export const CAM_FOLLOWER_FAMILY: CatalogFamily = {
     { key: 'overallLength', labelKey: 'catalog.dimension.length', unit: 'mm', kind: 'range' },
     { key: 'threadPitch', labelKey: 'catalog.dimension.pitch', unit: 'mm', kind: 'exact' },
   ],
-  build: (row) => buildCamFollowerPart(dimensionsOf(row), camFollowerName(row)),
   nominalVolume: (row) => camFollowerVolume(dimensionsOf(row)),
   partName: (row) => camFollowerName(row),
-};
+}, (row, _values, representation) => buildCamFollowerPart(dimensionsOf(row), camFollowerName(row), representation));

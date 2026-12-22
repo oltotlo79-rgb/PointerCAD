@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createAssemblyDocument, createAssemblyDocumentBundle, createDrawingDocument, createEmptyPartDocument,
   createPartDocumentBundle, embedDrawingSource, embedPart, EMPTY_PART_LIBRARY, emptyDrawingSourceLibrary,
-  emptyEmbeddedPartAttachments, partLibraryOfBundle, type DrawingDocument, type DrawingSourceInput,
-  type PartDocument } from '@pointercad/model';
-import { strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
+  emptyEmbeddedPartAttachments, partLibraryOfBundle, type AssemblyDocument, type DrawingDocument, type DrawingSourceInput,
+  type DrawingSubShapeRef, type PartDocument } from '@pointercad/model';
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { IO_LIMITS } from '../limits.js';
 import { readDrawingBundle, writeDrawingBundle } from './drawingBundle.js';
 import { FIXED_ENTRY_MTIME, PCAD_DOCUMENT_ENTRY, readDocumentBundle, readPcaddFile, writeDocumentBundle,
@@ -296,4 +296,171 @@ describe('図面の束の保存・読込で結合のための往復をしない(
       expect(await readDrawingBundle(bytes)).toEqual(expected);
     }
   });
+});
+
+/**
+ * 10 巻を超えるらせんを分けて作るのに伴う、前の版の図面の参照の選び直しの印(版 30)。
+ * 参照元は巻数を変えるばね(spring-1)1 本の部品。引出線注記 1 つが spring-1 の面を名前なしで指す。
+ */
+describe('10 巻を超えるらせんの選び直しの印(図面。版 30)', () => {
+  const value = (n: number) => ({ source: String(n), value: n, display: String(n) });
+  const springFace = { bodyFeatureId: 'spring-1', index: 3,
+    fingerprint: { kind: 'face' as const, surfaceKind: 'plane' as const, area: 1200,
+      position: [0, 0, 10] as const, axis: [0, 0, 1] as const, radius: null } };
+
+  function springPart(turns: number): PartDocument {
+    const spring: PartDocument['solids'][number] = { id: 'spring-1', kind: 'spring', name: 'ばね1', suppressed: false,
+      origin: { sketchId: 'sketch-1', pointFeatureId: 'point-1' }, axis: { kind: 'world', axis: 'z' },
+      tiltAngle: value(0), tiltAzimuth: value(0), length: value(turns * 5), pitch: value(5), turns: value(turns),
+      derived: 'length', coilDiameter: value(20), wireDiameter: value(2), handedness: 'right' };
+    return { ...createEmptyPartDocument(), schemaVersion: 24, solids: [spring] };
+  }
+
+  function withNote(document: DrawingDocument, target: DrawingDocument['annotations'][number]['target']): DrawingDocument {
+    return { ...document, annotations: [{ id: 'note-1', kind: 'leaderNote', text: '注記', position: [20, 30],
+      leader: [[10, 10], [20, 30]], target, height: 3.5, layerId: 'layer-5' }] };
+  }
+
+  /** 前の版のアプリが書いた図面(図面の版 22)。参照元の文字列は今の書き手のまま。 */
+  function older(bytes: Uint8Array): Uint8Array {
+    const entries = unzipSync(bytes);
+    const original = entries[PCAD_DOCUMENT_ENTRY];
+    if (original === undefined) throw new Error('document.json がありません');
+    const envelope: unknown = JSON.parse(strFromU8(original));
+    if (typeof envelope !== 'object' || envelope === null) throw new Error('封筒がありません');
+    const document: unknown = Reflect.get(envelope, 'document');
+    if (typeof document !== 'object' || document === null) throw new Error('文書がありません');
+    entries[PCAD_DOCUMENT_ENTRY] = strToU8(JSON.stringify({ ...envelope, schema: 22, document: { ...document, schemaVersion: 22 } }));
+    return zipSync(entries);
+  }
+
+  async function open(bytes: Uint8Array): Promise<Extract<ReadPcaddFileResult, { readonly ok: true }>> {
+    const result = await readDrawingBundle(bytes);
+    if (!result.ok) throw new Error(`読み込みに失敗しました: ${result.error.code} / ${result.error.message}`);
+    return result;
+  }
+
+  it('版 22 の図面で 24 巻のばねを指す名前の無い注記に印が付き、書くと版 30 で印が残る', async () => {
+    const input = await fixture({ sourceKind: 'part', document: springPart(24) });
+    const fresh = await writeDrawingBundle(withNote(input.document, springFace), { source: input.source, savedAt });
+    // 今の版で選んで書いた参照は版 30 で書き、印を付けない。
+    const current = await open(fresh);
+    expect(current.document.schemaVersion).toBe(30);
+    expect(current.document.annotations[0].target).toEqual(springFace);
+    const opened = await open(older(fresh));
+    expect(opened.document.schemaVersion).toBe(22);
+    expect(opened.document.annotations[0].target).toEqual({ ...springFace, reselect: 'helixSplit' });
+    const reopened = await open(await writeDrawingBundle(opened.document, { source: opened.source, savedAt }));
+    expect(reopened.document.schemaVersion).toBe(30);
+    expect(reopened.document.annotations).toEqual(opened.document.annotations);
+    // 選び直した注記は版 30 で書き、開き直しても印は付かない(また外れない)。
+    const picked = { ...springFace, index: 5 };
+    const reselected = await open(await writeDrawingBundle(withNote(opened.document, picked), { source: opened.source, savedAt }));
+    expect(reselected.document.schemaVersion).toBe(30);
+    expect(reselected.document.annotations[0].target).toEqual(picked);
+    // 版 30 未満の図面に印が書いてあれば読まずに断る。
+    expect(await readDrawingBundle(older(await writeDrawingBundle(opened.document, { source: opened.source, savedAt }))))
+      .toMatchObject({ ok: false, error: { code: 'notPcad' } });
+  });
+
+  it('8 巻のばね(10 巻以下は 1 本の辺のまま)の図面は版 22 のまま書き、印を付けずに同じ文書を読む', async () => {
+    const input = await fixture({ sourceKind: 'part', document: springPart(8) });
+    const document = withNote(input.document, springFace);
+    const opened = await open(await writeDrawingBundle(document, { source: input.source, savedAt }));
+    expect(opened.document.schemaVersion).toBe(22);
+    expect(opened.document.annotations).toEqual(document.annotations);
+  });
+
+  function placed(id: string, source: AssemblyDocument['components'][number]['source']): AssemblyDocument['components'][number] {
+    return { id, name: `${id}:1`, source, placement: { position: [value(0), value(0), value(0)], rotation: [0, 0, 0, 1] },
+      fixed: id === 'component-1', visible: true, suppressed: false };
+  }
+
+  /** 24 巻のばね(component-1)と 8 巻のばね(component-2)を置いた組立の参照元。どちらの部品も立体の id は spring-1。 */
+  async function twoSpringSource(mates: AssemblyDocument['mates'] = []): Promise<Extract<DrawingSourceInput, { sourceKind: 'assembly' }>> {
+    const long = await embedPart(EMPTY_PART_LIBRARY, springPart(24), 'long.pcad', '', { importedAt: savedAt });
+    const short = await embedPart(long.library, springPart(8), 'short.pcad', '', { importedAt: savedAt });
+    const document: AssemblyDocument = { ...createAssemblyDocument('組'), components: [
+      placed('component-1', { kind: 'part', partRef: long.partRef }), placed('component-2', { kind: 'part', partRef: short.partRef })], mates };
+    return { sourceKind: 'assembly', document, library: short.library };
+  }
+
+  function sourceTarget(document: DrawingDocument, componentId: string, ref: DrawingSubShapeRef) {
+    return { kind: 'subShape' as const, viewId: 'view-1', sourceRef: document.source.sourceRef, componentId, ref };
+  }
+
+  /** spring-1 の面を名前なしで指す引出線注記。componentId は図面の参照の形(根は id、副組立の中は「親/子」の道)。 */
+  function pathNote(document: DrawingDocument, id: string, componentId: string): DrawingDocument['annotations'][number] {
+    return { id, kind: 'leaderNote', text: '注記', position: [20, 30], leader: [[10, 10], [20, 30]], target: springFace,
+      sourceTarget: sourceTarget(document, componentId, springFace), height: 3.5, layerId: 'layer-5' };
+  }
+
+  it('24 巻と 8 巻のばね(立体の id はどちらも spring-1)の組立の図面では、24 巻の部品を指す注記だけに印が付く', async () => {
+    const input = await fixture(await twoSpringSource());
+    const document: DrawingDocument = { ...input.document,
+      annotations: [pathNote(input.document, 'note-1', 'component-1'), pathNote(input.document, 'note-2', 'component-2')] };
+    const opened = await open(older(await writeDrawingBundle(document, { source: input.source, savedAt })));
+    const marked: DrawingSubShapeRef = { ...springFace, reselect: 'helixSplit' };
+    expect(opened.document.annotations.map((annotation) => [annotation.target, annotation.sourceTarget])).toEqual([
+      [marked, sourceTarget(input.document, 'component-1', marked)],
+      [springFace, sourceTarget(input.document, 'component-2', springFace)]]);
+  });
+
+  it('副組立の中の 8 巻のばねを「親/子」の道で指す注記には印が付かず、根に置いた 24 巻のばねを指す注記にだけ付く', async () => {
+    const long = await embedPart(EMPTY_PART_LIBRARY, springPart(24), 'long.pcad', '', { importedAt: savedAt });
+    const short = await embedPart(long.library, springPart(8), 'short.pcad', '', { importedAt: savedAt });
+    const child: AssemblyDocument = { ...createAssemblyDocument('子'), components: [placed('inner-1', { kind: 'part', partRef: short.partRef })] };
+    const document: AssemblyDocument = { ...createAssemblyDocument('組'), components: [
+      placed('component-1', { kind: 'subAssembly', assemblyRef: 'child' }), placed('component-2', { kind: 'part', partRef: long.partRef })] };
+    const input = await fixture({ sourceKind: 'assembly', document,
+      library: { ...short.library, assemblies: new Map([['child', child]]) } });
+    // 道の文字列は組立の描画層が作る形(ui/viewport/createAssemblyLayer.ts:267 の `${親}/${子の id}`)。
+    const drawing: DrawingDocument = { ...input.document, annotations: [
+      pathNote(input.document, 'note-1', 'component-1/inner-1'), pathNote(input.document, 'note-2', 'component-2')] };
+    const opened = await open(older(await writeDrawingBundle(drawing, { source: input.source, savedAt })));
+    const marked: DrawingSubShapeRef = { ...springFace, reselect: 'helixSplit' };
+    expect(opened.document.annotations.map((annotation) => [annotation.target, annotation.sourceTarget])).toEqual([
+      [springFace, sourceTarget(input.document, 'component-1/inner-1', springFace)],
+      [marked, sourceTarget(input.document, 'component-2', marked)]]);
+  });
+
+  it('図面が抱えた前の版の組立の参照を選び直して保存すると、元の組立は版 34 で書き、開き直しても印は付かない', async () => {
+    const mate = (ref: DrawingSubShapeRef): AssemblyDocument['mates'][number] => ({ id: 'mate-1', name: '合致1', kind: 'coincident',
+      a: { kind: 'subShape', componentId: 'component-1', ref }, b: { kind: 'origin', componentId: 'component-2', element: 'xy' },
+      value: value(5), flipped: true, suppressed: false });
+    const input = await fixture(await twoSpringSource([mate(springFace)]));
+    const entries = unzipSync(await writeDrawingBundle(input.document, { source: input.source, savedAt }));
+    // 前の版のアプリが書いた元の組立(版 22)にする。
+    const name = `source/${input.document.source.sourceRef}.json`, original = entries[name];
+    if (original === undefined) throw new Error('元の組立がありません');
+    const envelope: unknown = JSON.parse(strFromU8(original));
+    const saved: unknown = typeof envelope === 'object' && envelope !== null ? Reflect.get(envelope, 'document') : undefined;
+    if (typeof envelope !== 'object' || envelope === null || typeof saved !== 'object' || saved === null) throw new Error('封筒がありません');
+    entries[name] = strToU8(JSON.stringify({ ...envelope, schema: 22, document: { ...saved, schemaVersion: 22 } }));
+    const opened = await open(zipSync(entries));
+    if (opened.source.sourceKind !== 'assembly') throw new Error('元が組立ではありません');
+    expect(opened.source.document.mates[0].a).toEqual({ kind: 'subShape', componentId: 'component-1',
+      ref: { ...springFace, reselect: 'helixSplit' } });
+    const picked = { ...springFace, index: 5 };
+    const source = { ...opened.source, document: { ...opened.source.document, mates: [mate(picked)] } };
+    const reopened = await open(await writeDrawingBundle(opened.document, { source, savedAt }));
+    if (reopened.source.sourceKind !== 'assembly') throw new Error('元が組立ではありません');
+    expect(reopened.source.document.schemaVersion).toBe(34);
+    expect(reopened.source.document.mates[0].a).toEqual({ kind: 'subShape', componentId: 'component-1', ref: picked });
+  });
+
+  // 図面の版は図面の参照だけで決め(drawingHelixSplit.ts:65-73。長いらせんを指せば 30)、元の組立の版 34 には揃えない。
+  it.each([['component-1', 30, 34], ['component-2', 22, 22]] as const)(
+    '図面の注記と元の組立の合致が %s のばねを名前なしで指す図面の束は、図面を版 %i・元の組立を版 %i で書く',
+    async (componentId, drawingSchema, sourceSchema) => {
+      const other = componentId === 'component-1' ? 'component-2' : 'component-1';
+      const input = await fixture(await twoSpringSource([{ id: 'mate-1', name: '合致1', kind: 'coincident',
+        a: { kind: 'subShape', componentId, ref: springFace }, b: { kind: 'origin', componentId: other, element: 'xy' },
+        value: value(5), flipped: true, suppressed: false }]));
+      const drawing: DrawingDocument = { ...input.document, annotations: [pathNote(input.document, 'note-1', componentId)] };
+      const opened = await open(await writeDrawingBundle(drawing, { source: input.source, savedAt }));
+      if (opened.source.sourceKind !== 'assembly') throw new Error('元が組立ではありません');
+      expect([opened.document.schemaVersion, opened.source.document.schemaVersion]).toEqual([drawingSchema, sourceSchema]);
+      expect(opened.document.annotations).toEqual(drawing.annotations);
+    });
 });

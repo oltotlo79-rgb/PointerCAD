@@ -2,7 +2,7 @@ import type {
   BearingSeries, DeepGrooveBallBearingRow,
 } from './types.js';
 
-/** docs/standards/jis/deep-groove-ball-bearing-jis-b-1521.json の確認済み行から採った15行。 */
+/** JIS B 1521 の寸法の調査記録の、確認済みの行から採った15行。 */
 export const DEEP_GROOVE_BALL_BEARINGS = [
   { key: 'JIS-B-1521:2012:6000', size: '6000', series: '6000', boreDiameter: 10, outsideDiameter: 26, width: 8, minimumChamfer: 0.3, verified: true, note: '' },
   { key: 'JIS-B-1521:2012:6004', size: '6004', series: '6000', boreDiameter: 20, outsideDiameter: 42, width: 12, minimumChamfer: 0.6, verified: true, note: '' },
@@ -25,7 +25,7 @@ export const DEEP_GROOVE_BALL_BEARINGS = [
  * 深溝玉軸受の表の出どころ(寸法の数値だけを読んだ。図・文は写さない)。上の 15 行と下の 42 行の全て(57 行)の d・D・B・r(最小)が、
  * この寸法表の「単列深溝玉軸受 開放形」の頁と一致する(deepGrooveBallBearingOracle.test.ts が 2 回目の独立の読みと照らす)。
  * 主要寸法は JIS B 1512(ISO 15)の境界寸法で、製造元によらない。呼び番号は JIS B 1513 の物(製造元の型番ではない)。
- * 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。
+ * 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない)。
  */
 export const DEEP_GROOVE_BALL_BEARING_EVIDENCE = {
   title: '資料 K4-1 深溝玉軸受の寸法表(製造元の公開カタログ)',

@@ -7,7 +7,7 @@
  *   溝用のナットとしては締結に選ばれない(溝用のナットの族とは別の族)。
  * - スタッド: 板(幅 × 奥行 × 厚さ)の上に、おねじの呼びの径の円柱(`profiles/stackedPart.ts`)。中央の張り出しは幅の記入が無いので作らない。
  * - ローレットナット: 段の高さの記入が無いので、太い段の径 × 全高の円柱で包み、通しのめねじ(谷の径)を抜く。
- * 質量は資料の 1 個の値(包む形 × 密度より軽い時だけの決まり。parts-columns.md §6-2)。行の表 `tSlotFittingRows.ts` は担当の道具が生成する。
+ * 質量は資料の 1 個の値(包む形 × 密度より軽い時だけの決まり)。行の表は `tSlotFittingRows.ts`。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import type { ThreadRepresentation } from '../../../part/types.js';
@@ -33,7 +33,7 @@ interface FittingBase {
   readonly simplified: readonly string[];
 }
 
-/** ジョイントバーの行(数は資料の記入のまま。めねじの位置は長さの端の面からの鎖寸法を道具が累積した物)。 */
+/** ジョイントバーの行(数は資料の記入のまま。めねじの位置は長さの端の面からの鎖寸法を足し上げた値)。 */
 export interface JointBarRecord extends FittingBase {
   readonly length: number;
   /** 頭の幅。 */
@@ -46,7 +46,7 @@ export interface JointBarRecord extends FittingBase {
   readonly holeOffsets: readonly number[];
 }
 
-/** スタッドの行(おねじの長さは、中央の張り出しの下の面からのおねじの先と板の上の面の位置の差を、道具が出した物)。 */
+/** スタッドの行(おねじの長さは、中央の張り出しの下の面からのおねじの先と板の上の面の位置の差)。 */
 export interface StudRecord extends FittingBase {
   readonly width: number;
   readonly depth: number;

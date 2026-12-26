@@ -30,6 +30,20 @@ describe('パッケージの Vitest 設定', () => {
     });
   });
 
+  it.each([
+    [undefined, true], ['1', false],
+  ] as const)('厳密性能モード %s でも、負荷に弱いファイルは後段だけで直列に流し、固定順は根に置く', (strict, fileParallelism) => {
+    vi.stubEnv('POINTERCAD_PERF_STRICT', strict);
+    const serialFiles = ['src/pcad/heavy.test.ts'];
+    expect(createPackageVitestConfig('performance-strict', { include, serialFiles })).toStrictEqual({ test: {
+      sequence: { sequencer: PerformanceFirstSequencer },
+      projects: [
+        { test: { ...test, name: 'parallel', exclude: [...defaultExclude, ...serialFiles], fileParallelism } },
+        { test: { ...shared, name: 'serial', include: serialFiles, fileParallelism: false, sequence: { groupOrder: 1 } } },
+      ],
+    } });
+  });
+
   it('desktop の両組に待機上限を渡し、負荷に弱いファイルは後段だけで直列に流す', () => {
     const serialFiles = ['src/main/startupBundle.test.ts'];
     expect(createPackageVitestConfig('desktop', { include, serialFiles })).toStrictEqual({ test: { projects: [

@@ -80,7 +80,7 @@ try {
       }
     }
   }
-  // w148a (2026-09-29): a chapter that should walk through the screen but has zero images passed the
+  // 2026-09-29: a chapter that should walk through the screen but has zero images passed the
   // former NFR-MA-6 checks (they only compare an already-referenced image against the capture registry,
   // never "does this chapter have any image at all"). Fail generation before any output is written.
   const imagePolicy = checkChapterImagePolicy([...sources].map(([id, markdown]) => ({ name: `${id}.md`, text: markdown })));

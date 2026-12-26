@@ -46,3 +46,49 @@ test('起動後の専用パネルの取得失敗は区画内に表示し、本�
   await expect(page.locator('.pcad-parameter')).toHaveCount(2);
   expect(navigations).toBe(0);
 });
+
+test('数式の窓の上でヘルプの取得に失敗しても、断りと再試行が窓の上に出て、閉じても数式の窓は残る', async ({ page }, info) => {
+  await page.goto('/');
+  await waitForStartupHealth(page, info);
+  await page.getByRole('tab', { name: 'パラメータ', exact: true }).click();
+  await page.getByRole('button', { name: '名前を付けた数値を足します', exact: true }).click();
+  await page.locator('.pcad-parameter').getByRole('button', { name: uiMessage('math', 'math.open'), exact: true }).click();
+  const formula = page.locator('.pcad-math-dialog');
+  await expect(formula).toBeVisible();
+  let blocked = 0;
+  await page.route('**/assets/HelpHost-*.js', async route => { blocked++; await route.abort('failed'); });
+  await page.keyboard.press('F1');
+  // showModal makes everything beneath the topmost window unreachable, so a real pointer and the focus must reach Retry.
+  const failure = page.getByRole('alertdialog', { name: uiMessage('help', 'help.title'), exact: true });
+  await expect(failure).toContainText(uiMessage('help', 'help.loadFailed'));
+  const retry = failure.getByRole('button', { name: uiMessage('help', 'help.retry'), exact: true });
+  await expect(retry).toBeFocused();
+  await retry.click({ trial: true });
+  expect(blocked).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(failure).toHaveCount(0);
+  await expect(formula).toBeVisible();
+});
+
+test('ヘルプの取得に失敗した隅の断りは、数式の窓が開いても残り、窓の中の F1 で上に出て、閉じると消える', async ({ page }, info) => {
+  await page.goto('/');
+  await waitForStartupHealth(page, info);
+  await page.getByRole('tab', { name: 'パラメータ', exact: true }).click();
+  await page.getByRole('button', { name: '名前を付けた数値を足します', exact: true }).click();
+  await page.route('**/assets/HelpHost-*.js', async route => { await route.abort('failed'); });
+  await page.keyboard.press('F1');
+  const corner = page.locator('.pcad-card.pcad-deferred-notice[role="alert"]');
+  await expect(corner.getByRole('button', { name: uiMessage('help', 'help.close'), exact: true })).toBeEnabled();
+  await page.locator('.pcad-parameter').getByRole('button', { name: uiMessage('math', 'math.open'), exact: true }).click();
+  const formula = page.locator('.pcad-math-dialog');
+  await expect(formula).toBeVisible();
+  await expect(corner).toHaveCount(1);
+  await page.keyboard.press('F1');
+  const failure = page.getByRole('alertdialog', { name: uiMessage('help', 'help.title'), exact: true });
+  await expect(failure.getByRole('button', { name: uiMessage('help', 'help.retry'), exact: true })).toBeFocused();
+  await expect(corner).toHaveCount(0);
+  await failure.getByRole('button', { name: uiMessage('help', 'help.close'), exact: true }).click();
+  await expect(failure).toHaveCount(0);
+  await expect(corner).toHaveCount(0);
+  await expect(formula).toBeVisible();
+});

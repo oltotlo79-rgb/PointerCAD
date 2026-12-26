@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { type AssemblyDocument, type ContextReferenceLink, type ContextReferenceRejectionCode, createSubShapeReference, findComponent, type SubShapeRef } from '@pointercad/model';
+import {
+  type AssemblyDocument, type ContextReferenceLink, type ContextReferenceRejectionCode, contextTargetsOccurrence, createSubShapeReference,
+  findComponent, type JointOccurrencePath, nestedComponentEditScope, type SubShapeRef,
+} from '@pointercad/model';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { currentAssemblyContext } from './assemblyContextGeometry.js';
+import { occurrenceComponentName } from './mateTargetOccurrence.js';
 import { nextContextLinkId } from './partEditPlaneCopy.js';
 import { contextBodiesOf, runContextReferenceCommit, type ContextReferenceCommandResult } from './contextReferenceCommand.js';
 
@@ -22,11 +26,11 @@ export const CONTEXT_REFERENCE_REJECTION_MESSAGES = {
   duplicateTarget: 'assembly.context.reason.duplicateTarget',
 } as const satisfies Record<ContextReferenceRejectionCode, MessageKey>;
 
-/** 選んだ基準点を今決めている結び付け。結び付けは先の配置と基準点の組で1つ(model・io が断る重複は作らない)。 */
+/** 選んだ基準点を今決めている結び付け。結び付けは先の配置と基準点の組で1つ(model・io が断る重複は作らない)。`path` は先の道。 */
 export function contextLinkOfPoint(
-  document: AssemblyDocument, componentId: string, pointId: string,
+  document: AssemblyDocument, componentId: string, pointId: string, path: JointOccurrencePath = [componentId],
 ): ContextReferenceLink | undefined {
-  return document.contextReferences?.find(link => link.targetComponentId === componentId && link.targetReferenceId === pointId);
+  return document.contextReferences?.find(link => contextTargetsOccurrence(link, path) && link.targetReferenceId === pointId);
 }
 
 /**
@@ -44,29 +48,36 @@ export function contextLinkToCommit(
 /**
  * 組立の文脈の参照。選んだ置いた部品(先)の基準点を、別に置いた部品(元)の面の中心に合わせる。
  * 選んだ基準点の結び付けは同じ id のまま「参照から更新」で計算し直す。確定は `runContextReferenceCommit` だけを通す。
+ *
+ * 部分組立の中の部品(`path` が根からの道)では、在る作図面の結び付けの更新・置き換え・解除だけを出す(基準点を合わせるのは根の部品だけ)。
  */
-export function AssemblyContextReferenceForm(props: { readonly componentId: string }): React.JSX.Element | null {
+export function AssemblyContextReferenceForm(props: {
+  readonly componentId: string; readonly path?: JointOccurrencePath;
+}): React.JSX.Element | null {
   const document = useAppStore(state => state.assembly);
   const library = useAppStore(state => state.assemblyLibrary);
   const view = useAppStore(state => state.assemblyView);
   const computing = useAppStore(state => state.isComputing);
   const planeView = useAppStore(currentAssemblyContext);
-  const target = document === null ? undefined : findComponent(document, props.componentId);
+  const targetPath: JointOccurrencePath = props.path ?? [props.componentId];
+  const nested = targetPath.length > 1;
+  const rootTarget = document === null ? undefined : findComponent(document, props.componentId);
+  const target = document === null || !nested ? rootTarget : nestedComponentEditScope(document, library, targetPath)?.component;
   const part = target?.source.kind === 'part' ? library.parts.get(target.source.partRef) : undefined;
-  const bindings = document?.contextReferences?.filter(link => link.targetComponentId === props.componentId && link.plane !== undefined) ?? [];
+  const bindings = document?.contextReferences?.filter(link => contextTargetsOccurrence(link, targetPath) && link.plane !== undefined) ?? [];
   const driven = new Set(bindings.flatMap(link => link.plane?.pointIds ?? []));
-  const points = part?.references.filter(feature => (feature.kind === 'referencePoint' && !driven.has(feature.id))
+  const points = part?.references.filter(feature => (!nested && feature.kind === 'referencePoint' && !driven.has(feature.id))
     || (feature.kind === 'referencePlane' && bindings.some(link => link.targetReferenceId === feature.id))) ?? [];
-  const sources = document?.components.filter(component => component.id !== props.componentId && !component.suppressed) ?? [];
-  const first = document?.contextReferences?.find(link => link.targetComponentId === props.componentId);
+  const sources = document?.components.filter(component => (nested || component.id !== props.componentId) && !component.suppressed) ?? [];
+  const first = document?.contextReferences?.find(link => contextTargetsOccurrence(link, targetPath));
   const [pointId, setPointId] = useState(first?.targetReferenceId ?? points[0]?.id ?? '');
   const [sourceId, setSourceId] = useState(first?.sourceComponentId ?? sources[0]?.id ?? '');
   const [faceKey, setFaceKey] = useState('');
   const [result, setResult] = useState<ContextReferenceCommandResult | null>(null);
   const formRevision = useRef(0);
   useEffect(() => () => { formRevision.current += 1; }, [props.componentId]);
-  if (document === null || target === undefined || part === undefined || (view === null && bindings.length === 0)) return null;
-  const existing = contextLinkOfPoint(document, target.id, pointId);
+  if (document === null || target === undefined || part === undefined || ((view === null || nested) && bindings.length === 0)) return null;
+  const existing = contextLinkOfPoint(document, target.id, pointId, targetPath);
   const source = findComponent(document, sourceId);
   const bodies = source === undefined || view === null ? [] : contextBodiesOf(view, source) ?? [];
   const faces = bodies.flatMap(body => body.isValid ? body.faces.map(face => ({ key: `${body.featureId}:${String(face.index)}`,
@@ -97,7 +108,8 @@ export function AssemblyContextReferenceForm(props: { readonly componentId: stri
     const sourcePartId = library.parts.get(source.source.partRef)?.id;
     if (sourcePartId === undefined) return;
     const { targetPartRef, targetPartId, pointIds } = existing.plane;
-    apply({ ...existing, sourceComponentId: source.id, source: reference,
+    // 選び直す元は根の部品なので、前の元の道を残さない。
+    apply({ ...existing, sourcePath: undefined, sourceComponentId: source.id, source: reference,
       plane: { targetPartRef, targetPartId, pointIds, sourcePartRef: source.source.partRef, sourcePartId } });
   };
   return (
@@ -117,7 +129,9 @@ export function AssemblyContextReferenceForm(props: { readonly componentId: stri
       <label className="pcad-field"><span>{t('assembly.context.source')}</span>
         <select className="pcad-field__input" data-testid="assembly-context-source" value={sourceId} disabled={!ready}
           onChange={event => { formRevision.current += 1; setSourceId(event.currentTarget.value); setFaceKey(''); }} title={t('assembly.guide.contextSource')}>
-          {sources.map(component => <option key={component.id} value={component.id}>{component.name}</option>)}
+          {sources.map(component => <option key={component.id} value={component.id}>
+            {existing?.sourcePath === undefined || existing.sourceComponentId !== component.id ? component.name
+              : occurrenceComponentName(document, view?.resolved, [component.id, ...existing.sourcePath])}</option>)}
         </select></label>
       <label className="pcad-field"><span>{t('assembly.context.face')}</span>
         <select className="pcad-field__input" data-testid="assembly-context-face" value={faceKey} disabled={!ready}

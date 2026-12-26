@@ -359,7 +359,8 @@ function componentRowsOf(
     const resolved = component.suppressed || diagnosis === undefined || diagnosis.partKeys.has(component.id);
     const badges: AssemblyRowBadge[] = [];
     if (component.fixed) badges.push('fixed');
-    if (!component.suppressed && component.rigidGroupId !== undefined && groups.has(component.rigidGroupId)) {
+    if (!component.suppressed && (component.attachedTo !== undefined
+      || (component.rigidGroupId !== undefined && groups.has(component.rigidGroupId)))) {
       badges.push('fastened');
     }
     if (!component.visible) badges.push('hidden');

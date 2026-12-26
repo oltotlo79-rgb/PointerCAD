@@ -17,7 +17,7 @@ export function assemblyRepairSlots(document: AssemblyDocument): readonly Repair
     collectRepairSlots(slots, 'mate', joint.id, joint.name, target,
       (value, map) => ({ ...value, ref: map(value.ref, side) }),
       next => ({ ...document, joints: document.joints.map(item => item === joint ? { ...joint, [side]: next } : item) }),
-      { componentId: target.componentId });
+      { componentId: target.componentId, ...(target.path === undefined ? {} : { occurrencePath: mateTargetOccurrencePath(target) }) });
   }
   return slots;
 }

@@ -1,7 +1,7 @@
 /**
  * 安全柵(E-12 第 2 段の ③)の側から E-07 の窓(柵の接続にまとめて板を付ける)へ渡す物: 柵の部材どうしの T の接続の id(十字は E-07 と
  * 同じく T に分けた id)と、同じ形の接続の組。組の鍵は、当たられる部材の呼び・当てる部材の呼び(同じ鍵の接続は同じ板の行の候補が
- * 並ぶので、E-07 の窓が 1 つの候補をまとめて選べる)。E-07 の窓の側は規格部品の担当が作る(統括の決定 2026-11-18 15:4x)。
+ * 並ぶので、E-07 の窓が 1 つの候補をまとめて選べる)。
  */
 import {
   classifyFrameJoints, placedFrameMembers, splitCrossJoints, type AssemblyDocument, type FrameJoint, type RigidPlacement,

@@ -1,5 +1,5 @@
 /**
- * 付属の組「フレームの端のキャップ」(A1〜A3。設計 wip/auto-accessory-design.md)の候補と付け方。段 1(G2)で accessorySets.ts から移した(計算は変えない)。
+ * 付属の組「フレームの端のキャップ」(A1〜A3)の候補と付け方。段 1(G2)で accessorySets.ts から移した(計算は変えない)。
  *
  * - 本体: 長さを持つ族で `sectionBounds` と `sectionSlots` を持つ物。キャップの行は、溝の呼び(`frameSlotWidthOf`)と、
  *   断面の外形の幅 × 高さが一致する長方形の板(L 形の板は向きが決まらないので出さない)。行が「合うフレームの行の鍵」(`fitsFrameKeys`。

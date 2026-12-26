@@ -24,7 +24,7 @@ import type { ReadPcadFileError } from './pcadFile.js';
 export const HELIX_SPLIT_SCHEMA = DRIVE_RECORDS_SCHEMA;
 
 /** 長いらせんの立体を指す名前の無い参照か印を含む組立が名乗る、組立の拡張の版(34)。 */
-export const ASSEMBLY_HELIX_SPLIT_SCHEMA: number = ASSEMBLY_EXTENSION_SCHEMAS.helixSplit;
+const ASSEMBLY_HELIX_SPLIT_SCHEMA: number = ASSEMBLY_EXTENSION_SCHEMAS.helixSplit;
 
 /**
  * 部品の鍵('part:<partRef>' か 'standard:<規格部品の保存の元の JSON>')ごとの、長いらせんの立体の id。

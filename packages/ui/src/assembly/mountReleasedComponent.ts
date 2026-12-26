@@ -1,9 +1,10 @@
-import { addVec3, belowMagnitude, lengthVec3, rigidGroupMemberIds, scaleVec3, subVec3, withinMagnitude } from '@pointercad/model';
-import type { AssemblyDocument, MateTarget, SolidBody } from '@pointercad/model';
+import { addVec3, belowMagnitude, lengthVec3, mateTargetForOccurrence, rigidGroupMemberIds, scaleVec3, subVec3, withinMagnitude } from '@pointercad/model';
+import type { AssemblyDocument, JointOccurrencePath, MateTarget, SolidBody } from '@pointercad/model';
 
 import { subShapeElementId, subShapeRefOf } from '../solid/subShapeSelection.js';
 import type { AssemblyMateFaceHit, AssemblyMountDrop } from '../viewport/createAssemblyLayer.js';
 import type { AssemblyDragState } from './dragComponentActions.js';
+import { assemblyOccurrenceAt } from './mateTargetOccurrence.js';
 import { hasCircularMountBoundary, hasReleasedFlangedSeat, mechanicalMountContact, mountRingRadiusMatches, mountSeatRadiiMatch,
   releasedMountProfile, remountOnContact, type ReleasedMountProfile } from './mechanicalMount.js';
 
@@ -62,22 +63,28 @@ function hasFittedSleeveEnds(body: SolidBody, profile: Extract<ReleasedMountProf
   });
 }
 
-function targetAt(body: SolidBody, componentId: string, face: Face): MateTarget | null {
+function targetAt(body: SolidBody, path: JointOccurrencePath, face: Face): MateTarget | null {
   const ref = subShapeRefOf([body], subShapeElementId(body.featureId, 'face', face.index));
-  return ref === null ? null : { kind: 'subShape', componentId, ref };
+  return ref === null ? null : mateTargetForOccurrence(path, ref);
+}
+
+/** 離した面の部品の、根からの道(部分組立の中の部品の当たりだけが、長さ 2 以上の道を持つ)。 */
+function hitPath(hit: AssemblyMateFaceHit): JointOccurrencePath {
+  return hit.occurrencePath ?? [hit.componentId];
 }
 
 function nearbyContacts(drag: AssemblyDragState, hit: AssemblyMateFaceHit, body: SolidBody, drop: AssemblyMountDrop, profile: ReleasedMountProfile) {
+  const path = hitPath(hit);
   return body.faces.flatMap(cylinder => {
     const radius = cylinder.radius, exterior = cylinder.cylinderExterior;
     if (cylinder.surfaceKind !== 'cylinder' || cylinder.cylinderSpan == null || radius === null || exterior === undefined) return [];
     if (profile.kind === 'ring' && !mountRingRadiusMatches(profile, radius, exterior)) return [];
-    const axis = targetAt(body, hit.componentId, cylinder);
+    const axis = targetAt(body, path, cylinder);
     if (axis === null) return [];
     return body.faces.flatMap(plane => {
       if (plane.surfaceKind !== 'plane' || (hit.faceIndex !== cylinder.index && hit.faceIndex !== plane.index)
         || !hasCircularMountBoundary(body, cylinder, plane)) return [];
-      const seat = targetAt(body, hit.componentId, plane);
+      const seat = targetAt(body, path, plane);
       const contact = seat === null ? null : mechanicalMountContact(drag.document, drag.view, profile, axis, seat);
       if (seat === null || contact === null) return [];
       const radial = subVec3(drop.worldPoint, contact.point);
@@ -98,9 +105,9 @@ export function mountReleasedComponent(drag: AssemblyDragState, hit: AssemblyMat
   const profile = releasedMountProfile(component.source);
   if (profile === null || drag.document.mates.some(mate => !mate.suppressed && [mate.a.componentId, mate.b.componentId].includes(id))
     || drag.document.joints.some(joint => !joint.suppressed && [joint.a.componentId, joint.b.componentId].includes(id))) return notMounted;
-  // A face of a part inside a sub-assembly (its partKey is not the top-level component's) is not a mount target.
-  const host = drag.document.components.find(component => component.id === hit.componentId && component.visible && !component.suppressed);
-  if (host === undefined || host.id === id || drag.view.resolved.partKeys.get(host.id) !== hit.partKey) return notMounted;
+  // The path must lead to the part that was drawn there: its partKey is the one of the hit.
+  const path = hitPath(hit), host = assemblyOccurrenceAt(drag.document, drag.view.resolved, path);
+  if (host === null || !host.visible || host.component.suppressed || path[0] === id || host.partKey !== hit.partKey) return notMounted;
   const body = drag.view.bodies.get(hit.partKey)?.find(candidate => candidate.featureId === hit.bodyFeatureId);
   const partKey = drag.view.resolved.partKeys.get(id);
   const bodies = partKey === undefined ? [] : drag.view.bodies.get(partKey) ?? [];

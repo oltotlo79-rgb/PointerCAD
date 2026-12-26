@@ -271,8 +271,10 @@ export function isActivatedBySpace(target: EventTarget | null): boolean {
     && target.closest('button, select, summary, a[href], [role="switch"], [role="menuitem"], [role="option"], [role="tab"]') !== null;
 }
 
+/** data-own-escape marks a notice that closes itself with Escape, so the capture commands leave its keys alone as in a menu. */
 export function isInsideMenu(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && target.closest('.pcad-menu, .pcad-name-search, .pcad-radial-menu') !== null;
+  return target instanceof HTMLElement
+    && target.closest('.pcad-menu, .pcad-name-search, .pcad-radial-menu, [data-own-escape]') !== null;
 }
 
 export function isInsideDialog(target: EventTarget | null): boolean {

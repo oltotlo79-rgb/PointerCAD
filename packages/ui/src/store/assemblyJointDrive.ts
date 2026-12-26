@@ -3,6 +3,7 @@ import {
   type RigidWorkBudget, type RigidWorkPoint,
 } from '@pointercad/model';
 import { currentJointSliderValue, jointSliderBounds, jointSliderReference, jointValueKey, measureDrivenPoseJointValues, measurePoseJointValues } from '../assembly/jointSlider.js';
+import { shownJointFrames } from '../assembly/shownJointFrames.js';
 import type { AssemblySlice } from './assemblySlice.js';
 import type { AppState } from './appState.js';
 import {
@@ -11,7 +12,8 @@ import {
 } from './assemblyOccurrenceDriveSlice.js';
 
 type DriveSource = Pick<AssemblySlice, 'assembly' | 'assemblyView' | 'assemblyMotionJointValues'
-  | 'assemblyMotionPlacements' | 'assemblyMotionSourceDocument' | 'assemblyMotionTime' | 'assemblyPresentationPose'>;
+  | 'assemblyMotionPlacements' | 'assemblyMotionSourceDocument' | 'assemblyMotionTime' | 'assemblyPresentationPose'>
+  & Pick<AssemblyOccurrenceDriveSlice, 'assemblyOccurrenceDrives'>;
 type DriveBounds = Extract<ReturnType<typeof jointSliderBounds>, { readonly ok: true }>['bounds'];
 
 /** One joint drive request, built once from the store; the sync and the cooperative drive solve exactly these inputs. */
@@ -30,7 +32,9 @@ export function prepareJointDrive(
   const view = state.assemblyView;
   if (document === null || view === null || view.sourceDocument !== document || !Number.isFinite(value)) return null;
   const joint = document.joints.find((item) => item.id === jointId && !item.suppressed);
-  const frames = view.jointFrames?.get(jointId);
+  // 部分組立の中の動きが在る間は、見えている端の所から駆動する。
+  const jointFrames = shownJointFrames(state);
+  const frames = jointFrames?.get(jointId);
   if (joint === undefined || frames === undefined) return null;
   const key = jointValueKey(jointId, coordinate);
   const bounds = jointSliderBounds(document, joint, coordinate);
@@ -51,7 +55,7 @@ export function prepareJointDrive(
   return { document, view, key, bounds: bounds.bounds, args: [document, view.mateTargets ?? new Map(), base,
     { jointId, coordinate, value, ...(coordinate === 'angle' ? { referenceAngle: reference } : {}),
       ...(joint.kind === 'cylindrical' ? { bounds: { min: joint.minValue, max: joint.maxValue } } : {}) },
-    { jointFrames: view.jointFrames }] };
+    { jointFrames }] };
 }
 
 /** The transient motion state published for a solved drive (never the document, the history or the saved file). */
@@ -63,14 +67,14 @@ export function jointDriveUpdate(
     return { assemblyMotionPlaying: false, assemblyMotionNotice: text === undefined ? { kind: 'failed', jointId: prepared.args[3].jointId }
       : { kind: 'internal', text } };
   }
-  const [, , initial, request] = prepared.args;
-  const previous = measurePoseJointValues(prepared.document, prepared.view.jointFrames, initial,
+  const [, , initial, request, options] = prepared.args;
+  const previous = measurePoseJointValues(prepared.document, options?.jointFrames, initial,
     initial === prepared.view.resolved.placements ? undefined : values);
   const displayed = driven.atLimit ? driven.target : driven.actual;
   return { assemblyMotionTime: 0, assemblyMotionPlaying: false,
     assemblyMotionPlacements: driven.placements, assemblyMotionSourceDocument: prepared.document,
     assemblyPresentationPose: null,
-    assemblyMotionJointValues: measureDrivenPoseJointValues(prepared.document, prepared.view.jointFrames, driven, previous,
+    assemblyMotionJointValues: measureDrivenPoseJointValues(prepared.document, options?.jointFrames, driven, previous,
       request.jointId, request.coordinate),
     assemblyMotionNotice: driven.atLimit
       ? { kind: 'rangeEnd', min: prepared.bounds.min, max: prepared.bounds.max, value: displayed,

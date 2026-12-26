@@ -90,15 +90,15 @@ it('既存の対照文字列と識別子を誤検出しない', async () => {
   expect(await messages(paths[0], `const ${shortWorker} = 1;`)).toEqual([]);
 });
 
-it('6例外のファイル・文字列・件数・理由を固定する', () => {
-  expect(entries).toHaveLength(6);
-  expect(new Set(entries.map(entry => entry.file)).size).toBe(6);
-  expect(entries.map(entry => entry.count)).toEqual([22, 1, 2, 1, 1, 1]);
+it('2例外のファイル・文字列・件数・理由を固定する', () => {
+  expect(entries).toHaveLength(2);
+  expect(new Set(entries.map(entry => entry.file)).size).toBe(2);
+  expect(entries.map(entry => entry.count)).toEqual([1, 1]);
   expect(createHash('sha256').update(JSON.stringify(entries)).digest('hex'))
-    .toBe('54c067d768a7bbde825e1ff64c0554bc1bc2e67b788b35d4dac61f1c3d91a43d');
+    .toBe('e806b44a3e7e19dbef748af2943be3528a218fed9becc24b1338cdfc37df85fb');
 });
 
-it('実在する6例外を許可し、同じ文字列を別ファイルでは拒否する', async () => {
+it('実在する2例外を許可し、同じ文字列を別ファイルでは拒否する', async () => {
   for (const entry of entries) {
     const source = readFileSync(resolve(root, entry.file), 'utf8');
     expect(await messages(entry.file, source), entry.file).toEqual([]);

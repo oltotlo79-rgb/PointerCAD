@@ -32,9 +32,9 @@ const CATEGORIES: readonly Category[] = [
   ['軽量形鋼 C SSC400', 40, 'x14-light-sections / C SSC400'],
   ['軽量形鋼 軽溝 SSC400', 25, 'x14-light-sections / 軽溝 SSC400'],
   ['軽量形鋼 軽量H SWH400', 6, 'x14-light-sections / 軽量H SWH400'],
-  ['軽量形鋼 KP', 3, 'x14-deck-sections / KP'],
-  ['軽量形鋼 VDP', 2, 'x14-deck-sections / VDP'],
-  ['軽量形鋼 QLDP', 2, 'x14-deck-sections / QLDP'],
+  ['軽量形鋼 デッキプレート 山高25・働き幅650', 3, 'x14-deck-sections / デッキプレート 山高25・働き幅650'],
+  ['軽量形鋼 デッキプレート 山高50・働き幅614', 2, 'x14-deck-sections / デッキプレート 山高50・働き幅614'],
+  ['軽量形鋼 デッキプレート 山高50・働き幅600', 2, 'x14-deck-sections / デッキプレート 山高50・働き幅600'],
 
   ['鋼管 角パイプ', 140, 'steel-stock-rect-tubes / 角鋼管'],
   ['鋼管 スモール角パイプ STKMR', 20, 'steel-stock-small-rect-tubes / 小形角鋼管'],

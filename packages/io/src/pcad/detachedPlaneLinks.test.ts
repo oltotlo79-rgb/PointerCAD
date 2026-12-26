@@ -1,6 +1,6 @@
 /**
  * 前の版が部品の差し替えと部分組立の配置で残した、先の部品の参照だけが違う平面の結び付け(X-22)。その結び付けだけを外して開き、
- * 外した事を結果に載せる。ほかの壊れ方は今までどおりファイルを断る。
+ * 外した事を結果に載せる。ほかの壊れ方が重なっていても、壊れた結び付けだけを外して開く(X-25)。
  */
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
@@ -81,14 +81,31 @@ describe('先の部品の参照だけが違う平面の結び付け', () => {
     expect(again.library.assemblies?.get('sub-1')?.contextReferences).toEqual([]);
   });
 
-  it.each<readonly [string, AssemblyDocument]>([
-    ['先の配置が無い', scene('part-9', { targetComponentId: 'component-9' })],
-    ['元の配置が無い', scene('part-9', { sourceComponentId: 'component-9' })],
-    ['元と先が同じ配置', scene('part-9', { sourceComponentId: 'component-1' })],
-    ['同じ id が 2 つ', { ...scene('part-9'), contextReferences: [...linksOf(scene('part-9')), ...linksOf(scene('part-1'))] }],
+  it('先が規格部品に替わったファイルも、その結び付けだけを外して開く', () => {
+    const stale = scene('part-1');
+    const components = stale.components.map((component): typeof component => component.id !== 'component-1' ? component
+      : { ...component, source: { kind: 'standardPart', catalog: 'hexBolt', size: 'M8', options: {},
+        catalogRevision: 'test-catalog', generatorRevision: 'test-generator' } });
+    const result = read({ ...stale, components });
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.document.contextReferences).toEqual([]);
+    expect(result.document.components).toEqual(components);
+    expect(result.detachedPlaneLinks).toHaveLength(1);
+  });
+
+  it.each<readonly [string, AssemblyDocument, readonly ContextReferenceLink[]]>([
+    ['先の配置が無い', scene('part-9', { targetComponentId: 'component-9' }), []],
+    ['元の配置が無い', scene('part-9', { sourceComponentId: 'component-9' }), []],
+    ['元と先が同じ配置', scene('part-9', { sourceComponentId: 'component-1' }), []],
+    ['同じ id が 2 つ', { ...scene('part-9'), contextReferences: [...linksOf(scene('part-9')), ...linksOf(scene('part-1'))] },
+      linksOf(scene('part-1'))],
     ['残る参照が循環する', { ...scene('part-9'), contextReferences: [...linksOf(scene('part-9')),
-      pointLink('link-2', 'component-1', 'component-2'), pointLink('link-3', 'component-2', 'component-1')] }],
-  ])('ほかの壊れ方が在る時は外さずに断る(%s)', (_case, document) => {
-    expect(read(document)).toMatchObject({ ok: false, error: { code: 'invalidField' } });
+      pointLink('link-2', 'component-1', 'component-2'), pointLink('link-3', 'component-2', 'component-1')] },
+    [pointLink('link-2', 'component-1', 'component-2')]],
+  ])('ほかの壊れ方が在る時も、壊れた結び付けだけを外して開く(%s)', (_case, document, kept) => {
+    const result = read(document);
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.document.contextReferences).toEqual(kept);
+    expect(result.detachedPlaneLinks).toHaveLength(linksOf(document).length - kept.length);
   });
 });

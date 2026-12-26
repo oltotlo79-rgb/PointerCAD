@@ -2,6 +2,7 @@ import { findComponent, type AssemblyDimension, type AssemblyDocument, type Mate
 import { t, type MessageKey } from '../i18n/t.js';
 import type { SelectionKind } from '../solid/subShapeSelection.js';
 import type { AppState } from '../store/appState.js';
+import { shownOccurrencePlacements } from '../store/assemblyOccurrenceDriveSlice.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -12,6 +13,7 @@ import {
   type AssemblyDimensionDraft, type AssemblyDimensionIssue,
 } from './assemblyDimensionCommands.js';
 import { displayedAssemblyPlacements } from './assemblyDisplayPlacements.js';
+import { drivenAssembly } from './drivenAssembly.js';
 import { assemblyTargetId } from './mateCommands.js';
 
 export const ASSEMBLY_DIMENSION_ISSUE_KEYS: Readonly<Record<AssemblyDimensionIssue, MessageKey>> = {
@@ -30,6 +32,21 @@ export const ASSEMBLY_DIMENSION_PICK_KINDS: Readonly<Record<AssemblyDimension['k
 };
 
 const posedViews = new WeakMap<AssemblyView, WeakMap<ReadonlyMap<string, RigidPlacement>, AssemblyView>>();
+/** 部分組立の中の動きが在る時の、直前に作った表示(中の動きの一覧ごと)。 */
+const drivenViews = new WeakMap<AppState['assemblyOccurrenceDrives'],
+  { readonly view: AssemblyView; readonly placements: ReadonlyMap<string, RigidPlacement>; readonly posed: AssemblyView }>();
+
+/** 部分組立の中の部品と、中の部品へ固定した部品も、動きの表示の所に置いた表示。 */
+function drivenViewOf(state: AppState, document: AssemblyDocument, view: AssemblyView,
+  placements: ReadonlyMap<string, RigidPlacement>): AssemblyView | null {
+  const occurrences = shownOccurrencePlacements(state);
+  if (occurrences.size === 0) return null;
+  const last = drivenViews.get(state.assemblyOccurrenceDrives);
+  if (last?.view === view && last.placements === placements) return last.posed;
+  const posed = { ...view, resolved: drivenAssembly(document, view.resolved, placements, occurrences) };
+  drivenViews.set(state.assemblyOccurrenceDrives, { view, placements, posed });
+  return posed;
+}
 
 /** 寸法の値と線は、画面に出ているドラッグ・機構の配置でも同じ参照から解く。 */
 export function assemblyDimensionViewOf(state: AppState): AssemblyView | null {
@@ -39,6 +56,8 @@ export function assemblyDimensionViewOf(state: AppState): AssemblyView | null {
     || state.requestedGeneration !== state.completedGeneration
     || (view.sourceDocument !== undefined && view.sourceDocument !== document)) return null;
   const placements = displayedAssemblyPlacements(state);
+  const driven = placements === undefined ? null : drivenViewOf(state, document, view, placements);
+  if (driven !== null) return driven;
   if (placements === undefined || placements === view.resolved.placements) return view;
   let byPlacement = posedViews.get(view);
   if (byPlacement === undefined) {

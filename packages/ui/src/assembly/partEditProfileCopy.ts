@@ -198,7 +198,7 @@ export async function copyPickedAssemblyProfile(hit: AssemblyMateFaceHit | null)
   if (edit === null || pick == null || pick.kind === 'plane') return;
   const request = beginDocumentRequest('assembly.context.projectFace', before);
   const unavailable = (): void => useAppStore.getState().setFileMessage({ key: 'assembly.partEdit.projectionUnavailable', failed: true });
-  const source = hit === null ? null : pickedContextFace(before, edit.componentId, hit);
+  const source = hit === null ? null : pickedContextFace(before, edit.occurrencePath ?? [edit.componentId], hit);
   const target = targetSketch(before);
   const project = source?.view.projectContextFace;
   if (source === null || source.reference.origin?.shapeKind !== 'face' || target === null || project === undefined) {

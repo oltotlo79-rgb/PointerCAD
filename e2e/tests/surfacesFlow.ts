@@ -31,10 +31,12 @@ async function frameForCapture(page: Page): Promise<void> {
 async function open(page: Page, info: TestInfo, name: string, bytes: Uint8Array, app?: ElectronApplication): Promise<void> {
   const path = info.outputPath(name); await writeFile(path, bytes);
   if (app !== undefined) await openTarget(app, path);
-  const opening = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const token = await beginRecompute(page);
-  await page.getByRole('button', { name: '開く', exact: true }).click();
-  if (opening !== undefined) await (await opening).setFiles(path);
+  const fileButton = page.getByRole('button', { name: '開く', exact: true });
+  if (app === undefined) {
+    const [opening] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await opening.setFiles(path);
+  } else await fileButton.click();
   await waitForRecompute(page, token);
 }
 async function save(page: Page, info: TestInfo, name: string, app?: ElectronApplication): Promise<Uint8Array> {

@@ -1,5 +1,5 @@
 import { findComponent, frameSlotCandidates, hasReachableWeldTargets,
-  releaseRigidGroup, rigidGroupsOf, type AssemblyDocument, type MateKind } from '@pointercad/model';
+  releaseAttachedComponent, releaseRigidGroup, rigidGroupsOf, type AssemblyComponent, type AssemblyDocument, type MateKind } from '@pointercad/model';
 import type { AppState } from '../../store/appState.js';
 import { activeComponentPick } from '../../store/componentPickActions.js';
 import { driveBeltReadiness } from '../../store/driveBeltActions.js';
@@ -124,7 +124,7 @@ export function assemblyBuildReadiness(state: AppState, id: AssemblyMenuActionId
   }
   if (id === 'releaseFastening') {
     if (!idle) return { ready: false, reasonKey: 'assembly.tool.placementBusy' };
-    return selectedFastening(state.assembly, state.selection) !== null
+    return releasedFastening(state) !== null
       ? { ready: true, reasonKey: null } : { ready: false, reasonKey: 'assembly.boltedJoint.selectFastened' };
   }
   if (id === 'filletWeld' || id === 'circularFilletWeld') {
@@ -165,15 +165,32 @@ export function assemblyBuildReadiness(state: AppState, id: AssemblyMenuActionId
   return selected;
 }
 
-/** 選んだ部品 1 つが属する締結の組(2 部品以上)の id。無ければ `null`。 */
-export function selectedFastening(assembly: AssemblyDocument, selection: readonly string[]): string | null {
+/** 選んだ物のうち根の部品が 1 つだけなら、その部品。 */
+function selectedRootComponent(assembly: AssemblyDocument, selection: readonly string[]): AssemblyComponent | undefined {
   const components = selection.flatMap((id) => {
     const component = findComponent(assembly, id);
     return component === undefined ? [] : [component];
   });
-  const group = components.length === 1 ? components[0]?.rigidGroupId : undefined;
+  return components.length === 1 ? components[0] : undefined;
+}
+
+/** 選んだ部品 1 つが属する締結の組(2 部品以上)の id。無ければ `null`。 */
+export function selectedFastening(assembly: AssemblyDocument, selection: readonly string[]): string | null {
+  const group = selectedRootComponent(assembly, selection)?.rigidGroupId;
   if (group === undefined || group === '') return null;
   return rigidGroupsOf(assembly).has(group) ? group : null;
+}
+
+/** 選んだ部品の締結の組と、部分組立の中の部品への固定を外した文書。外す物が無ければ `null`。部品は画面に出ている所に残す。 */
+function releasedFastening({ assembly, assemblyView, selection }: AppState): AssemblyDocument | null {
+  if (assembly === null) return null;
+  const component = selectedRootComponent(assembly, selection);
+  if (component === undefined) return null;
+  const freed = releaseAttachedComponent(assembly, component.id,
+    assemblyView?.sourceDocument === assembly ? assemblyView.resolved.placements.get(component.id) : undefined);
+  const group = selectedFastening(assembly, selection);
+  const released = group === null ? freed : releaseRigidGroup(freed, group);
+  return released === assembly ? null : released;
 }
 
 export function chooseAssemblyBuild(id: AssemblyMenuActionId): void {
@@ -200,9 +217,9 @@ export function chooseAssemblyBuild(id: AssemblyMenuActionId): void {
     useAppStore.getState().beginFrameSlotFastening(brackets.length > 0 ? brackets : null);
   }
   else if (id === 'releaseFastening') {
-    const group = state.assembly === null ? null : selectedFastening(state.assembly, state.selection);
-    // 解除は組の印を外すだけで配置は変えない。1 回が Undo の 1 段。
-    if (state.assembly !== null && group !== null) state.applyAssembly(releaseRigidGroup(state.assembly, group));
+    // 解除は組の印と固定を外すだけで、見えている配置は変えない。1 回が Undo の 1 段。
+    const released = releasedFastening(state);
+    if (released !== null) state.applyAssembly(released);
   } else if (id === 'circularFilletWeld') {
     if (state.beginCircularWeld()) cancelMate();
   } else if (id === 'filletWeld') {

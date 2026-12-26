@@ -9,9 +9,10 @@
 import { PRODUCT_DRIVE_CATALOG } from '@pointercad/model';
 
 import {
-  createDriveBeltDraft, driveBeltComponentPair, driveBeltKinds, driveBeltReady, patchDriveBeltDraft, previewDriveBelt, recordedDriveBeltDraft, type DriveBeltDraft,
+  createDriveBeltDraft, driveBeltKinds, driveBeltReady, patchDriveBeltDraft, previewDriveBelt, recordedDriveBeltDraft, type DriveBeltDraft,
   type DriveBeltDraftPatch, type DriveBeltPreview,
 } from '../assembly/driveBeltDraft.js';
+import { driveBeltPair } from '../assembly/driveBeltSelection.js';
 import type { MessageKey } from '../i18n/t.js';
 import type { AppState } from './appState.js';
 import { emptyDimensionMoveState } from './dimensionMoveActions.js';
@@ -40,7 +41,7 @@ export function driveBeltReadiness(state: AppState): { readonly ready: boolean; 
   if (state.assembly === null) return { ready: false, reasonKey: 'command.unavailable.assembly' };
   if (driveBeltKinds(PRODUCT_DRIVE_CATALOG).length === 0) return { ready: false, reasonKey: 'assembly.drive.noCatalog' };
   if (state.assemblyView?.sourceDocument !== state.assembly) return { ready: false, reasonKey: 'command.unavailable.geometry' };
-  return driveBeltComponentPair(state.assembly, state.selection) === null
+  return driveBeltPair(state.assembly, state.assemblyView, state.selection) === null
     && recordedDriveBeltDraft(state.assembly, state.activeDocumentId, state.selection, PRODUCT_DRIVE_CATALOG) === null
     ? { ready: false, reasonKey: 'assembly.drive.selectTwo' } : { ready: true, reasonKey: null };
 }
@@ -62,7 +63,7 @@ export function createDriveBeltActions(set: SetState, get: () => AppState): Omit
     beginDriveBelt: () => {
       const state = get();
       const view = state.assemblyView;
-      const pair = state.assembly === null ? null : driveBeltComponentPair(state.assembly, state.selection);
+      const pair = state.assembly === null ? null : driveBeltPair(state.assembly, view, state.selection);
       const edit = state.assembly === null ? null
         : recordedDriveBeltDraft(state.assembly, state.activeDocumentId, state.selection, PRODUCT_DRIVE_CATALOG);
       if (state.assembly === null || view === null || view.sourceDocument !== state.assembly || (pair === null && edit === null) || state.assemblyPlacement !== null
@@ -71,7 +72,7 @@ export function createDriveBeltActions(set: SetState, get: () => AppState): Omit
         assemblyJointBracketDraft: null, assemblyJointBracketPreview: null, ...emptyMemberStretchState(), ...emptyDimensionMoveState(),
         standardPartPickerOpen: false, assemblyDragNotice: null, assemblyComponentPick: null });
       if (edit !== null) refresh(edit);
-      else if (pair !== null) refresh(createDriveBeltDraft(state.activeDocumentId, pair, PRODUCT_DRIVE_CATALOG));
+      else if (pair !== null) refresh(createDriveBeltDraft(state.activeDocumentId, pair.componentIds, PRODUCT_DRIVE_CATALOG, pair.paths));
       return true;
     },
     updateDriveBeltDraft: (patch) => {

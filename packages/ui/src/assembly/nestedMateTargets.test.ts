@@ -134,14 +134,14 @@ describe('部分組立の中の部品の面・辺を 3D の画面で選ぶ', () 
     expect(assemblyDimensionValues(document, view).get('dimension-1')).toMatchObject({ ok: true, value: 50 });
   });
 
-  it('ジョイントの下書きと、下書きの無い時は、中の部品を選ばない', () => {
+  it('下書きの無い時は中の部品を選ばず、ジョイントの下書きでは中の道つきの相手になる', () => {
     openUnits();
     useAppStore.setState({ selectionKind: 'face' });
     press([[5, 5]]);
     expect(useAppStore.getState().assemblyMateDraft).toBeNull();
     startJoint('revolute');
     press([[5, 5]]);
-    expect(draftTargets()).toEqual([]);
+    expect(draftTargets()).toEqual([nested(LEFT)]);
   });
 
   it('当たりの道と表示の行が違う時・組を隠した時は選ばない', () => {
@@ -177,11 +177,14 @@ describe('中の部品を指す相手の印と決まり', () => {
     }
   });
 
-  it('ジョイントは中の部品の相手を理由つきで断り、文書を変えない', () => {
+  it('ジョイントは中の部品の相手を道のまま受け、渡した文書を変えない', () => {
     const document = openUnits();
     const draft = { ...createMateDraft('doc', 'coincident'), jointKind: 'revolute' as const,
       targets: [nested(LEFT), nested(RIGHT)], targetKinds: ['plane', 'plane'] as const };
-    expect(commitJoint(document, draft)).toEqual({ ok: false, reason: 'kind', message: t('assembly.joint.nestedTarget') });
+    const joint = { id: 'joint-1', name: t('assembly.joint.defaultName').replace('{count}', '1'), kind: 'revolute',
+      a: nested(LEFT), b: nested(RIGHT), minValue: null, maxValue: null, suppressed: false };
+    expect(commitJoint(document, draft)).toEqual({ ok: true, document: { ...document, joints: [joint] }, joint });
+    expect(document.joints).toEqual([]);
   });
 });
 

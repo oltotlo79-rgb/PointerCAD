@@ -3,7 +3,7 @@ import {
   appearanceOf, buildStandardPartFromSource, diagnoseMatesSteps, fixedDatumJointFrames, jointFramePairFromTargets,
   partKeyOf,
   resolveAssembly, resolveConstrainedAssembly,
-  createBodyMateTargetResolver, nestedMateTargetRoots, resolveMatePair, solveMatesSteps, runCooperative,
+  createBodyMateTargetResolver, nestedMateTargetRoots, placeAttachedComponents, resolveMatePair, solveMatesSteps, runCooperative,
   type AssemblyDocument, type AssemblyKernelBridge, type ComponentSource, type EmbeddedPartAttachments, type PartDocument, type PartLibrary, type SolveMatesOutcome,
   type FailureText, type JointFramePair, type MateDiagnosis, type MateResidualTargetPair,
   type PartRecomputeResult, type CooperativeResult, type CooperativeRun, type CooperativeSchedule, type RigidWorkBudget, type RigidWorkPoint,
@@ -295,7 +295,7 @@ async function solveChildOccurrences(document: AssemblyDocument, resolved: Resol
 }
 
 /**
- * 組立を組み、部分組立の中の部品を指す合致が在れば、その部分組立の中だけを先に解く。相手の位置は中の合致・ジョイントを
+ * 組立を組み、部分組立の中の部品を指す合致・ジョイント・固定が在れば、その部分組立の中だけを先に解く。相手の位置は中の合致・ジョイントを
  * 解いた後の物で、根の解きはその部分組立を 1 つの剛体として動かす。中の理由の知らせは、根を解いた後の
  * `solveChildOccurrences` が出すので、ここでは重ねない。取り消された時は null。
  */
@@ -310,7 +310,7 @@ async function resolveForConstraints(document: AssemblyDocument, bodies: Readonl
   if (targeted.length === 0) return resolved;
   const solved = await solveChildOccurrences(document, { ...resolved, subAssemblies: new Map(targeted) }, bodies, options, execute, budget);
   return solved === null ? null
-    : { ...resolved, subAssemblies: new Map([...entries, ...(solved.resolved.subAssemblies ?? [])]) };
+    : placeAttachedComponents(document, { ...resolved, subAssemblies: new Map([...entries, ...(solved.resolved.subAssemblies ?? [])]) });
 }
 
 /** 成立した独立成分だけ更新する。固定部品・新規部品の文書配置を古い解で上書きしない。 */
@@ -1121,7 +1121,7 @@ async function calculateAssemblyRequest(request: Request, timing: AssemblyLoadTi
   if (children === null || obsolete(request)) return;
   const publicationStartedAt = performance.now();
   timing.constraintsMs = publicationStartedAt - constraintsStartedAt;
-  resolved = children.resolved;
+  resolved = placeAttachedComponents(request.document, children.resolved);
   messages.push(...children.messages);
   const current = useAppStore.getState();
   const overlay = current.assemblyDragOverlay;

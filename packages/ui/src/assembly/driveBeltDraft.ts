@@ -1,7 +1,7 @@
 /**
  * ベルト・チェーンを掛ける(Q-04)の打ちかけの純関数。状態は store の 1 か所(`assemblyDriveBeltDraft`)に置き、ここは純関数だけ。
  *
- * - 始める時に選んでいる部品 2 つ(抑制していない)を、選んだ順に輪 0・輪 1 にする。
+ * - 始める時に選んでいる部品 2 つ(抑制していない)を、選んだ順に輪 0・輪 1 にする。部品の一覧で選んだ、部分組立の中の部品の行でもよい。
  * - 欄: 掛ける物の種類・呼び・幅の呼び(歯付きベルト)・リブの数(V リブドベルト)・輪ごとの軸(族の決めた軸か、部品の原点の X・Y・Z 軸)と
  *   大きさ(歯付きベルト・チェーンは歯数、ほかは基準の径 mm。空は族の行から読む)・長さ(歯数・リンク数・長さ mm。空は候補を見るだけ)・
  *   動かす輪(動かさない・輪 1・輪 2)。数の欄は式でよい。
@@ -12,8 +12,9 @@
  */
 import { evaluateExpression, exactExpressionValueFromNumber } from '@pointercad/expression';
 import {
-  DRIVE_RECORD_KINDS, driveRowPitch, planDriveCommand, type AssemblyDocument, type DriveCatalog, type DriveCommandRequest,
-  type DriveCommandResult, type DriveProfile, type DriveRecord, type DriveRecordMember, type DriveWheelSize, type MateTarget,
+  DRIVE_RECORD_KINDS, driveRowPitch, jointOccurrencePath, planDriveCommand, type AssemblyDocument, type DriveCatalog, type DriveCommandRequest,
+  type DriveCommandResult, type DriveProfile, type DriveRecord, type DriveRecordMember, type DriveWheelSize,
+  type JointOccurrencePath, type MateTarget,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -34,12 +35,15 @@ interface DriveBeltWheelDraft {
   readonly size: string;
 }
 
+type DriveBeltPaths = readonly [JointOccurrencePath, JointOccurrencePath];
 type DriveBeltWheels = readonly [DriveBeltWheelDraft, DriveBeltWheelDraft];
 
 export interface DriveBeltDraft {
   readonly documentId: string;
-  /** 輪 0・輪 1 の部品。 */
+  /** 輪 0・輪 1 の部品(部品の一覧の行 ID。根の部品は部品の id と同じ)。 */
   readonly componentIds: readonly [string, string];
+  /** どちらかが部分組立の中の部品の時だけ持つ、輪 0・輪 1 の根からの道。 */
+  readonly paths?: DriveBeltPaths;
   readonly kind: DriveBeltKind;
   /** 呼びの行の鍵(その種類に呼びが無い時は空)。 */
   readonly profileKey: string;
@@ -54,7 +58,7 @@ export interface DriveBeltDraft {
   readonly move: DriveBeltMove;
 }
 
-export type DriveBeltDraftPatch = Partial<Omit<DriveBeltDraft, 'documentId' | 'componentIds' | 'editingRecord'>>;
+export type DriveBeltDraftPatch = Partial<Omit<DriveBeltDraft, 'documentId' | 'componentIds' | 'paths' | 'editingRecord'>>;
 
 /** 命令へ渡す前に画面が断る理由。 */
 export type DriveBeltIssue = 'stale' | 'noProfile' | 'ribCount' | 'wheelSize' | 'selection';
@@ -99,11 +103,17 @@ function settled(draft: DriveBeltDraft, catalog: DriveCatalog): DriveBeltDraft {
 }
 
 /** 打ちかけを作る(輪の軸は族の決めた軸、大きさ・長さは空、動かさない。種類と呼びは表の最初の物)。 */
-export function createDriveBeltDraft(documentId: string, componentIds: readonly [string, string], catalog: DriveCatalog): DriveBeltDraft {
+export function createDriveBeltDraft(documentId: string, componentIds: readonly [string, string], catalog: DriveCatalog,
+  paths?: DriveBeltPaths): DriveBeltDraft {
   return settled({
-    documentId, componentIds, kind: DRIVE_RECORD_KINDS[0], profileKey: '', widthKey: '', ribCount: '', wheels: [EMPTY_WHEEL, EMPTY_WHEEL],
+    documentId, componentIds, ...(paths === undefined ? {} : { paths }), kind: DRIVE_RECORD_KINDS[0], profileKey: '', widthKey: '', ribCount: '', wheels: [EMPTY_WHEEL, EMPTY_WHEEL],
     selection: '', move: 'none',
   }, catalog);
+}
+
+/** 輪 0・輪 1 の根からの道(根の部品は長さ 1)。 */
+export function driveBeltPaths({ componentIds, paths }: Pick<DriveBeltDraft, 'componentIds' | 'paths'>): DriveBeltPaths {
+  return paths ?? [[componentIds[0]], [componentIds[1]]];
 }
 
 /** 記録の輪の軸を窓の選択肢に読み替える。自分の部品の x・y・z の軸でない物は窓に出せないので null。 */
@@ -138,7 +148,10 @@ export function recordedDriveBeltDraft(document: AssemblyDocument, documentId: s
     || !Number.isFinite(record.selection) || record.selection <= 0) return null;
   const [first, second] = record.members;
   if (first === undefined || second === undefined) return null;
-  const componentIds = driveBeltComponentPair(document, [first.componentId, second.componentId]);
+  const paths: DriveBeltPaths = [[first.componentId, ...(first.path ?? [])], [second.componentId, ...(second.path ?? [])]];
+  const nested = paths.some((path) => path.length > 1);
+  const componentIds: readonly [string, string] | null = nested ? [paths[0].join('/'), paths[1].join('/')]
+    : driveBeltComponentPair(document, [first.componentId, second.componentId]);
   const profile = driveBeltProfiles(catalog, record.kind).find(candidate => candidate.row.key === record.designation.profile);
   if (componentIds === null || profile === undefined) return null;
   const widthKey = record.kind === 'timingBelt' ? record.designation.width : '';
@@ -146,7 +159,7 @@ export function recordedDriveBeltDraft(document: AssemblyDocument, documentId: s
   const ribs = record.designation.ribCount;
   if (record.kind === 'vRibbedBelt' && (ribs === undefined || !Number.isInteger(ribs) || ribs < 1)) return null;
   const a = wheelFromRecord(first, record.kind), b = wheelFromRecord(second, record.kind);
-  return a === null || b === null ? null : { documentId, componentIds, kind: record.kind, profileKey: profile.row.key,
+  return a === null || b === null ? null : { documentId, componentIds, ...(nested ? { paths } : {}), kind: record.kind, profileKey: profile.row.key,
     widthKey, ribCount: record.kind === 'vRibbedBelt' ? String(ribs) : '', wheels: [a, b],
     selection: exactExpressionValueFromNumber(record.selection).source, move: 'none', editingRecord: record };
 }
@@ -187,9 +200,10 @@ function sizeOf(kind: DriveBeltKind, pitch: number | null, text: string): DriveW
 }
 
 /** 掛ける部品 1 つ(記録の形)。 */
-function memberOf(componentId: string, wheel: DriveBeltWheelDraft, size: DriveWheelSize | undefined): DriveRecordMember {
+function memberOf([componentId, ...inner]: JointOccurrencePath, wheel: DriveBeltWheelDraft, size: DriveWheelSize | undefined): DriveRecordMember {
+  const path = jointOccurrencePath(inner);
   const axis: MateTarget | undefined = wheel.axis === 'catalog' ? undefined : { kind: 'origin', componentId, element: wheel.axis };
-  return { componentId, ...(axis === undefined ? {} : { axis }), ...(size === undefined ? {} : { size }) };
+  return { componentId, ...(path === null ? {} : { path }), ...(axis === undefined ? {} : { axis }), ...(size === undefined ? {} : { size }) };
 }
 
 /** 読めた欄。 */
@@ -200,8 +214,9 @@ interface DriveBeltInputs {
 }
 
 function requestOf(draft: DriveBeltDraft, inputs: DriveBeltInputs): DriveCommandRequest {
-  const members: DriveCommandRequest['members'] = [memberOf(draft.componentIds[0], draft.wheels[0], inputs.sizes[0]),
-    memberOf(draft.componentIds[1], draft.wheels[1], inputs.sizes[1])];
+  const paths = driveBeltPaths(draft);
+  const members: DriveCommandRequest['members'] = [memberOf(paths[0], draft.wheels[0], inputs.sizes[0]),
+    memberOf(paths[1], draft.wheels[1], inputs.sizes[1])];
   const move = MOVED_WHEEL[draft.move];
   return {
     kind: draft.kind, members, profileKey: draft.profileKey,
@@ -243,15 +258,15 @@ function inputsOf(draft: DriveBeltDraft, profile: DriveProfile): DriveBeltInputs
   return { sizes: [size0, size1], ribCount: ribCount ?? undefined, selection };
 }
 
-/** 予告。表示が古い・呼びが無い・欄が読めない時は理由、ほかは命令の結果(解いた配置で計画する)。 */
-export function previewDriveBelt(document: AssemblyDocument, view: AssemblyView, catalog: DriveCatalog, draft: DriveBeltDraft):
-DriveBeltPreview {
+/** 予告。表示が古い・呼びが無い・欄が読めない時は理由、ほかは命令の結果(部分組立の中の部品も、解いた配置で計画する)。 */
+export function previewDriveBelt(document: AssemblyDocument, view: AssemblyView, catalog: DriveCatalog, draft: DriveBeltDraft): DriveBeltPreview {
   if (view.sourceDocument !== document) return { kind: 'issue', issue: 'stale' };
   const profile = driveBeltProfile(catalog, draft);
   if (profile === undefined) return { kind: 'issue', issue: 'noProfile' };
   const inputs = inputsOf(draft, profile);
   if ('kind' in inputs) return inputs;
-  return { kind: 'command', result: planDriveCommand(document, view.resolved.placements, catalog, requestOf(draft, inputs), draft.editingRecord) };
+  return { kind: 'command',
+    result: planDriveCommand(document, view.resolved.placements, catalog, requestOf(draft, inputs), draft.editingRecord, { solved: view.resolved }) };
 }
 
 /** 確定を押せるか(命令が通り、次の文書が在る)。 */

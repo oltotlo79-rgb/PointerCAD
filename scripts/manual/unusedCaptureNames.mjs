@@ -1,11 +1,11 @@
 /**
- * Report-only check (w148a, 2026-09-29): which capture names passed to `captureManualDetail(` in
+ * Report-only check (2026-09-29): which capture names passed to `captureManualDetail(` in
  * `e2e/tests/*Flow.ts` are never referenced by any chapter image (`images/<name>-detail.png` or
  * `images/<name>-screen.png` in a `packages/help-content/docs/ja/*.md` link). A capture script existing
  * is not the same as a chapter actually showing its image — the same gap that let 30 of 110 chapters
  * ship without any image (see chapterImagePolicy.mjs).
  *
- * Decision (w148a): report only, do not fail the release check. Of the 9 found when this module was
+ * Decision (2026-09-29): report only, do not fail the release check. Of the 9 found when this module was
  * written, 5 were already known (KNOWN_UNUSED_CAPTURE_NAMES, each with a recorded reason) and the other
  * 4 are newly found scripted captures whose adoption is undecided; failing the gate on them would block
  * unrelated releases on a photography decision. `checkUnusedCaptureNames` still separates "known" from

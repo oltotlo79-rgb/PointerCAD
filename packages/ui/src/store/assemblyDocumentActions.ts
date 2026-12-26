@@ -1,6 +1,7 @@
-import { createUndoStack, EMPTY_PART_LIBRARY, pruneContextPlaneLinks, pruneLibraryContextLinks, pushUndo, redo, syncAccessorySets, syncDrives, undo,
-  type AssemblyDocument, type UndoStack } from '@pointercad/model';
+import { createUndoStack, EMPTY_PART_LIBRARY, pruneAttachedComponents, pruneContextPlaneLinks, pruneLibraryContextLinks, pushUndo, redo, syncAccessorySets, syncDrives, undo,
+  type AssemblyDocument, type PartLibrary, type UndoStack } from '@pointercad/model';
 import type { StoreApi } from 'zustand';
+import { driveOccurrences } from '../assembly/driveOccurrences.js';
 import { openedAnalysisResults } from '../beam/savedBeamResults.js';
 import type { AppState } from './appState.js';
 import type { AssemblyOwnedInitialState, AssemblySlice, AssemblySnapshot } from './assemblySlice.js';
@@ -41,10 +42,11 @@ function withSyncedAccessories(document: AssemblyDocument, previous: AssemblyDoc
 
 /**
  * 掛けたベルト・チェーンを、輪の今の位置と大きさへ作り直した文書(Q-05。合わない記録は元のまま。理由と知らせは接合チェックが出す)。
- * 記録と部品が前の文書と同じ記録は作り直さない。何も変わらない時は同じ文書。
+ * 記録と部品が前の文書と同じ記録は作り直さない。何も変わらない時は同じ文書。中の輪の位置は、画面の解けた組立から読む。
  */
-function withSyncedDrives(document: AssemblyDocument, previous: AssemblyDocument | null): AssemblyDocument {
-  return syncDrives(document, undefined, previous ?? undefined);
+function withSyncedDrives(document: AssemblyDocument, { assembly, assemblyView }: Pick<AppState, 'assembly' | 'assemblyView'>,
+  library: PartLibrary): AssemblyDocument {
+  return syncDrives(document, undefined, assembly ?? undefined, driveOccurrences(assemblyView?.resolved, library));
 }
 
 /** 文書を替える全経路で解析結果と非同期要求を同時に失効させる正本。 */
@@ -122,7 +124,7 @@ export function createAssemblyDocumentActions(
       // An edit that breaks a saved cross-level gear or cam keeps the file readable: the repaired document is committed
       // instead (one Undo step), and what was suspended or removed is reported.
       const previous = get().assembly;
-      const synced = withSyncedDrives(withSyncedAccessories(assembly, previous), previous);
+      const synced = withSyncedDrives(withSyncedAccessories(assembly, previous), get(), library);
       const repaired = get().pruneAssemblyCrossLevelCouplings(synced, library.assemblies ?? new Map());
       if (repaired.document !== assembly) {
         get().applyAssembly(repaired.document, library, adopt);
@@ -132,7 +134,7 @@ export function createAssemblyDocumentActions(
       const state = get();
       // 部分組立の中の結び付けも同じ確定で整える(差し替え・取り込み直しで指し先を失った物が残ると、保存したファイルが開けなくなる)。
       if (library !== state.assemblyLibrary) library = pruneLibraryContextLinks(library);
-      assembly = pruneContextPlaneLinks(assembly, library);
+      assembly = pruneAttachedComponents(pruneContextPlaneLinks(assembly, library), library);
       if (state.assembly === null || state.assemblyUndoStack === null) {
         return;
       }

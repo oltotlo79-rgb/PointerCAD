@@ -36,7 +36,7 @@ const BODY_MATERIAL_NAMES: Readonly<Record<string, string>> = {
 /** 頁の注「(青文字)は、…の寸法です」に名のある型番の行の印(資料 1 の PDF 332・資料 2 の PDF 107 の静音の自在・止め付き φ75 だけ)。 */
 const LEGEND_MARK = '頁の注で括弧の数はこの行の値';
 
-/** 記号の意味の文から寸法の種類(担当の道具と同じ決まりを、この検査が自分で持つ)。 */
+/** 記号の意味の文から寸法の種類(行の表を作った時と同じ決まりを、この検査が自分で持つ)。 */
 function symbolKind(text: string): string | null {
   const rules: readonly (readonly [string, (value: string) => boolean])[] = [
     ['plateThickness', (value) => /板上面〜板下面|板上面〜下面|取付け板上面〜下面/u.test(value)],

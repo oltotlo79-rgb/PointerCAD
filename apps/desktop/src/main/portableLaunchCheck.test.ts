@@ -125,8 +125,8 @@ describe('単一ポータブル exe の起動検査の準備（実行ファイ�
 
   it('根・独立コピー・Windows CIのuserDataが既存の90文字以内に収まる', () => {
     // Fixed deployment shapes, independent of the folder in which this unit test is run.
-    for (const project of ['C:/Users/oltot/Documents/git-projects/PointerCAD',
-      'C:/Users/oltot/Documents/git-projects/PointerCAD/scratchpad/c3', 'D:/a/PointerCAD/PointerCAD']) {
+    for (const project of ['C:/Users/alice/Documents/git-projects/PointerCAD',
+      'C:/Users/alice/Documents/git-projects/PointerCAD/scratchpad/c3', 'D:/a/PointerCAD/PointerCAD']) {
       expect(win32.join(project, 'scratchpad/temp/p/123456/u').length).toBeLessThanOrEqual(90);
     }
   });

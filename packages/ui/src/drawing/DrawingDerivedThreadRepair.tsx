@@ -134,7 +134,8 @@ function ThreadRepairEditor({ offer }: { readonly offer: DerivedThreadRepairOffe
       event.preventDefault(); event.stopPropagation(); cancel();
     }}>
     <h3 className="pcad-section__title">{t('drawing.threadRepair.title')}</h3>
-    <p>{t('drawing.threadRepair.message').replace('{view}', title)}</p>
+    <p>{t(plan.externalThread === true ? 'drawing.threadRepair.message' : 'drawing.threadRepair.representationMessage')
+      .replace('{view}', title)}</p>
     <p role="status">{t('drawing.threadRepair.remaining').replace('{count}', String(remaining))}</p>
     {phase === 'idle' ? <button className="pcad-button pcad-button--action" type="button" title={t('drawing.threadRepair.openHint')}
       onClick={() => { void open(); }}>{t('drawing.threadRepair.open')}</button> : <>

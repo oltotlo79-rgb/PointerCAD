@@ -1,6 +1,6 @@
 /**
  * 生成物(手で直さない): 資料 1 のブロック形のブラケット(直方体 + 上の面と前の面の座ぐり穴)のうち、37 回目の 2 本の読み(互いに独立)で
- * 外形・穴・座ぐり・合う溝幅(頁の見出し)・質量が揃った本体の行。担当の道具 make_block_rows.py が書いた。
+ * 外形・穴・座ぐり・合う溝幅(頁の見出し)・質量が揃った本体の行。
  * 2 本目の読みの文字は fixture `blockBracketOracle.fixture.json` に書き、検査が照らす。製造元の名前・型番は書かない。
  */
 import type { BlockBracketRecord } from './blockBracketCatalog.js';

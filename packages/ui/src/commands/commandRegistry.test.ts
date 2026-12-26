@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchCommandKey, executeCommand, type CommandRuntimeState } from './commandRegistry.js';
 import { validateShortcutAssignments, type ShortcutAssignments } from './shortcutAssignments.js';
+import { resetTestStore } from '../store/testing/createTestStore.js';
+import { useAppStore } from '../store/useAppStore.js';
 
 type CommandEnvironment = NonNullable<Parameters<typeof executeCommand>[1]>;
 type CommandActions = NonNullable<Parameters<typeof executeCommand>[1]>['actions'];
@@ -678,5 +680,50 @@ describe('アセンブリと部品を切り替える命令(X-01)', () => {
     expect(executeCommand('assembly.switchMode', refused.value)).toEqual({ status: 'disabled',
       commandId: 'assembly.switchMode', ready: false, reasonKey: 'assembly.modeTabs.refusal.noPart' });
     expect(refused.actions.commandFeedback).toHaveBeenLastCalledWith('assembly.modeTabs.refusal.noPart');
+  });
+});
+
+describe('自分の Esc を持つ断り(data-own-escape)の中のキー(X-27)', () => {
+  const inNotice = new FocusedElement('BUTTON', ['button', '[data-own-escape]']), elsewhere = new FocusedElement('BUTTON', ['button']);
+  beforeEach(() => {
+    resetTestStore();
+    vi.stubGlobal('Element', FocusedElement);
+    vi.stubGlobal('HTMLElement', FocusedElement);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); resetTestStore(); });
+
+  it('断りの中の Esc は、開いている強度の区画と入れた値を残し、断りの外の Esc は今までどおり閉じる', () => {
+    useAppStore.getState().toggleStrength();
+    useAppStore.getState().editStrength({ kind: 'source', field: 'force', source: '1kN' });
+    const event = new HomeKeyEvent('Escape', inNotice);
+    expect(dispatchCommandKey(event, 'capture')).toEqual({ status: 'unmatched' });
+    expect(event.defaultPrevented).toBe(false);
+    expect(useAppStore.getState().strengthSession?.sources.get('force')).toBe('1kN');
+    expect(dispatchCommandKey(new HomeKeyEvent('Escape', elsewhere), 'capture'))
+      .toMatchObject({ status: 'executed', commandId: 'workspace.closeStrength' });
+    expect(useAppStore.getState().strengthSession).toBeNull();
+  });
+
+  it('断りの中の Esc は、出ている測定の結果を残し、断りの外の Esc は今までどおり消す', () => {
+    useAppStore.getState().setMeasurement({ result: { kind: 'bodyVolume', value: 12000, unit: 'mm3', segment: null },
+      text: '12000.000 mm³', angle: null, anchor: [20, 15, 5] });
+    const measured = useAppStore.getState().measurement;
+    expect(dispatchCommandKey(new HomeKeyEvent('Escape', inNotice), 'capture')).toEqual({ status: 'unmatched' });
+    expect(measured).not.toBeNull();
+    expect(useAppStore.getState().measurement).toBe(measured);
+    expect(dispatchCommandKey(new HomeKeyEvent('Escape', elsewhere), 'capture'))
+      .toMatchObject({ status: 'executed', commandId: 'workspace.clearMeasurement' });
+    expect(useAppStore.getState().measurement).toBeNull();
+  });
+
+  it('断りの中でも F1 はヘルプを開き、Ctrl+S は保存する', () => {
+    const target = environment();
+    expect(dispatchCommandKey(new HomeKeyEvent('F1', inNotice), 'capture', target.value))
+      .toMatchObject({ status: 'executed', commandId: 'help.contextual' });
+    expect(target.actions.openContextualHelp).toHaveBeenCalledOnce();
+    const save = new HomeKeyEvent('s', inNotice);
+    Object.defineProperty(save, 'ctrlKey', { value: true });
+    expect(dispatchCommandKey(save, 'bubble', target.value)).toMatchObject({ status: 'executed', commandId: 'file.save' });
+    expect(target.actions.saveFile).toHaveBeenCalledOnce();
   });
 });

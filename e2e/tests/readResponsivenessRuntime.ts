@@ -155,10 +155,11 @@ function readFlowCosts() {
 /** Start the real ordinary UI open without awaiting parse/recompute completion. */
 async function startReadOpen(page: Page, path: string, app?: ElectronApplication) {
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : null;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== null) await (await chooser).setFiles(path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(path);
+  } else await fileAction(page, '開く').click();
   return async () => {
     await waitForRecompute(page, token);
     await expect(page.locator('.pcad-statusbar__file')).toHaveText(basename(path));

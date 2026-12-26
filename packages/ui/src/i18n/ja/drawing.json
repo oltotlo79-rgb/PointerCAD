@@ -743,6 +743,7 @@
   "drawing.error.sectionSteppedWidth": "段付き断面には横方向の広がりが必要です。",
   "drawing.threadRepair.title": "作図条件の選び直し",
   "drawing.threadRepair.message": "「{view}」が選んでいた外ねじの面や点は、形の表し方が変わったため見つかりません。",
+  "drawing.threadRepair.representationMessage": "「{view}」が選んでいた規格部品の面や点は、形の表し方が変わったため見つかりません。",
   "drawing.threadRepair.open": "もとの図で選び直す",
   "drawing.threadRepair.parent": "編集用の親図「{parent}」で、同じ部品の面や点を選んでください。",
   "drawing.threadRepair.picked": "{total} か所のうち {count} か所を選びました。",

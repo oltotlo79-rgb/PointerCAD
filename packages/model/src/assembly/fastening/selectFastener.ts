@@ -167,7 +167,7 @@ export function washersFor(
 export function globalUnverifiedLengthAvailability(boltRowKey: string): BoltLengthAvailability {
   return {
     boltRowKey, lengths: [...HEX_BOLT_NOMINAL_LENGTHS], basis: 'globalUnverifiedList', verified: false,
-    source: 'docs/standards/jis/hex-bolt-jis-b-1180.json nominalLengths (nominalLengthsVerified=false)',
+    source: 'JIS B 1180 の呼び長さの一覧（径ごとの有無は未確認）',
   };
 }
 

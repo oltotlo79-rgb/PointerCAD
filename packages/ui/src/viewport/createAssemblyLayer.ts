@@ -48,6 +48,7 @@ import { AllocatedBackingRegistrationError, buildSolidGeometry, DisplayCopyCache
 import type { GpuMeshBudget } from './solidMeshAdmission.js';
 import { DEFAULT_THEME_COLORS, type ThemeColors } from './themeColors.js';
 import { faceIndexOfTriangle } from '../solid/pickSubShape.js';
+import { drivenRootPlacements } from '../assembly/drivenAssembly.js';
 import { parseAssemblyTargetId } from '../assembly/mateCommands.js';
 import { syncAssemblyHighlights, type AssemblyHighlight } from './assemblyLayerResources.js';
 import { createViewportConstructionOwner } from './viewportLifetime.js';
@@ -302,7 +303,7 @@ export function flattenAssemblyGeometry(
     }
   };
 
-  visit(document, resolved, '', null, true, undefined, rootPlacements);
+  visit(document, resolved, '', null, true, undefined, drivenRootPlacements(document, resolved, rootPlacements, occurrenceOverrides));
   if (includeUnavailable) {
     return { ...interferenceOccurrenceGeometry(interferenceOccurrences, occurrencePaths), sourceDocument: document, occurrencePaths };
   }

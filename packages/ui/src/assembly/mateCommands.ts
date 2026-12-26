@@ -358,10 +358,6 @@ export function commitJoint(document: AssemblyDocument, draft: AssemblyMateDraft
   if (draft.targets.length !== 2 || a === undefined || b === undefined) return { ok: false, reason: 'targets' };
   if (a.componentId === b.componentId) return { ok: false, reason: 'sameComponent' };
   if (kind === undefined) return { ok: false, reason: 'kind' };
-  // ジョイントの軸は根の部品だけ(部分組立の中の部品を指す軸は保存できない)。
-  if ([a, b].some((target) => mateTargetOccurrencePath(target).length > 1)) {
-    return { ok: false, reason: 'kind', message: t('assembly.joint.nestedTarget') };
-  }
   if ([a, b].some((target) => {
     const component = findComponent(document, target.componentId);
     return component === undefined || component.suppressed;

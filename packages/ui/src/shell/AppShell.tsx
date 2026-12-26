@@ -1,3 +1,4 @@
+import { HelpLoadFailure } from '../help/HelpLoadFailure.js';
 import { KeyboardControlHint } from '../help/KeyboardControlHint.js';
 import { RadialCommandMenu } from '../commands/RadialCommandMenu.js';
 import { lazy, Suspense, useEffect, useId, useRef } from 'react';
@@ -42,7 +43,7 @@ const ViewportCanvas = lazy(async () => {
 
 // Empty-part startup does not need help, a drawing workspace or the strength editor.
 // Keep their loading failures local, so the document and save controls stay available.
-const HelpHost = deferredShell(async () => ({ default: (await import('../help/HelpHost.js')).HelpHost }), true);
+const HelpHost = deferredShell(async () => ({ default: (await import('../help/HelpHost.js')).HelpHost }), true, HelpLoadFailure);
 const DrawingPropertyPanel = deferredShell(async () => ({ default: (await import('../drawing/DrawingWorkspace.js')).DrawingPropertyPanel }));
 const DrawingStatusBar = deferredShell(async () => ({ default: (await import('../drawing/DrawingWorkspace.js')).DrawingStatusBar }));
 const DrawingToolbar = deferredShell(async () => ({ default: (await import('../drawing/DrawingWorkspace.js')).DrawingToolbar }));
@@ -143,7 +144,7 @@ export function AppShell(): React.JSX.Element {
    * (NFR-PF-1)。木・ツールバー・プロパティの中身の入れ替えは以後の段が足す。
    */
   const documentKind = useAppStore(editingDocumentKind);
-  const helpOpen = useAppStore(state => state.helpTopicId !== null);
+  const helpShown = useAppStore(state => state.helpTopicId !== null || state.failedHelpTopicId !== null);
   const activeDocumentId = useAppStore(state => state.activeDocumentId);
   const helpDocument = useRef(activeDocumentId);
   useEffect(() => {
@@ -245,7 +246,7 @@ export function AppShell(): React.JSX.Element {
       rules/04-設計の規律.md)。E2E もここを見れば、どちらの画面が出ているかを判定できる。
     */
     <div className="pcad-shell" data-document-kind={documentKind}>
-      {helpOpen ? <HelpHost /> : null}
+      {helpShown ? <HelpHost /> : null}
       <KeyboardControlHint />
       <ExportHandoffPanel />
       <DiscardConfirmDialog />

@@ -65,8 +65,11 @@ export function keptFastenerRepresentation(document: AssemblyDocument, component
   return kept.length === 0 ? undefined : kept.includes('modeled') ? 'modeled' : 'simplified';
 }
 
-/** 締結の部品の役(作り直す前と後の部品を、同じ役の中の並びの順で対にする鍵。族の部品は族の id まで)。規格部品でない物は null。 */
-function fastenerRole(component: AssemblyComponent): string | null {
+/**
+ * 規格部品の種類の鍵(族の部品は族の id まで。呼び・長さ・表し方は入れない)。規格部品でない物は null。締結を作り直す前と後の部品を、
+ * 同じ種類の中の並びの順で対にする時と、別の一式の同じ行を比べる時(componentIdentity.ts)に使う。
+ */
+export function standardPartRole(component: AssemblyComponent): string | null {
   const source = component.source;
   if (source.kind !== 'standardPart') return null;
   return source.catalog === 'catalogItem' ? `catalogItem:${source.options.family ?? ''}` : source.catalog;
@@ -77,7 +80,7 @@ function partsByRole(document: AssemblyDocument, ids: readonly string[]): Readon
   const roles = new Map<string, AssemblyComponent[]>();
   for (const id of ids) {
     const component = document.components.find((candidate) => candidate.id === id);
-    const role = component === undefined ? null : fastenerRole(component);
+    const role = component === undefined ? null : standardPartRole(component);
     if (component !== undefined && role !== null) roles.set(role, [...(roles.get(role) ?? []), component]);
   }
   return roles;

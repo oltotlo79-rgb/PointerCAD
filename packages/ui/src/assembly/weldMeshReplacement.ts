@@ -1,13 +1,14 @@
 import {
   applyReplacement, bodyWeldOccurrenceScope, embedPart, planReplacement, pruneContextPlaneLinks,
   resolveJointOccurrenceLeaf, syncAccessorySets, syncDrives,
-  type AssemblyDocument, type JointOccurrencePath, type PartLibrary, type SolidBody,
+  type AssemblyDocument, type JointOccurrencePath, type PartLibrary, type ResolvedAssembly, type SolidBody,
 } from '@pointercad/model';
 import { readDocumentBundle } from '@pointercad/io';
 import { openFileThrough } from '../file/fileGateway.js';
 import { beginDocumentRequest, type DocumentRequest } from '../store/documentRequest.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { circularWeldPickOwnerMatches } from './circularFilletWeldDraft.js';
+import { driveOccurrences } from './driveOccurrences.js';
 import { nestedJointCommandContext } from './nestedWeldDraft.js';
 import type { AppState } from '../store/appState.js';
 
@@ -150,11 +151,13 @@ function existingConnectionTouchesTarget(target: Target): boolean {
   return true;
 }
 
-function preservesDocumentReferences(state: AppState, change: ReplacementDocumentChange, library: PartLibrary): boolean {
+/** `resolved` は、確かめる文書(根か、部分組立)の今の解けた結果。中の輪の位置を引く。 */
+function preservesDocumentReferences(state: AppState, change: ReplacementDocumentChange, library: PartLibrary,
+  resolved: ResolvedAssembly | undefined): boolean {
   const { previous, updated } = change;
   const accessories = syncAccessorySets(updated, undefined, previous);
   return accessories.ok && accessories.document === updated
-    && syncDrives(updated, undefined, previous) === updated
+    && syncDrives(updated, undefined, previous, driveOccurrences(resolved, library)) === updated
     && state.pruneAssemblyCrossLevelCouplings(updated, library.assemblies ?? new Map()).document === updated
     && pruneContextPlaneLinks(updated, library) === updated;
 }
@@ -172,13 +175,15 @@ function replacementPreservesReferences(state: AppState, plan: ConfirmReplacemen
   const { target, library } = plan;
   let previous = target.assembly;
   let updated = plan.assembly;
-  if (!preservesDocumentReferences(state, { previous, updated }, library)) return false;
+  let resolved = state.assemblyView?.resolved;
+  if (!preservesDocumentReferences(state, { previous, updated }, library, resolved)) return false;
   // An intermediate owner can gain a new assemblyRef when a shared branch is copied.
   for (const componentId of target.path.slice(0, -1)) {
     const previousChild = childAssembly(previous, target.library, componentId);
     const updatedChild = childAssembly(updated, library, componentId);
+    resolved = resolved?.subAssemblies?.get(componentId)?.resolved;
     if (previousChild === undefined || updatedChild === undefined
-      || !preservesDocumentReferences(state, { previous: previousChild, updated: updatedChild }, library)) return false;
+      || !preservesDocumentReferences(state, { previous: previousChild, updated: updatedChild }, library, resolved)) return false;
     previous = previousChild;
     updated = updatedChild;
   }

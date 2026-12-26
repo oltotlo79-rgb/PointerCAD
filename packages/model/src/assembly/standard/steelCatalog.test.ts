@@ -254,7 +254,7 @@ describe('profile version provenance and stock-list compatibility', () => {
   });
 });
 
-/** Independent transcription: EX-03 gap-report §2.1 and sources §1/§2/§4 (2026-10-24).
+/** Independent transcription of the source documents (2026-10-24).
  * These expected numbers, editions, statuses and keys are not obtained from the product ledger.
  */
 const SS400_EDITION_ORACLE = [

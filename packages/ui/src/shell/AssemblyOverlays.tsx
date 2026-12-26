@@ -16,6 +16,7 @@ import { FrameSlotFasteningPopover } from '../assembly/FrameSlotFasteningPopover
 import { FilletWeldPopover } from '../assembly/FilletWeldPopover.js';
 import { CircularFilletWeldPopover } from '../assembly/CircularFilletWeldPopover.js';
 import { DriveBeltPopover } from '../assembly/DriveBeltPopover.js';
+import { SubAssemblyRefreshDialog, SubAssemblyRefreshNotice } from '../assembly/SubAssemblyRefreshDialog.js';
 import { useAppStore } from '../store/useAppStore.js';
 
 function CircularWeldOverlay(): React.JSX.Element {
@@ -49,5 +50,7 @@ export function AssemblyOverlays(): React.JSX.Element {
     <MemberStretchPopover />
     <DriveBeltPopover />
     <DimensionMovePopover />
+    <SubAssemblyRefreshDialog />
+    <SubAssemblyRefreshNotice />
   </>;
 }

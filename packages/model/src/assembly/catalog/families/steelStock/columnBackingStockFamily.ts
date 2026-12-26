@@ -27,6 +27,7 @@ function numberValue(values: Readonly<Record<string, string>>, key: string): num
   return expression.ok ? expression.value.value : NaN;
 }
 
+// スケッチと立体の id(bf- で始まる 4 種)は、組立の合致・図面などの参照に保存される。替えると選び直しになるので変えない。
 function sketchPair(base: SketchDocument, side: 1 | -1, half: number, contactRadius: number,
   gapHalf: number, section: readonly Point[]): readonly [SketchDocument, SketchDocument, SweepFeature] {
   const suffix = side === 1 ? 'right' : 'left';
@@ -65,7 +66,7 @@ function sketchPair(base: SketchDocument, side: 1 | -1, half: number, contactRad
       color: DEFAULT_FACE_COLOR, boundary: sectionEdges.map(({ id }) => ({ featureId: id })) }],
   };
   const sweep: SweepFeature = {
-    id: `bf-sweep-${suffix}`, name: `BF ${thickness} mm`, kind: 'sweep', suppressed: false,
+    id: `bf-sweep-${suffix}`, name: `裏当て金 ${thickness} mm`, kind: 'sweep', suppressed: false,
     profile: { sketchId: profile.id, faceFeatureId: 'section' },
     path: { sketchId: path.id, curveIds: pathFeatures.map(({ id }) => id) }, frenet: false,
   };

@@ -61,9 +61,12 @@ async function expectFirstLineLength(page: Page, from: Vec3, to: Vec3): Promise<
 async function reopen(page: Page, info: TestInfo, name: string, app?: ElectronApplication): Promise<void> {
   const path = info.outputPath(name);
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
-  const token = await beginRecompute(page); await page.getByRole('button', { name: '開く', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  const token = await beginRecompute(page);
+  const fileButton = page.getByRole('button', { name: '開く', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(path);
+  } else await fileButton.click();
   await waitForRecompute(page, token);
 }
 

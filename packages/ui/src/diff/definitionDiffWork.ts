@@ -2,8 +2,7 @@ import { sha256Hex } from '../sha256.js';
 import {
   attachmentsDigestOf, compareAssemblyDocuments, compareDocuments, compareDrawingDocuments, drawingSourceContentHash,
   drawingSourceInputHash, partLibraryOfBundle, DocumentComparisonLimit,
-  type AssemblyLibraryDigest, type DocumentDefinitionComparison,
-  type DocumentRelationship, type PartLibrary,
+  type AssemblyLibraryDigest, type DocumentRelationship, type PartLibrary,
 } from '@pointercad/model';
 import { IO_LIMITS, readDocumentBundle, readDrawingBundle, readPcadFile, type ReadPcadFileError } from '@pointercad/io';
 import { isDefinitionDiffRequestShape, type DefinitionDiffReply, DEFINITION_DIFF_MAX_FILE_BYTES,
@@ -45,29 +44,35 @@ async function readAssembly(bytes: Uint8Array) {
   const result = await readDocumentBundle(bytes, 'assembly', { limits });
   if (!result.ok) throw documentReadError(result.error);
   if (result.bundle.kind !== 'assembly') throw new Error('Expected an assembly comparison bundle');
-  return { document: result.bundle.document, library: await libraryDigestOf(partLibraryOfBundle(result.bundle)) };
+  return { document: result.bundle.document, library: await libraryDigestOf(partLibraryOfBundle(result.bundle)),
+    dropped: result.droppedPlaneLinks?.length ?? 0 };
 }
 async function readDrawing(bytes: Uint8Array) {
   const result = await readDrawingBundle(bytes, { limits });
   if (!result.ok) throw documentReadError(result.error);
-  return { document: result.document, sourceHash: await drawingSourceInputHash(result.source) };
+  return { document: result.document, sourceHash: await drawingSourceInputHash(result.source), dropped: result.droppedPlaneLinks?.length ?? 0 };
+}
+type Compared = Omit<Extract<DefinitionDiffReply, { readonly kind: 'compared' }>, 'kind'>;
+/** 読む時に外した参照は差に出ないので、数を返して画面で知らせる。 */
+function uncomparedLinks(before: number, after: number): Pick<Compared, 'uncomparedLinks'> {
+  return before + after === 0 ? {} : { uncomparedLinks: { before, after } };
 }
 async function compare(kind: DefinitionDiffDocumentKind, before: Uint8Array, after: Uint8Array,
-  relationship: DocumentRelationship): Promise<DocumentDefinitionComparison> {
+  relationship: DocumentRelationship): Promise<Compared> {
   if (kind === 'assembly') {
     const first = await readAssembly(before), second = await readAssembly(after);
-    return compareAssemblyDocuments(first.document, second.document, { relationship,
-      beforeLibrary: first.library, afterLibrary: second.library });
+    return { result: compareAssemblyDocuments(first.document, second.document, { relationship,
+      beforeLibrary: first.library, afterLibrary: second.library }), ...uncomparedLinks(first.dropped, second.dropped) };
   }
   if (kind === 'drawing') {
     const first = await readDrawing(before), second = await readDrawing(after);
-    return compareDrawingDocuments(first.document, second.document, { relationship,
-      beforeSourceHash: first.sourceHash, afterSourceHash: second.sourceHash });
+    return { result: compareDrawingDocuments(first.document, second.document, { relationship,
+      beforeSourceHash: first.sourceHash, afterSourceHash: second.sourceHash }), ...uncomparedLinks(first.dropped, second.dropped) };
   }
   const first = read(before), second = read(after);
-  return compareDocuments(first.document, second.document, { relationship,
+  return { result: compareDocuments(first.document, second.document, { relationship,
     beforeAttachmentsDigest: await attachmentsDigestOf(first.attachments),
-    afterAttachmentsDigest: await attachmentsDigestOf(second.attachments) });
+    afterAttachmentsDigest: await attachmentsDigestOf(second.attachments) }) };
 }
 /** ファイル選択の上書き先、現在の文書、保存の口を持たない独立した読込み。 */
 export async function executeDefinitionDiffWork(value: unknown): Promise<DefinitionDiffReply> {
@@ -78,7 +83,7 @@ export async function executeDefinitionDiffWork(value: unknown): Promise<Definit
   }
   try {
     if (value.kind === 'inspect') return { kind: 'inspected', name: read(value.bytes).document.name };
-    return { kind: 'compared', result: await compare(value.documentKind ?? 'part', value.before, value.after, value.relationship) };
+    return { kind: 'compared', ...await compare(value.documentKind ?? 'part', value.before, value.after, value.relationship) };
   } catch (error) {
     if (error instanceof DefinitionDiffReadError) return { kind: 'failed', failure: error.failure };
     if (error instanceof DocumentComparisonLimit) return { kind: 'failed', failure: { code: error.code } };

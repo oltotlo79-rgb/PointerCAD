@@ -4,6 +4,7 @@ import { expect, type ElectronApplication, type Locator, type Page, type TestInf
 import { NABLA_VARIABLES_REQUIRED } from '../../packages/expression/src/math/differentialEquationNotation.js';
 import { RATIO_TERMS } from '../../packages/expression/src/math/mathTextSyntax.js';
 import { exactMathScenarioTimeout, focusField, undoMathEdit, waitForMathEditorText } from './mathEditorReady.js';
+import { collectFailedRequests } from './networkFailureEvidence.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
 import { reopenPart } from './reopenPart.js';
 import { savePart } from './scriptsFlow.js';
@@ -309,6 +310,80 @@ async function applyEditor(editor: MathEditor): Promise<void> {
   await expect(editor.dialog).toHaveCount(0);
 }
 
+/** A diagnostic reading must not outlive the failure it describes: a stuck page is reported as such after 5 seconds. */
+const HELP_DIAGNOSTIC_TIMEOUT_MS = 5_000;
+interface Unavailable { readonly unavailable: string }
+
+async function readOrGiveUp<T>(reading: Promise<T>): Promise<T | Unavailable> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<Unavailable>((resolve) => {
+    timer = setTimeout(() => { resolve({ unavailable: `画面が ${String(HELP_DIAGNOSTIC_TIMEOUT_MS)} ms 応答しない` }); }, HELP_DIAGNOSTIC_TIMEOUT_MS);
+  });
+  const settled = reading.catch((reason: unknown): Unavailable => ({ unavailable: String(reason).slice(0, 500) }));
+  return await Promise.race([settled, timeout]).finally(() => { clearTimeout(timer); });
+}
+
+/**
+ * Remember, inside the page, whether F1 arrived and ran a command, and whether help was shown and removed again.
+ * The app's own window capture listener is older, so it has already claimed the key when this one runs.
+ */
+async function watchHelpKey(page: Page): Promise<() => Promise<unknown>> {
+  const watched = await page.evaluateHandle(() => {
+    const seen: { readonly f1: string[]; readonly help: string[] } = { f1: [], help: [] };
+    window.addEventListener('keydown', event => {
+      if (event.key === 'F1') seen.f1.push(event.defaultPrevented ? 'handled' : 'not-handled');
+    }, true);
+    const note = (nodes: NodeList, change: string): void => {
+      for (const node of Array.from(nodes)) {
+        if (!(node instanceof Element)) continue;
+        for (const name of ['pcad-help', 'pcad-deferred-notice']) if (node.classList.contains(name)) seen.help.push(`${name} ${change}`);
+      }
+    };
+    const shell = document.querySelector('.pcad-shell');
+    if (shell !== null) new MutationObserver(records => {
+      for (const record of records) { note(record.removedNodes, 'removed'); note(record.addedNodes, 'added'); }
+    }).observe(shell, { childList: true });
+    return seen;
+  });
+  return () => watched.jsonValue();
+}
+
+async function readHelpState(page: Page): Promise<object> {
+  return await page.evaluate(() => {
+    const help = document.querySelector('.pcad-help__article');
+    return { helpWindow: document.querySelector('.pcad-help') !== null, topic: help?.getAttribute('data-help-topic') ?? null,
+      title: help?.querySelector('h1')?.textContent ?? null,
+      busy: help?.getAttribute('aria-busy') ?? null, chapterNotice: help?.querySelector('[role]')?.textContent ?? null,
+      windowNotice: document.querySelector('.pcad-deferred-notice')?.textContent ?? null,
+      focused: document.activeElement?.tagName ?? null, pageFocused: document.hasFocus() };
+  });
+}
+
+/**
+ * F1 loads the help window and then its chapter on demand. When the chapter title does not appear, the reason (the key
+ * never opened help, the window or the chapter is still loading, a load was refused, or the page is stuck) is printed
+ * before the same failure is rethrown: a retry that passes in CI keeps the log but not the trace (run 51035224704).
+ */
+async function openHelpChapter(page: Page, title: string): Promise<Locator> {
+  const article = page.locator('.pcad-help__article'), failed = collectFailedRequests(page);
+  const consoleErrors: string[] = [], pageErrors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 500)); });
+  page.on('pageerror', error => { pageErrors.push(error.message.slice(0, 500)); });
+  const watch = await readOrGiveUp(watchHelpKey(page));
+  await page.keyboard.press('F1');
+  try {
+    await expect(article.locator('h1').first()).toHaveText(title);
+  } catch (error: unknown) {
+    const [shown, key] = await Promise.all([readOrGiveUp(readHelpState(page)),
+      typeof watch === 'function' ? readOrGiveUp(watch()) : Promise.resolve(watch)]);
+    const requests = failed.requests.map(({ url, errorText }) => ({ file: url.split('/').at(-1), errorText }));
+    console.log('[ヘルプの章が出ない]', JSON.stringify({ shown, key, requests, dropped: failed.dropped,
+      pageErrors: pageErrors.slice(0, 10), consoleErrors: consoleErrors.slice(0, 10) }));
+    throw error;
+  }
+  return article;
+}
+
 function elapsed(started: number): string {
   return `${String(Math.round(performance.now() - started))} ms`;
 }
@@ -381,9 +456,7 @@ export async function mathCoverageFlow(page: Page, info: TestInfo, app?: Electro
   const title = chapter[0]?.replace(/^# /u, '') ?? '';
   const signs = chapter.find(line => line.startsWith('## ') && line.includes('±'))?.slice(3);
   if (signs === undefined) throw new Error('数式入力の章に ± の節がありません。');
-  await page.keyboard.press('F1');
-  const article = page.locator('.pcad-help__article');
-  await expect(article.locator('h1').first()).toHaveText(title);
+  const article = await openHelpChapter(page, title);
   await expect(article.getByRole('heading', { name: signs, exact: true })).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(page.locator('.pcad-help')).toHaveCount(0);

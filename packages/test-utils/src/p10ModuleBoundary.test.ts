@@ -26,7 +26,7 @@ const dynamicBaseline = [
     expression: "new URL('../../../eslint.complexityBaseline.js', import.meta.url).href",
     reason: 'Loads only the fixed root parameter-count and nesting-depth baseline.' },
   { consumer: 'packages/test-utils/src/workerReferencesPolicy.test.ts',
-    sha256: '4412da7b032b10e25bb3a3e56e33e3c6258eb0012d3b5b52f21010c97df68849',
+    sha256: '09a5e885705e94c2eff732f176493ec5993705d0cf8fe60ef0e6b14d7ff074b9',
     expression: "new URL('../../../eslint.workerReferences.js', import.meta.url).href",
     reason: 'Loads only the fixed root ESLint worker-reference allowlist.' },
   { consumer: 'packages/test-utils/src/messageKindPolicy.test.ts',

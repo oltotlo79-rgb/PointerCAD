@@ -31,9 +31,11 @@ function partWith(name: string, positions: readonly (readonly [number, number, n
 /** Ctrl+O で開く(Electron は実デスクトップの開く窓、Web はファイルの選択)。計算の成功まで待つ。 */
 async function openWithKey(page: Page, path: string, app?: ElectronApplication): Promise<void> {
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
-  const token = await beginRecompute(page); await page.keyboard.press('Control+o');
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  const token = await beginRecompute(page);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+    await chooser.setFiles(path);
+  } else await page.keyboard.press('Control+o');
   await waitForRecompute(page, token);
 }
 
@@ -43,9 +45,11 @@ async function openRecent(page: Page, name: string, path: string, app?: Electron
   await openToolMenu(page, FILE_MENU);
   const row = toolMenuPanel(page, FILE_MENU).getByRole('button', { name, exact: true });
   await expect(row, `最近使ったファイルに「${name}」があること`).toBeVisible();
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
-  const token = await beginRecompute(page); await row.click();
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  const token = await beginRecompute(page);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), row.click()]);
+    await chooser.setFiles(path);
+  } else await row.click();
   await waitForRecompute(page, token);
 }
 

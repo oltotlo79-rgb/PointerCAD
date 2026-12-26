@@ -287,10 +287,11 @@ export async function reopenCylinderColdScenario(page: Page, info: TestInfo,
   await page.setViewportSize({ width: 1440, height: 900 });
   await waitForStartupHealth(page, info);
   if (app !== undefined) await openTarget(app, scenario.path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== undefined) await (await chooser).setFiles(scenario.path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(scenario.path);
+  } else await fileAction(page, '開く').click();
   await waitForRecompute(page, token);
   await waitForSettledRecompute(page);
   const name = scenario.operation === 'hole' ? '穴1' : '外ねじ1';
@@ -428,12 +429,13 @@ export async function createImportedHoleScenario(page: Page, info: TestInfo,
   await expect(page.locator('.pcad-panel--left')).toContainText('まだ何もありません。');
 
   if (app !== undefined) await openTarget(app, stepPath);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   await openToolMenu(page, 'ファイルのほかの操作');
   await toolMenuPanel(page, 'ファイルのほかの操作').getByRole('button', { name: '読み込む', exact: true }).click();
-  await page.getByRole('form', { name: '読み込み', exact: true })
-    .getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(stepPath);
+  const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(stepPath);
+  } else await fileButton.click();
   await expect(page.locator('.pcad-panel--left .pcad-tree__sections > li').filter({ hasText: 'ソリッド' })
     .locator('.pcad-tree__row--child')).toHaveCount(1, { timeout: 120_000 });
   await waitForSettledRecompute(page);
@@ -459,10 +461,11 @@ export async function reopenImportedHoleScenario(page: Page, info: TestInfo,
   await page.setViewportSize({ width: 1440, height: 900 });
   await waitForStartupHealth(page, info);
   if (app !== undefined) await openTarget(app, scenario.path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== undefined) await (await chooser).setFiles(scenario.path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(scenario.path);
+  } else await fileAction(page, '開く').click();
   await waitForRecompute(page, token);
   await waitForSettledRecompute(page);
   await expect(treeRow(page, '穴1')).toBeVisible();
@@ -994,10 +997,11 @@ export async function reopenHoleWallMateScenario(page: Page, info: TestInfo,
   assertExactBinary(new Uint8Array(await readFile(scenario.path)), scenario.rawBytes, 'saved archive');
   expect(new Uint8Array(await readFile(scenario.path))).toEqual(scenario.rawBytes);
   if (app !== undefined) await openTarget(app, scenario.path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== undefined) await (await chooser).setFiles(scenario.path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(scenario.path);
+  } else await fileAction(page, '開く').click();
   await waitForRecompute(page, token);
   await waitForSettledRecompute(page);
   await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
@@ -1101,10 +1105,11 @@ export async function inspectFreshNativeHoleWallMatePhi8(scenario: SavedHoleWall
 
 async function openActualR18File(page: Page, path: string, app?: ElectronApplication): Promise<void> {
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(path);
+  } else await fileAction(page, '開く').click();
   await waitForRecompute(page, token);
   await waitForSettledRecompute(page);
 }
@@ -1436,10 +1441,11 @@ export async function reopenHoleWallMatePhi8Scenario(page: Page, info: TestInfo,
   assertExactBinary(new Uint8Array(await readFile(scenario.path)), scenario.rawBytes, 'saved archive');
   expect(new Uint8Array(await readFile(scenario.path))).toEqual(scenario.rawBytes);
   if (app !== undefined) await openTarget(app, scenario.path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== undefined) await (await chooser).setFiles(scenario.path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(scenario.path);
+  } else await fileAction(page, '開く').click();
   await waitForRecompute(page, token);
   await waitForSettledRecompute(page);
   await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
@@ -1927,10 +1933,11 @@ export async function reopenIndependentHoleWallMatePhi8Scenario(page: Page, info
   assertExactBinary(new Uint8Array(await readFile(scenario.path)), scenario.rawBytes, 'saved archive');
   expect(new Uint8Array(await readFile(scenario.path))).toEqual(scenario.rawBytes);
   if (app !== undefined) await openTarget(app, scenario.path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== undefined) await (await chooser).setFiles(scenario.path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(scenario.path);
+  } else await fileAction(page, '開く').click();
   await waitForRecompute(page, token);
   await waitForSettledRecompute(page);
   await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');

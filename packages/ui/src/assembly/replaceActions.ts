@@ -1,9 +1,10 @@
+import { lostReferenceMessage, lostReferenceMessageAlong } from '../file/lostReferenceNotice.js';
 import { rememberOrigin } from '../file/selectedOrigin.js';
 import { cancelOriginCheck } from '../file/checkExternalOrigins.js';
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { readDocumentBundle, type ReadDocumentBundleResult } from '@pointercad/io';
 import {
-  buildStandardPartFromSource,
+  buildStandardPartFromSource, contextLinksLostBy,
   ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement,
   embedPart, emptyEmbeddedPartAttachments,
   partKeyOf,
@@ -18,6 +19,7 @@ import {
   type ThreadRepresentation,
   replacePartDocument,
   findComponent,
+  hasPartLineageId,
   nestedComponentEditScope,
   type AssemblyComponent,
   type EmbedPartResult,
@@ -40,6 +42,7 @@ import { cancelMate } from './mateActions.js';
 import { ensureEndCapCasterInputs, isReplaceablePipeCap, planEndCapCasterReplacement } from './endCapCasterReplacement.js';
 import { nestedComponentPathOf } from './nestedComponentEdit.js';
 import { sharedPartOccurrenceCount as countPartOccurrences } from './partOccurrenceCount.js';
+import { reachableFrom } from './refreshSubAssembly.js';
 import {
   confirmComponentReplacement,
   placeSubAssemblyBundle,
@@ -197,19 +200,22 @@ function withOuterReferences(prepared: PreparedReplacement, library: PartLibrary
 /**
  * 差し替えを確定する(元に戻す 1 回)。部分組立の中の部品(`nested`)は、予告を作った時の根から道を辿り直し、計画を立てた
  * 下の組立がそのままの時だけ、その配置の部分組立へ書く(同じ部分組立のほかの配置は変わらない)。確定の後は替えた部品の行を選ぶ。
- * 入れた時は true。
+ * アセンブリの中の参照が外れる時は、確定の後に名を知らせる(中の部品では外側の組立の参照も)。入れた時は true。
  */
 function applyPreparedReplacement(prepared: PreparedReplacement, library: PartLibrary, nested: NestedReplacement | undefined): boolean {
   const state = useAppStore.getState();
   if (nested === undefined) {
-    state.applyAssembly(confirmComponentReplacement(prepared), library);
+    const replaced = confirmComponentReplacement(prepared);
+    state.applyAssembly(replaced, library);
     useAppStore.getState().setSelection([prepared.plan.componentId]);
+    useAppStore.getState().setFileMessage(lostReferenceMessage(contextLinksLostBy(prepared.plan.before, replaced, library)));
     return true;
   }
   const next = writeNestedReplacement(prepared, library, nested);
   if (next === null) return false;
   state.applyAssembly(next.document, next.library);
   useAppStore.getState().setSelection([nested.path.join('/')]);
+  useAppStore.getState().setFileMessage(lostReferenceMessageAlong({ document: nested.root, library }, next, nested.path));
   return true;
 }
 
@@ -406,10 +412,7 @@ export function sharedPartOccurrenceCount(
   return countPartOccurrences(assembly, library, partRef);
 }
 
-/** A tagged UUID identifies lineage; it does not authenticate file contents. */
-export function hasPartLineageId(document: PartDocument): boolean {
-  return /^part-uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(document.id);
-}
+export { hasPartLineageId } from '@pointercad/model';
 
 interface RefreshPartDeps {
   readonly choose: ReplaceComponentDeps['choose'];
@@ -426,6 +429,15 @@ const REFRESH_PART_DEPS: RefreshPartDeps = {
   replace: (library, partRef, document, attachments) =>
     replacePartDocument(library, partRef, document, { attachments }),
 };
+
+/**
+ * 部品の中身が `previous` から `next` へ替わって外れるアセンブリの中の参照の知らせ。根の組立と、根から辿れる部分組立の中を数える
+ * (部分組立は、何か所に置いてあっても 1 回)。外れる物が無ければ null。
+ */
+function refreshLostMessage(document: AssemblyDocument, previous: PartLibrary, next: PartLibrary): ReturnType<typeof lostReferenceMessage> {
+  const nested = [...reachableFrom({ document, library: previous }).assemblies].flatMap((ref) => previous.assemblies?.get(ref) ?? []);
+  return lostReferenceMessage([document, ...nested].flatMap((owner) => contextLinksLostBy(owner, owner, next, previous)));
+}
 
 /** Updates the shared source; never rematches or rewrites saved mate targets. */
 export function refreshPartReadiness(
@@ -504,7 +516,9 @@ export async function startRefreshPartSource(
       if (!approved || !ownsRequest()) return;
     }
     rememberOrigin(before.fileGateway, { kind: 'part', documentId: source.id, metadata: updated }, picked.origin ?? null);
+    const lost = refreshLostMessage(assembly, library, next);
     useAppStore.getState().applyAssembly(assembly, next);
+    useAppStore.getState().setFileMessage(lost);
     noticeBoltedJointRebuild(componentsUsingPart(assembly, partRef));
   } catch {
     if (ownsRequest()) useAppStore.getState().setFileMessage({ key: 'file.openFailed', failed: true });

@@ -2,7 +2,7 @@
  * 族: 資料 1(アルミ構造材の総合カタログ)で寸法が確認できる溝つきアルミフレームの断面を、溝幅ごとに 3 つの族にした物
  * (`t-slot-frame-s6`・`t-slot-frame-s8`・`t-slot-frame-s10`。統括の決定 2026-11-16)。製造元の名前・型番は書かない(呼びは「溝幅 8 30×30（軽量形）」の形)。
  *
- * 行は、資料の 2 回の独立の読みが一致した断面だけ(行の表 `frameCatalogRows.ts` は道具が生成し、検査が 2 回目の読みの fixture と 1 行ずつ照らす)。
+ * 行は、資料の 2 回の独立の読みが一致した断面だけ(行の表は `frameCatalogRows.ts`。検査が 2 回目の読みの fixture と 1 行ずつ照らす)。
  * 断面は図に記入がある寸法(外形・溝の口・肩の厚さ・溝の中の幅と深さ・面ごとの溝の数と列の間隔・中心の穴・外の角の丸み・記入のある四隅の穴)だけで作る
  * 簡略の形(`profiles/tSlot.ts`。溝の部屋の側面 45°、四隅の中空・中心の穴の周りの形・仕切りは作らない)。**質量は形から計算せず、
  * 行の単位質量 × 長さ**(`nominalMassG`。資料の断面性能の表、表に行が無い断面は図の頁の箱の値)。断面積・Ix・Iy・Zx・Zy は表の値を持つ(表示と記録用)。
@@ -20,7 +20,7 @@ import { T_SLOT_CATALOG_RECORDS } from './frameCatalogRows.js';
 import { T_SLOT_DIMENSIONED_RECORDS } from './frameDimensionedRows.js';
 import { T_SLOT_OUTLINE_RECORDS } from './frameOutlineRows.js';
 
-/** 行の表の 1 行(道具が生成する。数は資料の印字のまま。Ix・Iy は cm⁴、Zx・Zy は cm³)。 */
+/** 行の表の 1 行(数は資料の印字のまま。Ix・Iy は cm⁴、Zx・Zy は cm³)。 */
 export interface TSlotCatalogRecord {
   readonly key: string;
   readonly size: string;
@@ -82,7 +82,7 @@ export interface TSlotCatalogRecord {
 const SLOTS = [6, 8, 10] as const;
 const FACE_KEYS = [['t', 'slotTop'], ['b', 'slotBottom'], ['l', 'slotLeft'], ['r', 'slotRight']] as const;
 
-/** 出どころの欄(資料の番号と頁だけ。資料の SHA-256 と題名の対応は担当の記録に置き、製品に入れない)。 */
+/** 出どころの欄(資料の番号と頁だけ。資料の題名は製品に入れない)。 */
 function evidenceOf(record: TSlotCatalogRecord): CatalogItemRow['evidence'] {
   const properties = record.tablePage === null
     ? `PDF ${record.figurePage} 頁 図の箱(Ix・Iy・Zx・Zy・単位質量。断面性能の表に行が無い)`

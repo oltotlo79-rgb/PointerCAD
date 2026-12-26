@@ -34,8 +34,13 @@ function isDefinitionDiffFailure(value: unknown): value is DefinitionDiffFailure
     && isArchiveDocumentDiagnostic(value.diagnostic);
 }
 
+/** 読む時に外したので比べていない、アセンブリの中の参照の数。 */
+export interface UncomparedLinks { readonly before: number; readonly after: number }
+
 export type DefinitionDiffReply = { readonly kind: 'inspected'; readonly name: string }
-  | { readonly kind: 'compared'; readonly result: DocumentDefinitionComparison }
+  | { readonly kind: 'compared'; readonly result: DocumentDefinitionComparison;
+    /** 外した物がどちらかに在る時だけ付く。 */
+    readonly uncomparedLinks?: UncomparedLinks }
   | { readonly kind: 'failed'; readonly failure: DefinitionDiffFailure };
 
 export function isDefinitionDiffRequestShape(value: unknown): value is DefinitionDiffRequest {
@@ -63,11 +68,15 @@ function change(value: unknown): value is DocumentDefinitionChange {
     && text(value.owner) && text(value.ownerName) && typeof value.status === 'string' && ['added', 'removed', 'changed'].includes(value.status)
     && Array.isArray(value.differences) && value.differences.length <= 1_024 && value.differences.every(difference);
 }
+function uncomparedLinks(value: unknown): boolean {
+  const count = (entry: unknown): boolean => typeof entry === 'number' && Number.isSafeInteger(entry) && entry >= 0;
+  return value === undefined || (record(value) && count(value.before) && count(value.after));
+}
 export function isDefinitionDiffReply(value: unknown): value is DefinitionDiffReply {
   if (!record(value)) return false;
   if (value.kind === 'inspected') return text(value.name);
   if (value.kind === 'failed') return !Object.hasOwn(value, 'message') && isDefinitionDiffFailure(value.failure);
-  if (value.kind !== 'compared' || !record(value.result)) return false;
+  if (value.kind !== 'compared' || !record(value.result) || !uncomparedLinks(value.uncomparedLinks)) return false;
   const result = value.result;
   if (!(result.geometryCompared === false && (result.relationship === 'versions' || result.relationship === 'unrelated')
     && Number.isSafeInteger(result.unchanged) && typeof result.unchanged === 'number' && result.unchanged >= 0

@@ -3,7 +3,7 @@ import type { AssemblyDocument, FrameJointRecord } from '@pointercad/model';
 import { checkRecord, fieldProblem, indexPath, isRecord, isUnknownArray, joinPath, readArray, readLiteral, readString, type Checked } from '../guards.js';
 
 /*
- * フレームどうしの接続の記録(E-07 締結部品の自動判別。設計 wip/e07-e09-design.md §5.1)。利用者の選んだ値と、置いた板・溝用のナット・ボルトの
+ * フレームどうしの接続の記録(E-07 締結部品の自動判別)。利用者の選んだ値と、置いた板・溝用のナット・ボルトの
  * 部品の id だけを持ち、形と位置は今の部品と族の表から作り直す。記録を使ったファイルだけ保存形式の版 23 にし(穴つきの面と同じ V-b)、
  * 版 22 までの読み手は版の数で「新しい版で保存されています」と断る。版 23 より前の版に欄がある時は、読まずに断る(古い読み手が記録を捨てない)。
  * 部品の id が文書に無い記録は、ファイル全体を断らずに読む(作り直しの一覧が理由つきで扱う)。

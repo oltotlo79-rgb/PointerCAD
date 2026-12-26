@@ -1,8 +1,8 @@
 {
- "source": "scratchpad/claude/agents/cl-v103-code-consistency-audit/gap.json deadCode (gap-report.md 表4-1〜4-2)",
+ "source": "使われない書き出しの監査の結果（表4-1〜4-2）",
  "sourceSha256": "2af7000dfaae86b42fbfeff36bdbe82c8ec3803389e86d2b9a6f872a9a4aa780",
  "gapReportSha256": "c106f898e6633044c0076fa0787966c230d0f980acc9848c45788bb11f9b35cf",
- "rule": "collect.mjs + analyze.py の分類。鍵は path#name（行番号は含めない）。基準線は監査時の一覧のままで、現在の実数に合わせない。",
+ "rule": "監査の時の分類。鍵は path#name（行番号は含めない）。基準線は監査時の一覧のままで、現在の実数に合わせない。",
  "counts": {
   "dead": 49,
   "internalOnly": 1650,

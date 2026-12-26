@@ -1,5 +1,6 @@
 import { readDocumentBundle, type ReadDocumentBundleResult } from '@pointercad/io';
 import {
+  contextLinksLostBy,
   createEmptyPartDocument,
   embedPart,
   emptyEmbeddedPartAttachments,
@@ -12,6 +13,7 @@ import {
   type PartDocument,
   type PartLibrary,
 } from '@pointercad/model';
+import { lostReferenceMessage } from '../file/lostReferenceNotice.js';
 import { rememberOrigin, reselectOrigin, type SelectedOrigin } from '../file/selectedOrigin.js';
 import { openFileThrough, type FileGateway, type PickedTypedFile } from '../file/fileGateway.js';
 import { openErrorMessage } from '../file/partFile.js';
@@ -292,7 +294,7 @@ export function deleteSelectedComponents(): void {
   deleteAssemblyComponents(ids);
 }
 
-/** 指定した部品をまとめて削除し、存在しなくなった選択・ホバーも同時に掃除する。 */
+/** 指定した部品をまとめて削除し、存在しなくなった選択・ホバーも同時に掃除する。外れたアセンブリの中の参照は名を知らせる。 */
 export function deleteAssemblyComponents(componentIds: readonly string[]): void {
   const state = useAppStore.getState();
   const assembly = state.assembly;
@@ -300,8 +302,10 @@ export function deleteAssemblyComponents(componentIds: readonly string[]): void 
   const ids = componentIds.filter((id) => findComponent(assembly, id) !== undefined);
   if (ids.length === 0) return;
   const removed = new Set(ids);
-  state.applyAssembly(removeComponents(assembly, ids));
+  const next = removeComponents(assembly, ids);
+  state.applyAssembly(next);
   const after = useAppStore.getState();
+  after.setFileMessage(lostReferenceMessage(contextLinksLostBy(assembly, next, state.assemblyLibrary)));
   after.setSelection(after.selection.filter((id) => !removed.has(id)));
   if (after.hoveredElementId !== null && removed.has(after.hoveredElementId)) after.setHovered(null);
 }

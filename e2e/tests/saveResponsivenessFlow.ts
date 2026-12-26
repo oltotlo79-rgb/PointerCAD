@@ -39,18 +39,29 @@ declare global {
 
 export async function openSaveFlowFile(page: Page, path: string, app?: ElectronApplication): Promise<void> {
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : null;
   const recompute = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== null) await (await chooser).setFiles(path);
+  const openButton = fileAction(page, '開く');
+  // 窓の待ちは押下と同時に始める。先に始めると、計算の状態の読み取りの遅れがこの待ちの上限を使う。
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), openButton.click()]);
+    await chooser.setFiles(path);
+  } else await openButton.click();
   await waitForRecompute(page, recompute);
 }
 
 export async function saveFlowFile(page: Page, path: string, app?: ElectronApplication): Promise<Buffer> {
   if (app !== undefined) await saveTarget(app, path);
-  const download = app === undefined ? page.waitForEvent('download', { timeout: KERNEL_TIMEOUT_MS }) : null;
-  await fileAction(page, '保存').click({ modifiers: ['Shift'] });
-  if (download !== null) await (await download).saveAs(path); else await diskFile(path);
+  const saveButton = fileAction(page, '保存');
+  // 押下が落ちた時も、待ちの拒否を受け手の無いまま残さない(残すと検査の worker ごと終わる)。
+  if (app === undefined) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: KERNEL_TIMEOUT_MS }), saveButton.click({ modifiers: ['Shift'] }),
+    ]);
+    await download.saveAs(path);
+  } else {
+    await saveButton.click({ modifiers: ['Shift'] });
+    await diskFile(path);
+  }
   await expect(page.locator('[data-save-stage="complete"]')).toBeVisible();
   return readFile(path);
 }
@@ -288,7 +299,7 @@ function startLinuxSampler(root: number, isStopped: () => boolean, onSample: (sa
 /**
  * 保存の前・最中・解放後の全PIDの使用メモリーを記録する(R06 の追加 peak<512MiB)。
  * 対象は Playwright の worker の子孫の全プロセス(ブラウザーの全処理・Electron の全処理。保存Workerは描画の処理の中)。
- * 100ms ごとの記録なので、それより短い山は記録の間に落ちることがある(測り方は final.md に書く)。
+ * 100ms ごとの記録なので、それより短い山は記録の間に落ちることがある。
  */
 async function startProcessTreeSampler(info: TestInfo): Promise<ProcessTreeSampler> {
   const samples: ProcessTreeSample[] = [], stopFile = info.outputPath(`memory-sampler-${randomUUID()}.stop`);
@@ -962,10 +973,9 @@ export async function saveStatusDisplayFlow(page: Page, info: TestInfo, app?: El
   await recoveryPending();
   if (app === undefined) {
     // ひな形の書出し口(saveFileAsInBrowser)もピッカーの無い環境ではダウンロードで成功する。
-    const templateDownload = page.waitForEvent('download');
     await page.locator('.pcad-toolbar').getByRole('button', { name: /^ファイル/u }).first().click();
-    await page.getByRole('button', { name: 'ひな形として保存', exact: true }).click();
-    const template = await templateDownload, templatePath = info.outputPath('status-template.pcadt');
+    const [template] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'ひな形として保存', exact: true }).click()]);
+    const templatePath = info.outputPath('status-template.pcadt');
     expect(template.suggestedFilename()).toBe('名称未設定.pcadt');
     await template.saveAs(templatePath);
     await expect(page.locator('.pcad-statusbar__text')).toContainText('ひな形として保存しました');

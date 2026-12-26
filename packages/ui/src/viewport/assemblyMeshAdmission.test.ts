@@ -254,7 +254,7 @@ describe('EX12 W02: 1,000 distinct part sources against one issued receipt (meta
       Object.freeze(issued.map((owner, at) => at === index ? change(owner) : owner));
     const first = issued[0];
     if (first === undefined) throw new Error('Issued fixture owner');
-    // Recorded with the linear search before the W02 change (W02 final.md §4); the same input keeps the same decision.
+    // Recorded with the linear search before the W02 change; the same input keeps the same decision.
     const decisions = {
       allIssued: f.admitted(issued),
       reversedOrder: f.admitted(Object.freeze([...issued].reverse())),

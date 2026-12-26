@@ -64,7 +64,8 @@ export async function runContextReferenceCommit(
   const resolvePoint = contextPointResolverFromBodies(component => contextBodiesOf(view, component), resolveSubShapeReference);
   try {
     const result = await commitContextReference(document, library, link, resolvePoint, candidate => {
-      const source = contextSource(before, candidate.targetComponentId, candidate.sourceComponentId, candidate.source.bodyFeatureId);
+      const source = contextSource(before, [candidate.targetComponentId, ...(candidate.targetPath ?? [])],
+        [candidate.sourceComponentId, ...(candidate.sourcePath ?? [])], candidate.source.bodyFeatureId);
       return source === null ? null : contextPlanePoints(source, candidate.source, true);
     });
     if (!current(get())) return { status: 'stale' };

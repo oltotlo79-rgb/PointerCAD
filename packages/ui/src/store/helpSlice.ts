@@ -13,6 +13,12 @@ export interface HelpSlice {
   readonly helpTopicId: string | null;
   readonly openHelpTopic: (id: string) => boolean;
   readonly closeHelp: () => void;
+  /**
+   * The chapter whose help window could not be loaded, while the notice about it is shown in the corner. Help does not
+   * count as open then (helpTopicId is null), so saving and the other commands are not refused.
+   */
+  readonly failedHelpTopicId: string | null;
+  readonly setHelpAside: () => void;
   readonly screenTour: ScreenTourSession;
   /** Advances the visit owned by `owner`; a finished or dismissed visit records that the tour was seen. */
   readonly sendScreenTour: (owner: string, event: Parameters<typeof advanceScreenTour>[1]) => void;
@@ -21,9 +27,11 @@ export type HelpInitialState = Pick<HelpSlice, 'helpTopicId'>;
 export const createHelpSlice: StateCreator<AppState, [], [], Omit<HelpSlice, keyof HelpInitialState>> = (set, get) => ({
   openHelpTopic: (id) => {
     if (helpTopic(id) === undefined) return false;
-    set({ helpTopicId: id }); return true;
+    set({ helpTopicId: id, failedHelpTopicId: null }); return true;
   },
-  closeHelp: () => set({ helpTopicId: null }),
+  closeHelp: () => set({ helpTopicId: null, failedHelpTopicId: null }),
+  failedHelpTopicId: null,
+  setHelpAside: () => set({ helpTopicId: null, failedHelpTopicId: get().helpTopicId }),
   screenTour: { owner: null, state: null },
   sendScreenTour: (owner, event) => {
     const session = get().screenTour;

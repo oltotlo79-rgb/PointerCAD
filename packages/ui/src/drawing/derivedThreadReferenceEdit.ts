@@ -35,7 +35,8 @@ export function isDerivedThreadRepairPick(preview: DerivedThreadRepairPreview, i
   const original = derivedThreadRepairTargets(preview)[index];
   if (!preview.plan.targetIndices.includes(index) || original?.kind !== 'subShape' || target.kind !== 'subShape'
     || target.viewId !== preview.plan.parentViewId || target.sourceRef !== original.sourceRef
-    || target.componentId !== original.componentId || target.ref.bodyFeatureId !== original.ref.bodyFeatureId
+    // 表し方を替えると立体の段の名も替わる部品が在るので、同じ部品の中ならどのボディの面や点でも受け取る。
+    || target.componentId !== original.componentId
     || target.ref.fingerprint.kind !== original.ref.fingerprint.kind || target.threadRepresentation === undefined
     || target.threadRepresentation === original.threadRepresentation) return false;
   const resolved = resolveDimensionTarget(target, preview.document, drawingDimensionContext(preview.source));

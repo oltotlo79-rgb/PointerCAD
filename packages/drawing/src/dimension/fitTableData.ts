@@ -1,4 +1,4 @@
-/** docs/standards/jis-drawing/fits-jis-b-0401.jsonから生成。
+/** JIS B 0401 のはめあいの調査記録から作った表。
  * 182組を照合。2016版への適合確認は要確認。
  * 配列の値は[上, 下]、単位µm。APIでmmへ直す。 */
 export const FIT_SYMBOLS = ["H6", "H7", "H8", "H9", "e8", "f7", "g6", "h6", "h7", "js6", "k6", "m6", "n6", "p6"] as const;

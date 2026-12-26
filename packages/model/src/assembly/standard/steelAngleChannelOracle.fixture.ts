@@ -29,7 +29,7 @@ export const CHANNEL_ADDITION_2024_PRINTED = [
   [380, 100, 13, 20, 24, 12, '85.71', '67.3'],
 ] as const;
 
-export const SECTION_ADDITION_TRANSCRIPT = 'scratchpad/claude/agents/cl-v103-ex03-g3192-source/g3192-tables.json';
+export const SECTION_ADDITION_TRANSCRIPT = '改正原案の表からの転記';
 function section(catalog: 'equalAngle' | 'channel', size: string, h: number, b: number,
   tw: number, tf: number, root: number, tip: number, area: string, mass: string) {
   const table = catalog === 'equalAngle' ? 8 : 12;

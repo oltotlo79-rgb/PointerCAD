@@ -15,7 +15,7 @@ import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadR
 import { buildCountersunkSocketScrewPart, countersunkSocketScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
-/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
+/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない)。 */
 const COUNTERSUNK_SOCKET_SCREW_EVIDENCE = {
   title: CATALOG_EVIDENCE_TITLES.countersunkSocketScrew,
   edition: '2006',

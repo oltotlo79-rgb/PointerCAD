@@ -40,10 +40,10 @@ export async function verifySheetStepFiles(page: Page, partPath: string, files: 
     if (await header.getAttribute('aria-expanded') === 'false') await header.click();
     const rows = section.locator('.pcad-tree__row--child'), count = await rows.count();
     await page.locator('.pcad-toolbar').getByRole('button', { name: /^ファイルのほかの操作/ }).first().click();
-    const chooser = page.waitForEvent('filechooser');
     await page.locator('.pcad-toolbar').getByRole('group', { name: 'ファイルのほかの操作', exact: true }).getByRole('button', { name: '読み込む', exact: true }).click();
-    await page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'STEP', exact: true }).click();
-    await (await chooser).setFiles(path);
+    const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'STEP', exact: true });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(path);
     await expect(rows).toHaveCount(count + 1, { timeout: 60_000 });
     await rows.last().click();
     const value = page.locator('.pcad-panel--right dt.pcad-properties__key').filter({ hasText: /^体積$/ }).locator('xpath=following-sibling::dd[1]');

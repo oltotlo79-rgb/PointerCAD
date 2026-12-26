@@ -1,5 +1,5 @@
 /**
- * 生成物(手で直さない): 資料 1 の長物の行(断面の外形を包む長方形 × 長さ)(統括の決定 2026-11-19 15:5x の 1)。担当の道具 make_book1_box_rows.py が、
+ * 生成物(手で直さない): 資料 1 の長物の行(断面の外形を包む長方形 × 長さ)。
  * 39 回目の読み 2 本で一致した値から書いた。2 本目の文字は fixture `slotLongPartOracle.fixture.json`。製造元の名前・型番・品名は書かない。
  */
 import type { LongPartRecord } from '../longPartFamily.js';

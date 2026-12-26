@@ -19,6 +19,7 @@ import {
 
 import type { AssemblyView } from '../store/assemblySlice.js';
 import type { AppState } from '../store/appState.js';
+import { driveOccurrences } from './driveOccurrences.js';
 import { filletWeldSegments, type AssemblyFilletWeldDraft, type FilletWeldDraftPreview } from './filletWeldDraft.js';
 import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 
@@ -99,7 +100,8 @@ export function weldCommitKeepsOtherConstraints(state: AppState, assembly: Assem
   if (previous === null) return false;
   const accessories = syncAccessorySets(assembly, undefined, previous);
   const nextAssemblies = library.assemblies ?? new Map();
-  if ((accessories.ok && accessories.document !== assembly) || syncDrives(assembly, undefined, previous) !== assembly
+  if ((accessories.ok && accessories.document !== assembly)
+    || syncDrives(assembly, undefined, previous, driveOccurrences(state.assemblyView?.resolved, library)) !== assembly
     || state.pruneAssemblyCrossLevelCouplings(assembly, nextAssemblies).document !== assembly
     || pruneContextPlaneLinks(assembly, library) !== assembly) return false;
   if (previous === choice.plan.document) return true;

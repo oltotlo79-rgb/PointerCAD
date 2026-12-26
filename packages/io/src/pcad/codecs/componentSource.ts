@@ -1,5 +1,7 @@
-import { STANDARD_CATALOG_IDS, type ComponentSource } from '@pointercad/model';
+import { currentCatalogItemSource, STANDARD_CATALOG_IDS, type ComponentSource } from '@pointercad/model';
 import { joinPath, readRecord, readLiteral, readString, type Checked } from '../guards.js';
+
+type StandardSource = Extract<ComponentSource, { kind: 'standardPart' }>;
 
 const COMPONENT_SOURCE_KINDS: readonly ComponentSource['kind'][] = [
   'part',
@@ -17,6 +19,8 @@ const legacySteelLabels = [
 const LEGACY_STEEL_REVISION = 'jp-steel-2026-10-10-r1';
 const SOURCE_KEY_PREFIX = 'standard:';
 const CIRCULAR_WELD_OPTION = 'weldCircular';
+const CATALOG_ITEM_PART_KEY_PREFIX = 'catalogItem@';
+const CATALOG_ITEM_SOURCE_KEY_PREFIX = `${SOURCE_KEY_PREFIX}catalogItem:`;
 
 /** 欄と値の組の JSON(`[["欄","値"],…]`)。形が違えば null。 */
 function optionPairs(text: string): (readonly [string, string])[] | null {
@@ -34,11 +38,41 @@ function sortedJson(value: unknown): string {
     : Object.fromEntries(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))));
 }
 
+function catalogItemSource(size: string, pairs: readonly (readonly [string, string])[]): StandardSource {
+  return { kind: 'standardPart', catalog: 'catalogItem', size, options: Object.fromEntries(pairs), catalogRevision: '', generatorRevision: '' };
+}
+
+/** 族の部品の出どころの鍵(下の `canonicalSteelSourceKey` と同じ形)の、前の行の鍵・選択値・呼びを今の値に直す。 */
+function currentCatalogItemSourceKey(key: string): string {
+  const at = key.indexOf(':[[');
+  const pairs = at < 0 ? null : optionPairs(key.slice(at + 1));
+  const head = key.slice(CATALOG_ITEM_SOURCE_KEY_PREFIX.length, Math.max(at, 0));
+  const revision = head.lastIndexOf(':', head.lastIndexOf(':') - 1);
+  if (pairs === null || revision < 0) return key;
+  const source = catalogItemSource(head.slice(0, revision), pairs);
+  const current = currentCatalogItemSource(source);
+  return current === source ? key : `${CATALOG_ITEM_SOURCE_KEY_PREFIX}${current.size}${head.slice(revision)}:`
+    + JSON.stringify(pairs.map(([name]) => [name, current.options[name]]));
+}
+
+/** 族の部品の鍵(下の `canonicalSteelPartKey` と同じ形)の、前の行の鍵・選択値・呼びを今の値に直す。 */
+function currentCatalogItemPartKey(key: string): string {
+  const [head, ...segments] = key.split('|');
+  const colon = head.indexOf(':');
+  if (colon < 0 || segments.some((segment) => segment.indexOf('=') < 1)) return key;
+  const pairs = segments.map((segment) => [segment.slice(0, segment.indexOf('=')), segment.slice(segment.indexOf('=') + 1)] as const);
+  const source = catalogItemSource(head.slice(colon + 1), pairs);
+  const current = currentCatalogItemSource(source);
+  return current === source ? key
+    : head.slice(0, colon + 1) + current.size + pairs.map(([name]) => `|${name}=${current.options[name] ?? ''}`).join('');
+}
+
 /**
  * 部品の出どころの鍵(`componentSourceKey` の形 `standard:<catalog>:<呼び>:<表の版>:<台本の版>:<欄と値の JSON>`)の、旧版の鋼材の古い表記を直す。
- * 円周の溶接が保存する親の鍵に使う。旧版の鋼材の鍵でない・古い表記を持たない鍵は、そのまま返す。
+ * 円周の溶接が保存する親の鍵に使う。族の部品の鍵は、前の値を今の値に直す。どちらでもない・古い値を持たない鍵は、そのまま返す。
  */
 function canonicalSteelSourceKey(key: string): string {
+  if (key.startsWith(CATALOG_ITEM_SOURCE_KEY_PREFIX)) return currentCatalogItemSourceKey(key);
   const anchor = `:${LEGACY_STEEL_REVISION}:`;
   const at = key.indexOf(anchor);
   const head = at < 0 ? '' : key.slice(SOURCE_KEY_PREFIX.length, at);
@@ -76,7 +110,7 @@ function canonicalCircularWeldOptions(options: Readonly<Record<string, string>>)
 }
 
 /** The old r1 generator stored these exact descriptions in its options. */
-export function canonicalSteelOptions(source: Extract<ComponentSource, { kind: 'standardPart' }>): Readonly<Record<string, string>> {
+export function canonicalSteelOptions(source: StandardSource): Readonly<Record<string, string>> {
   const { options } = source;
   if (source.catalog === 'filletWeld') return canonicalCircularWeldOptions(options);
   if (source.catalogRevision !== LEGACY_STEEL_REVISION || options.materialGrade !== 'SS400') return options;
@@ -86,13 +120,19 @@ export function canonicalSteelOptions(source: Extract<ComponentSource, { kind: '
   return options;
 }
 
+/** 読む時と書く時に使う、規格部品の今の値(旧版の鋼材の古い表記と、族の部品の前の行の鍵・選択値・呼びを直した物)。 */
+export function currentStandardSource(source: StandardSource): StandardSource {
+  return currentCatalogItemSource({ ...source, options: canonicalSteelOptions(source) });
+}
+
 /**
  * 部品の鍵(`partKeyOf` の形 `<catalog>@<表の版>/<台本の版>:<呼び>|<欄>=<値>…`)の文字列の中の、旧版の鋼材の古い表記を、
  * 部品の options と同じ表(`canonicalSteelOptions`)で新しい表記へ直す。古いファイルの梁の解析などが保存した鍵を、読んだ部品の今の鍵に合わせる。
  * 円周の溶接のビードの鍵(`filletWeld@…|weldCircular=<JSON>`)は、中の親の部品の鍵を同じ表で直す(ビードの options の直しと同じ結果)。
- * 鋼材の旧版の鍵でない・古い表記を持たない鍵は、そのまま返す。
+ * 族の部品の鍵は、前の行の鍵・選択値・呼びを今の値に直す。どちらでもない・古い値を持たない鍵は、そのまま返す。
  */
 export function canonicalSteelPartKey(key: string): string {
+  if (key.startsWith(CATALOG_ITEM_PART_KEY_PREFIX)) return currentCatalogItemPartKey(key);
   const bar = key.indexOf('|');
   const head = bar < 0 ? '' : key.slice(0, bar);
   const at = head.indexOf('@');
@@ -183,11 +223,11 @@ export function readComponentSource(
       if (!generatorRevision.ok) {
         return generatorRevision;
       }
-      const standard: Extract<ComponentSource, { kind: 'standardPart' }> = {
+      const standard: StandardSource = {
         kind: 'standardPart', catalog: catalog.value, size: size.value, options: options.value,
         catalogRevision: catalogRevision.value, generatorRevision: generatorRevision.value,
       };
-      return { ok: true, value: { ...standard, options: canonicalSteelOptions(standard) } };
+      return { ok: true, value: currentStandardSource(standard) };
     }
   }
 }

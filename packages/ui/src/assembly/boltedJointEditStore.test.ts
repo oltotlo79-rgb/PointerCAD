@@ -1,7 +1,7 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
-  addComponent, appendSolid, createAssemblyDocument, createComponentFor, createEmptyPartDocument,
-  createSubShapeReference, emptyEmbeddedPartAttachments, partKeyOf, resolveAssembly, threadMinorDiameter,
+  absoluteCoordinate, addComponent, appendReference, appendSolid, buildStandardPartFromSource, createAssemblyDocument, createComponentFor,
+  createEmptyPartDocument, createSubShapeReference, emptyEmbeddedPartAttachments, partKeyOf, resolveAssembly, resolvePart, threadMinorDiameter,
   type AssemblyDocument, type HoleFeature, type MateTarget, type OriginBinding, type PartDocument, type PartLibrary,
   type SolidBody, type SolidFaceEntry, type SubShapeRef, type ThreadHoleFeature,
 } from '@pointercad/model';
@@ -12,6 +12,7 @@ import { chooseAssemblyBuild } from '../shell/menus/assemblyToolActions.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { resetTestStore } from '../store/testing/createTestStore.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { jointOccurrenceInputsOf } from '../viewport/pickJointOccurrence.js';
 import { deleteAssemblyComponents } from './placeComponentActions.js';
 
 /*
@@ -187,6 +188,98 @@ describe('EX-06 editing a committed bolted joint through the store', () => {
     useAppStore.getState().updateBoltedJointDraft({ headWashers: ['plainWasher'], engagementSource: '10' });
     expect(useAppStore.getState().commitBoltedJoint()).toBe(true);
     expect(representations(useAppStore.getState().assembly)).toEqual([['plainWasher', null], ['hexBolt', 'modeled']]);
+  });
+
+  it('an edit names the assembly reference whose source was the replaced bolt; Undo brings the reference back (X-24)', () => {
+    const { view, created } = committed();
+    const boltId = created.boltedJoints?.[0]?.componentIds[0] ?? '';
+    const linked: AssemblyDocument = { ...created, contextReferences: [{ id: 'context-1', targetComponentId: 'component-1',
+      targetReferenceId: 'point-1', sourceComponentId: boltId, source: { bodyFeatureId: 'bolt', index: 0,
+        fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1, position: [0, 0, 0], axis: [0, 0, 1], radius: null } } }] };
+    useAppStore.getState().applyAssembly(linked);
+    expect(useAppStore.getState().assembly?.contextReferences).toHaveLength(1);
+    republish(view);
+    useAppStore.getState().setSelection(['component-1']);
+    expect(useAppStore.getState().beginBoltedJoint()).toBe(true);
+    useAppStore.getState().updateBoltedJointDraft({ headWashers: ['plainWasher'], engagementSource: '10' });
+    expect(useAppStore.getState().commitBoltedJoint()).toBe(true);
+    expect(useAppStore.getState().assembly?.contextReferences).toEqual([]);
+    expect(useAppStore.getState().fileMessage).toMatchObject({ key: 'file.contextLinksLost', failed: false, parameters: { count: '1' } });
+    useAppStore.getState().undoAssembly();
+    expect(useAppStore.getState().assembly?.contextReferences).toEqual(linked.contextReferences);
+    expect(useAppStore.getState().fileMessage).toBeNull();
+  });
+
+  it('an edit inside a placed subassembly names the reference of that subassembly it loses; Undo brings it back (X-24)', () => {
+    const { view, created } = committed();
+    const boltId = created.boltedJoints?.[0]?.componentIds[0] ?? '';
+    const unit: AssemblyDocument = { ...created, contextReferences: [{ id: 'context-1', targetComponentId: 'component-1',
+      targetReferenceId: 'point-1', sourceComponentId: boltId, source: { bodyFeatureId: 'bolt', index: 0,
+        fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1, position: [0, 0, 0], axis: [0, 0, 1], radius: null } } }] };
+    const empty = createAssemblyDocument('parent');
+    const parent = addComponent(empty, createComponentFor(empty, { kind: 'subAssembly', assemblyRef: 'unit' }));
+    const library: PartLibrary = { ...useAppStore.getState().assemblyLibrary, assemblies: new Map([['unit', unit]]) };
+    useAppStore.getState().openAssembly(parent, library);
+    // The recompute publishes the plates as solids; their holes are read from the bodies of the fixture.
+    const plate = resolvePart(appendSolid(createEmptyPartDocument(), { id: 'plate', name: 'plate', suppressed: false, kind: 'primitive',
+      origin: { kind: 'coordinate', value: absoluteCoordinate(0, 0, 0) }, axis: { kind: 'world', axis: 'z' },
+      shape: { kind: 'box', sizeX: value(40), sizeY: value(40), sizeZ: value(28) } }));
+    const source = jointOccurrenceInputsOf(parent, library);
+    const resolved = resolveAssembly(parent, { library, subAssemblies: source.subAssemblies, standardPart: buildStandardPartFromSource,
+      resolvedParts: new Map([['plate-a', plate], ['plate-b', plate]]) });
+    expect(resolved.errors).toEqual([]);
+    useAppStore.setState({ assemblyView: { ...view, sourceDocument: parent, source, resolved }, isComputing: false });
+    const linksOfUnit = () => [...useAppStore.getState().assemblyLibrary.assemblies?.values() ?? []]
+      .map(({ contextReferences }) => contextReferences);
+    expect(useAppStore.getState().beginBoltedJoint([])).toBe(true);
+    expect(useAppStore.getState().beginChildBoltedJointEdit(['component-1', boltId])).toBe(true);
+    useAppStore.getState().updateBoltedJointDraft({ headWashers: ['plainWasher'], engagementSource: '10' });
+    expect(useAppStore.getState().commitBoltedJoint()).toBe(true);
+    expect(linksOfUnit()).toEqual([[]]);
+    expect(useAppStore.getState().fileMessage).toMatchObject({ key: 'file.contextLinksLost', failed: false, parameters: { count: '1' } });
+    useAppStore.getState().undoAssembly();
+    expect(linksOfUnit()).toEqual([unit.contextReferences]);
+    expect(useAppStore.getState().fileMessage).toBeNull();
+  });
+
+  it('an edit inside a placed subassembly also names the reference of the outer assembly whose source it removes (X-24)', () => {
+    const { view, created } = committed();
+    const boltId = created.boltedJoints?.[0]?.componentIds[0] ?? '';
+    const box = appendSolid(createEmptyPartDocument(), { id: 'plate', name: 'plate', suppressed: false, kind: 'primitive',
+      origin: { kind: 'coordinate', value: absoluteCoordinate(0, 0, 0) }, axis: { kind: 'world', axis: 'z' },
+      shape: { kind: 'box', sizeX: value(40), sizeY: value(40), sizeZ: value(28) } });
+    const pointIds = ['p1', 'p2', 'p3'] as const;
+    const carrier = appendReference(pointIds.reduce<PartDocument>((part, id, index) => appendReference(part, { id, name: id, visible: true,
+      kind: 'referencePoint', definition: { kind: 'coordinate', at: absoluteCoordinate(index, index * index, 0) } }), { ...box, id: 'carrier' }),
+    { id: 'plane-1', name: 'plane', visible: true, kind: 'referencePlane', plane: { kind: 'threePoints', p1: { kind: 'point', pointId: 'p1' },
+      p2: { kind: 'point', pointId: 'p2' }, p3: { kind: 'point', pointId: 'p3' } } });
+    const empty = createAssemblyDocument('parent');
+    const placed = addComponent(empty, createComponentFor(empty, { kind: 'subAssembly', assemblyRef: 'unit' }));
+    // A refreshed subassembly can hold a bolt under the id of the part that was the source: the link stays, marked as invalidated.
+    const parent: AssemblyDocument = { ...addComponent(placed, createComponentFor(placed, { kind: 'part', partRef: 'carrier' })),
+      contextReferences: [{ id: 'context-1', targetComponentId: 'component-2', targetReferenceId: 'plane-1',
+        sourceComponentId: 'component-1', sourcePath: [boltId], source: { bodyFeatureId: 'plate', index: 0,
+          fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1, position: [0, 0, 0], axis: [0, 0, 1], radius: null } },
+        plane: { targetPartRef: 'carrier', targetPartId: 'carrier', sourcePartRef: 'plate-a', sourcePartId: 'plate-a',
+          sourceInvalidated: true, pointIds } }] };
+    const flat = useAppStore.getState().assemblyLibrary;
+    const library: PartLibrary = { ...flat, parts: new Map([...flat.parts, ['carrier', carrier]]), assemblies: new Map([['unit', created]]) };
+    useAppStore.getState().openAssembly(parent, library);
+    const solid = resolvePart(box);
+    const source = jointOccurrenceInputsOf(parent, library);
+    const resolved = resolveAssembly(parent, { library, subAssemblies: source.subAssemblies, standardPart: buildStandardPartFromSource,
+      resolvedParts: new Map([['plate-a', solid], ['plate-b', solid], ['carrier', solid]]) });
+    expect(resolved.errors).toEqual([]);
+    useAppStore.setState({ assemblyView: { ...view, sourceDocument: parent, source, resolved }, isComputing: false });
+    expect(useAppStore.getState().beginBoltedJoint([])).toBe(true);
+    expect(useAppStore.getState().beginChildBoltedJointEdit(['component-1', boltId])).toBe(true);
+    useAppStore.getState().updateBoltedJointDraft({ headWashers: ['plainWasher'], engagementSource: '10' });
+    expect(useAppStore.getState().commitBoltedJoint()).toBe(true);
+    expect(useAppStore.getState().assembly?.contextReferences).toEqual([]);
+    expect(useAppStore.getState().fileMessage).toMatchObject({ key: 'file.contextLinksLost', failed: false, parameters: { count: '1' } });
+    useAppStore.getState().undoAssembly();
+    expect(useAppStore.getState().assembly?.contextReferences).toEqual(parent.contextReferences);
+    expect(useAppStore.getState().fileMessage).toBeNull();
   });
 
   it('the menu entry opens the edit for the selected bolt (the selection is read before the mate draft is cleared)', () => {

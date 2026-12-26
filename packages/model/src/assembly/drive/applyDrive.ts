@@ -35,7 +35,7 @@ import {
   DRIVE_DIRECTION_TOLERANCE, DRIVE_LENGTH_TOLERANCE_MM, type DriveFailureCode, type DriveFrame, type DrivePlan, type DrivePlanInput,
   type DriveWheel,
 } from './driveTypes.js';
-import { driveWheelOf, type DriveWheelIssue } from './driveWheels.js';
+import { driveWheelOf, sameDriveMember, type DriveSubAssemblies, type DriveWheelIssue } from './driveWheels.js';
 import { planDrive } from './planDrive.js';
 
 type DriveRecordKind = DriveRecord['kind'];
@@ -123,10 +123,10 @@ function refused(code: DriveCommandFailureCode, detail: Readonly<Record<string, 
 }
 
 function wheelsOf(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog,
-  members: readonly [DriveRecordMember, DriveRecordMember]): Checked<Wheels> {
+  members: readonly [DriveRecordMember, DriveRecordMember], assemblies: DriveSubAssemblies | undefined): Checked<Wheels> {
   const wheels: DriveWheel[] = [];
   for (const [index, member] of members.entries()) {
-    const result = driveWheelOf(document, placements, catalog, member);
+    const result = driveWheelOf(document, placements, catalog, member, assemblies);
     if (!result.ok) return refused(result.issue, { wheel: index });
     wheels.push(result.wheel);
   }
@@ -155,7 +155,8 @@ function beltSectionProblem(profile: DriveProfile, wheels: Wheels): Refusal | nu
 }
 
 /** 呼び・幅・リブの数・寸法・部品・輪・ピッチ・溝の種類を、この順に確かめる。 */
-function prepare(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog, request: DriveCommandRequest): Checked<Prepared> {
+function prepare(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog, request: DriveCommandRequest,
+  assemblies: DriveSubAssemblies | undefined): Checked<Prepared> {
   const profile = driveProfileOf(catalog, request.kind, request.profileKey);
   if (profile === null) return refused('unknownProfile');
   const width = request.kind === 'timingBelt' ? driveWidthOf(profile, request.widthKey) : null;
@@ -166,8 +167,8 @@ function prepare(document: AssemblyDocument, placements: Placements, catalog: Dr
   }
   const spec = driveRowSpec(request.kind, profile.row, { ...(width === null ? {} : { width }), ...(ribCount === undefined ? {} : { ribCount }) });
   if (spec === null) return refused('invalidProfile');
-  if (request.members[0].componentId === request.members[1].componentId) return refused('sameComponent');
-  const wheels = wheelsOf(document, placements, catalog, request.members);
+  if (sameDriveMember(request.members[0], request.members[1])) return refused('sameComponent');
+  const wheels = wheelsOf(document, placements, catalog, request.members, assemblies);
   if (!wheels.ok) return wheels;
   const incompatibleWheel = pitchProblem(profile, wheels.value) ?? beltSectionProblem(profile, wheels.value);
   if (incompatibleWheel !== null) return incompatibleWheel;
@@ -209,10 +210,11 @@ export function driveRequestOfRecord(record: DriveRecord): DriveCommandRequest |
 }
 
 /** Resolve the recorded open drive without generating parts or moving either wheel. */
-export function planRecordedDrive(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog, record: DriveRecord) {
+export function planRecordedDrive(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog, record: DriveRecord,
+  assemblies?: DriveSubAssemblies) {
   const request = driveRequestOfRecord(record);
   if (request === null) return null;
-  const prepared = prepare(document, placements, catalog, request);
+  const prepared = prepare(document, placements, catalog, request, assemblies);
   if (!prepared.ok) return null;
   const { profile, wheels } = prepared.value;
   const result = planDrive(planInput(request, profile, wheels));
@@ -227,7 +229,10 @@ function shiftedComponent(component: AssemblyComponent, step: Vec3): AssemblyCom
   return { ...component, placement: { ...component.placement, position: [write(0), write(1), write(2)] } };
 }
 
-/** 輪 `move`(と、その締結の組)を、輪 0 から輪 1 へ向かう向き `xAxis` に沿って中心距離が `shift` 増えるように動かす。 */
+/**
+ * 輪 `move`(と、その締結の組)を、輪 0 から輪 1 へ向かう向き `xAxis` に沿って中心距離が `shift` 増えるように動かす。
+ * 部分組立の中の輪は、根の部分組立ごと動かす(2 つの輪が同じ部分組立の中に在る時は、組が同じなので断る)。
+ */
 function movedWheels(document: AssemblyDocument, placements: Placements, request: DriveCommandRequest, move: 0 | 1,
   motion: { readonly xAxis: Vec3; readonly shift: number }, editing?: DriveRecord): Checked<{ readonly document: AssemblyDocument; readonly placements: Placements }> {
   const movedIds = rigidGroupMemberIds(document, request.members[move].componentId);
@@ -323,7 +328,7 @@ function recordedBeltForEdit(document: AssemblyDocument, catalog: DriveCatalog, 
   edit: DriveRecord): RecordedBelt | null {
   const [id] = edit.componentIds;
   if (id === undefined || edit.componentIds.length !== 1 || edit.kind === 'rollerChain' || request.kind !== edit.kind
-    || edit.members.length !== 2 || request.members.some((member, at) => member.componentId !== edit.members[at]?.componentId)) return null;
+    || edit.members.length !== 2 || request.members.some((member, at) => !sameDriveMember(member, edit.members[at]))) return null;
   const records = document.drives ?? [];
   const sameId = records.filter(record => record.id === edit.id);
   if (sameId.length !== 1 || sameId[0] !== edit || records.some(record => record !== edit
@@ -380,14 +385,14 @@ function withEditedBelt(document: AssemblyDocument, request: DriveCommandRequest
 
 /**
  * ベルト・チェーンを掛ける命令の計画。通る時は今の計画と中心距離の差を返し、確定できる時だけ次の文書を添える。
- * `placements` は解いた配置(表示の配置。部品の id → 世界の配置)。
+ * `placements` は解いた配置(表示の配置。部品の id → 世界の配置)。`assemblies` は、部分組立の中の部品に掛ける時に読む。
  */
 export function planDriveCommand(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog,
-  request: DriveCommandRequest, editing?: DriveRecord): DriveCommandResult {
+  request: DriveCommandRequest, editing?: DriveRecord, assemblies?: DriveSubAssemblies): DriveCommandResult {
   const belt = editing === undefined ? undefined : recordedBeltForEdit(document, catalog, request, editing);
   if (belt === null) return refused('placementFailed');
   if (belt !== undefined && beltEditReferenced(document, belt.component.id)) return refused('referenced', { count: 1 });
-  const prepared = prepare(document, placements, catalog, request);
+  const prepared = prepare(document, placements, catalog, request, assemblies);
   if (!prepared.ok) return prepared;
   const current = planDrive(planInput(request, prepared.value.profile, prepared.value.wheels));
   if (!current.ok) return refused(current.failure.code, current.failure.detail);
@@ -405,7 +410,7 @@ export function planDriveCommand(document: AssemblyDocument, placements: Placeme
     if (!moved.ok) return moved;
     target = moved.value;
   }
-  const planned = plannedDriveParts(target.document, target.placements, catalog, request);
+  const planned = plannedDriveParts(target.document, target.placements, catalog, request, assemblies);
   if (!planned.ok) return planned;
   const built = editing !== undefined && belt !== undefined
     ? withEditedBelt(target.document, request, prepared.value.profile, planned.value, editing, belt)
@@ -420,8 +425,8 @@ export function planDriveCommand(document: AssemblyDocument, placements: Placeme
  * 選んだ長さが今の中心距離に合わない時は、形の理由(centerNotAtSelection)を返す。
  */
 export function plannedDriveParts(document: AssemblyDocument, placements: Placements, catalog: DriveCatalog,
-  request: DriveCommandRequest): Checked<PlannedParts> {
-  const prepared = prepare(document, placements, catalog, request);
+  request: DriveCommandRequest, assemblies?: DriveSubAssemblies): Checked<PlannedParts> {
+  const prepared = prepare(document, placements, catalog, request, assemblies);
   if (!prepared.ok) return prepared;
   const planned = planDrive(planInput(request, prepared.value.profile, prepared.value.wheels));
   if (!planned.ok) return refused(planned.failure.code, planned.failure.detail);

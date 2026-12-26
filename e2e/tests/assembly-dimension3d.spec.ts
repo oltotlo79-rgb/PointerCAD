@@ -1,8 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA, ASSEMBLY_EXTENSION_SCHEMAS } from '@pointercad/model';
-import { readDocumentBundle } from '@pointercad/io';
+import {
+  ASSEMBLY_ANGLE_RADIUS_SCHEMA, ASSEMBLY_DIMENSIONS_SCHEMA, ASSEMBLY_EXTENSION_SCHEMAS, createComponentFor,
+  type AssemblyComponent, type AssemblyDocument,
+} from '@pointercad/model';
+import { readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
 import { openAssemblyFixtureCapture, selectComponent, treeSectionRows } from './assemblyCaptureSupport.js';
-import { chooseToolMenuItem, nestedBoxAssemblyFile, resetAssemblyFileGateway, twoBoxAssemblyFile } from './assemblyTestSupport.js';
+import {
+  chooseToolMenuItem, installAssemblyFileGateway, nestedBoxAssemblyFile, readAssemblyStats, resetAssemblyFileGateway, twoBoxAssemblyFile,
+} from './assemblyTestSupport.js';
 import { disableFilePickers } from './filePickers.js';
 import { clickWorldPoint } from './homeViewProjection.js';
 import { beginRecompute, waitForRecompute } from './recompute.js';
@@ -177,4 +182,95 @@ test.describe('組立の 3D の寸法記入', () => {
     await openAssemblyFixtureCapture(page, saved, 'dimension3d-nested-saved.pcada');
     await expect(value).toHaveText(`60 ${unit}`);
   });
+
+  test('置いた部分組立を元のファイルから取り込み直すと、位置と中の部品への合致が残り、相手が消える時は名前を出し、元に戻すと前の中身に戻る', async ({ page }) => {
+    const text = (key: string) => uiMessage('assembly', `assembly.refreshSub.${key}`);
+    const counts = (kept: number, added: number, removed: number) => text('counts')
+      .replace('{kept}', String(kept)).replace('{added}', String(added)).replace('{removed}', String(removed));
+    await disableFilePickers(page);
+    await page.goto('/');
+    await waitForStartupReady(page);
+    await openAssemblyFixtureCapture(page, await nestedBoxAssemblyFile(), 'refresh-nested.pcada');
+    await resetAssemblyFileGateway(page);
+    await page.locator('canvas.pcad-viewport__canvas').press('Home');
+
+    // 上の検査と同じ 2 面(固定の組の箱の x=10 と、動く組の箱の x=-30)を、距離 60 の合致で結ぶ。
+    await chooseToolMenuItem(page, uiMessage('assembly', 'assembly.menu.mate'), '距離');
+    const mate = page.getByRole('dialog', { name: uiMessage('assembly', 'assembly.mate.title') });
+    await expect(mate).toBeVisible();
+    await clickWorldPoint(page, [10, 0, 0]);
+    await clickWorldPoint(page, [-30, 0, 0]);
+    await expect(mate).toContainText('固定の組 / 箱');
+    await expect(mate).toContainText('動く組 / 箱');
+    await mate.getByTitle(uiMessage('assembly', 'assembly.guide.mateDistance'), { exact: true }).fill('60');
+    const solved = await beginRecompute(page);
+    await mate.getByRole('button', { name: uiMessage('assembly', 'assembly.mate.commit'), exact: true }).click();
+    await expect(mate).toHaveCount(0);
+    await waitForRecompute(page, solved);
+    const before = await placedAt(page);
+    expect(before).toHaveLength(2);
+
+    const row = treeSectionRows(page, uiMessage('assembly', 'assembly.tree.components')).nth(1);
+    const added = page.locator('[data-name-search-key="component:component-2/component-2"]');
+    const dialog = page.getByRole('alertdialog', { name: text('title'), exact: true });
+    const openRefresh = async (name: string, bytes: Uint8Array) => {
+      await installAssemblyFileGateway(page, { documents: [{ name, bytes }] });
+      await row.locator('.pcad-tree__more').click();
+      const action = page.getByRole('menuitem', { name: text('action'), exact: true });
+      await expect(action).toHaveAttribute('aria-disabled', 'false');
+      await action.click();
+      await expect(dialog).toBeVisible();
+    };
+
+    // 箱を 1 つ足したファイル: 今の箱と合い、消える相手は無い。同じ中身を使う 2 つの配置が、位置を変えずに一緒に替わる。
+    await openRefresh('箱を足した組.pcada', await editedBoxUnitFile((unit, box) => [...unit.components, box]));
+    await expect(dialog).toContainText('箱を足した組.pcada');
+    await expect(dialog).toContainText(counts(1, 1, 0));
+    await expect(dialog).toContainText(text('noLosses'));
+    await expect(dialog.getByRole('button', { name: text('cancel'), exact: true })).toBeFocused();
+    const refreshed = await beginRecompute(page);
+    await dialog.getByRole('button', { name: text('confirm'), exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await waitForRecompute(page, refreshed);
+    await expect(added).toHaveCount(1);
+    expect(await placedAt(page)).toEqual(before);
+
+    const undone = await beginRecompute(page);
+    await page.getByRole('group', { name: '履歴' }).getByRole('button', { name: '元に戻す', exact: true }).click();
+    await waitForRecompute(page, undone);
+    await expect(added).toHaveCount(0);
+    expect(await placedAt(page)).toEqual(before);
+
+    // 今の箱が無いファイル: 合致の名を出し、別のファイルではないかを尋ねる。Esc で戻ると何も変わらない。
+    await openRefresh('箱を替えた組.pcada', await editedBoxUnitFile((_unit, box) => [box]));
+    await expect(dialog).toContainText(counts(0, 1, 1));
+    await expect(dialog).toContainText(text('noMatch'));
+    const mateName = uiMessage('assembly', 'assembly.mate.defaultName').replace('{count}', '1');
+    await expect(dialog.getByRole('listitem')).toHaveText([text('lossMate').replace('{name}', mateName).replace('{reason}', text('lossGone'))]);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(added).toHaveCount(0);
+    expect(await placedAt(page)).toEqual(before);
+    await resetAssemblyFileGateway(page);
+  });
 });
+
+/** 根に置いた部品の id と、今の形での位置・向き(1e-6 で丸める。計算し直しの丸めの差だけを除く)。 */
+async function placedAt(page: Page): Promise<readonly { readonly id: string; readonly pose: readonly number[] | null }[]> {
+  return (await readAssemblyStats(page)).components.map(({ id, resolved }) => ({ id,
+    pose: resolved === null ? null : [...resolved.position, ...resolved.rotation].map((value) => Math.round(value * 1e6) + 0) }));
+}
+
+/** nestedBoxAssemblyFile の部分組立だけのファイルで、中の部品を替えた物。`box` は、今の箱と同じ部品の 2 つ目の箱(まだ足していない)。 */
+async function editedBoxUnitFile(
+  edit: (unit: AssemblyDocument, box: AssemblyComponent) => readonly AssemblyComponent[],
+): Promise<Uint8Array> {
+  const read = await readDocumentBundle(await nestedBoxAssemblyFile(), 'assembly');
+  if (!read.ok || read.bundle.kind !== 'assembly') throw new Error('部分組立の入った組立を読めませんでした。');
+  const unit = [...read.bundle.embeddedAssemblies.values()][0]?.document;
+  const source = unit?.components[0]?.source;
+  if (unit === undefined || source === undefined) throw new Error('部分組立の中の箱がありません。');
+  const box = createComponentFor(unit, source, { name: '足した箱' });
+  return writeDocumentBundle({ ...read.bundle, document: { ...unit, components: edit(unit, box) }, embeddedAssemblies: new Map() },
+    { savedAt: '2026-09-09T00:00:00.000Z' });
+}

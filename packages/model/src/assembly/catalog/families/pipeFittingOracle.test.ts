@@ -3,7 +3,7 @@
  * (pipeFittingOracle.fixture.json。2 つ目の出どころの表だけから作った値)と突き合わせ、形と体積を確かめる。
  * - threadTable: 管用テーパねじの表(1/16〜1 1/2 の全部の欄)。endTable: 継手の端部の寸法の表(1/8〜6)。catalog: 継手のカタログの表(1/8〜6)。
  * - parallelThreadTable: 管用平行ねじの表(1/16〜6 の 24 の呼び。1/16 は製品に入れない)。
- * 資料の番号・URL・発行元は担当の資料の記録だけに置く。
+ * 資料の番号・URL・発行元は製品に書かない。
  */
 import { readFileSync } from 'node:fs';
 

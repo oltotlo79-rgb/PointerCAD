@@ -1449,7 +1449,7 @@ export function captureFreshnessFromRegistry(registry, files, { applicationBuild
  * own build inputs that excludes the manual's text and images, not the git commit. Committing a fresh
  * capture (or any manual-only edit) changes HEAD without changing the application; using the commit would
  * then mark every already-current image stale on the very commit that registers it (coordinator decision
- * 2026-09-24, w35a-t1b). readCaptureRegistry()/readCaptureScripts() read the same registry and script
+ * 2026-09-24). readCaptureRegistry()/readCaptureScripts() read the same registry and script
  * sources scripts/manual/captureRegistry.mjs itself is built from; the actual current image bytes are read
  * fresh from packages/help-content/docs/ja/images/ (not from request.images, which carries only path +
  * SHA-256 already computed from the release candidate's own bytes) so assessCaptureImages() hashes real

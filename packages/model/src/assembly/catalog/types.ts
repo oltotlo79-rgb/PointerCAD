@@ -152,13 +152,13 @@ export interface CatalogItemRow {
    */
   readonly simplified?: readonly string[];
   /**
-   * 簡略の印の種類の鍵(判定だけに使う。印の文 `simplified` と同じ並びで持つ。行の表の道具が、印の文と鍵を対で書く)。
+   * 簡略の印の種類の鍵(判定だけに使う。印の文 `simplified` と同じ並びで持つ。行の表には、印の文と鍵を対で書く)。
    * 鍵を持たない行・族は持たない(保存しない導出の欄なので、足しても保存の形と catalogRevision は変わらない)。
    */
   readonly simplifiedKinds?: readonly CatalogSimplifiedKind[];
   /**
    * 端のキャップなどの行が合うフレームの行の鍵(同じ資料のフレームの族の行。例: 小さい溝つきフレームの端のキャップ)。
-   * 外形だけでは決まらない(外形が同じで溝の違うフレームがある)ので、行の表の道具が資料の記入から書く。持たない行・族は持たない
+   * 外形だけでは決まらない(外形が同じで溝の違うフレームがある)ので、行の表に資料の記入から書く。持たない行・族は持たない
    * (保存しない導出の欄なので、足しても保存の形と catalogRevision は変わらない)。
    */
   readonly fitsFrameKeys?: readonly string[];

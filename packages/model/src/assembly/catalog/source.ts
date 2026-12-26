@@ -11,6 +11,7 @@ import { evaluateExpression } from '@pointercad/expression';
 
 import type { PartDocument } from '../../part/types.js';
 import type { StandardPartSource } from '../resolveAssembly.js';
+import { currentCatalogItemSource } from './formerCatalogItems.js';
 import { isDefaultOptionValue } from './lengthOption.js';
 import { PRODUCT_CATALOG_REGISTRY, type CatalogRegistry } from './registry.js';
 import { catalogItemRejectionOf, type CatalogItemRejection } from './rejection.js';
@@ -50,9 +51,13 @@ function sizeMatches(row: CatalogItemRow, size: string): boolean {
   return size === row.size || (row.formerSizes ?? []).includes(size);
 }
 
-/** 保存された族の部品を、族・版・行・欄・値の順に確かめる。最初に見つかった理由で断る。 */
-export function resolveCatalogItem(source: StandardPartSource,
+/**
+ * 保存された族の部品を、族・版・行・欄・値の順に確かめる。最初に見つかった理由で断る。前の行の鍵・選択値・呼びは、今の値に読み替えてから
+ * 確かめる(`formerCatalogItems.ts`)。
+ */
+export function resolveCatalogItem(saved: StandardPartSource,
   registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): CatalogItemResolution {
+  const source = currentCatalogItemSource(saved);
   const familyId = source.options[FAMILY_KEY];
   if (familyId === undefined || registry.entry(familyId) === undefined) return rejected('unknown-family');
   const family = registry.loaded(familyId);
@@ -93,16 +98,18 @@ export function createCatalogItemSource(family: CatalogFamily, row: CatalogItemR
 
 /**
  * 呼びと options だけから作る(`createStandardPartSource` の `catalogItem` の道)。族が読み込み済みで行があれば
- * `createCatalogItemSource` と同じ(前の呼びを渡した時も、作る保存の形は今の呼び)。そうでなければ版の無い形を返し、組む時に「知らない種類」「読み込み中」
+ * `createCatalogItemSource` と同じ(前の呼び・行の鍵・選択値を渡した時も、作る保存の形は今の値)。そうでなければ版の無い形を返し、組む時に「知らない種類」「読み込み中」
  * 「呼び寸法が無い」の型付きの拒否になる(黙って別の部品にしない)。
  */
 export function catalogItemSourceFromOptions(size: string, options: Readonly<Record<string, string>>,
   registry: CatalogRegistry = PRODUCT_CATALOG_REGISTRY): StandardPartSource {
-  const familyId = options[FAMILY_KEY];
+  const source = currentCatalogItemSource({
+    kind: 'standardPart', catalog: 'catalogItem', size, options: { ...options }, catalogRevision: '', generatorRevision: '',
+  });
+  const familyId = source.options[FAMILY_KEY];
   const family = familyId === undefined ? undefined : registry.loaded(familyId);
-  const row = family?.rows.find((candidate) => candidate.key === options[ITEM_KEY] && sizeMatches(candidate, size));
-  if (family !== undefined && row !== undefined) return createCatalogItemSource(family, row, options);
-  return { kind: 'standardPart', catalog: 'catalogItem', size, options: { ...options }, catalogRevision: '', generatorRevision: '' };
+  const row = family?.rows.find((candidate) => candidate.key === source.options[ITEM_KEY] && sizeMatches(candidate, source.size));
+  return family === undefined || row === undefined ? source : createCatalogItemSource(family, row, source.options);
 }
 
 /** 保存された族の部品を組めない理由。組めるなら null。 */

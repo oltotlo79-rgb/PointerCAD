@@ -1,6 +1,7 @@
 import { DRIVE_RECORD_KINDS, DRIVE_RECORDS_SCHEMA } from '@pointercad/model';
 import type { AssemblyDocument, DriveDesignation, DriveRecord, DriveRecordMember, MateTarget } from '@pointercad/model';
 import { pcadVersionError } from '../writeDiagnostic.js';
+import { readOccurrencePath, sameOccurrencePath } from './occurrencePath.js';
 import { checkRecord, fieldProblem, indexPath, isRecord, isUnknownArray, joinPath, readArray, readLiteral, readNumber, readString,
   type Checked } from '../guards.js';
 
@@ -78,18 +79,23 @@ function readMember(value: unknown, path: string, readAxis: AxisReader): Checked
   if (!record.ok) return record;
   const componentId = readKey(record.value, 'componentId', path);
   if (!componentId.ok) return componentId;
+  const nested = Object.hasOwn(record.value, 'path') ? readOccurrencePath(record.value, 'path', path) : undefined;
+  if (nested !== undefined && !nested.ok) return nested;
   const axis = Object.hasOwn(record.value, 'axis') ? readAxis(record.value, 'axis', path) : undefined;
   if (axis !== undefined && !axis.ok) return axis;
   if (axis !== undefined && axis.value.componentId !== componentId.value) {
     return fieldProblem(joinPath(joinPath(path, 'axis'), 'componentId'), 'type');
   }
+  if (axis?.value.kind === 'subShape' && !sameOccurrencePath(axis.value.path, nested?.value)) {
+    return fieldProblem(joinPath(joinPath(path, 'axis'), 'path'), 'type');
+  }
   const size = Object.hasOwn(record.value, 'size') ? readSize(record.value['size'], joinPath(path, 'size')) : undefined;
   if (size !== undefined && !size.ok) return size;
-  return { ok: true, value: { componentId: componentId.value, ...(axis === undefined ? {} : { axis: axis.value }),
-    ...(size === undefined ? {} : { size: size.value }) } };
+  return { ok: true, value: { componentId: componentId.value, ...(nested === undefined ? {} : { path: nested.value }),
+    ...(axis === undefined ? {} : { axis: axis.value }), ...(size === undefined ? {} : { size: size.value }) } };
 }
 
-/** 掛ける部品の並び(2 つ以上。同じ部品は 2 度入らない)。 */
+/** 掛ける部品の並び(2 つ以上。道の全体が同じ部品は 2 度入らない)。 */
 function readMembers(source: Record<string, unknown>, path: string, readAxis: AxisReader): Checked<readonly DriveRecordMember[]> {
   const list = readArray(source, 'members', path);
   if (!list.ok) return list;
@@ -99,7 +105,8 @@ function readMembers(source: Record<string, unknown>, path: string, readAxis: Ax
   for (const [index, item] of list.value.entries()) {
     const member = readMember(item, indexPath(listPath, index), readAxis);
     if (!member.ok) return member;
-    if (members.some(({ componentId }) => componentId === member.value.componentId)) {
+    if (members.some((earlier) => earlier.componentId === member.value.componentId
+      && sameOccurrencePath(earlier.path, member.value.path))) {
       return fieldProblem(joinPath(indexPath(listPath, index), 'componentId'), 'type');
     }
     members.push(member.value);
@@ -190,6 +197,7 @@ export function serializeDriveRecords(records: readonly DriveRecord[], readAxis:
   writeAxis: (target: MateTarget) => MateTarget): readonly DriveRecord[] {
   const written = records.map((record): DriveRecord => ({ id: record.id, kind: record.kind,
     members: record.members.map((member): DriveRecordMember => ({ componentId: member.componentId,
+      ...(member.path === undefined ? {} : { path: member.path }),
       ...(member.axis === undefined ? {} : { axis: writeAxis(member.axis) }),
       ...(member.size === undefined ? {} : { size: writtenSize(member.size) }) })),
     designation: { profile: record.designation.profile,

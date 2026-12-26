@@ -80,10 +80,12 @@ export async function tutorialFlow(page: Page, info: TestInfo, app?: ElectronApp
 
   // A real reopened file preserves the same model. A new guide cannot overwrite that nonempty document.
   if (app !== undefined) await openTarget(app, path);
-  const opening = app === undefined ? page.waitForEvent('filechooser') : null;
   const reopened = await beginRecompute(page);
-  await page.getByRole('button', { name: '開く', exact: true }).click();
-  if (opening !== null) await (await opening).setFiles(path);
+  const fileButton = page.getByRole('button', { name: '開く', exact: true });
+  if (app === undefined) {
+    const [opening] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await opening.setFiles(path);
+  } else await fileButton.click();
   await waitForRecompute(page, reopened);
   expect(await savePart(page, info, 'tutorial-reopened.pcad', app)).toEqual(loaded.document);
   // Add a real unsaved point before reopening the guide. Its refusal must retain that edit too.

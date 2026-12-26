@@ -1,7 +1,7 @@
 /**
  * 族: 歯付きプーリー(台形歯形 MXL・XL・L・H、直線の溝、フランジなし)。P-07。
  *
- * 行は「歯形 × 幅の呼び × 歯数」。値は規格の表の印刷の桁のまま(行の表は道具が規格の読みの確かな値から書いた。手で写していない)。
+ * 行は「歯形 × 幅の呼び × 歯数」。値は規格の表の印刷の桁のまま(行の表には、規格の読みで確かな値だけを入れた)。
  * - 歯数・ピッチ円の径・外径(表 5): 表に在る歯数だけを行にする(式で間の歯数を作らない)。外径は表の値そのままで形に使う。
  *   ピッチ円の径は行に持つだけで形に使わない。括弧つきの歯数(表の注で情報のための値)と、読みが確かでない歯数は入れない。
  * - 溝(表 2 の直線の溝): 側面の角 φ・底の幅 bw・深さ hg・縁の丸み rt・底の丸みの上限 rb max。形に使うのは φ・bw・hg(hg は外径の円から測る)。
@@ -25,7 +25,7 @@ import {
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 import { TIMING_PULLEY_FAMILY_ID, TIMING_PULLEY_FIRST_TEETH, timingPulleyToothCount } from './timingPulleyWheel.js';
 
-/** 出どころの欄は規格の番号と表の番号だけを持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
+/** 出どころの欄は規格の番号と表の番号だけを持つ(資料の URL と発行元は製品に書かない)。 */
 const TIMING_PULLEY_EVIDENCE = {
   title: CATALOG_EVIDENCE_TITLES.timingPulley,
   edition: null,

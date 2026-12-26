@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { emptyPcadAttachments, encodeSaveDocument, FIXED_ENTRY_MTIME, readArchive, readPcadFile,
+import { emptyPcadAttachments, encodeSaveDocument, FIXED_ENTRY_MTIME, readArchive, readPcadFile, writeDocumentBundle,
   writePcadFile, zipPcadEntries, type PcadAttachments, type PcadZipEntries } from '@pointercad/io';
 import {
   addComponent, createAssemblyDocument, createAssemblyDocumentBundle, createComponentFor, createDrawingDocument, createEmptyPartDocument, embedDrawingSource,
@@ -401,6 +401,26 @@ async function assemblyFixture() {
 }
 
 describe('組立・図面の名前付き保存点', () => {
+  it('前の版が残した、先の部品の参照だけが違う平面の結び付けを持つ保存点へ戻すと、結び付けを外して知らせる', async () => {
+    const repository = createNamedSavePoints(storage()), actions = createNamedSavePointActions(repository);
+    const { library, first } = await assemblyFixture();
+    const stale = { ...first, contextReferences: [{ id: 'link-1', targetComponentId: 'component-1', targetReferenceId: 'plane-1',
+      sourceComponentId: 'component-2',
+      source: { bodyFeatureId: 'box-1', index: 0,
+        fingerprint: { kind: 'face' as const, surfaceKind: 'plane' as const, area: 1, position: [0, 0, 0] as const,
+          axis: [0, 0, 1] as const, radius: null },
+        origin: { version: 1 as const, shapeKind: 'face' as const,
+          identity: { kind: 'box-face' as const, featureId: 'box-1', role: 'top' as const } } },
+      plane: { targetPartRef: 'part-9', targetPartId: 'plate', sourcePartRef: 'part-1', sourcePartId: 'base',
+        pointIds: ['p1', 'p2', 'p3'] as const } }] };
+    const saved = await repository.create('前の版', await writeDocumentBundle(createAssemblyDocumentBundle(stale, library)), 'assembly');
+    useAppStore.getState().openAssembly(createAssemblyDocument('今の組立'));
+    await actions.restore(saved.id);
+    expect(useAppStore.getState().assembly?.components).toEqual(first.components);
+    expect(useAppStore.getState().assembly?.contextReferences).toEqual([]);
+    expect(useAppStore.getState().fileMessage).toMatchObject({ key: 'file.contextLinksDropped', failed: false, parameters: { count: '1' } });
+  });
+
   it('組立の作成・複製・実比較・復元は、抱き込んだ部品と添付を保ち、復元のUndoは1回', async () => {
     const data = storage(), repository = createNamedSavePoints(data), actions = createNamedSavePointActions(repository);
     const { library, first, second, child, assemblyRef } = await assemblyFixture();

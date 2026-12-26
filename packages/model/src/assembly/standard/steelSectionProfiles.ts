@@ -19,12 +19,12 @@ export interface SteelSectionProfile {
 export const STEEL_PROFILE_EVIDENCE = {
   angleProfile: {
     title: '形鋼・平鋼・丸鋼 寸法表', edition: null,
-    locator: 'PDF p11（冊子p9）等辺山形鋼 AB：40×40×5、50×50×6、65×65×6 の r1/r2',
+    locator: 'PDF p11（冊子p9）等辺山形鋼：40×40×5、50×50×6、65×65×6 の r1/r2',
     reference: '形鋼・平鋼・丸鋼 寸法表',
   },
   channelProfile: {
     title: '形鋼・平鋼・丸鋼 寸法表', edition: null,
-    locator: 'PDF p14（冊子p12）溝形鋼 CB：75・100・125 の r1/r2、95°図・t2測定位置',
+    locator: 'PDF p14（冊子p12）溝形鋼：75・100・125 の r1/r2、95°図・t2測定位置',
     reference: '形鋼・平鋼・丸鋼 寸法表',
   },
   wideFlangeH: {
@@ -58,7 +58,7 @@ const channels: Readonly<Record<string, readonly [number, number, number, number
   '[ 75×40×5×7': [75, 40, 5, 7],
   '[ 100×50×5×7.5': [100, 50, 5, 7.5],
   '[ 125×65×6×8': [125, 65, 6, 8],
-  // JIS G 3192 原案 表12; docs/standards/jis/channel-jis-g-3192.json, last eight rows.
+  // JIS G 3192 原案 表12, last eight rows.
   '[ 250×90×9×13': [250, 90, 9, 13, 14, 7],
   '[ 250×90×11×14.5': [250, 90, 11, 14.5, 17, 8.5],
   '[ 300×90×9×13': [300, 90, 9, 13, 14, 7],

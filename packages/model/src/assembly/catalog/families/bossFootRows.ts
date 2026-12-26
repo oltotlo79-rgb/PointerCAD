@@ -1,5 +1,5 @@
 /**
- * 生成物(手で直さない): 資料 1 のボス付きのベースの板の行(取付け穴は作らず印。統括の決定 2026-11-18 13:4x の (1))。担当の道具 make_boss_rows.py が、
+ * 生成物(手で直さない): 資料 1 のボス付きのベースの板の行(取付け穴は作らず印)。
  * 7 回目と 16 回目の読みの 2 組から作り、2 組で同じ物だけを書いた。2 つ目の組の文字は fixture `bossFootOracle.fixture.json`。製造元の名前・型番は書かない。
  */
 import type { FootBaseRecord } from './framePartCatalog.js';

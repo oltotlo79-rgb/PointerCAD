@@ -47,14 +47,14 @@ const SUPPLIER_ROWS = [
 
 const INPUT_ROWS = [
   [REBAR_STOCK_FAMILY, 'rebar-d10-SD295', { diameter: 9.53, nominalDiameter: 10, nominalArea: 71.33 }, 'measured', 'coreDiameter'],
-  [BEVEL_BAR_STOCK_FAMILY, 'kb6-SS400-9x25', { width: 25, thickness: 9 }, 'measured', 'bevelRun'],
+  [BEVEL_BAR_STOCK_FAMILY, 'single-bevel-SS400-9x25', { width: 25, thickness: 9 }, 'measured', 'bevelRun'],
   [SMALL_TUBE_STOCK_FAMILY, 'd-d7abb67f97ea0273', { width: 16, height: 16, wallThickness: 1.6 }, 'measured', 'outsideRadius'],
   [COLUMN_BACKING_STOCK_FAMILY, 'd-column-backing-6-200', { width: 200, height: 200, wallThickness: 6 }, 'measured', 'opening'],
   [X14_PARALLEL_CHANNEL_FAMILY, 'x14-parallel-channel-ss400-4.9x100x50',
     { width: 50, height: 100, webThickness: 4.9, flangeThickness: 5 }, 'measured', 'rootRadius'],
   [X14_CHANNEL_DESIGN_FAMILY, 'channel-SS400-13×380×100-黒',
     { width: 100, height: 380, webThickness: 13 }, 'referenceDesign', 'profileSelection'],
-  [X14_DECK_FAMILY, 'deck-KP-黒', { workingWidth: 650, height: 25, thickness: 1.2 }, 'referenceDesign', 'profileSelection'],
+  [X14_DECK_FAMILY, 'deck-25x650-黒', { workingWidth: 650, height: 25, thickness: 1.2 }, 'referenceDesign', 'profileSelection'],
   [X14_MEASURED_50_RAIL_FAMILY, 'x14-rail-50kg-measured', {}, 'measured', 'measurements'],
   [X14_MEASURED_JOINT_FAMILY, 'x14-rail-joint-1', {}, 'measured', 'measurements'],
   [STEEL_ROAD_PLATE_FAMILY, 'road-plate-19-1524-3048',

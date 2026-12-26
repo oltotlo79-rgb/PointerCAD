@@ -19,7 +19,7 @@ export const EX18_A8: Ex18ShapeExpectation = {
 export const EX18_BLANK8: Ex18ShapeExpectation = { volume: 9600, low: [0, 0, 0], high: [40, 30, 8], holes: [] };
 export const EX18_BLANK10: Ex18ShapeExpectation = { volume: 12000, low: [0, 0, 0], high: [40, 30, 10], holes: [] };
 
-// gap-report §3 and ex18RouteFixtures.ts: B = π(225*5 + 100*20 - r²*25).
+// Dimensions as in ex18RouteFixtures.ts: B = π(225*5 + 100*20 - r²*25).
 export const EX18_B6: Ex18ShapeExpectation = {
   volume: 2900 * Math.PI, low: [-15, -15, 0], high: [15, 15, 25],
   holes: [{ axisOrigin: [0, 0, 0], direction: [0, 0, 1], radius: 3 }],

@@ -28,7 +28,7 @@ const ROWS = FAMILIES.flatMap((family) => family.rows);
 const HEX_NUT_EXTENDED_EVIDENCE = firstEvidence(ROWS);
 
 const ORACLE = new Map<string, readonly string[]>(HEX_NUT_ORACLE.rows.map((row) => [row[0], row]));
-/** fixture の列の位置(make_nut_oracle.py の COLUMNS の順 + 呼びの 1 列)。 */
+/** fixture の列の位置(fixture の注の欄の順。先頭は呼びの 1 列)。 */
 const COLUMN = { style1Max: 1, style1Min: 2, style2Max: 3, style2Min: 4, thinBasic: 7, thinMin: 8, sBasic: 10 } as const;
 const cell = (size: string, column: keyof typeof COLUMN): number => Number(ORACLE.get(size)?.[COLUMN[column]] ?? NaN);
 

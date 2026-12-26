@@ -2,7 +2,7 @@
  * 族: 資料 1 の共通パーツの頁(PDF 337〜339)で寸法が確認できる、小さい溝つきフレーム・その端のキャップ・ブラケット素材
  * (3 族。統括の決定 2026-11-17 18:1x・18:2x)。製造元の名前・型番は書かない(呼びは外形の寸法と溝の面の一般の語)。
  *
- * 行は、資料の 2 本の独立の読みが一致した物だけ(行の表 `smallFrameRows.ts` は道具が生成し、検査が 2 本目の読みの fixture と 1 行ずつ照らす)。
+ * 行は、資料の 2 本の独立の読みが一致した物だけ(行の表は `smallFrameRows.ts`。検査が 2 本目の読みの fixture と 1 行ずつ照らす)。
  * - 小さい溝つきフレーム: 外形の四角から、寸法と位置が 2 本で一致した T 溝と穴を抜く包む形(`profiles/smallFrameSection.ts`)。行の溝の欄は作った溝だけを持ち、
  *   寸法の記入が無くて作っていない溝は簡略の印に「下の面の溝（寸法の記入が無いため作っていない）」の形で出す。質量は単位質量 × 長さ。
  * - 端のキャップ: 端のキャップの族と同じ板だけの簡略の形(脚と穴は印)。質量は資料の 1 個の値。
@@ -23,7 +23,7 @@ import type { FrameSectionSlot } from '../../frame/frameSlots.js';
 import type { CatalogFamily, CatalogItemRow, CatalogSimplifiedKind } from '../types.js';
 import { BRACKET_STOCK_RECORDS, SMALL_FRAME_CAP_RECORDS, SMALL_FRAME_RECORDS } from './smallFrameRows.js';
 
-/** 小さい溝つきフレームの行(道具が生成。数は資料の記入のまま。溝・穴は作った物だけ)。 */
+/** 小さい溝つきフレームの行(数は資料の記入のまま。溝・穴は作った物だけ)。 */
 export interface SmallFrameRecord {
   readonly key: string;
   readonly size: string;
@@ -31,7 +31,7 @@ export interface SmallFrameRecord {
   readonly width: number;
   readonly height: number;
   /**
-   * 作った溝。nominalWidth は溝幅の呼び(溝の 4 つの寸法が 1 冊目の標準のフレームの溝と同じ組の溝は数、同じ組の無い溝は null。道具が決める)。
+   * 作った溝。nominalWidth は溝幅の呼び(溝の 4 つの寸法が 1 冊目の標準のフレームの溝と同じ組の溝は数、同じ組の無い溝は null)。
    * 作った溝は全部締結に出す(sectionSlots)。null の溝は、溝用のナットの溝幅が決まらないので留められない(統括 2026-11-18 10:0x)。
    */
   readonly slots: readonly { readonly face: SmallFrameFace; readonly mouthWidth: number; readonly roomWidth: number; readonly shoulder: number;
@@ -41,7 +41,7 @@ export interface SmallFrameRecord {
   readonly simplified: readonly string[];
   /** 行の溝幅の呼び(溝が全部呼びを持ち、全部同じ呼びの行だけ)。 */
   readonly slotWidth?: number;
-  /** 簡略の印の種類の鍵(印の文と道具が対で書く)。 */
+  /** 簡略の印の種類の鍵(印の文と対で持つ)。 */
   readonly simplifiedKinds?: readonly CatalogSimplifiedKind[];
 }
 
@@ -55,7 +55,7 @@ export interface SmallFrameCapRecord {
   readonly thickness: number;
   readonly massG: number;
   readonly simplified: readonly string[];
-  /** 合うフレーム(小さい溝つきフレームの族 `t-slot-frame-small`)の行の鍵。2 本の独立の読みが一致した「合うフレーム」の記入から(行の表の道具が書く)。 */
+  /** 合うフレーム(小さい溝つきフレームの族 `t-slot-frame-small`)の行の鍵。2 本の独立の読みが一致した「合うフレーム」の記入による。 */
   readonly frameKey: string;
 }
 
@@ -248,7 +248,7 @@ export const SMALL_FRAME_CAP_FAMILY: CatalogFamily = {
     const profile = frameCapProfile(capDimensions(row));
     return profile === null ? null : profile.areaMm2 * (row.dims.thickness ?? NaN);
   },
-  // 1 個の質量(g)。資料の値(板だけの形 × 密度との差は担当の記録 stage2-compare/mass-check.tsv)。
+  // 1 個の質量(g)。資料の値で、板だけの形 × 密度からは出さない。
   nominalMassG: (row) => {
     const mass = row.dims.massG ?? NaN;
     return mass > 0 ? mass : null;

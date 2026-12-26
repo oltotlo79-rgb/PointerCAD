@@ -30,6 +30,7 @@ import { AssemblyRenderControls } from './AssemblyRenderControls.js';
 import { SupportedSpurGearMeshControl } from './SupportedSpurGearMeshControl.js';
 import { AssemblyCamCouplingForm } from './AssemblyCamCouplingForm.js';
 import { AssemblyCrossLevelGearForm } from './AssemblyCrossLevelGearForm.js';
+import { OccurrenceMotionNote } from './OccurrenceMotionNote.js';
 import { AssemblyCrossLevelGearRepairs } from './AssemblyCrossLevelGearRepairs.js';
 import { AssemblyCrossLevelCamForm } from './AssemblyCrossLevelCamForm.js';
 import { SubAssemblyJointControls, subAssemblyOccurrencePathOf } from './SubAssemblyJointControls.js';
@@ -235,13 +236,17 @@ export function AssemblyPropertyPanel(): React.JSX.Element {
       <dl className="pcad-property-list">
         <dt>{t('assembly.property.name')}</dt><dd>{joint.name}</dd>
         <dt>{t('assembly.property.kind')}</dt><dd>{t(JOINT_KIND_LABELS[joint.kind])}</dd>
-        <dt>{t('assembly.property.targets')}</dt><dd>{componentName(joint.a.componentId)} / {joint.fixedDatumId === undefined
-          ? componentName(joint.b.componentId) : t('assembly.gearMesh.documentAxis')}</dd>
+        <dt>{t('assembly.property.targets')}</dt><dd>
+          {mateTargetComponentName(document, view?.resolved, joint.a)}
+          {[joint.a, joint.b].some((target) => mateTargetOccurrencePath(target).length > 1) ? <br /> : ' / '}
+          {joint.fixedDatumId === undefined ? mateTargetComponentName(document, view?.resolved, joint.b) : t('assembly.gearMesh.documentAxis')}
+        </dd>
         <dt>{t('assembly.property.range')}</dt><dd>{joint.minValue?.source ?? t('assembly.property.unlimited')} – {joint.maxValue?.source ?? t('assembly.property.unlimited')}</dd>
       </dl>
       <JointSliderControls joint={joint} idPrefix="property" />
       {document === null ? null : <WeldConstraintResumeControls document={document} kind="joint" id={joint.id} />}
       {joint.kind === 'revolute' && !joint.suppressed ? <>
+        <OccurrenceMotionNote messageKey="assembly.motion.defaultAnglesBeforeOccurrenceMotion" />
         <CouplingGroup title={t('assembly.gear.title')} hint={t('assembly.gear.equation').replace('{a}', joint.name)}>
           {(document?.mechanismCouplings ?? []).filter(c => c.kind === 'gear').filter(c => c.jointAId === joint.id || c.jointBId === joint.id)
             .map(c => <AssemblyGearCouplingForm key={JSON.stringify([c.id, c.jointAId, c.jointBId, c.ratio.source, c.phaseDeg.source, c.referenceAngleA, c.suppressed])}

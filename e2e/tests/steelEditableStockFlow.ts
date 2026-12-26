@@ -278,10 +278,11 @@ async function refreshFromFile(page: Page, path: string, app: ElectronApplicatio
   const action = menu.getByRole('menuitem', { name: '元の部品を取り込み直す', exact: true });
   await expect(action).toHaveAttribute('aria-disabled', 'false');
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : null;
   const token = await beginRecompute(page);
-  await action.click();
-  if (chooser !== null) await (await chooser).setFiles(path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), action.click()]);
+    await chooser.setFiles(path);
+  } else await action.click();
   // A fresh part-uuid lineage never needs the legacy same-source confirmation.
   await expect(page.getByRole('alertdialog', { name: '同じ元部品か確認', exact: true })).toHaveCount(0);
   await waitForRecompute(page, token);

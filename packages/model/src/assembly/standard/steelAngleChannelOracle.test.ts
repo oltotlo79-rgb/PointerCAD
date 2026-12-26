@@ -98,12 +98,12 @@ describe('W6d independent angle and channel additions', () => {
       line.startsWith(`  { key: 'JIS-G-3192:2024:${row.size}',`)));
     expect(added).toHaveLength(22);
     const original = lines.filter(line => !added.includes(line)).join(String.fromCharCode(10));
-    expect(sourceHash(original)).toBe('eaa55f9fe3111ad9058a4853dbe95d9363974220ea9d9bf9eeac55352e766988');
+    expect(sourceHash(original)).toBe('cea046594a9240cb6cc0fb2f0cad5d151bab41af043fc6231010c1105cb5ea56');
   });
 
   it.each([
     ['steelCatalogOracle.fixture.ts', 'f9f8f93563d55da93536272fef4afa38236bcafd89cdd81c91f6f1130ccba928'],
-    ['steelS45cOracle.testSupport.ts', 'c556011d8a8ef8176f45b03dd1414c10992201deb18ff893b1311423068ac405'],
+    ['steelS45cOracle.testSupport.ts', '6da4935d56acfe1a88dc340bfcd9b451b125294d956e2325a11a65f10b18cfa4'],
     ['steelGolden.testSupport.ts', 'ff8b6fcaee9d335b3a650eb6b95d3614dff48547186cf6941821f2f59ce9adb6'],
   ])('%s retains the frozen W1/W4b/W5 bytes', (name, sha256) => {
     const text = readFileSync(new URL('./' + name, import.meta.url), 'utf8');
@@ -133,7 +133,7 @@ describe('W6d independent angle and channel additions', () => {
     const text = readFileSync(new URL('./steelSectionProfiles.ts', import.meta.url), 'utf8');
     const helper = readFileSync(new URL('../../sketch/vec2.ts', import.meta.url), 'utf8');
     expect(frozenProfileHash(text, helper))
-      .toBe('6d58da4d387f0b495083ddbd0513f5532f026ad729179b3cd8cb72142489f5de');
+      .toBe('3f28a079ab7ebeec44545be23d5b06255f1fb7bcdae130fde43c5038a39ebca7');
     expect(CHANNEL_ADDITION_CATALOG_ORACLE.map(row => [row.key, row.exactAreaMm2.value]))
       .toEqual(CHANNEL_ADDITION_ORACLE.map(row => [row.key, row.exactAreaMm2.value]));
   });
@@ -171,7 +171,7 @@ describe('W6d independent angle and channel additions', () => {
     const changed = text.replace('Math.atan2(cross(u, v)', 'Math.atan2(cross(v, u)');
     expect(changed).not.toBe(text);
     expect(frozenProfileHash(changed, helper))
-      .not.toBe('6d58da4d387f0b495083ddbd0513f5532f026ad729179b3cd8cb72142489f5de');
+      .not.toBe('3f28a079ab7ebeec44545be23d5b06255f1fb7bcdae130fde43c5038a39ebca7');
   });
 
 
@@ -198,8 +198,8 @@ describe('W6d independent angle and channel additions', () => {
     if (row === undefined) throw new Error('Missing W6d legacy section');
     const table = oracle.catalog === 'equalAngle' ? 8 : 12;
     expect(row.verified).toBe(true);
-    expect(row.note).toContain(`JIS G 3192 原案 2024-07-24 表 ${table}、転記 g3192-tables.json`);
-    expect(row.note).toContain(SECTION_ADDITION_TRANSCRIPT);
+    expect(row.note).toBe(`JIS G 3192 原案 2024-07-24 表 ${table}`);
+    expect(row.note).toEqual(`JIS G 3192 原案 2024-07-24 表 ${table}`);
     expect(row.areaCm2).toBe(Number(oracle.printedAreaCm2.value));
     expect(row.massKgPerM).toBe(Number(oracle.printedMassKgPerM.value));
     const line = readFileSync(new URL('./sections.ts', import.meta.url), 'utf8')
@@ -212,7 +212,8 @@ describe('W6d independent angle and channel additions', () => {
     expect(STEEL_EVIDENCE[product.evidence].reference)
       .toBe('JIS G 3192 原案 2024-07-24');
     expect(STEEL_EVIDENCE[product.evidence].locator).toContain(`JIS G 3192 原案 2024-07-24 表${table}`);
-    expect(STEEL_EVIDENCE[product.evidence].locator).toContain(SECTION_ADDITION_TRANSCRIPT);
+    expect(STEEL_EVIDENCE[product.evidence].locator)
+      .toBe(`JIS G 3192 原案 2024-07-24 表${table} PDF p${table === 8 ? 14 : 18}。最終規格票・供給長さは未確認`);
     expect(product.standardEdition.dimensions.verification).toBe('draft');
     expect(product.standardLengthsMm).toEqual([]);
     expect(oracle.standardLengthsMm).toMatchObject({ kind: 'unverified', value: null });

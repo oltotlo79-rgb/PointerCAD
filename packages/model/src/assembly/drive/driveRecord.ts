@@ -14,8 +14,14 @@ export const DRIVE_RECORD_KINDS = ['timingBelt', 'vBelt', 'vRibbedBelt', 'roller
 
 /** 掛ける部品 1 つ。 */
 export interface DriveRecordMember {
+  /** 根の部品。部分組立の中の部品に掛ける時は、その部分組立。 */
   readonly componentId: string;
-  /** 軸を取る対象(同心の合致と同じ形。部品は `componentId` と同じ)。省略は部品の決めた軸(族のプーリー・スプロケット)。 */
+  /** 部分組立の中の部品に掛ける時だけ持つ、`componentId` の下から部品までの id の列(`MateTarget` の `path` と同じ)。 */
+  readonly path?: readonly [string, ...string[]];
+  /**
+   * 軸を取る対象(同心の合致と同じ形。部品は `componentId` と `path` が同じ)。省略は部品の決めた軸(族のプーリー・スプロケット)。
+   * 原点の軸(`origin`)は道の欄を持たないので、`path` の先の部品の原点の軸と読む。
+   */
   readonly axis?: MateTarget;
   /** 輪の大きさ。省略は部品の族の行から読む。 */
   readonly size?: DriveWheelSize;
@@ -34,7 +40,7 @@ export interface DriveRecord {
   /** 文書の中で一意(`drive-<n>`)。 */
   readonly id: string;
   readonly kind: typeof DRIVE_RECORD_KINDS[number];
-  /** 掛ける部品。2 つ以上で、並びは掛ける順。同じ部品は 2 度入らない。 */
+  /** 掛ける部品。2 つ以上で、並びは掛ける順。同じ部品(道の全体が同じ物)は 2 度入らない。 */
   readonly members: readonly DriveRecordMember[];
   readonly designation: DriveDesignation;
   /** 決めた長さ。計算の `DrivePlanInput.selection` と同じ意味(歯付きは歯数、チェーンはリンク数、V・V リブドは長さ mm)。 */

@@ -31,6 +31,7 @@ import { applyParameters } from '../part/reevaluatePart.js';
 import { resolvePart, type ResolvedPart } from '../part/resolvePart.js';
 import type { PartDocument } from '../part/types.js';
 import { cleanZeroVec3, type Vec3 } from '../sketch/vec3.js';
+import { placeAttachedComponents } from './attachedComponents.js';
 import { EMPTY_PART_LIBRARY, partOf, type PartLibrary } from './partLibrary.js';
 import {
   composePlacement,
@@ -389,5 +390,6 @@ export function resolveAssembly(
     partKeys.set(component.id, key);
   }
 
-  return { parts, placements, partKeys, errors, subAssemblies };
+  // 部分組立の中の部品へ固定した部品は、部分組立を置いた後でないと位置が決まらない。
+  return placeAttachedComponents(assembly, { parts, placements, partKeys, errors, subAssemblies });
 }

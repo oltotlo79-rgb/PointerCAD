@@ -14,7 +14,7 @@ import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { buildBushPart, bushVolume, type BushDimensions } from '../profiles/bush.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
-/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
+/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない)。 */
 const PLAIN_WASHER_EVIDENCE = {
   title: CATALOG_EVIDENCE_TITLES.plainWasher,
   edition: '2008',

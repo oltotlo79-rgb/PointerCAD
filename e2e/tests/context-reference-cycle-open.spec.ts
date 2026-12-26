@@ -6,20 +6,21 @@ import { readAssemblyStats } from './assemblyTestSupport.js';
 import { beginRecompute, waitForRecompute, waitForSettledRecompute } from './recompute.js';
 
 /*
- * 保存した組立の文脈の参照が部品の単位で循環していたら、開く時に断り、いま開いている文書・取り消しの履歴・形は
- * そのまま残る(candidate-21 の開く時の拒否を、利用者の画面まで通して確かめる)。
+ * 保存した組立の文脈の参照が部品の単位で循環していたら、循環を閉じる参照だけを外して開き、状態の行に 1 回知らせる
+ * (前の版で保存したファイルも開ける事を、利用者の画面まで通して確かめる)。
  *  1) 部品 A(板と基準点 P)と部品 B(球)を置いた組立を、製品の「開く」で開く(対照: 同じ口で正しい文書が開ける)。
- *  2) 「組立の中の参照」で A の P を B の面に結ぶ(1 段の Undo)。製品の「保存」でバイトを得る。
+ *  2) 「組立の中の参照」で A の P を B の面に結ぶ。製品の「保存」でバイトを得る。元に戻す 1 回で結び付けが消える。
  *  3) 保存したバイトの結び付けだけに、逆向き(B の基準点を A の面から決める)を 1 本足す。形・部品・配置は変えない。
- *  4) 意図して壊したそのバイトは、製品の厳密な読み手(readDocumentBundle)も結び付けの欄の誤りとして断る(検査の外で読めると
- *     期待しない)。それを「開く」と赤い帯に理由が出て、組立・配置・結び付け・Undo の履歴は 2) のまま。元に戻す 1 回で結び付けが消える。
- *  5) 対照: 2) で保存した循環の無いバイトは、同じ口で開けて結び付けが 1 本ある。
+ *  4) そのバイトを「開く」と、足した逆向きだけが外れて組立が開き、状態の行に外れた数が出る。配置と 2) の結び付けは残り、保存すると
+ *     外れた姿で保存される。
+ *  5) 対照: 2) で保存した循環の無いバイトは、同じ口で知らせなしで開けて結び付けが 1 本ある。
  * 部品と組立の作り方・検査用のファイル口は context-reference-route5.spec.ts と同じ(spec は import できないので写した)。
  */
 
 const SAVED_AT = '2026-10-16T00:00:00.000Z';
 const P_ID = 'refpoint-1';
-const CORRUPTED = 'ファイルが壊れているため開けず、いまの文書はそのままです。壊れる前の控えか、別のファイルを選んでください。';
+/** 循環を閉じる 1 本(先は部品 B の無い基準点)を外して開いた時の知らせの頭(file.json の file.contextLinksDropped)。 */
+const DROPPED = /アセンブリの中の参照 1 件を解除しました\(.*球B.* の基準点\)。/u;
 const value = (n: number) => expressionValueFromNumber(n);
 
 declare global {
@@ -81,8 +82,8 @@ async function savedLinks(saved: Uint8Array): Promise<readonly ContextReferenceL
 
 /**
  * 保存したバイトの結び付けだけに、逆向きを 1 本足す(先と元を入れ替え、B の基準点の id を別にする)。
- * 今までの開く時の確かめ(id・先の重複、欠けた元、部品でない先、元と先が同じ配置)は全て通る形で、部品の単位で循環する。
- * 書いたバイトは製品の読み手では読めない(循環で断る)ので、書き込んだ結び付けを一緒に返して形を確かめる。
+ * ほかの壊れ方(id・先の重複、欠けた元、部品でない先、元と先が同じ配置)は無い形で、部品の単位で循環する。
+ * 製品の読み手は逆向きを外して返すので、書き込んだ結び付けを一緒に返して形を確かめる。
  */
 async function withReverseLink(saved: Uint8Array): Promise<{ readonly bytes: Uint8Array; readonly links: readonly ContextReferenceLink[] }> {
   const contextFixtureOperations = await loadContextFixtureOperations();
@@ -143,13 +144,8 @@ async function openBytes(page: Page, name: string, bytes: Uint8Array, discard = 
   await expect(statusBar(page)).not.toHaveClass(/pcad-statusbar--error/u);
 }
 
-/** 断られるバイトを開く。口がバイトを渡し終え、赤い帯に理由が出るまで待つ(作り直しは起きない)。 */
-async function openRefused(page: Page, name: string, bytes: Uint8Array): Promise<void> {
-  await page.evaluate((file) => { window.cycleOpenFile = file; }, { name, bytes: [...bytes] });
-  await fileAction(page, '開く').click();
-  await expect.poll(() => page.evaluate(() => window.cycleOpenFile ?? null)).toBeNull();
-  await expect(statusBar(page)).toHaveClass(/pcad-statusbar--error/u);
-  await expect(page.locator('.pcad-statusbar__text')).toHaveText(CORRUPTED);
+function statusText(page: Page): Locator {
+  return page.locator('.pcad-statusbar__text');
 }
 
 async function saveBytes(page: Page): Promise<Uint8Array> {
@@ -175,10 +171,10 @@ function placementsOf(stats: Awaited<ReturnType<typeof readAssemblyStats>>): rea
   return stats.components.map(component => [component.id, component.sourceRef, component.resolved]);
 }
 
-test.describe('組立の文脈の参照の循環を開く時に断る', () => {
+test.describe('組立の文脈の参照の循環を開く時に、閉じる参照だけを外す', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('循環する保存は理由を出して開かず、いまの組立・結び付け・Undo の履歴が残る。循環の無い保存は同じ口で開ける', async ({ page }) => {
+  test('循環する保存は閉じる参照だけが外れて開き、知らせが 1 回出て、残りの結び付けと配置は変わらない。循環の無い保存は知らせなしで開ける', async ({ page }) => {
     const contextFixtureOperations = await loadContextFixtureOperations();
     const { readDocumentBundle } = contextFixtureOperations;
     const errors: string[] = [];
@@ -210,7 +206,12 @@ test.describe('組立の文脈の参照の循環を開く時に断る', () => {
     expect(validLinks).toHaveLength(1);
     const before = placementsOf(await readAssemblyStats(page));
 
-    // 3)・4) 逆向きを足した循環する保存は、理由を出して開かない。組立・配置・結び付けは 2) のまま。
+    // 結び付けは Undo の 1 段: 元に戻す 1 回で消える。
+    await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+    await waitForSettledRecompute(page);
+    expect(await savedLinks(await saveBytes(page))).toEqual([]);
+
+    // 3)・4) 逆向きを足した循環する保存は、逆向きだけが外れて開く。配置・結び付けは 2) のまま。
     const [forward] = validLinks;
     if (forward === undefined) throw new Error('結び付けがありません。');
     expect(forward.targetComponentId).not.toBe(forward.sourceComponentId);
@@ -218,38 +219,36 @@ test.describe('組立の文脈の参照の循環を開く時に断る', () => {
     // 書き込んだのは 2) の結び付けと、その先と元を入れ替えた逆向き(B の基準点を A の面から決める)の 2 本だけ。
     expect(cyclic.links).toEqual([forward, { id: `${forward.id}-reverse`, targetComponentId: forward.sourceComponentId,
       targetReferenceId: `${P_ID}-reverse`, sourceComponentId: forward.targetComponentId, source: forward.source }]);
-    // 意図して壊したバイトは、製品の厳密な読み手が結び付けの欄の誤り(invalidField)として断る。読めるとは期待しない。
+    // 製品の読み手も、逆向きの 1 本だけを外して返す。
     const strict = await readDocumentBundle(cyclic.bytes, 'assembly');
-    expect(strict.ok ? 'read' : strict.error.code).toBe('invalidField');
-    expect(strict.ok ? '' : strict.error.message).toContain('contextReferences');
-    await openRefused(page, '循環.pcada', cyclic.bytes);
+    expect(strict.ok ? strict.droppedPlaneLinks?.length : strict.error.code).toBe(1);
+    expect(await savedLinks(cyclic.bytes)).toEqual(validLinks);
+    await openBytes(page, '循環.pcada', cyclic.bytes);
     await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
+    await expect(statusText(page)).toHaveText(DROPPED);
     expect(placementsOf(await readAssemblyStats(page))).toEqual(before);
-    expect(await savedLinks(await saveBytes(page))).toEqual(validLinks);
+    // 保存すると、外れた姿で保存される(読み手が外す物は無い)。
+    const resaved = await readDocumentBundle(await saveBytes(page), 'assembly');
+    if (!resaved.ok || resaved.bundle.kind !== 'assembly') throw new Error('保存し直した組立を読めません。');
+    expect(resaved.droppedPlaneLinks).toBeUndefined();
+    expect(resaved.bundle.document.contextReferences).toEqual(validLinks);
 
-    // Undo の履歴も残る: 元に戻す 1 回で、2) で作った結び付けが消える。
-    await page.getByRole('button', { name: '元に戻す', exact: true }).click();
-    await waitForSettledRecompute(page);
-    expect(await savedLinks(await saveBytes(page))).toEqual([]);
-
-    // 5) 対照: 2) で保存した循環の無いバイトは、同じ口で開けて結び付けが 1 本ある。
+    // 5) 対照: 2) で保存した循環の無いバイトは、同じ口で知らせなしで開けて結び付けが 1 本ある。
     await openBytes(page, '循環の無い.pcada', valid);
     await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
+    await expect(statusText(page)).not.toHaveText(DROPPED);
     expect(await savedLinks(await saveBytes(page))).toEqual(validLinks);
     expect(errors).toEqual([]);
   });
 });
 
 /*
- * EX-18 W09 の追加(既存の検査は変えない)。
+ * EX-18 W09 の追加。
  *  - 循環になる参照の追加と置き換え(修復)を、循環の理由の文を出して断る(手順は contextReferenceCycleFlow.ts。Electron は
  *    electron-context-reference-cycle.spec.ts が同じ手順を呼ぶ)。
- *  - 起動直後の空の文書で循環する保存を開くと、帯に知らせを出して組立を開かず、空の部品の文書のまま。
- *    循環を閉じる 2 本目だけを除いた同じ組立は、同じ口で開ける(対照)。
+ *  - 起動直後の空の文書で循環する保存を開いても、循環を閉じる 2 本目だけが外れて組立が開き、状態の行に知らせが出る。
+ *    2 本目を除いて保存した同じ組立は、同じ口で知らせなしで開ける(対照)。
  */
-
-/** 循環の読込みで、製品の読み手が返す理由(assemblyJson.ts の failField。結び付けの欄の誤り)。 */
-const CYCLE_REFUSAL = ['invalidField', 'invalidField(document.contextReferences)'];
 
 /** A の板の上面と、B の球の面(保存の形だけを満たす参照。開く時は形を計算しない)。 */
 const PLATE_TOP: SubShapeRef = { bodyFeatureId: 'box-1', index: 5, fingerprint: { kind: 'face', surfaceKind: 'plane', area: 1200,
@@ -281,7 +280,7 @@ async function withLinks(saved: Uint8Array, build: (ids: readonly string[]) => r
   return writeDocumentBundle({ ...bundle, document: { ...bundle.document, contextReferences } }, { savedAt: SAVED_AT });
 }
 
-test.describe('EX-18 W09 組立の中の参照の循環を、足す時・置き換える時・起動直後に開く時に断る', () => {
+test.describe('EX-18 W09 組立の中の参照の循環を、足す時・置き換える時は断り、起動直後に開く時は閉じる参照だけを外す', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('循環になる参照の追加と置き換えは循環の理由を出して断り、保存した組立・部品と Undo の履歴が変わらない', async ({ page }) => {
@@ -289,7 +288,7 @@ test.describe('EX-18 W09 組立の中の参照の循環を、足す時・置き�
     await contextReferenceCycleFlow(page, '/');
   });
 
-  test('起動直後の空の文書で循環する保存を開くと、知らせを出して組立を開かず空の文書のまま。循環を閉じる 1 本を除くと開ける', async ({ page }) => {
+  test('起動直後の空の文書で循環する保存を開くと、閉じる 1 本だけが外れて組立が開き、知らせが出る。その 1 本の無い保存は知らせなしで開ける', async ({ page }) => {
     const contextFixtureOperations = await loadContextFixtureOperations();
     const { readDocumentBundle } = contextFixtureOperations;
     const errors: string[] = [];
@@ -309,18 +308,20 @@ test.describe('EX-18 W09 組立の中の参照の循環を、足す時・置き�
     const cyclic = await withLinks(plainAssembly, ids => [forwardLink(ids), { id: 'context-2',
       targetComponentId: componentIdAt(ids, 1), targetReferenceId: `${P_ID}-reverse`, sourceComponentId: componentIdAt(ids, 0),
       source: PLATE_TOP }]);
-    // 製品の厳密な読み手も、結び付けの欄の誤りとして断る(検査の外で読めるとは期待しない)。
-    const strict = await readDocumentBundle(cyclic, 'assembly');
-    expect(strict.ok ? 'read' : [strict.error.code, strict.error.message]).toEqual(CYCLE_REFUSAL);
-    await openRefused(page, '循環.pcada', cyclic);
-    // 組立は開かれず、起動直後の空の部品の文書のまま。
-    await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'part');
-    await expect(page.locator('.pcad-viewport__empty-state')).toBeVisible();
-
-    // 対照: 循環を閉じる 2 本目を除いた同じ組立は、同じ口で開けて、保存すると同じ 1 本の結び付けがある。
     const acyclic = await withLinks(plainAssembly, ids => [forwardLink(ids)]);
+    // 製品の読み手も、閉じる 2 本目だけを外して返す。
+    const strict = await readDocumentBundle(cyclic, 'assembly');
+    expect(strict.ok ? strict.droppedPlaneLinks?.length : strict.error.code).toBe(1);
+    await openBytes(page, '循環.pcada', cyclic);
+    // 組立が開き、状態の行に知らせが出る。保存すると、残した 1 本の結び付けがある。
+    await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
+    await expect(statusText(page)).toHaveText(DROPPED);
+    expect(await savedLinks(await saveBytes(page))).toEqual(await savedLinks(acyclic));
+
+    // 対照: 循環を閉じる 2 本目を除いた同じ組立は、同じ口で知らせなしで開けて、保存すると同じ 1 本の結び付けがある。
     await openBytes(page, '循環の無い.pcada', acyclic);
     await expect(page.locator('.pcad-shell')).toHaveAttribute('data-document-kind', 'assembly');
+    await expect(statusText(page)).not.toHaveText(DROPPED);
     expect(await savedLinks(await saveBytes(page))).toEqual(await savedLinks(acyclic));
     expect(errors).toEqual([]);
   });

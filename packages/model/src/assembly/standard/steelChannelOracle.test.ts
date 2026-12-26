@@ -106,7 +106,9 @@ describe('W6c independent channel profiles', () => {
     for (const row of warnings) {
       expect(row.note).toContain(row.size.startsWith('L ') ? '表8' : '表15');
       expect(row.note).toContain('要確認');
-      expect(row.note).toContain('docs/standards/jis/');
+      expect(row.note).toBe(row.size.startsWith('H ')
+        ? 'JIS G 3192 原案 表15の値。二次資料に対応行がなく要確認'
+        : `${row.size === 'L 100×100×13' ? 'r2: JIS G 3192 原案 表8は7' : 'r1: JIS G 3192 原案 表8は8.5'}、対照表は9。原案の寸法を保持、要確認`);
     }
   });
 

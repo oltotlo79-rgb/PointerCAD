@@ -101,7 +101,8 @@ export const PCAD_SCHEMA_VERSION = 22;
  * 種類を使った文書で、元の版を priorDrawingSchemaVersion に残す(drawing の drawingFeatureSchema.ts)。
  * 組立の版 34 は、10 巻を超えるらせんの立体を指す名前の無い参照か選び直しの印を持つ組立だけが名乗る(helixSplitReselect.ts。
  * 部品と図面の同じ欄は版 30)。組立の版 35 は、部分組立の中の部品を指す合致・寸法の相手(MateTarget.path)を持つ組立だけが
- * 名乗る。
+ * 名乗る。組立の版 36 は、ジョイントの相手・ベルトとチェーンの輪・作業面の結び付け・部品の固定のどれかが部分組立の中の部品を
+ * 指す組立だけが名乗る。
  */
 // Schema 27 preserves manual orthogonal joint records.
 export const PCAD_MAX_SCHEMA_VERSION = DRIVE_RECORDS_SCHEMA;
@@ -273,7 +274,7 @@ export interface PcadPartFile {
  * 持たない——ひな形は部品の話であり、アセンブリのひな形は要件に無いため。
  */
 export interface PcadAssemblyEnvelope {
-  /** 作業員を持つ組立(封筒の版 31 以上)だけが持つ、作業員を除いた組立の版。版 32〜35 では封筒の版と同じ値。 */
+  /** 作業員を持つ組立(封筒の版 31 以上)だけが持つ、作業員を除いた組立の版。版 32〜36 では封筒の版と同じ値。 */
   readonly workerBaseSchemaVersion?: number;
   /** 書式の版。アセンブリ文書の `schemaVersion` と同じ値(部品と同じ系列)。 */
   readonly schema: number;

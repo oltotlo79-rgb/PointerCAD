@@ -124,12 +124,13 @@ async function stepPlate(page: Page, info: TestInfo, app?: ElectronApplication):
   await fileAction(page, '新規').click();
   await expect(page.locator('.pcad-panel--left')).toContainText('まだ何もありません。');
   if (app !== undefined) await openTarget(app, stepPath);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   await chooseToolMenuItem(page, 'ファイルのほかの操作', '読み込む');
   const token = await beginRecompute(page);
-  await page.getByRole('form', { name: '読み込み', exact: true })
-    .getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(stepPath);
+  const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(stepPath);
+  } else await fileButton.click();
   await waitForRecompute(page, token);
   await expect(page.locator('.pcad-panel--left .pcad-tree__alert')).toHaveCount(0);
   const importedSeed = await savePart(page, info, 'c', 'imported-seed8', app);
@@ -719,12 +720,13 @@ async function stepFlange(page: Page, info: TestInfo, app?: ElectronApplication)
   await fileAction(page, '新規').click();
   await expect(page.locator('.pcad-panel--left')).toContainText('まだ何もありません。');
   if (app !== undefined) await openTarget(app, stepPath);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   await chooseToolMenuItem(page, 'ファイルのほかの操作', '読み込む');
   const token = await beginRecompute(page);
-  await page.getByRole('form', { name: '読み込み', exact: true })
-    .getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(stepPath);
+  const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(stepPath);
+  } else await fileButton.click();
   await waitForRecompute(page, token);
   await expect(page.locator('.pcad-panel--left .pcad-tree__alert')).toHaveCount(0);
   const importedSeed = await saveFlangePart(page, info, 'c', 'imported-seed20', app);
@@ -822,10 +824,12 @@ async function ex18CStepFlow(page: Page, info: TestInfo, entry: string,
   expect(new TextDecoder().decode(stepBytes.subarray(0, 15))).toContain('ISO-10303-21');
   await fileAction(page, '新規').click(); await expect(page.locator('.pcad-panel--left')).toContainText('まだ何もありません。');
   if (app !== undefined) await openTarget(app, stepPath);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   await chooseToolMenuItem(page, 'ファイルのほかの操作', '読み込む'); token = await beginRecompute(page);
-  await page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(stepPath);
+  const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(stepPath);
+  } else await fileButton.click();
   await waitForRecompute(page, token);
   const imported = await save('imported-seed3'), before = ex18ReadPart(imported).document;
   await expectEx18Part(imported, EX18_C3, info, 'C-c-imported-seed3');

@@ -30,11 +30,10 @@ export async function importCaptureFlow(page: Page, info: TestInfo): Promise<voi
   await exportStl(page, stlPath);
 
   // 1) 読み込みを始めると、STLは単位を持たないので単位を訊く小窓が出る。
-  const chooser = page.waitForEvent('filechooser');
   await chooseFileMenu(page, '読み込む');
-  await page.getByRole('form', { name: '読み込み', exact: true })
-    .getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
-  await (await chooser).setFiles(stlPath);
+  const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+  await chooser.setFiles(stlPath);
   const unitPanel = page.locator('.pcad-import-unit');
   await expect(unitPanel).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
   await captureManualDetail(page, info, {
@@ -70,11 +69,10 @@ export async function meshOnlyBoxPart(page: Page, info: TestInfo): Promise<Uint8
   await discard.getByRole('button', { name: uiMessage('file', 'file.discardConfirm.discard'), exact: true }).click();
   await expect(discard).toHaveCount(0);
   await expect(page.locator('.pcad-viewport__empty-state')).toBeVisible();
-  const chooser = page.waitForEvent('filechooser');
   await chooseFileMenu(page, '読み込む');
-  await page.getByRole('form', { name: '読み込み', exact: true })
-    .getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
-  await (await chooser).setFiles(stlPath);
+  const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+  await chooser.setFiles(stlPath);
   const units = page.locator('.pcad-import-unit');
   await expect(units).toBeVisible({ timeout: KERNEL_TIMEOUT_MS });
   await units.getByRole('button', { name: 'ミリメートル', exact: true }).click();

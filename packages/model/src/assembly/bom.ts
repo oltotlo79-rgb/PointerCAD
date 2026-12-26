@@ -15,6 +15,7 @@ import { massFromVolume } from '../measure/massProperties.js';
 import type { MaterialBearingPartDocument } from './massProperties.js';
 import { catalogItemFallbackMaterialLabel, catalogItemNominalMass, catalogItemRow, catalogPurchaseSource, catalogSteelStockUse } from './catalog/source.js';
 import type { CatalogSteelStockUse } from './catalog/catalogSteelStockUse.js';
+import { currentCatalogItemName, currentCatalogItemSource } from './catalog/formerCatalogItems.js';
 import { materialOf } from './massProperties.js';
 import { partKeyOf, type StandardPartSource } from './resolveAssembly.js';
 import type { AssemblyComponent, AssemblyDocument, BomSettings } from './types.js';
@@ -141,21 +142,26 @@ function catalogMaterialLabelOf(component: AssemblyComponent, partDocument: Mate
 }
 
 /**
- * 前の呼び(行の formerSizes)で保存した族の部品を、今の呼びに読み替えた保存の形。そうでない部品は null。部品表の同一性と名前だけに使い、
+ * 前の呼び(行の formerSizes)と、前の行の鍵・選択値(`formerCatalogItems.ts`)で保存した族の部品を、今の値に読み替えた保存の形。そうでない部品は null。部品表の同一性と名前だけに使い、
  * 保存の値・形・質量は読み替えない(部品の鍵 `partKeyOf` は梁の解析などが保存するので変えない)。
  */
 function currentSizeSource(component: AssemblyComponent): StandardPartSource | null {
   const { source } = component;
   if (source.kind !== 'standardPart' || source.catalog !== 'catalogItem') return null;
   const row = catalogItemRow(source);
-  return row === null || row.size === source.size ? null : { ...source, size: row.size };
+  if (row === null) return null;
+  const saved = currentCatalogItemSource(source);
+  const current = row.size === saved.size ? saved : { ...saved, size: row.size };
+  return current === source ? null : current;
 }
 
 /** 部品表の行の名前。前の呼びで保存した族の部品は、名前の頭の前の呼びを今の呼びに読み替える(利用者が付けた名前は保つ)。 */
 function bomRowName(component: AssemblyComponent, current: StandardPartSource | null): string {
-  const name = bomPartName(component);
-  const saved = component.source.kind === 'standardPart' ? component.source.size : '';
-  return current !== null && name.startsWith(saved) ? current.size + name.slice(saved.length) : name;
+  const { source } = component;
+  if (current === null || source.kind !== 'standardPart') return bomPartName(component);
+  const name = currentCatalogItemName(bomPartName(component), source);
+  const saved = currentCatalogItemSource(source).size;
+  return name.startsWith(saved) ? current.size + name.slice(saved.length) : name;
 }
 
 function compareNullableNumber(left: number | null, right: number | null): number {

@@ -31,7 +31,7 @@ def create_fixture_checkout(project: Path) -> Path:
 
 class FixturePathBudgetTests(unittest.TestCase):
     def test_c4_length_fits_and_creation_is_exclusive(self):
-        project = Path('C:/Users/oltot/Documents/git-projects/PointerCAD/scratchpad/claude/delivery-checkouts/c4')
+        project = Path('C:/Users/alice/Documents/git-projects/PointerCAD/scratchpad/claude/delivery-checkouts/c4')
         with patch('secrets.token_hex', return_value='abcd'), patch.object(Path, 'mkdir') as mkdir:
             checkout = create_fixture_checkout(project)
         self.assertEqual(checkout, project / 'scratchpad/abcd')
@@ -39,7 +39,7 @@ class FixturePathBudgetTests(unittest.TestCase):
         mkdir.assert_called_once_with()
 
     def test_insufficient_budget_rejects_before_any_git_or_creation(self):
-        project = Path('C:/Users/oltot/Documents/git-projects/PointerCAD') / ('x' * 100)
+        project = Path('C:/Users/alice/Documents/git-projects/PointerCAD') / ('x' * 100)
         with patch('secrets.token_hex', return_value='abcd'), patch.object(Path, 'mkdir') as mkdir:
             with patch.object(subprocess, 'check_output') as git:
                 with self.assertRaisesRegex(ValueError, 'too long'):
@@ -48,7 +48,7 @@ class FixturePathBudgetTests(unittest.TestCase):
         git.assert_not_called()
 
     def test_collision_does_not_reuse_existing_directory(self):
-        project = Path('C:/Users/oltot/Documents/git-projects/PointerCAD')
+        project = Path('C:/Users/alice/Documents/git-projects/PointerCAD')
         with patch('secrets.token_hex', side_effect=['abcd', 'ef01']):
             with patch.object(Path, 'mkdir', side_effect=[FileExistsError(), None]) as mkdir:
                 checkout = create_fixture_checkout(project)

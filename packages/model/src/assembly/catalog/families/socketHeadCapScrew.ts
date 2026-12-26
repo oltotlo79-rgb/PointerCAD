@@ -16,7 +16,7 @@ import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadR
 import { buildSocketHeadScrewPart, socketHeadScrewVolume, type SocketHeadDimensions } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
-/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
+/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない)。 */
 const SOCKET_HEAD_CAP_SCREW_EVIDENCE = {
   title: CATALOG_EVIDENCE_TITLES.socketHeadScrew,
   edition: '2014',

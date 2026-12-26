@@ -33,9 +33,9 @@ describe('schema22 nested joint compatibility gate', () => {
 
 describe('assembly file format versions', () => {
   it('keeps the assigned format numbers and rejects the first unsupported assembly version', () => {
-    expect(ASSEMBLY_EXTENSION_SCHEMAS).toEqual({ workerPoses: 31, extendedFeatures: 32, bodyWeld: 33, helixSplit: 34, nestedMateTarget: 35 });
+    expect(ASSEMBLY_EXTENSION_SCHEMAS).toEqual({ workerPoses: 31, extendedFeatures: 32, bodyWeld: 33, helixSplit: 34, nestedMateTarget: 35, nestedOccurrence: 36 });
     expect([WORKER_POSES_SCHEMA, ASSEMBLY_FEATURE_SCHEMA, ASSEMBLY_BODY_WELD_SCHEMA]).toEqual([31, 32, 33]);
-    expect(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION).toBe(35);
+    expect(PCAD_MAX_ASSEMBLY_SCHEMA_VERSION).toBe(36);
 
     const ordinary = createAssemblyDocument('assembly');
     const text = writeAssemblyDocument(ordinary);

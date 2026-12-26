@@ -3,6 +3,7 @@ import { planSupportedSpurGearMesh, PRODUCT_CATALOG_REGISTRY, type SpurGearMeshI
 
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { OccurrenceMotionNote } from './OccurrenceMotionNote.js';
 
 const MESSAGE: Readonly<Record<SpurGearMeshIssue, MessageKey>> = {
   source: 'assembly.gearMesh.source', module: 'assembly.gearMesh.module', supports: 'assembly.gearMesh.supports',
@@ -43,6 +44,7 @@ export function SupportedSpurGearMeshControl(): React.JSX.Element | null {
     <button type="button" className="pcad-button" disabled={!ready} title={t('assembly.gearMesh.guide')} onClick={commit}>
       {t('assembly.gearMesh.commit')}
     </button>
+    <OccurrenceMotionNote />
     {failure?.source === document && failure.selection === selection ? <p role="alert">{t(MESSAGE[failure.issue])}</p> : null}
   </div>;
 }

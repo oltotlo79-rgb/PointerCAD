@@ -129,17 +129,17 @@ describe('履歴に足す(FR-807、§0.a-0.38)', () => {
 
 describe('履歴に場所(パス)を持たない(NFR-SE-1)', () => {
   it('Windows のパスを渡してもファイル名だけを残す', () => {
-    expect(fileNameOf('C:\\Users\\yuya\\Documents\\部品1.pcad')).toBe('部品1.pcad');
+    expect(fileNameOf('C:\\Users\\taro\\Documents\\部品1.pcad')).toBe('部品1.pcad');
   });
 
   it('POSIX のパスを渡してもファイル名だけを残す', () => {
-    expect(fileNameOf('/home/yuya/部品1.pcad')).toBe('部品1.pcad');
+    expect(fileNameOf('/home/taro/部品1.pcad')).toBe('部品1.pcad');
   });
 
   it('書き出した JSON にフォルダの名前が 1 文字も残らない', () => {
     const fake = createFakeStorage();
 
-    recordRecentFile('C:\\Users\\yuya\\Documents\\部品1.pcad', {
+    recordRecentFile('C:\\Users\\taro\\Documents\\部品1.pcad', {
       at: at(1),
       storage: fake.storage,
     });
@@ -147,7 +147,7 @@ describe('履歴に場所(パス)を持たない(NFR-SE-1)', () => {
     const raw = fake.raw();
     expect(raw).not.toBeNull();
     expect(raw).not.toContain('Users');
-    expect(raw).not.toContain('yuya');
+    expect(raw).not.toContain('taro');
     expect(raw).not.toContain('\\');
     expect(loadRecentFiles(fake.storage)).toEqual([{ name: '部品1.pcad', at: at(1) }]);
   });
@@ -161,7 +161,7 @@ describe('履歴に場所(パス)を持たない(NFR-SE-1)', () => {
   it('書くときにも場所を落とす(直に渡された一覧が場所を持っていても)', () => {
     const fake = createFakeStorage();
 
-    saveRecentFiles([{ name: '/home/yuya/部品1.pcad', at: at(1) }], fake.storage);
+    saveRecentFiles([{ name: '/home/taro/部品1.pcad', at: at(1) }], fake.storage);
 
     expect(loadRecentFiles(fake.storage)).toEqual([{ name: '部品1.pcad', at: at(1) }]);
   });

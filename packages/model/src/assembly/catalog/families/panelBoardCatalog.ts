@@ -1,6 +1,6 @@
 /**
- * 族: 資料 1 のパネルボード・ベースプレート(板の族。統括の決定 2026-11-18 13:2x の (3))。製造元の名前・型番は書かない
- * (呼びは板の種類の一般の語・材質・板厚)。行の表 `panelBoardRows.ts` は担当の道具が 14 回目の読み(2 本が一致した欄)から生成する。
+ * 族: 資料 1 のパネルボード・ベースプレート(板の族)。製造元の名前・型番は書かない
+ * (呼びは板の種類の一般の語・材質・板厚)。行の表 `panelBoardRows.ts` は 14 回目の読み(2 本が一致した欄)から作った。
  *
  * - 定尺の族: 行が幅 × 高さを持つ。欄は無い。
  * - 注文の寸法の族: 幅と高さを欄で入れる(式)。行のサイズの上限(資料のサイズ MAX)に収まらない寸法は形を作らない(向きを入れ替えて収まればよい)。
@@ -17,7 +17,7 @@ import { canMachinePanelBoard, makeMachinedPanelBoard, panelBoardHole, PANEL_HOL
 import type { CatalogFamily, CatalogItemRow, CatalogOptionSpec } from '../types.js';
 import { PANEL_BOARD_RECORDS } from './panelBoardRows.js';
 
-/** 板の行(数は資料の記入のまま。単位の換算〔g/m² → kg/m²〕だけは道具がする)。 */
+/** 板の行(数は資料の記入のまま。g/m² の記入だけは kg/m² に換算した値)。 */
 export interface PanelBoardRecord {
   readonly key: string;
   readonly size: string;

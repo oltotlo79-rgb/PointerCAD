@@ -1,7 +1,7 @@
 """説明書の PDF の全巻で、同梱でない字体（OS の字体へ落ちた文字）が0件かを判定する（読むだけ）。
 
 scripts/manual/generate-pdf.mjs で作った PDF のフォルダーを渡す。PyMuPDF（import fitz）が要る。
-（w118a の scratchpad/claude/agents/w118a-manual-font-coverage/font_scan.py を、同梱の字体の既定を
+（前の判定の台本を、同梱の字体の既定を
 説明書で埋め込む3本に変えて置いた版。判定の中身は同じ。）
 
 使い方:

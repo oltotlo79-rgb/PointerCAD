@@ -272,7 +272,7 @@ export function mixedFailureMessages(items: readonly (string | FailureText)[]): 
 /**
  * 梁の解析の断り(AnalysisIssue か、投げられた InputIssue)の英語の診断の文の目印 {failures} の所へ、組立の誤りの文を「; 」で
  * つないで入れる(統括の決定 2026-11-20 19:4x。並びと区切りは鍵へ移す前の `solved.messages.join('; ')` と同じ)。
- * 目印を含む文を画面・診断へ出す所は、全部この口を通す(通していない所が無い事は、0a の束の README の道具で確かめる)。
+ * 目印を含む文を画面・診断へ出す所は、全部この口を通す。
  */
 export function issueMessage(issue: { readonly message: string; readonly failures?: readonly (string | FailureText)[] | undefined }): string {
   if (issue.failures === undefined) return issue.message;

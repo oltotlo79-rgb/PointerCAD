@@ -129,10 +129,12 @@ function expectDocument(actual: Awaited<ReturnType<typeof savePart>>, expected: 
 async function reopen(page: Page, info: TestInfo, fileName: string, app?: ElectronApplication): Promise<void> {
   const path = info.outputPath(fileName);
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const generation = await beginRecompute(page);
-  await page.getByRole('button', { name: '開く', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  const fileButton = page.getByRole('button', { name: '開く', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(path);
+  } else await fileButton.click();
   await waitForRecompute(page, generation); await expect(tree(page, '点1')).toBeVisible();
 }
 

@@ -1,5 +1,6 @@
 import { runCooperative, solveDrivenJoint, type CooperativeRun, type JointCoordinate, type SolveDrivenJointOutcome } from '@pointercad/model';
 import { assemblyMotionPlacements } from '../assembly/animation.js';
+import { shownJointFrames } from '../assembly/shownJointFrames.js';
 import { jointDriveUpdate, prepareJointDrive, prepareJointDriveRequest, type AssemblyDriveResult } from './assemblyJointDrive.js';
 import type { AssemblyJointDrive } from './assemblySlice.js';
 import type { AppState } from './appState.js';
@@ -68,7 +69,7 @@ export function createAssemblyJointDriveActions(set: (patch: Partial<AppState>) 
       const view = state.assemblyView;
       if (state.assembly === null || view === null || view.sourceDocument !== state.assembly) return false;
       const motion = assemblyMotionPlacements({ document: state.assembly, resolved: view.resolved,
-        mateTargets: view.mateTargets, jointFrames: view.jointFrames, time });
+        mateTargets: view.mateTargets, jointFrames: shownJointFrames(state), time });
       if (!motion.ok) {
         set({ assemblyMotionPlaying: false, assemblyMotionNotice: { kind: 'failed' } });
         return false;

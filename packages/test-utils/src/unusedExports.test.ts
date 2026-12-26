@@ -6,10 +6,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { inspectUnusedExports, newUnusedExports, type UnusedExportReport, type UnusedExportRow } from '../../../scripts/lib/unusedExports.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-// P04 (gap-report.md 行996): the original proposal allows the unit time to grow by at most 2 minutes.
+// P04: the original proposal allows the unit time to grow by at most 2 minutes.
 const P04_TIME_LIMIT_MS = 120_000;
 const AUDIT_GAP_SHA256 = '2af7000dfaae86b42fbfeff36bdbe82c8ec3803389e86d2b9a6f872a9a4aa780';
-// gap-report.md 表 4-1 の計。基準線は監査時の一覧のままで、現在の実数に合わせて増やさない。
+// 監査の時の分類ごとの数(使われない・ファイルの中だけ・検査だけ)。基準線は監査時の一覧のままで、現在の実数に合わせて増やさない。
 const TABLE_4_1 = { dead: 49, internalOnly: 1650, testOnly: 1520 } as const;
 // P03 wired these original dead-confirmed test helpers into real E2E tests (Root decision 2026-11-03). Only these keys
 // may move from dead to test-only, and only while the spec imports them by name and one of its tests calls them.
@@ -186,7 +186,7 @@ describe('audit classification on virtual sources', () => {
     const result = inspect([[lib, 'export const unused = 1;\nexport function helper() { return 2; }\nexport const total = helper() + 1;'],
       ['packages/use/src/index.ts', "import { total } from '@pointercad/demo';\nexport const value = total;"],
       ['packages/demo/src/index.ts', "export { total } from './lib.js';"]]);
-    // A public entry's own declaration that no other file imports is dead too (analyze.py).
+    // A public entry's own declaration that no other file imports is dead too.
     expect(keys(result.dead)).toEqual([`${lib}#unused`, 'packages/use/src/index.ts#value']);
     expect(keys(result.internalOnly)).toEqual([`${lib}#helper`]);
   });

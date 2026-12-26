@@ -6,7 +6,8 @@ import { useAppStore } from '../store/useAppStore.js';
 import { runDefinitionDiff } from './definitionDiffClient.js';
 import { createDefinitionDiffWorker } from './browserDefinitionDiffWorker.js';
 import { pickComparisonFile, type ComparisonFile, type DefinitionDiffExecutor } from './pickComparisonFile.js';
-import { definitionDiffFailureMessage } from './definitionDiffFailureMessage.js';
+import { definitionDiffFailureMessage, uncomparedLinksMessage } from './definitionDiffFailureMessage.js';
+import type { UncomparedLinks } from './definitionDiffProtocol.js';
 import './documentDiff.css';
 import { MaterialDiffPanel } from './MaterialDiffPanel.js';
 
@@ -67,6 +68,8 @@ export function DocumentDiffDialog({ onClose, initial }: {
   const [busy, setBusy] = useState<'before' | 'after' | 'compare' | null>(null);
   const [message, setMessage] = useState<{ readonly error: boolean; readonly text: string } | null>(null);
   const [result, setResult] = useState<DocumentDefinitionComparison | null>(null), [page, setPage] = useState(0);
+  // `result` が在る時だけ出す。比べるたびに替わる。
+  const [uncompared, setUncompared] = useState<UncomparedLinks | undefined>();
   useEffect(() => {
     // メニューの項目から開いた時は、項目が消えるので、そのメニューの釦を戻り先の代わりにする(C-03)。
     const dialog = element.current, restoreFocus = rememberDialogOpener(dialog);
@@ -98,7 +101,7 @@ export function DocumentDiffDialog({ onClose, initial }: {
       if (controller.current !== operation || operation.signal.aborted) return;
       if (!outcome.ok) setMessage({ error: true, text: t(outcome.reason === 'timeout' ? 'documentDiff.timeout' : 'documentDiff.failed') });
       else if (outcome.reply.kind === 'failed') setMessage({ error: true, text: definitionDiffFailureMessage(outcome.reply.failure) });
-      else if (outcome.reply.kind === 'compared') setResult(outcome.reply.result);
+      else if (outcome.reply.kind === 'compared') { setResult(outcome.reply.result); setUncompared(outcome.reply.uncomparedLinks); }
       else setMessage({ error: true, text: t('documentDiff.failed') });
     } finally { if (controller.current === operation) { controller.current = null; if (!operation.signal.aborted) setBusy(null); } }
   };
@@ -137,6 +140,7 @@ export function DocumentDiffDialog({ onClose, initial }: {
         .replace('{added}', String(changes.filter(change => change.status === 'added').length))
         .replace('{removed}', String(changes.filter(change => change.status === 'removed').length))
         .replace('{changed}', String(changes.filter(change => change.status === 'changed').length))}</p>
+      {uncompared === undefined ? null : <p role="status">{uncomparedLinksMessage(uncompared)}</p>}
       <p>{t('documentDiff.geometryNotice')}</p>
       <ol className="pcad-document-diff__changes">{changes.slice(page * pageSize, (page + 1) * pageSize).map(change => <Change key={change.key} change={change} />)}</ol>
       {changes.length <= pageSize ? null : <nav aria-label={t('documentDiff.pages')}>

@@ -8,16 +8,18 @@
  *   組のほかの部品の座標は、動かない座標だけ今の式を残し(部品を回す欄と同じ)、動く座標に式があった部品の数を予告に出す。
  * - 断る(何も変えずに理由を返す): 部品が無い・何も変わらない・動く部品が合致・ジョイントなどに指されている(数。部品を回す・寸法で
  *   動かすと同じ数え方)・組の中のほかの部品が固定。固定した部品そのものは断らない(W-02 と同じ。打った数で動かすのは利用者の操作)。
+ * - 部分組立の中の部品へ固定した部品は、保存した配置でなく、画面に出ている所を今の位置と向きとして読む(poseDocument)。
  * - 欄の確定は、予告と同じ入力で計画を作り直し、通った時だけ文書を 1 回入れる(元に戻す 1 回で戻る。commitComponentPose)。
  */
 import { evaluateExpression, isNumericLiteral, type ExpressionValue } from '@pointercad/expression';
 import {
   assemblyExpressionContext, componentReferenceCount, moveComponent, multiplyQuaternion, normalizeQuaternion, quaternionFromAxisAngle,
-  rigidGroupMemberIds, rotateVector, withinMagnitude, type AssemblyComponent, type AssemblyDocument, type Placement, type Quaternion,
-  type Vec3,
+  rigidGroupMemberIds, rotateVector, settleAttachedPlacements, withinMagnitude, type AssemblyComponent, type AssemblyDocument,
+  type Placement, type Quaternion, type Vec3,
 } from '@pointercad/model';
 
 import { displayNumber } from '../sketch/numericInputPresentation.js';
+import type { AssemblyView } from '../store/assemblySlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { componentRotationBusy } from './componentRotationOpen.js';
 
@@ -77,6 +79,11 @@ function angleValues(rotation: Quaternion): Angles {
 function rotationFromAngles([x, y, z]: readonly [number, number, number]): Quaternion {
   const turn = (axis: Vec3, angle: number): Quaternion => quaternionFromAxisAngle(axis, angle * DEG);
   return normalizeQuaternion(multiplyQuaternion(turn(Z_AXIS, z), multiplyQuaternion(turn(Y_AXIS, y), turn(X_AXIS, x))));
+}
+
+/** 欄が読む文書: 固定した部品の配置を、今の文書の表示が在れば画面に出ている所へ直した物。固定が無ければ同じ文書。 */
+export function poseDocument(document: AssemblyDocument, view: AssemblyView | null): AssemblyDocument {
+  return view === null || view.sourceDocument !== document ? document : settleAttachedPlacements(document, view.resolved.placements);
 }
 
 /** 欄の初め: 今の位置の式と、今の向きの角度。 */
@@ -190,7 +197,7 @@ export function previewComponentPose(document: AssemblyDocument, componentId: st
 export function commitComponentPose(document: AssemblyDocument, componentId: string, draft: ComponentPoseDraft): boolean {
   const state = useAppStore.getState();
   if (componentRotationBusy(state) || state.assembly !== document) return false;
-  const plan = previewComponentPose(document, componentId, draft).plan;
+  const plan = previewComponentPose(poseDocument(document, state.assemblyView), componentId, draft).plan;
   if (plan === null || !plan.ok) return false;
   state.applyAssembly(plan.document);
   useAppStore.getState().setSelection([componentId]);

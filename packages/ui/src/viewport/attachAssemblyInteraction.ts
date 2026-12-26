@@ -196,7 +196,7 @@ function nearestSubShapeTarget(candidates: readonly SubShapeCandidate[], scene: 
   return nearest?.target ?? null;
 }
 
-/** 根の部品の面・辺・頂点を拾う。部分組立の中の部品は拾わない(合致・寸法の下書きは pickNestedMateTarget)。 */
+/** 根の部品の面・辺・頂点を拾う。部分組立の中の部品は拾わない(合致・ジョイント・寸法の下書きは pickNestedMateTarget)。 */
 export function pickAssemblyMateTarget(
   document: AssemblyDocument, view: AssemblyView, scene: AssemblyPickScene,
   pointer: readonly [number, number], kind: Exclude<SelectionKind, 'body'>,
@@ -231,7 +231,7 @@ function hitOccurrencePath(document: AssemblyDocument, geometry: ReturnType<type
 }
 
 /**
- * 合致・寸法の下書きの面・辺・頂点を、部分組立の中の部品からも拾う(X-07)。`view` は根の部品の表示の配置を持つ表示で、
+ * 合致・ジョイント・寸法の下書きの面・辺・頂点を、部分組立の中の部品からも拾う(X-07、X-20)。`view` は根の部品の表示の配置を持つ表示で、
  * 中の部品は画面に出ている配置(中のジョイントを仮に動かした分を含む)で見る。
  */
 function pickNestedMateTarget(state: AppState, view: AssemblyView, scene: AssemblyPickScene,
@@ -252,16 +252,17 @@ function pickNestedMateTarget(state: AppState, view: AssemblyView, scene: Assemb
 }
 
 /**
- * 部分組立の中の部品も拾う時: 合致か組立の寸法の下書きだけが開いている間。ジョイント・締結・溶接・フレームの選び・据え付けの
- * 頼みの間は、今までどおり根の部品だけ。
+ * 部分組立の中の部品も拾う時: 合致・ジョイント・組立の寸法の下書きだけが開いている間と、部品を据え付ける面を選ぶ頼みの間。締結・
+ * 溶接・フレームの選び・ほかの頼みの間は、今までどおり根の部品だけ。
  */
 function picksNestedMateTargets(state: AppState): boolean {
-  const draft = state.assemblyMateDraft;
-  return draft !== null && (draft.mode === 'dimension' || draft.jointKind === undefined)
+  const draft = state.assemblyMateDraft, asked = activeComponentPick(state);
+  const open = asked === null ? draft !== null : asked.purpose === 'placementMount' && draft === null;
+  return open
     && (state.assemblyView?.resolved.subAssemblies?.size ?? 0) > 0
     && state.assemblyBoltedJointDraft === null && state.assemblyNestedBoltDraft === null && state.assemblyFilletWeldDraft === null
     && state.assemblyNestedWeldDraft === null && state.assemblyCircularWeldDraft === null && state.frameEdgePick === null
-    && state.assemblyFrameSlotDraft === null && activeComponentPick(state) === null;
+    && state.assemblyFrameSlotDraft === null;
 }
 
 /**

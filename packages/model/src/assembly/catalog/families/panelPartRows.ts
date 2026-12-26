@@ -1,6 +1,6 @@
 /**
- * 生成物(手で直さない): 資料 2 のパネル扉の部品とパネル用のフレームの行(外形を包む形。統括の決定 2026-11-18 14:1x の (1))。
- * 担当の道具 make_panel_part_rows.py が、17 回目の読み 2 本で一致した値から書いた。2 本目の文字は fixture `panelPartOracle.fixture.json`。
+ * 生成物(手で直さない): 資料 2 のパネル扉の部品とパネル用のフレームの行(外形を包む形)。
+ * 17 回目の読み 2 本で一致した値から書いた。2 本目の文字は fixture `panelPartOracle.fixture.json`。
  * 製造元の名前・型番・商品名は書かない。
  */
 import type { PanelCoverFrameRecord, PanelPartRecord } from './panelPartCatalog.js';

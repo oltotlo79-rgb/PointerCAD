@@ -306,8 +306,8 @@ export const FLAT_BARS: readonly SteelStockRecord[] = [
 ];
 
 export const BEVEL_BARS: readonly SteelStockRecord[] = [
-  {"key": "kb6-SS400-9x25", "section": "片開先平鋼", "size": "9×25", "cell": "1/1/3", "availability": "marked", "dims": {"width": 25, "thickness": 9}, "grade": "SS400"},
-  {"key": "kb6-SN490B-9x25", "section": "片開先平鋼", "size": "9×25", "cell": "1/2/3", "availability": "marked", "dims": {"width": 25, "thickness": 9}, "grade": "SN490B"},
+  {"key": "single-bevel-SS400-9x25", "section": "片開先平鋼", "size": "9×25", "cell": "1/1/3", "availability": "marked", "dims": {"width": 25, "thickness": 9}, "grade": "SS400"},
+  {"key": "single-bevel-SN490B-9x25", "section": "片開先平鋼", "size": "9×25", "cell": "1/2/3", "availability": "marked", "dims": {"width": 25, "thickness": 9}, "grade": "SN490B"},
 ];
 
 export const RECT_TUBES: readonly SteelStockRecord[] = [

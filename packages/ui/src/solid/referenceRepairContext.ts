@@ -1,5 +1,6 @@
 import type { DrawingDocument } from '@pointercad/drawing';
 import { drawingDimensionContext, drawingShapeInstance, drawingShapeTarget, mateTargetForOccurrence, resolveDimensionTarget, resolveDrawingAnnotationTarget, type JointOccurrencePath, type SolidBody, type SubShapeRef } from '@pointercad/model';
+import type { MessageKey } from '../i18n/t.js';
 import type { AppState } from '../store/appState.js';
 import { activeDocument, activePartDocument } from '../store/documentKind.js';
 import { assemblyTargetId } from '../assembly/mateCommands.js';
@@ -14,6 +15,8 @@ export interface CurrentRepairSlot extends Omit<RepairSlot<never>, 'replace'> {
   readonly bodies: readonly SolidBody[];
   readonly available: boolean;
   readonly requiresReselection?: boolean;
+  /** 選び直しを求める理由の文(requiresReselection の時だけ)。 */
+  readonly reselectionNotice?: MessageKey;
   readonly canSelect?: (reference: SubShapeRef) => boolean;
   readonly apply: (state: AppState, reference: SubShapeRef) => void;
   readonly hoverId: (reference: SubShapeRef, sessionOwner: object) => string | null;
@@ -102,17 +105,21 @@ function currentDrawingRepairSlots(state: AppState, document: DrawingDocument): 
     const candidates = instances.filter(instance => instance.body.featureId === target.ref.bodyFeatureId && instance.body.isValid);
     const instance = candidates.length === 1 ? candidates[0] : undefined;
     const bodies = instances.map(instance => instance.body);
-    const changed = target.threadRepresentation !== undefined
-      && instance !== undefined && drawingShapeInstance(target, [instance]) === null ? instance : undefined;
+    // 表し方を替えると立体の段の名も替わる部品が在るので、参照のボディではなく、同じ部品の全部のボディの表し方と比べる。
+    const shown = instances.filter(({ body }) => body.isValid);
+    const changed = target.threadRepresentation !== undefined && shown.length > 0
+      && new Set(shown.map(({ body }) => body.featureId)).size === shown.length
+      && shown.every(item => drawingShapeInstance({ ...target, ref: { ...target.ref, bodyFeatureId: item.body.featureId } }, [item]) === null);
     // 選び直しを求めるのは、選んだ時と表し方が違う参照だけ。ほかの参照の修復は形の照合に任せる。
-    if (changed === undefined) return { ...slot, available: true, bodies,
+    if (!changed) return { ...slot, available: true, bodies,
       hoverId: (ref, sessionOwner) => drawingRepairHoverId(state, slot, ref, sessionOwner),
       apply: (state, ref) => { state.applyDrawing(replaceTarget(instance === undefined ? { ...target, ref }
         : drawingShapeTarget(instance, target.viewId, ref))); } };
     const resolveTarget = usesAnnotationAnchor ? resolveDrawingAnnotationTarget : resolveDimensionTarget;
     const selectedTarget = (reference: SubShapeRef) => {
-      if (dimensionContext === null) return null;
-      const next = drawingShapeTarget(changed, target.viewId, reference);
+      const owner = shown.find(({ body }) => body.featureId === reference.bodyFeatureId);
+      if (dimensionContext === null || owner === undefined) return null;
+      const next = drawingShapeTarget(owner, target.viewId, reference);
       if (usesAngleDirection) {
         const direction = resolveDimensionTarget(next, document, dimensionContext);
         return direction?.kind === 'line' || direction?.kind === 'plane' ? next : null;
@@ -120,6 +127,8 @@ function currentDrawingRepairSlots(state: AppState, document: DrawingDocument): 
       return resolveTarget(next, document, dimensionContext) === null ? null : next;
     };
     return { ...slot, available: true, bodies, requiresReselection: true,
+      reselectionNotice: shown.some(({ representationSwitch }) => representationSwitch?.().externalThread === true)
+        ? 'propertyPanel.repair.threadReferenceMissing' : 'propertyPanel.repair.representationReferenceMissing',
       canSelect: reference => selectedTarget(reference) !== null,
       hoverId: (ref, sessionOwner) => drawingRepairHoverId(state, { ...slot, viewId: target.viewId }, ref, sessionOwner),
       apply: (state, ref) => {

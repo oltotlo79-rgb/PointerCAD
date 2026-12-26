@@ -10,6 +10,7 @@ import {
   planReplacement,
   rematchReplacedOccurrence,
   usesNestedMateTarget,
+  usesNestedOccurrence,
   type AssemblyComponent,
   type AssemblyDocument,
   type AssemblyDocumentBundle,
@@ -73,21 +74,23 @@ function remapDocument(
   };
 }
 
-/** `.pcada` 一式の参照を現在の名前空間へ写し、1つの剛体として末尾へ置く。 */
-export function placeSubAssemblyBundle(
-  document: AssemblyDocument,
-  library: PartLibrary,
-  bundle: AssemblyDocumentBundle,
-  currentFileDocument?: AssemblyDocument,
-): PlaceSubAssemblyResult {
+/** 選んだ `.pcada` が、今開いている組立そのもの(同じ保存ファイル)か。 */
+export function isCurrentAssemblyFile(
+  document: AssemblyDocument, bundle: AssemblyDocumentBundle, currentFileDocument: AssemblyDocument | undefined,
+): boolean {
   // `AssemblyDocument.id` は文書内のローカルIDで、新規文書はどれも `assembly-1` になる。
   // 同じ保存ファイルを選んだときだけ、呼び手が最後に保存した文書を渡して内容で照合する。
-  const sameCurrentFile = currentFileDocument !== undefined
-    && sameStoredAssembly(bundle.document, currentFileDocument);
-  if (bundle.document === document || sameCurrentFile) {
-    return { ok: false, message: failureMessage(SUB_ASSEMBLY_CYCLE_TEXT) };
-  }
+  return bundle.document === document
+    || (currentFileDocument !== undefined && sameStoredAssembly(bundle.document, currentFileDocument));
+}
 
+/**
+ * `.pcada` 一式の部品と中の部分組立を、今の一式と重ならない参照で足す。返す `document` は一式の根の組立を同じ参照へ
+ * 写した物で、一式へはまだ入れていない(置く時は新しい参照へ、取り込み直す時は今の参照へ呼び手が入れる)。
+ */
+export function adoptAssemblyBundle(
+  library: PartLibrary, bundle: AssemblyDocumentBundle,
+): { readonly library: PartLibrary; readonly document: AssemblyDocument } {
   const occupiedParts = new Set([
     ...library.parts.keys(),
     ...library.partFiles.map((file) => file.ref),
@@ -100,7 +103,6 @@ export function placeSubAssemblyBundle(
   for (const ref of bundle.embeddedAssemblies.keys()) {
     assemblyRefs.set(ref, nextRef('assembly-', occupiedAssemblies));
   }
-  const rootRef = nextRef('assembly-', occupiedAssemblies);
 
   const parts = new Map(library.parts);
   const attachments = new Map(library.attachments);
@@ -119,14 +121,29 @@ export function placeSubAssemblyBundle(
     const mapped = assemblyRefs.get(ref);
     if (mapped !== undefined) assemblies.set(mapped, remapDocument(embedded.document, partRefs, assemblyRefs));
   }
-  assemblies.set(rootRef, remapDocument(bundle.document, partRefs, assemblyRefs));
-
-  const nextLibrary: PartLibrary = {
-    partFiles: [...library.partFiles, ...importedFiles],
-    parts,
-    attachments,
-    assemblies,
+  return {
+    library: { partFiles: [...library.partFiles, ...importedFiles], parts, attachments, assemblies },
+    document: remapDocument(bundle.document, partRefs, assemblyRefs),
   };
+}
+
+/** `.pcada` 一式の参照を現在の名前空間へ写し、1つの剛体として末尾へ置く。 */
+export function placeSubAssemblyBundle(
+  document: AssemblyDocument,
+  library: PartLibrary,
+  bundle: AssemblyDocumentBundle,
+  currentFileDocument?: AssemblyDocument,
+): PlaceSubAssemblyResult {
+  if (isCurrentAssemblyFile(document, bundle, currentFileDocument)) {
+    return { ok: false, message: failureMessage(SUB_ASSEMBLY_CYCLE_TEXT) };
+  }
+
+  const adopted = adoptAssemblyBundle(library, bundle);
+  const assemblies = new Map(adopted.library.assemblies);
+  const rootRef = nextRef('assembly-', new Set(assemblies.keys()));
+  assemblies.set(rootRef, adopted.document);
+
+  const nextLibrary: PartLibrary = { ...adopted.library, assemblies };
   const component = createComponentFor(document, { kind: 'subAssembly', assemblyRef: rootRef }, {
     partName: bundle.document.name,
   });
@@ -159,7 +176,7 @@ export interface NestedReplacement {
 }
 
 /**
- * 部分組立の中の部品 `path` を差し替えて書いた文書で、根と道の途中の部分組立が、その部品を指す合致・寸法を新しい形の上で
+ * 部分組立の中の部品 `path` を差し替えて書いた文書で、根と道の途中の部分組立が、その部品を指す合致・ジョイント・寸法を新しい形の上で
  * 選び直す(部品を直接持つ組立の分は差し替えの計画が済ませている)。選び直せない相手は古い指紋のまま残す。
  */
 export function rematchOuterReferences(
@@ -173,7 +190,7 @@ export function rematchOuterReferences(
     const replaced = jointOccurrencePath(path.slice(depth));
     const scope = depth === 0 ? null : nestedComponentEditScope(document, library, path.slice(0, depth + 1));
     const owner = depth === 0 ? document : scope?.owner;
-    if (replaced === null || owner === undefined || !usesNestedMateTarget(owner)) continue;
+    if (replaced === null || owner === undefined || !(usesNestedMateTarget(owner) || usesNestedOccurrence(owner))) continue;
     const rematch = rematchReplacedOccurrence(owner, replaced, { bodies });
     affectedCount += rematch.matchedCount + rematch.unmatchedCount;
     unmatchedCount += rematch.unmatchedCount;

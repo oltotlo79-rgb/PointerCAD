@@ -28,6 +28,7 @@ import { deleteAssemblyMate, editAssemblyMate, flipAssemblyMate } from '../assem
 import { activeAssemblyDocument } from '../store/documentKind.js';
 import { AccessoryDetachItem } from '../assembly/AccessoryDetachItem.js';
 import { AssemblyDimensionSection } from '../assembly/AssemblyDimensionSection.js';
+import { NestedSubAssemblyRefreshItem, SubAssemblyRefreshItem } from '../assembly/SubAssemblyRefreshItem.js';
 import { addsToSelection, LOCAL_SELECTION_MODIFIERS } from '../settings/selectionModifierSetting.js';
 import type { WindowBounds } from '../sketch/draggableWindow.js';
 import { elementAnchor, pointerAnchor, useViewportFit } from '../sketch/useViewportFit.js';
@@ -136,7 +137,8 @@ function rowMenuComponentOf(assembly: AssemblyDocument, view: AssemblyView | nul
 /**
  * 部分組立の中の部品の行の品書き(X-07 C)。表示・抑制は根の部品の品書きと同じ語で、その配置だけを変える。差し替えは行を選んで
  * 根の部品と同じ差し替えの流れ(部品ファイルを選ぶ)へ進む。ほかの操作の途中・形を計算する口が無い時は押せない(道具の
- * 「差し替え」と同じ条件)。固定・複製・削除・取り込み直し・付属の外しは出さない(根の部品だけの操作)。
+ * 「差し替え」と同じ条件)。付属の部品を付けた本体の行には、その配置だけから付属を外す項目も出す(X-20)。固定・複製・削除・
+ * 取り込み直しは出さない(根の部品だけの操作)。部分組立の行には、どの段のファイルから取り込み直すかの案内だけを出す(X-17)。
  */
 function NestedComponentMenuItems(props: {
   readonly path: readonly string[]; readonly component: AssemblyComponent; readonly close: () => void;
@@ -160,6 +162,8 @@ function NestedComponentMenuItems(props: {
       }}>
       {t('assembly.tool.replacePart')}
     </button>
+    <AccessoryDetachItem componentId={props.component.id} path={props.path} onDone={props.close} />
+    {props.component.source.kind === 'subAssembly' ? <NestedSubAssemblyRefreshItem path={props.path} /> : null}
   </>;
 }
 
@@ -377,7 +381,9 @@ function renderAssemblyRowMenu(menu: RowMenuState | null, menuComponent: RowMenu
       {menuComponent === undefined ? null : menuComponent.nested
         ? <NestedComponentMenuItems path={menuComponent.path} component={menuComponent.component} close={() => { setMenu(null); }} />
         : <>
-      <AssemblyPartRefreshItem componentId={menu.rowId} close={() => setMenu(null)} />
+      {menuComponent.component.source.kind === 'subAssembly'
+        ? <SubAssemblyRefreshItem componentId={menu.rowId} close={() => setMenu(null)} />
+        : <AssemblyPartRefreshItem componentId={menu.rowId} close={() => setMenu(null)} />}
       <button title={t('controlGuide.button.assemblyDuplicate')}
         type="button"
         role="menuitem"

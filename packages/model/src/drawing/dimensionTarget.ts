@@ -31,6 +31,11 @@ export interface DrawingDimensionInstance {
   readonly componentId?: string;
   readonly body: SolidBody;
   readonly threadRepresentation?: DrawingShapeTarget['threadRepresentation'];
+  /**
+   * 表し方だけを替えた同じ部品との違い(形が違うか・外ねじの部品か)。別の部品の文書を作るので、参照の表し方と今の表し方が違う時だけ呼ぶ。
+   * 参照へは写さず、保存もしない。無ければ、表し方の違いをそのまま形の違いと数える。
+   */
+  readonly representationSwitch?: () => { readonly differs: boolean; readonly externalThread: boolean };
   readonly placement: RigidPlacement;
 }
 
@@ -42,15 +47,22 @@ export function drawingShapeTarget(instance: DrawingDimensionInstance, viewId: s
     ...(threadRepresentation === undefined ? {} : { threadRepresentation }) };
 }
 
+/**
+ * 参照を選んだ時と今とで、形の表し方が違うか。違いと数えるのは表し方どうしだけで、表し方の無い部品へ替わった時は形の照合に任せる。
+ * 表し方が違っても 2 つの形が同じ部品は、違いと数えない。
+ */
+export function drawingRepresentationDiffers(target: DrawingShapeTarget, instance: DrawingDimensionInstance): boolean {
+  if (target.threadRepresentation === undefined || instance.threadRepresentation === undefined
+    || target.threadRepresentation === instance.threadRepresentation) return false;
+  return instance.representationSwitch?.().differs !== false;
+}
+
 /** 同じ配置と体を一意に特定してから、選んだ時の表し方だけを照らす。形の変更への追従は呼び出し側の参照の解決に任せる。 */
 export function drawingShapeInstance(target: DrawingShapeTarget, instances: readonly DrawingDimensionInstance[]): DrawingDimensionInstance | null {
   const matches = instances.filter(item => item.sourceRef === target.sourceRef && item.componentId === target.componentId
     && item.body.featureId === target.ref.bodyFeatureId);
   if (matches.length !== 1) return null;
-  const instance = matches[0];
-  // 違いと数えるのは表し方どうしだけ。表し方の無い部品へ替わった時は、形の照合に任せる。
-  if (target.threadRepresentation === undefined || instance.threadRepresentation === undefined) return instance;
-  return target.threadRepresentation === instance.threadRepresentation ? instance : null;
+  return drawingRepresentationDiffers(target, matches[0]) ? null : matches[0];
 }
 
 /** HLRが由来を確定できた辺だけを保存参照へ変える。輪郭や曖昧な由来はnull。 */

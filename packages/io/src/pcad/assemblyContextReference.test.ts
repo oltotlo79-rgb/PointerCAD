@@ -28,6 +28,22 @@ function scene(): { readonly document: AssemblyDocument; readonly link: ContextR
     sourceComponentId: b.id, source: FACE } };
 }
 
+/**
+ * 壊れた参照を `dropped` 件だけ外して開いた文書。同じファイルを何度開いても同じ物が残り、保存し直したファイルは何も外さずに
+ * 同じ文書で開く事も確かめる。
+ */
+function openedWithout(text: string, dropped: number): AssemblyDocument {
+  const opened = readAssemblyDocument(text);
+  if (!opened.ok) throw new Error(JSON.stringify(opened.error));
+  expect(opened.detachedPlaneLinks).toHaveLength(dropped);
+  expect(readAssemblyDocument(text)).toEqual(opened);
+  const again = readAssemblyDocument(writeAssemblyDocument(opened.document, { savedAt: SAVED_AT, partFiles: opened.partFiles }));
+  if (!again.ok) throw new Error(JSON.stringify(again.error));
+  expect(again.document).toEqual(opened.document);
+  expect('detachedPlaneLinks' in again).toBe(false);
+  return opened.document;
+}
+
 describe('組立の文脈の参照の保存', () => {
   it('結び付けを書いて読むと同じで、書き直しても同じ文字列になる', () => {
     const { document, link } = scene();
@@ -46,16 +62,16 @@ describe('組立の文脈の参照の保存', () => {
     expect('contextReferences' in restored.document).toBe(false);
   });
 
-  it.each<readonly [string, (link: ContextReferenceLink) => readonly ContextReferenceLink[]]>([
-    ['同じ id が2つ', (link) => [link, { ...link, targetReferenceId: 'point-2' }]],
-    ['同じ基準点を2つの結び付けが決める', (link) => [link, { ...link, id: 'context-2' }]],
-    ['元の配置が無い', (link) => [{ ...link, sourceComponentId: 'component-99' }]],
-    ['先の配置が無い', (link) => [{ ...link, targetComponentId: 'component-99' }]],
-    ['元と先が同じ配置', (link) => [{ ...link, sourceComponentId: link.targetComponentId }]],
-  ])('壊れた保存(%s)は開かない', (_case, build) => {
+  it.each<readonly [string, (link: ContextReferenceLink) => readonly ContextReferenceLink[], number]>([
+    ['同じ id が2つ', (link) => [link, { ...link, targetReferenceId: 'point-2' }], 1],
+    ['同じ基準点を2つの結び付けが決める', (link) => [link, { ...link, id: 'context-2' }], 1],
+    ['元の配置が無い', (link) => [{ ...link, sourceComponentId: 'component-99' }], 0],
+    ['先の配置が無い', (link) => [{ ...link, targetComponentId: 'component-99' }], 0],
+    ['元と先が同じ配置', (link) => [{ ...link, sourceComponentId: link.targetComponentId }], 0],
+  ])('壊れた保存(%s)は、壊れた参照だけを外して開く。前の参照と配置は残る', (_case, build, count) => {
     const { document, link } = scene();
     const text = writeAssemblyDocument({ ...document, contextReferences: build(link) }, { savedAt: SAVED_AT });
-    expect(readAssemblyDocument(text).ok).toBe(false);
+    expect(openedWithout(text, 1)).toEqual({ ...document, contextReferences: count === 0 ? [] : [link] });
   });
 });
 
@@ -85,10 +101,25 @@ describe('組立の文脈の参照の循環の保存', () => {
     ['3本の循環', ['part-1', 'part-2', 'part-3'], [[0, 1], [1, 2], [2, 0]]],
     ['同じ部品の別の配置どうし', ['part-1', 'part-1'], [[0, 1]]],
     ['同じ部品の別の配置を通る2本の循環', ['part-1', 'part-2', 'part-1'], [[0, 1], [1, 2]]],
-  ])('循環する保存(%s)は開かない', (_case, partRefs, pairs) => {
+  ])('循環する保存(%s)は、循環を閉じる最後の1本だけを外して開く', (_case, partRefs, pairs) => {
     const { document, ids } = placed(partRefs);
-    const text = writeAssemblyDocument({ ...document, contextReferences: links(ids, pairs) }, { savedAt: SAVED_AT });
-    expect(readAssemblyDocument(text).ok).toBe(false);
+    const saved = links(ids, pairs);
+    const text = writeAssemblyDocument({ ...document, contextReferences: saved }, { savedAt: SAVED_AT });
+    expect(openedWithout(text, 1).contextReferences).toEqual(saved.slice(0, -1));
+  });
+
+  it('循環を閉じる1本の後に在る参照は残る', () => {
+    const { document, ids } = placed(['part-1', 'part-2', 'part-3']);
+    const saved = links(ids, [[0, 1], [1, 0], [1, 2]]);
+    const text = writeAssemblyDocument({ ...document, contextReferences: saved }, { savedAt: SAVED_AT });
+    expect(openedWithout(text, 1).contextReferences?.map((link) => link.id)).toEqual(['context-1', 'context-3']);
+  });
+
+  it('id が空の参照を持つ保存は、今までどおり開かない', () => {
+    const { document, ids } = placed(['part-1', 'part-2']);
+    const nameless = links(ids, [[0, 1]]).map((link) => ({ ...link, id: '' }));
+    expect(readAssemblyDocument(writeAssemblyDocument({ ...document, contextReferences: nameless }, { savedAt: SAVED_AT })))
+      .toMatchObject({ ok: false, error: { code: 'invalidField' } });
   });
 
   it.each<readonly [string, readonly string[], readonly (readonly [number, number])[]]>([
@@ -104,25 +135,23 @@ describe('組立の文脈の参照の循環の保存', () => {
     expect(writeAssemblyDocument(restored.document, { savedAt: SAVED_AT })).toBe(text);
   });
 
-  it('1000 部品の一本道は開け、最後で閉じる循環は開かない', () => {
+  it('1000 部品の一本道は開け、最後で閉じる循環は閉じる1本だけが外れて開く', () => {
     const { document, ids } = placed(Array.from({ length: 1000 }, (_, index) => `part-${String(index)}`));
     const chain = links(ids, Array.from({ length: 999 }, (_, i) => [i, i + 1] as const));
     const opened = readAssemblyDocument(writeAssemblyDocument({ ...document, contextReferences: chain }, { savedAt: SAVED_AT }));
     if (!opened.ok) throw new Error(JSON.stringify(opened.error));
     expect(opened.document.contextReferences).toHaveLength(999);
     const closed = links(ids, [...Array.from({ length: 999 }, (_, i) => [i, i + 1] as const), [999, 0]]);
-    expect(readAssemblyDocument(writeAssemblyDocument({ ...document, contextReferences: closed }, { savedAt: SAVED_AT })).ok)
-      .toBe(false);
+    expect(openedWithout(writeAssemblyDocument({ ...document, contextReferences: closed }, { savedAt: SAVED_AT }), 1).contextReferences)
+      .toEqual(chain);
   });
 });
 
-describe('EX18 W09 循環を含む保存の読込みと修復で循環になる置き換えは断り、開いていた組立と保存先のバイトを変えない', () => {
+describe('EX18 W09 循環を含む保存は閉じる参照だけを外して開き、修復で循環になる置き換えは断り、開いていた組立と保存先のバイトを変えない', () => {
   const POINT: ReferencePointFeature = { id: 'point-1', name: '点1', visible: true, kind: 'referencePoint',
     definition: { kind: 'coordinate', at: { mode: 'absolute', x: expressionValueFromNumber(0),
       y: expressionValueFromNumber(0), z: expressionValueFromNumber(0) } } };
-  /** 製品の読み手が結び付けの欄の誤りとして返す理由(assemblyJson.ts の failField)。 */
-  const CYCLE_REFUSAL = ['invalidField', 'invalidField(document.contextReferences)'];
-  /** 足す結び付けの先の基準点。既存の結び付けと先が重ならないので、重なりではなく循環だけで断られる。 */
+  /** 足す結び付けの先の基準点。既存の結び付けと先が重ならないので、重なりではなく循環だけで外れる。部品には無いので名は引けない。 */
   const ADDED_POINT = 'point-9';
   /** 循環しない対照の元(配置 3 = 部品 D。D の点を決める結び付けは無い)。 */
   const CONTROL_SOURCE = 3;
@@ -179,7 +208,7 @@ describe('EX18 W09 循環を含む保存の読込みと修復で循環になる�
     return JSON.stringify({ ...raw, document: { ...document, contextReferences: [...links, added] } });
   }
 
-  it.each(CYCLES)('手で作った JSON の %s は理由付きで開かず、開いていた組立と保存先のバイトが変わらない。元を D に替えた対照は開ける',
+  it.each(CYCLES)('手で作った JSON の %s は足した参照だけが外れて開き、開いていた組立と保存先のバイトが変わらない。元を D に替えた対照は外れない',
     async (_case, target, source) => {
       const { bytes, opened, ids } = await openedAssembly();
       const links = opened.document.contextReferences;
@@ -189,8 +218,7 @@ describe('EX18 W09 循環を含む保存の読込みと修復で循環になる�
         if (value === undefined) throw new Error('component');
         return value;
       };
-      const refused = readAssemblyDocument(withHandMadeLink(text, { id: 'hand-1', target: id(target), source: id(source) }));
-      expect(refused.ok ? 'opened' : [refused.error.code, refused.error.message]).toEqual(CYCLE_REFUSAL);
+      expect(openedWithout(withHandMadeLink(text, { id: 'hand-1', target: id(target), source: id(source) }), 1)).toEqual(opened.document);
       const control = readAssemblyDocument(withHandMadeLink(text, { id: 'hand-1', target: id(target), source: id(CONTROL_SOURCE) }));
       if (!control.ok) throw new Error(JSON.stringify(control.error));
       expect(control.document.contextReferences?.map((link) => link.id)).toEqual(['context-1', 'context-2', 'context-3', 'hand-1']);
@@ -199,7 +227,7 @@ describe('EX18 W09 循環を含む保存の読込みと修復で循環になる�
       expect(await writeDocumentBundle(opened, { savedAt: SAVED_AT })).toEqual(bytes);
     });
 
-  it.each(CYCLES)('PCAD ZIP(.pcada)の %s は理由付きで開かず、入力のバイト・開いていた組立・保存先が変わらない。対照は開ける',
+  it.each(CYCLES)('PCAD ZIP(.pcada)の %s は足した参照だけが外れて開いて知らせが付き、入力のバイト・開いていた組立・保存先が変わらない。対照は外れない',
     async (_case, target, source) => {
       const { bytes, opened, linkOf } = await openedAssembly();
       const links = opened.document.contextReferences ?? [];
@@ -207,13 +235,16 @@ describe('EX18 W09 循環を含む保存の読込みと修復で循環になる�
         { ...opened, document: { ...opened.document, contextReferences: [...links, added] } }, { savedAt: SAVED_AT });
       const cyclic = await zipWith(linkOf('zip-1', target, source, ADDED_POINT));
       const cyclicCopy = Uint8Array.from(cyclic);
-      const refused = await readDocumentBundle(cyclic, 'assembly');
-      expect(refused.ok ? 'opened' : [refused.error.code, refused.error.message]).toEqual(CYCLE_REFUSAL);
+      const reopened = await readDocumentBundle(cyclic, 'assembly');
+      if (!reopened.ok) throw new Error(JSON.stringify(reopened.error));
+      expect(reopened.bundle.document).toEqual(opened.document);
+      expect(reopened.droppedPlaneLinks).toEqual([{ componentName: opened.document.components[target]?.name, pointName: null }]);
       expect(cyclic).toEqual(cyclicCopy);
       const control = await readDocumentBundle(await zipWith(linkOf('zip-1', target, CONTROL_SOURCE, ADDED_POINT)), 'assembly');
       if (!control.ok || control.bundle.kind !== 'assembly') throw new Error('control');
       expect(control.bundle.document.contextReferences?.map((link) => link.id))
         .toEqual(['context-1', 'context-2', 'context-3', 'zip-1']);
+      expect(control.droppedPlaneLinks).toBeUndefined();
       expect(opened.document.contextReferences).toBe(links);
       expect(await writeDocumentBundle(opened, { savedAt: SAVED_AT })).toEqual(bytes);
     });

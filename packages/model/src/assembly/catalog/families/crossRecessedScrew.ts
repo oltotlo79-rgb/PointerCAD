@@ -18,7 +18,7 @@ import { lengthOf, lengthOptionSpec, lengthText, threadRepresentationOf, threadR
 import { buildScrewPart, screwVolume, type ScrewDimensions, type ScrewHead } from '../profiles/screw.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
-/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
+/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない)。 */
 const CROSS_RECESSED_SCREW_EVIDENCE = {
   title: CATALOG_EVIDENCE_TITLES.crossRecessedScrew,
   edition: '2017',

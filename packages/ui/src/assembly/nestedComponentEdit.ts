@@ -5,35 +5,30 @@
  * 元に戻す 1 回で戻る(文書と一式を 1 回入れる)。保存の形は変えない(部分組立の定義は今も一式の assemblies に保存する)。
  */
 import {
-  jointOccurrencePath, nestedComponentEditScope, setComponentSuppressed, setVisible,
-  type AssemblyComponent, type AssemblyDocument, type JointOccurrencePath, type NestedComponentEditScope,
+  nestedComponentEditScope, occurrenceReferences, setComponentSuppressed, setVisible,
+  type AssemblyComponent, type AssemblyDocument, type NestedComponentEditScope, type PartLibrary,
 } from '@pointercad/model';
-import type { AssemblyView } from '../store/assemblySlice.js';
+import { lostReferenceMessageAlong } from '../file/lostReferenceNotice.js';
 import { useAppStore } from '../store/useAppStore.js';
 
+export { nestedComponentPathOf } from './nestedComponentPath.js';
+
 /**
- * 部品の一覧の行 ID が指す、部分組立の中の部品の道(根から部品までの部品の id。長さ 2 以上)。行 ID は道を '/' で
- * つないだ物(assemblyTreeRows.ts の componentRowsOf)で、道は解いた木から取り、文字列を分けて作らない。抑制した部品の
- * 行も道を返す(抑制を解くため)。2 つの道が同じ行 ID になる時(根の部品を含む)、根の部品の行、今の組立の物でない
- * 表示では null。
+ * 部品を直接持つ下の組立より外側の組立(根と、道の途中の部分組立)の記録が、道 `path` の部品を指すか
+ * (記録の種類は model の occurrenceReferences)。
+ * 部品を直接持つ組立の中の記録は数えない(呼ぶ側が、根の部品と同じ見方で確かめる)。
  */
-export function nestedComponentPathOf(document: AssemblyDocument, view: AssemblyView | null, rowId: string):
-  JointOccurrencePath | null {
-  if (view === null || view.sourceDocument !== document) return null;
-  const matches: JointOccurrencePath[] = [];
-  const visit = (assembly: AssemblyDocument, resolved: AssemblyView['resolved'], prefix: readonly string[]): void => {
-    for (const component of assembly.components) {
-      const path = jointOccurrencePath([...prefix, component.id]);
-      if (path === null) continue;
-      if (path.join('/') === rowId) matches.push(path);
-      if (component.suppressed || component.source.kind !== 'subAssembly') continue;
-      const nested = resolved.subAssemblies?.get(component.id);
-      if (nested !== undefined) visit(nested.assembly, nested.resolved, path);
-    }
-  };
-  visit(document, view.resolved, []);
-  const only = matches.length === 1 ? matches[0] : undefined;
-  return only !== undefined && only.length > 1 ? only : null;
+export function outerRecordsUseComponent(document: AssemblyDocument, library: PartLibrary, path: readonly string[]): boolean {
+  let owner: AssemblyDocument | undefined = document;
+  for (const [depth, id] of path.slice(0, -1).entries()) {
+    if (owner === undefined) return false;
+    const rest = path.slice(depth);
+    const points = (other: readonly string[]): boolean => other.length === rest.length && other.every((step, index) => step === rest[index]);
+    if (occurrenceReferences(owner).some((reference) => points(reference.path))) return true;
+    const source: AssemblyComponent['source'] | undefined = owner.components.find((component) => component.id === id)?.source;
+    owner = source?.kind === 'subAssembly' ? library.assemblies?.get(source.assemblyRef) : undefined;
+  }
+  return false;
 }
 
 /** 今の組立で、道 `path` の部品をその配置だけ直す範囲。組立が無い・道を辿れない時は null。 */
@@ -44,17 +39,19 @@ function currentNestedComponentScope(path: readonly string[]): NestedComponentEd
 
 /**
  * 道 `path` の部品を `edit` で直した下の組立を、その配置だけへ書いて 1 回入れる(元に戻す 1 回で戻る)。変わらない時・
- * 道を辿れない時・部分組立の作りが壊れる時は入れない。入れた時は true。
+ * 道を辿れない時・部分組立の作りが壊れる時は入れない。アセンブリの中の参照が外れる時は名を知らせる。入れた時は true。
  */
 export function applyNestedComponentEdit(path: readonly string[],
   edit: (owner: AssemblyDocument, component: AssemblyComponent) => AssemblyDocument): boolean {
+  const { assembly, assemblyLibrary } = useAppStore.getState();
   const scope = currentNestedComponentScope(path);
-  if (scope === null) return false;
+  if (assembly === null || scope === null) return false;
   const updated = edit(scope.owner, scope.component);
   if (updated === scope.owner) return false;
   const next = scope.commit(updated);
   if (next === null) return false;
   useAppStore.getState().applyAssembly(next.document, next.library);
+  useAppStore.getState().setFileMessage(lostReferenceMessageAlong({ document: assembly, library: assemblyLibrary }, next, path));
   return true;
 }
 

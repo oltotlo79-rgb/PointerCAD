@@ -2,7 +2,7 @@
  * Which manual chapters (packages/help-content/docs/ja/*.md) must show at least one current-version
  * image, and which are deliberately exempt.
  *
- * Background (w148a, 2026-09-29): the public manual had 30 of 110 chapters with zero images even
+ * Background (2026-09-29): the public manual had 30 of 110 chapters with zero images even
  * though the capture scripts existed; the release check (scripts/release/releaseReadiness.mjs, the
  * four NFR-MA-6 conditions) only compares an image already referenced by a chapter against the
  * capture registry ("is the referenced image today's version?"). It never asked "does this chapter

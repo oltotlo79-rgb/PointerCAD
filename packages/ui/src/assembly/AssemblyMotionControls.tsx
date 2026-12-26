@@ -12,6 +12,7 @@ import { animationExportNotice, createAnimationPlayer, exportAnimationPngSequenc
 import {
   currentJointSliderValue, jointSliderBounds, jointSliderCoordinates, jointSliderDomain,
 } from './jointSlider.js';
+import { shownJointFrames } from './shownJointFrames.js';
 
 function jointValueKey(jointId: string, coordinate: JointCoordinate): string {
   return `${jointId}\u0000${coordinate}`;
@@ -35,6 +36,7 @@ export function JointSliderControls(props: {
   const view = useAppStore((state) => state.assemblyView);
   const values = useAppStore((state) => state.assemblyMotionJointValues);
   const placements = useAppStore(displayedAssemblyPlacements);
+  const shownFrames = useAppStore(shownJointFrames);
   const referenceAngle = useAppStore((state) => {
     if (state.assembly === null || !jointSliderCoordinates(props.joint).includes('angle')) return undefined;
     const bounds = jointSliderBounds(state.assembly, props.joint, 'angle');
@@ -48,7 +50,7 @@ export function JointSliderControls(props: {
     if (owner !== null) useAppStore.getState().cancelAssemblyJointDrive(owner);
   }, []);
   if (document === null || view === null || view.sourceDocument !== document) return null;
-  const frames = view.jointFrames?.get(props.joint.id);
+  const frames = shownFrames?.get(props.joint.id);
   const coordinates = jointSliderCoordinates(props.joint);
   if (coordinates.length === 0 || frames === undefined) return null;
   return (

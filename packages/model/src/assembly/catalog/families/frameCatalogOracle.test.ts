@@ -76,7 +76,7 @@ function splitOutsideParens(text: string): readonly string[] {
 
 /**
  * 穴の記入の中心の穴の語の括弧「穴の升=段1列1・段1列2・…」(段は上から・列は左から 1 始まり。中心の穴を一部の升だけに持つ断面で、
- * 3・4 本目の独立の読みが一致した升を道具が書き足した物)を、製品の行の [列, 段](0 始まり)にする。括弧の無い語は undefined(全部の升)。
+ * 3・4 本目の独立の読みが一致した升を書き足した物)を、製品の行の [列, 段](0 始まり)にする。括弧の無い語は undefined(全部の升)。
  * 升の数が記入の穴の数と違う時は読み解けない。
  */
 function holeCellsOf(token: string, holeCount: number): readonly (readonly [number, number])[] | undefined {

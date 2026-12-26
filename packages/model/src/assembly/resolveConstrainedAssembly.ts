@@ -5,6 +5,7 @@ import { fixedDatumJointFrames, jointFramePairFromTargets, type JointFramePair }
 import { mateTargetFailureText, resolveMatePair, resolveMateTarget, type MateTargetOutcome, type ResolveMateTargetOptions } from './constraints/mateTargets.js';
 import type { MateResidualTargetPair } from './constraints/mateResiduals.js';
 import { diagnoseMatesSteps, solveMatesSteps } from './constraints/solveMates.js';
+import { placeAttachedComponents } from './attachedComponents.js';
 import { nestedMateTargetRoots } from './nestedMateTargets.js';
 import { resolveAssembly, type ResolveAssemblyOptions, type ResolvedAssembly, type ResolvedSubAssembly } from './resolveAssembly.js';
 import type { AssemblyDocument, MateTarget } from './types.js';
@@ -95,13 +96,13 @@ function* resolveConstrainedAssemblySteps(document: AssemblyDocument,
   yield* work.boundary();
   let resolved = resolveAssembly(document, options);
   if (resolved.errors.length > 0) return { ok: false, reason: 'source', messages: resolved.errors.map((error) => error.text) };
-  // 部分組立の中の部品を指す合致は、中を解いた後の位置で相手を読む。その部分組立だけを 1 回先に解き、親を解いた後に、
-  // いつもの通り新しい親の配置で解き直す(くり返さない)。中の部品を指す合致が無い組立は、ここを通らない。
+  // 部分組立の中の部品を指す合致・ジョイントは、中を解いた後の位置で相手を読む。その部分組立だけを 1 回先に解き、親を解いた後に、
+  // いつもの通り新しい親の配置で解き直す(くり返さない)。中の部品を指す合致・ジョイントが無い組立は、ここを通らない。
   const nestedRoots = nestedMateTargetRoots(document);
   if (nestedRoots.size > 0) {
     const inner = yield* solveSubAssembliesSteps({ resolved, bodies, options, budget, only: nestedRoots }, work);
     if (!inner.ok) return inner;
-    resolved = { ...resolved, subAssemblies: inner.subAssemblies };
+    resolved = placeAttachedComponents(document, { ...resolved, subAssemblies: inner.subAssemblies });
   }
   const targets = new Map<string, MateResidualTargetPair>();
   const jointFrames = new Map<string, JointFramePair>();
@@ -143,5 +144,6 @@ function* resolveConstrainedAssemblySteps(document: AssemblyDocument,
   const children = yield* solveSubAssembliesSteps({ resolved, bodies, options, budget }, work);
   if (!children.ok) return children;
   yield* work.boundary();
-  return { ok: true, resolved: { ...resolved, subAssemblies: children.subAssemblies, solvedJointFrames: jointFrames } };
+  return { ok: true, resolved: placeAttachedComponents(document,
+    { ...resolved, subAssemblies: children.subAssemblies, solvedJointFrames: jointFrames }) };
 }

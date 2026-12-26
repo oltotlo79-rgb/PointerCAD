@@ -15,10 +15,10 @@ export function sameRepairReference(first: SubShapeRef, second: SubShapeRef): bo
 }
 
 export function repairResolution(slot: CurrentRepairSlot): SubShapeReferenceResolution {
+  if (slot.requiresReselection === true) return { originalReference: slot.reference, status: 'missing', candidates: [] };
   const bodies = slot.bodies.filter(body => body.featureId === slot.reference.bodyFeatureId && body.isValid);
   if (bodies.length !== 1) return { originalReference: slot.reference, status: bodies.length > 1 ? 'ambiguous' : 'missing', candidates: [] };
-  return slot.requiresReselection === true ? { originalReference: slot.reference, status: 'missing', candidates: [] }
-    : resolveSubShapeReference(bodies[0], slot.reference);
+  return resolveSubShapeReference(bodies[0], slot.reference);
 }
 
 function accepts(reference: SubShapeRef, requirement: RepairRequirement): boolean {
@@ -41,11 +41,17 @@ function accepts(reference: SubShapeRef, requirement: RepairRequirement): boolea
 
 /** Enumerate current shapes for explicit selection, then require the shared resolver to prove each saved choice. */
 export function repairCandidates(slot: CurrentRepairSlot): readonly RepairCandidate[] {
-  const bodies = slot.bodies.filter(body => body.featureId === slot.reference.bodyFeatureId && body.isValid);
-  if (bodies.length !== 1) return [];
-  const body = bodies[0], kind = slot.reference.fingerprint.kind;
-  const entries = kind === 'face' ? body.faces : kind === 'edge' ? body.edges : body.vertices;
+  const valid = slot.bodies.filter(body => body.isValid);
+  // 選び直しを求める参照は、元のボディが今の形に無い事が在るので、同じ部品の全部のボディから探す。
+  const bodies = slot.requiresReselection === true ? valid : valid.filter(body => body.featureId === slot.reference.bodyFeatureId);
+  if (new Set(bodies.map(body => body.featureId)).size !== bodies.length) return [];
   const resolution = repairResolution(slot);
+  return bodies.flatMap(body => bodyCandidates(slot, body, resolution));
+}
+
+function bodyCandidates(slot: CurrentRepairSlot, body: SolidBody, resolution: SubShapeReferenceResolution): readonly RepairCandidate[] {
+  const kind = slot.reference.fingerprint.kind;
+  const entries = kind === 'face' ? body.faces : kind === 'edge' ? body.edges : body.vertices;
   const preferred = new Set(resolution.candidates.map(candidate => candidate.reference.index));
   return entries.flatMap(entry => {
     if (entries.filter(other => other.index === entry.index).length !== 1) return [];

@@ -95,9 +95,11 @@ async function emptyPlace(page: Page): Promise<{ readonly x: number; readonly y:
 /** Ctrl+O, also while the radial menu is open. A file with an unresolved point finishes as failed. */
 async function openWithKey(page: Page, path: string, outcome: 'success' | 'failed', app?: ElectronApplication): Promise<void> {
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
-  const token = await beginRecompute(page); await page.keyboard.press('Control+o');
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  const token = await beginRecompute(page);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+    await chooser.setFiles(path);
+  } else await page.keyboard.press('Control+o');
   await waitForRecomputeOutcome(page, token, outcome);
 }
 

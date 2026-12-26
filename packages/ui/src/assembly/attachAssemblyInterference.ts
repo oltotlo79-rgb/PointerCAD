@@ -2,11 +2,13 @@
 import type { AssemblyInterferenceInput, InterferenceKernelBridge, LengthUnit } from '@pointercad/model';
 import type { MessageKey } from '../i18n/t.js';
 import type { AppState } from '../store/appState.js';
+import { shownOccurrencePlacements } from '../store/assemblyOccurrenceDriveSlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import type { MeasurementState } from '../viewport/createMeasureLayer.js';
 import { MEASURE_FAILED_MESSAGE_KEY, MEASURE_TIMEOUT_MS } from '../solid/measure.js';
 import { createAssemblyInterferenceRunner } from './interferenceActions.js';
 import { sameInterferenceInputs } from './assemblyInterferenceInput.js';
+import { drivenRootPlacements, hasOccurrenceFollowers } from './drivenAssembly.js';
 
 type AssemblyView = NonNullable<AppState['assemblyView']>;
 
@@ -22,6 +24,8 @@ interface GapInputs {
   readonly placements: AssemblyInterferenceInput['placements'];
   readonly motionPlacements: AppState['assemblyMotionPlacements'];
   readonly motionSourceDocument: AppState['assemblyMotionSourceDocument'];
+  /** 部分組立の中の動き。中の部品へ固定した部品か、中の輪のベルトが在る時だけ持つ(ほかの組立では、測る 2 部品の位置を変えない)。 */
+  readonly drivenHosts: ReturnType<typeof shownOccurrencePlacements> | null;
   readonly pair: readonly [string, string];
   readonly unit: LengthUnit;
 }
@@ -38,20 +42,26 @@ function gapInputsOf(state: AppState): GapInputs | null {
     ? state.assemblyMotionPlacements : view.resolved.placements;
   return { document, sourceDocument: view.sourceDocument, resolved: view.resolved, bodies: view.bodies, placements,
     motionPlacements: state.assemblyMotionPlacements, motionSourceDocument: state.assemblyMotionSourceDocument,
+    drivenHosts: hasOccurrenceFollowers(document) ? shownOccurrencePlacements(state) : null,
     pair: [first, second], unit: state.displaySettings.lengthUnit };
+}
+
+function sameDrivenHosts(left: GapInputs['drivenHosts'], right: GapInputs['drivenHosts']): boolean {
+  return left?.size === right?.size && [...left ?? []].every(([key, placements]) => right?.get(key) === placements);
 }
 
 function sameGapInputs(left: GapInputs | null, right: GapInputs | null): boolean {
   if (left === null || right === null) return left === right;
   return left.document === right.document && left.sourceDocument === right.sourceDocument && left.resolved === right.resolved
     && left.bodies === right.bodies && left.placements === right.placements && left.motionPlacements === right.motionPlacements
-    && left.motionSourceDocument === right.motionSourceDocument && left.pair[0] === right.pair[0] && left.pair[1] === right.pair[1]
+    && left.motionSourceDocument === right.motionSourceDocument && sameDrivenHosts(left.drivenHosts, right.drivenHosts)
+    && left.pair[0] === right.pair[0] && left.pair[1] === right.pair[1]
     && left.unit === right.unit;
 }
 
 function interferenceInputOf(inputs: GapInputs, requestId: string): AssemblyInterferenceInput {
   return { requestId, components: [...inputs.document.components], resolved: inputs.resolved, bodies: new Map(inputs.bodies),
-    placements: new Map(inputs.placements) };
+    placements: new Map(drivenRootPlacements(inputs.document, inputs.resolved, inputs.placements, inputs.drivenHosts ?? undefined)) };
 }
 
 export function attachAssemblyInterference(bridge: Pick<InterferenceKernelBridge, 'measure' | 'checkInterference'>): () => void {
@@ -121,6 +131,7 @@ export function attachAssemblyInterference(bridge: Pick<InterferenceKernelBridge
       || next.selection !== previous.selection
       || next.assemblyMotionPlacements !== previous.assemblyMotionPlacements
       || next.assemblyMotionSourceDocument !== previous.assemblyMotionSourceDocument
+      || next.assemblyOccurrenceDrives !== previous.assemblyOccurrenceDrives
       || next.displaySettings.lengthUnit !== previous.displaySettings.lengthUnit) sync(next);
   });
 

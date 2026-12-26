@@ -8,7 +8,7 @@ interface PublishedDeckProfile extends ProfileLoops {
   readonly areaMm2: number;
 }
 
-export const KP_REFERENCE: PublishedDeckProfile = { variant: 'KP 650x25', workingWidth: 650,
+export const DECK_25X650_REFERENCE: PublishedDeckProfile = { variant: '山高25・働き幅650', workingWidth: 650,
   outsideWidth: 650.0, height: 25, areaMm2: 1078.0702434317977, holes: [], segments: [
     {"kind": "line", "from": [-325.0, -12.5], "to": [-296.874825147, -12.5]},
     {"kind": "arc", "from": [-296.874825147, -12.5], "to": [-294.546193653, -10.680926299], "center": [-296.874825147, -10.1], "radius": 2.4, "startAngle": 4.712388980385, "endAngle": 6.038704478642},
@@ -128,7 +128,7 @@ export const KP_REFERENCE: PublishedDeckProfile = { variant: 'KP 650x25', workin
     {"kind": "line", "from": [-325.0, -11.3], "to": [-325.0, -12.5]},
   ] };
 
-export const VDP_REFERENCE: PublishedDeckProfile = { variant: 'VDP 614x50', workingWidth: 614,
+export const DECK_50X614_REFERENCE: PublishedDeckProfile = { variant: '山高50・働き幅614', workingWidth: 614,
   outsideWidth: 632.409906533, height: 50, areaMm2: 1046.0494087515124, holes: [], segments: [
     {"kind": "line", "from": [-316.204953266, -25.0], "to": [-303.12570668, -25.0]},
     {"kind": "arc", "from": [-303.12570668, -25.0], "to": [-300.784041781, -23.12593298], "center": [-303.12570668, -22.6], "radius": 2.400000000001, "startAngle": -1.570796326795, "endAngle": -0.220931668971},
@@ -196,7 +196,7 @@ export const VDP_REFERENCE: PublishedDeckProfile = { variant: 'VDP 614x50', work
 
 
 // approximation and the closed source contour identifiers are recorded in the source proof.
-export const QLDP_REFERENCE: PublishedDeckProfile = { variant: 'QLDP 600x50', workingWidth: 600,
+export const DECK_50X600_REFERENCE: PublishedDeckProfile = { variant: '山高50・働き幅600', workingWidth: 600,
   outsideWidth: 612.79531, height: 50, areaMm2: 975.996817052, holes: [], segments: [
     {"kind": "arc", "from": [-233.871405, -12.097455], "to": [-235.769365, -16.958255], "center": [-233.878939419, -14.895454172], "radius": 2.798009316247, "startAngle": 1.568103545194, "endAngle": 3.970566901161},
     {"kind": "line", "from": [-235.769365, -16.958255], "to": [-231.246095, -21.138785]},

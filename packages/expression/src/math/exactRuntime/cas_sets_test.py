@@ -109,7 +109,7 @@ class ExactSetMinusSymbols(unittest.TestCase):
     whenever the element is not structurally found in the right set, even
     when an unknown element of the right set might coincide with it. {1, x}
     minus {x} silently became {1}, which is wrong when x = 1 (the true
-    difference is then empty). w14b's probe (probe_setminus.py, reached
+    difference is then empty). An earlier probe (reached
     through cardinality) found the same defect; this covers the set-minus
     operation itself and the sum-of-truth-values shape that first exposed
     the wrong value 3 instead of 2."""

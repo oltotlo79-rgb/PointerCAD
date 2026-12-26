@@ -1153,6 +1153,7 @@ export {
   embedPart, emptyEmbeddedPartAttachments, EMPTY_PART_LIBRARY, nextPartRef, PART_REF_PREFIX,
   partAttachmentReferences, partAttachmentsOf, partFileOf, partOf, replacePartDocument, staleParts,
 } from './assembly/partLibrary.js';
+export { hasPartLineageId, isSameComponent } from './assembly/componentIdentity.js';
 
 /**
  * アセンブリの解決(FR-601、FR-606、NFR-PF-3)。
@@ -1188,7 +1189,8 @@ export {
 } from './assembly/replaceComponent.js';
 /** 部分組立の中の部品を指す合致・寸法の相手(X-07)。 */
 export {
-  mateTargetForOccurrence, mateTargetOccurrencePath, nestedMateTargetRoots, sameMateTargetOccurrence, usesNestedMateTarget,
+  mateTargetForOccurrence, mateTargetOccurrencePath, nestedMateTargetRoots, occurrenceReferences, sameMateTargetOccurrence,
+  usesNestedMateTarget, usesNestedOccurrence, type OccurrenceReferenceKind,
 } from './assembly/nestedMateTargets.js';
 export {
   ensureCatalogVariantReplacementInputs, hasCatalogVariantReplacement, planCatalogVariantReplacement, type CatalogVariantReplacement,
@@ -1261,6 +1263,8 @@ export { hasRepresentationSource, isRepresentationOption, simplifiedPartsOf } fr
  */
 export { CATALOG_STRUCTURED_TEXT_LIMIT, catalogItemNominalMass, catalogItemRejection, createCatalogItemSource }
   from './assembly/catalog/source.js';
+/** 前の行の鍵・選択値・呼び・名前の読み替え: io の読み書きと、ui のお気に入りの引き当てが使う。 */
+export { currentCatalogItemKey, currentCatalogItemName, currentCatalogItemSource } from './assembly/catalog/formerCatalogItems.js';
 /** フレームの一括配置(J-01): 線の列から、長さを持つ部材 1 本ごとの長さと配置を出す(ui の店の動作が使う)。 */
 export { frameMemberSharedEnds, planFrameMembers } from './assembly/frame/frameMembers.js';
 /** 芯・内側・外側の寸法(配置の補助 P-B): 閉じた形の角の点を、部材の断面に合わせて芯の点へ換える(ui の一括配置の窓が使う)。 */
@@ -1331,6 +1335,8 @@ export {
 /** 掛けたベルト・チェーンの追従と、接合チェックの窓に出す理由・知らせ(Q-05)。 */
 export { driveChecks, syncDrives, type DriveCheck, type DriveSyncIssueCode } from './assembly/drive/syncDrives.js';
 export { driveTransmission, type DriveTransmissionInput } from './assembly/drive/driveTransmission.js';
+export type { DriveSubAssemblies } from './assembly/drive/driveWheels.js';
+export { drivePartsLeftBehind, nestedDriveRecords, placeNestedDriveParts } from './assembly/drive/nestedDrivePlacements.js';
 export type { FrameCornerRule, FrameLine, FrameMembersResult } from './assembly/frame/frameMembers.js';
 export type { FrameDimensionBasis } from './assembly/frame/frameDimensionBasis.js';
 export type {
@@ -1433,6 +1439,7 @@ export * from './assembly/constraints/solveMates.js';
 export { finiteDragVector, validDragPlacement } from './assembly/constraints/mateDrag.js';
 
 export * from './assembly/joints/jointFrames.js';
+export { drivenJointFrames } from './assembly/joints/drivenJointFrames.js';
 export * from './assembly/joints/jointResiduals.js';
 export * from './assembly/joints/driveJoint.js';
 export * from './assembly/joints/subAssemblyJointDrive.js';
@@ -1517,6 +1524,9 @@ export {
   RIGID_GROUP_ID_PREFIX,
 } from './assembly/rigidGroups.js';
 export {
+  placeAttachedComponents, pruneAttachedComponents, releaseAttachedComponent, settleAttachedPlacements,
+} from './assembly/attachedComponents.js';
+export {
   bindHoleSelection,
   faceResolverFromBodies,
   type FaceResolution,
@@ -1579,7 +1589,8 @@ export {
   applyContextReference,
   commitContextReference,
   contextPointResolverFromBodies,
-  contextReferenceTargetIds, contextReferencesHaveCycle, pruneContextPlaneLinks, pruneLibraryContextLinks, withContextPlaneLink,
+  contextLinksLostBy, contextTargetsOccurrence, openableContextLinks, pruneContextPlaneLinks, pruneLibraryContextLinks,
+  withContextPlaneLink,
   type ContextPlaneBinding, type ContextPlanePoints,
   type ContextReferenceLink,
   type ContextReferenceRejection,

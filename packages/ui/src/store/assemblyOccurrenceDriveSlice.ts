@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand';
 import {
-  createBodyMateTargetOptions, crossLevelCamTreeFailure, crossLevelGearTreeFailure, evaluateCrossLevelCamCouplings,
+  createBodyMateTargetOptions, CROSS_LEVEL_GEAR_TOLERANCE_DEG, crossLevelCamTreeFailure, exceedsMagnitude, crossLevelGearTreeFailure, evaluateCrossLevelCamCouplings,
   evaluateCrossLevelGearCouplings, movedCrossLevelParentJoints, pruneCrossLevelCams, pruneCrossLevelGears, solveCrossLevelCamDriveSteps,
   solveCrossLevelCamFollowSteps, solveCrossLevelGearDriveSteps, solveCrossLevelGearFollowSteps, solveSubAssemblyJointDriveSteps, type AssemblyDocument,
   type CrossLevelCamCoupling, type CrossLevelCamCouplingDefinition, type CrossLevelCamDocumentFailureCode, type CrossLevelCamRepair,
@@ -9,7 +9,8 @@ import {
   drainRigidSteps, UNLIMITED_RIGID_WORK, type RigidWorkBudget, type RigidWorkPoint, type RigidPlacement, type JointFramePair, type SolveDrivenJointOutcome,
   type SubAssemblyJointDriveOutcome,
 } from '@pointercad/model';
-import { currentJointSliderValue, jointSliderBounds, jointValueKey, measureDrivenPoseJointValues, measurePoseJointValues } from '../assembly/jointSlider.js';
+import { currentJointSliderValue, jointSliderBounds, jointSliderReference, jointValueKey, measureDrivenPoseJointValues, measurePoseJointValues } from '../assembly/jointSlider.js';
+import { shownJointFrames } from '../assembly/shownJointFrames.js';
 import type { AppState } from './appState.js';
 import type { AssemblyMotionNotice, AssemblyView } from './assemblySlice.js';
 import type { AssemblyDriveResult } from './assemblyJointDrive.js';
@@ -96,14 +97,8 @@ export function currentOccurrenceDrive(state: DriveState, path: readonly string[
   return entry !== undefined && entry.document === state.assembly && entry.view === state.assemblyView ? entry : undefined;
 }
 
-/** Child placements of every current occurrence drive, keyed like flattenAssemblyGeometry's occurrence paths (JSON). */
-export function shownOccurrencePlacements(state: DriveState): ReadonlyMap<string, ReadonlyMap<string, RigidPlacement>> {
-  const shown = new Map<string, ReadonlyMap<string, RigidPlacement>>();
-  for (const [key, entry] of state.assemblyOccurrenceDrives) {
-    if (entry.document === state.assembly && entry.view === state.assemblyView) shown.set(key, entry.placements);
-  }
-  return shown;
-}
+/** Child placements of every current occurrence drive (its own module, so the shown frames can read it without a cycle). */
+export { shownOccurrencePlacements } from '../assembly/shownOccurrencePlacements.js';
 
 /** Key of a joint value in the motion maps (top-level assemblyMotionJointValues and an occurrence's values). */
 export { jointValueKey } from '../assembly/jointSlider.js';
@@ -188,6 +183,21 @@ function camParents(cams: readonly CrossLevelCamCoupling[]): readonly CrossLevel
   return cams.map(c => ({ id: c.id, parentJointId: c.camJointId, child: c.child, ratio: 1, phaseDeg: 0 }));
 }
 
+/**
+ * False when the new child poses move the parent joint's own end, so the joint is no longer shown at the angle in
+ * `values` it was solved for. Only ends inside a subassembly (or attached to one) can move with a child.
+ */
+function parentAngleHolds(state: DriveState, drives: ReadonlyMap<string, AssemblyOccurrenceDrive>,
+  placements: ReadonlyMap<string, RigidPlacement>, values: ReadonlyMap<string, number>, jointId: string): boolean {
+  const frames = shownJointFrames({ ...state, assemblyOccurrenceDrives: drives });
+  const joint = state.assembly?.joints.find(item => item.id === jointId), solved = values.get(jointValueKey(jointId, 'angle'));
+  if (state.assembly === null || joint === undefined || solved === undefined
+      || frames === state.assemblyView?.jointFrames) return true;
+  const shown = currentJointSliderValue({ document: state.assembly, joint, coordinate: 'angle', placements, frames: frames?.get(jointId),
+    referenceAngle: solved });
+  return shown !== null && !exceedsMagnitude(shown - solved, CROSS_LEVEL_GEAR_TOLERANCE_DEG);
+}
+
 type MotionState = Pick<AppState, 'assembly' | 'assemblyView' | 'assemblyOccurrenceDrives' | 'assemblyMotionPlacements'
   | 'assemblyMotionSourceDocument'>;
 
@@ -238,10 +248,12 @@ export function* crossLevelMotionFollowSteps(state: MotionState, placements: Rea
   const drives = currentDrives(state, document, view);
   const nextValues = new Map(values);
   const source = view.source, resolved = { source, resolved: view.resolved }, targetOptions = occurrenceTargetOptions(view.bodies);
+  // Same frames as the joint sliders: an end inside a subassembly (or attached to one) is read where it is shown.
+  const frames = shownJointFrames(state);
   const angleOf = (jointId: string): number | null => {
     const joint = document.joints.find(item => item.id === jointId);
     return joint === undefined ? null : currentJointSliderValue({ document, joint, coordinate: 'angle', placements,
-      frames: view.jointFrames?.get(jointId), referenceAngle: values.get(jointValueKey(jointId, 'angle')) ?? 0 });
+      frames: frames?.get(jointId), referenceAngle: values.get(jointValueKey(jointId, 'angle')) ?? 0 });
   };
   for (const parentJointId of movedGears) {
     const angle = angleOf(parentJointId);
@@ -265,6 +277,10 @@ export function* crossLevelMotionFollowSteps(state: MotionState, placements: Rea
     drives.set(follow.outcome.occurrenceKey, occurrencePose(document, view, follow.outcome, previous, cam.child.jointId, 'translation'));
     nextValues.set(jointValueKey(camJointId, 'angle'), angle);
   }
+  const broken = [...gears.couplings, ...camParents(cams.cams)].find(({ parentJointId }) =>
+    (movedGears.includes(parentJointId) || movedCams.includes(parentJointId))
+      && !parentAngleHolds(state, drives, placements, nextValues, parentJointId));
+  if (broken !== undefined) return { ok: false, notice: { couplingId: broken.id, code: 'parent-solve-failed' } };
   return { ok: true, drives, values: nextValues };
 }
 
@@ -286,6 +302,16 @@ export function crossLevelDragRefusal(state: Pick<AppState, 'assembly'>, before:
   return first === undefined ? null : { couplingId: first.id, code: 'coupled-motion' };
 }
 
+/** The angle of a child joint not driven yet is counted from the middle of its range, as for a top-level joint. */
+function firstOccurrenceAngle(view: AssemblyView, path: readonly string[], jointId: string): number {
+  let resolved: AssemblyView['resolved'] | undefined = view.resolved;
+  for (const id of path.slice(0, -1)) resolved = resolved?.subAssemblies?.get(id)?.resolved;
+  const child = resolved?.subAssemblies?.get(path[path.length - 1] ?? '')?.assembly;
+  const joint = child?.joints.find(item => item.id === jointId);
+  const range = child === undefined || joint === undefined ? undefined : jointSliderBounds(child, joint, 'angle');
+  return range?.ok === true ? jointSliderReference(range.bounds) : 0;
+}
+
 export function* occurrenceJointDriveSteps(state: AppState, path: readonly string[], jointId: string, coordinate: JointCoordinate, value: number, budget: RigidWorkBudget):
   Generator<RigidWorkPoint, AssemblyDriveResult, void> {
   const document = state.assembly, view = state.assemblyView;
@@ -302,7 +328,7 @@ export function* occurrenceJointDriveSteps(state: AppState, path: readonly strin
       || !Number.isFinite(value)) return { ok: false, update: {} };
   const previous = currentOccurrenceDrive(state, path);
   const valueKey = jointValueKey(jointId, coordinate);
-  const reference = coordinate === 'angle' ? previous?.values.get(valueKey) : undefined;
+  const reference = coordinate === 'angle' ? previous?.values.get(valueKey) ?? firstOccurrenceAngle(view, path, jointId) : undefined;
   const outcome = yield* solveSubAssemblyJointDriveSteps({ inputs: view.source, view: { source: view.source, resolved: view.resolved }, path,
     ...(previous === undefined ? {} : { initial: previous.placements }), targetOptions: occurrenceTargetOptions(view.bodies),
     request: { jointId, coordinate, value, ...(reference === undefined ? {} : { referenceAngle: reference }) } }, budget);
@@ -321,9 +347,10 @@ export function* occurrenceJointDriveSteps(state: AppState, path: readonly strin
 function parentPoseValues(state: AppState, document: AssemblyDocument, view: AssemblyView,
   driven: Extract<SolveDrivenJointOutcome, { readonly ok: true }>, jointId: string): ReadonlyMap<string, number> {
   const before = shownParentPlacements(state, view);
-  const prior = measurePoseJointValues(document, view.jointFrames, before,
+  const frames = shownJointFrames(state);
+  const prior = measurePoseJointValues(document, frames, before,
     before === view.resolved.placements ? undefined : state.assemblyMotionJointValues);
-  return measureDrivenPoseJointValues(document, view.jointFrames, driven, prior, jointId, 'angle');
+  return measureDrivenPoseJointValues(document, frames, driven, prior, jointId, 'angle');
 }
 
 export function* crossLevelGearDriveSteps(state: AppState, couplingId: string, side: 'parent' | 'child', value: number, budget: RigidWorkBudget):
@@ -343,7 +370,7 @@ export function* crossLevelGearDriveSteps(state: AppState, couplingId: string, s
   const outcome = yield* solveCrossLevelGearDriveSteps({ inputs: view.source, view: { source: view.source, resolved: view.resolved },
     couplings: evaluated.couplings, couplingId, drive: { side, value },
     children: groupChildren(state, evaluated.couplings, coupling.parentJointId), targetOptions: occurrenceTargetOptions(view.bodies),
-    parent: { targets: view.mateTargets ?? new Map(), options: { jointFrames: view.jointFrames ?? new Map() },
+    parent: { targets: view.mateTargets ?? new Map(), options: { jointFrames: shownJointFrames(state) ?? new Map() },
       initial: motionCurrent && state.assemblyMotionPlacements !== null ? state.assemblyMotionPlacements : view.resolved.placements,
       ...(parentReference === undefined ? {} : { referenceAngle: parentReference }) } }, budget);
   if (!outcome.ok) return refuse(outcome.couplingId, outcome.code);
@@ -354,6 +381,7 @@ export function* crossLevelGearDriveSteps(state: AppState, couplingId: string, s
   if (!others.ok) return refuse(others.notice.couplingId, others.notice.code);
   const drives = new Map(others.drives);
   storeGroup(state, drives, document, view, outcome.group);
+  if (!parentAngleHolds(state, drives, outcome.parent.placements, values, coupling.parentJointId)) return refuse(couplingId, 'parent-solve-failed');
   return { ok: true, update: { assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: outcome.parent.placements,
     assemblyMotionSourceDocument: document, assemblyPresentationPose: null, assemblyMotionJointValues: others.values,
     assemblyMotionNotice: rangeEndNotice(document, document, coupling.parentJointId, 'angle', outcome.parent), assemblyJointDrive: null, assemblyOccurrenceDrives: drives, assemblyCrossLevelGearNotice: null,
@@ -385,7 +413,7 @@ export function* crossLevelCamDriveSteps(state: AppState, couplingId: string, si
   const previous = currentOccurrenceDrive(state, cam.child.path);
   const outcome = yield* solveCrossLevelCamDriveSteps({ inputs: view.source, view: { source: view.source, resolved: view.resolved },
     cams: cams.cams, gears: gears.couplings, couplingId, drive: { side: 'cam', value },
-    parent: { targets: view.mateTargets ?? new Map(), options: { jointFrames: view.jointFrames ?? new Map() },
+    parent: { targets: view.mateTargets ?? new Map(), options: { jointFrames: shownJointFrames(state) ?? new Map() },
       initial: motionCurrent && state.assemblyMotionPlacements !== null ? state.assemblyMotionPlacements : view.resolved.placements,
       ...(reference === undefined ? {} : { referenceAngle: reference }) },
     child: { ...(previous === undefined ? {} : { initial: previous.placements }), targetOptions: occurrenceTargetOptions(view.bodies) } }, budget);
@@ -396,6 +424,7 @@ export function* crossLevelCamDriveSteps(state: AppState, couplingId: string, si
   if (!others.ok) return refuse(others.notice.couplingId, others.notice.code);
   const drives = new Map(others.drives);
   drives.set(outcome.child.occurrenceKey, occurrencePose(document, view, outcome.child, previous, cam.child.jointId, 'translation'));
+  if (!parentAngleHolds(state, drives, outcome.parent.placements, values, cam.camJointId)) return refuse(couplingId, 'parent-solve-failed');
   return { ok: true, update: { assemblyMotionTime: 0, assemblyMotionPlaying: false, assemblyMotionPlacements: outcome.parent.placements,
     assemblyMotionSourceDocument: document, assemblyPresentationPose: null, assemblyMotionJointValues: others.values,
     assemblyMotionNotice: rangeEndNotice(document, document, cam.camJointId, 'angle', outcome.parent), assemblyJointDrive: null, assemblyOccurrenceDrives: drives, assemblyCrossLevelGearNotice: null,

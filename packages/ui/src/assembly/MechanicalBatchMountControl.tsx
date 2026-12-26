@@ -2,6 +2,7 @@ import { t } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { activeComponentPick } from '../store/componentPickActions.js';
 import { useAppStore } from '../store/useAppStore.js';
+import { mateTargetComponentName } from './mateTargetOccurrence.js';
 import { fittedSleeveSupportDimensions } from './mechanicalMount.js';
 
 export function renderFittedSleevePickGuide(pick: NonNullable<ReturnType<typeof activeComponentPick>>): React.JSX.Element | null {
@@ -28,6 +29,7 @@ export function MechanicalBatchMountControl(): React.JSX.Element | null {
     return active?.purpose === 'placementMount' && active.mountBatch !== undefined ? active : null;
   });
   const assembly = useAppStore((state) => state.assembly);
+  const resolved = useAppStore((state) => state.assemblyView?.resolved);
   if (pick === null || assembly === null || pick.mountBatch === undefined) return null;
 
   const sites = pick.mountBatch;
@@ -42,7 +44,7 @@ export function MechanicalBatchMountControl(): React.JSX.Element | null {
     {sleeveGuide === null && pick.notice === 'notPlaced' ? <p role="alert">{t('assembly.mechanicalMount.invalid')}</p> : null}
     {sites.length > 0 ? <ol>
       {sites.map(({ axis, contact }, index) => {
-        const name = assembly.components.find((component) => component.id === axis.componentId)?.name ?? axis.componentId;
+        const name = mateTargetComponentName(assembly, resolved, axis);
         return <li key={axis.kind === 'subShape' ? JSON.stringify([axis.componentId, axis.ref.bodyFeatureId, axis.ref.index, ...contact])
           : JSON.stringify([axis.componentId, axis.element])}>
           {name}{' '}{t('assembly.mechanicalMount.batchPosition').replace('{position}', contact.map((mm) => displayNumber(mm).text).join(', '))}{' '}

@@ -2,7 +2,7 @@ import { belowMagnitude } from '@pointercad/model';
 import { orbit, pan, zoom, type OrbitState } from './cameraMath.js';
 
 /**
- * 3D マウス(多軸の入力機器。設計 B-09 3-5 / final.md §3.4)の報告を読み、視点の動きに直す純粋な関数。
+ * 3D マウス(多軸の入力機器。B-09)の報告を読み、視点の動きに直す純粋な関数。
  * 報告の形は HID の多軸の入力機器の規格の形: 古い機器は報告 1 に平行 3 軸・報告 2 に回転 3 軸・報告 3 にボタン、
  * 新しい機器は報告 1 に 6 軸。各軸は符号つき 16 ビット(小さい桁が先)。実機では確かめていない(単体の検査まで)。
  */
@@ -27,7 +27,7 @@ export interface SixDofMotionSettings {
 }
 
 const axis = (target: SixDofTarget): SixDofAxisSetting => ({ target, sensitivity: 1, invert: false });
-/** 既定の割り当て(final.md §3.4 の案)。 */
+/** 既定の割り当て。 */
 export const DEFAULT_SIX_DOF_MOTION: SixDofMotionSettings = {
   axes: { tx: axis('panX'), ty: axis('zoom'), tz: axis('panY'), rx: axis('orbitPitch'), ry: axis('none'), rz: axis('orbitYaw') },
   deadzone: 0.08,

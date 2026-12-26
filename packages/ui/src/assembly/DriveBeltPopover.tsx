@@ -3,7 +3,7 @@
  * 動かす輪を入れると、今の中心距離・選んだ長さに合う中心距離と差・作る部品の数を予告し、断る時は理由を出す。予告が通るまで確定を押せない。
  * 長さは、今の中心距離に近い候補(短い方・長い方)の釦でも入れられる。
  */
-import { useId, useMemo, useRef } from 'react';
+import { useId, useRef } from 'react';
 import { PRODUCT_DRIVE_CATALOG } from '@pointercad/model';
 
 import { isCompositionKey } from '../commands/compositionKey.js';
@@ -12,11 +12,12 @@ import { useDialogFocus } from '../shell/dialogFocus.js';
 import { DraggableWindowTitle } from '../sketch/DraggableWindowTitle.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
-  DRIVE_BELT_AXES, DRIVE_BELT_MOVES, driveBeltCandidate, driveBeltKinds, driveBeltProfile, driveBeltProfiles, driveBeltReady, driveBeltToothed,
-  withDriveBeltWheel, type DriveBeltAxis, type DriveBeltDraft, type DriveBeltDraftPatch, type DriveBeltKind, type DriveBeltMove,
+  DRIVE_BELT_AXES, DRIVE_BELT_MOVES, driveBeltCandidate, driveBeltKinds, driveBeltPaths, driveBeltProfile, driveBeltProfiles, driveBeltReady,
+  driveBeltToothed, withDriveBeltWheel, type DriveBeltAxis, type DriveBeltDraft, type DriveBeltDraftPatch, type DriveBeltKind, type DriveBeltMove,
   type DriveBeltPreview,
 } from './driveBeltDraft.js';
 import { driveBeltNumber, driveBeltPreviewText, driveBeltRefused } from './driveBeltText.js';
+import { occurrenceComponentName } from './mateTargetOccurrence.js';
 
 /** 種類 → 名前の鍵。 */
 const KIND_KEYS: Readonly<Record<DriveBeltKind, MessageKey>> = {
@@ -149,8 +150,7 @@ export function DriveBeltPopover(): React.JSX.Element | null {
   const draft = useAppStore((state) => state.assemblyDriveBeltDraft);
   const preview = useAppStore((state) => state.assemblyDriveBeltPreview);
   const document = useAppStore((state) => state.assembly);
-  const names = useMemo(() => new Map(document?.components.map((component): readonly [string, string] => [component.id, component.name]) ?? []),
-    [document]);
+  const resolved = useAppStore((state) => state.assemblyView?.resolved);
   const root = useRef<HTMLFormElement>(null);
   const first = useRef<HTMLSelectElement>(null);
   // 開いた時は最初の欄(種類)へ、閉じた時は開いた元(「組む」のメニューの釦)へ焦点を戻す(C-03)。
@@ -160,6 +160,7 @@ export function DriveBeltPopover(): React.JSX.Element | null {
   const title = t('assembly.drive.title');
   const update = useAppStore.getState().updateDriveBeltDraft;
   const kinds = driveBeltKinds(PRODUCT_DRIVE_CATALOG);
+  const wheelName = (index: 0 | 1): string => occurrenceComponentName(document, resolved, driveBeltPaths(draft)[index]);
   return (
     <form ref={root} className="pcad-popover pcad-popover--frame-slot" role="dialog" aria-label={title} data-testid="drive-belt"
       onSubmit={(event) => { event.preventDefault(); useAppStore.getState().commitDriveBelt(); }}
@@ -182,8 +183,8 @@ export function DriveBeltPopover(): React.JSX.Element | null {
           </select>
         </label>
         <ProfileFields draft={draft} update={update} />
-        <WheelFields draft={draft} update={update} index={0} name={names.get(draft.componentIds[0]) ?? draft.componentIds[0]} />
-        <WheelFields draft={draft} update={update} index={1} name={names.get(draft.componentIds[1]) ?? draft.componentIds[1]} />
+        <WheelFields draft={draft} update={update} index={0} name={wheelName(0)} />
+        <WheelFields draft={draft} update={update} index={1} name={wheelName(1)} />
         <SelectionFields draft={draft} update={update} preview={preview} />
       </div>
       <p role={driveBeltRefused(preview) ? 'alert' : 'status'} data-testid="drive-belt-preview">{driveBeltPreviewText(preview)}</p>

@@ -1,5 +1,5 @@
 /**
- * 生成物(手で直さない): 資料 2 のアクセサリの行(外形を包む形。統括の指示 2026-11-18 21:45)。担当の道具 make_connector_rows.py が、
+ * 生成物(手で直さない): 資料 2 のアクセサリの行(外形を包む形)。
  * 32・40 回目の読み 2 本で一致した値から書いた。2 本目の文字は fixture `accessoryBoxOracle.fixture.json`。製造元の名前・型番・品名は書かない。
  */
 import type { PanelPartRecord } from './panelPartCatalog.js';

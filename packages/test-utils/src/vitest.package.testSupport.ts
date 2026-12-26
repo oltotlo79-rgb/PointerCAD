@@ -8,7 +8,8 @@ interface TestFiles {
 
 type PackageConfigArgs =
   | [profile: 'default' | 'serial' | 'performance-serial', options: TestFiles]
-  | [profile: 'performance-strict', options: TestFiles & { define?: Record<string, string> }]
+  | [profile: 'performance-strict', options: TestFiles & { define?: Record<string, string>; serialFiles?: undefined }]
+  | [profile: 'performance-strict', options: TestFiles & { define?: undefined; serialFiles: string[] }]
   | [profile: 'kernel', options: TestFiles & { hookTimeout: number; pool: 'forks'; reporters: string[] }]
   | [profile: 'desktop', options: TestFiles & { serialFiles: string[] }];
 
@@ -27,7 +28,15 @@ export function createPackageVitestConfig(...[profile, options]: PackageConfigAr
   if (profile === 'serial') return { test: { ...test, ...singleWorker } };
   const ordered = { ...test, sequence: { sequencer: PerformanceFirstSequencer } };
   if (profile === 'performance-strict') {
-    const config = { test: { ...ordered, fileParallelism: process.env.POINTERCAD_PERF_STRICT !== '1' } };
+    const fileParallelism = process.env.POINTERCAD_PERF_STRICT !== '1';
+    if (options.serialFiles !== undefined) {
+      // sequencer は Vitest が根の設定だけから読む。組ごとの設定には置けない。
+      return { test: { sequence: ordered.sequence, projects: [
+        { test: { ...test, name: 'parallel', exclude: [...defaultExclude, ...options.serialFiles], fileParallelism } },
+        { test: { ...shared, name: 'serial', include: options.serialFiles, ...singleWorker, sequence: { groupOrder: 1 } } },
+      ] } };
+    }
+    const config = { test: { ...ordered, fileParallelism } };
     return options.define === undefined ? config : { ...config, define: options.define };
   }
   const serial = { ...ordered, ...singleWorker };

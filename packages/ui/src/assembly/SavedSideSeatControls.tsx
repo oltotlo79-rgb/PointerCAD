@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
-  catalogItemRejection, componentReferenceCount, dotVec3, findComponent, lengthVec3, placedFrameMembers, scaleVec3, subVec3,
+  catalogItemRejection, componentReferenceCount, dotVec3, findComponent, lengthVec3, sameMateTargetOccurrence, scaleVec3, subVec3,
   withinMagnitude, type AssemblyComponent, type AssemblyDocument, type Mate,
 } from '@pointercad/model';
 
@@ -9,7 +9,10 @@ import { t } from '../i18n/t.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { commitMate, editMateDraft, refreshMateDraft } from './mateCommands.js';
-import { currentSideSeatFace, sideSeatDistance, sideSeatGeometry, supportsFixedSideSeat, supportsSideSeat } from './sideSeatMount.js';
+import { mateTargetComponentName } from './mateTargetOccurrence.js';
+import {
+  currentSideSeatFace, sideSeatDistance, sideSeatFrameMember, sideSeatGeometry, supportsFixedSideSeat, supportsSideSeat,
+} from './sideSeatMount.js';
 
 const TOLERANCE = 1e-6;
 
@@ -35,7 +38,7 @@ function matchedStation(document: AssemblyDocument, view: AssemblyView, componen
   const station = mates.find(mate => match(mate, 'yz'));
   if (seat === undefined || station === undefined || seat.alignmentSign !== 1 || seat.value?.value !== 0
     || (station.alignmentSign !== 1 && station.alignmentSign !== -1) || station.value === undefined
-    || seat.b.componentId !== station.b.componentId || !currentSideSeatFace(document, view, seat.b)
+    || !sameMateTargetOccurrence(seat.b, station.b) || !currentSideSeatFace(document, view, seat.b)
     || !currentSideSeatFace(document, view, station.b)) return null;
   const host = findComponent(document, seat.b.componentId);
   if (host === undefined || !host.fixed || host.suppressed) return null;
@@ -44,7 +47,7 @@ function matchedStation(document: AssemblyDocument, view: AssemblyView, componen
   if (distance === null || distance * station.alignmentSign !== signed) return null;
   const geometry = sideSeatGeometry(document, view, seat.b, station.b, distance);
   if (geometry === null || geometry.endSign !== station.alignmentSign) return null;
-  const member = placedFrameMembers(document, view.resolved.placements).find(entry => entry.componentId === host.id);
+  const member = sideSeatFrameMember(document, view, seat.b);
   if (member === undefined) return null;
   const travel = subVec3(member.end, member.start);
   const length = lengthVec3(travel);
@@ -57,7 +60,8 @@ function matchedStation(document: AssemblyDocument, view: AssemblyView, componen
   if (!fromFirstEnd && !withinMagnitude(fromStart - length, TOLERANCE)) return null;
   const shift = dotVec3(subVec3(geometry.origin, origin), axis);
   if (!withinMagnitude(shift - (fromFirstEnd ? distance : -distance), TOLERANCE)) return null;
-  return { station, seat: seat.b, end: station.b, host, length, distance, fromFirstEnd };
+  return { station, seat: seat.b, end: station.b, hostName: mateTargetComponentName(document, view.resolved, seat.b),
+    length, distance, fromFirstEnd };
 }
 
 export function updateSavedSideSeat(document: AssemblyDocument, view: AssemblyView, component: AssemblyComponent,
@@ -78,7 +82,7 @@ export function SavedSideSeatControls({ document, view, component }: {
   const match = matchedStation(document, view, component);
   if (match === null) return null;
   return <StationForm key={match.station.value?.source} document={document} view={view} component={component}
-    hostName={match.host.name} fromFirstEnd={match.fromFirstEnd} distance={match.distance}
+    hostName={match.hostName} fromFirstEnd={match.fromFirstEnd} distance={match.distance}
     length={match.length} computing={computing} />;
 }
 

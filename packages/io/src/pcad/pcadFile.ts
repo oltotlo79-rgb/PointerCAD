@@ -318,10 +318,19 @@ export async function bundleEntriesWithMeshes<Extra extends ZipChunkedBytes>(
   return entries;
 }
 
-/** 読む時に外した平面の結び付け(先の配置の名と、引けた時は作図面の名)。画面が 1 回知らせる。 */
+/** 読む時に外した結び付け(先の配置の名と、作図面か基準点の名)。画面が 1 回知らせる。 */
 interface DroppedPlaneLink {
-  readonly componentName: string;
+  /** 先の配置の名。配置が無ければ null。 */
+  readonly componentName: string | null;
+  /** 作図面の名。引けた時だけ付く。 */
   readonly planeName?: string;
+  /** 基準点の結び付けの時だけ付く。名が引けなければ null。 */
+  readonly pointName?: string | null;
+  /**
+   * 作図面の結び付けで、先の部品の参照が違うだけで今の部品にその作図面が残る時の、ほかだけに付く(先が別の部品か規格部品に替わった・
+   * 今の部品に作図面が無い・元が無い・重なり・循環)。
+   */
+  readonly otherCause?: true;
 }
 
 export type ReadDocumentBundleResult =
@@ -1545,12 +1554,35 @@ type CollectPartsResult =
     }
   | { readonly ok: false; readonly error: ReadPcadFileError };
 
-/** 外した平面の結び付けの名。作図面は、結び付けが作られた部品(文書の id が同じ物)から引く。 */
+/** 先が部分組立の中の部品なら、名を「外の部品 / 中の部品」にし、中の今の部品も名を引く部品に数える。中を引けない時は元のまま。 */
+function withOccurrenceNames(link: DetachedPlaneLink, assemblies: ReadonlyMap<string, AssemblyDocument>): DetachedPlaneLink {
+  const { componentName, targetOccurrence, partRefs } = link;
+  if (componentName === null || targetOccurrence === undefined) return link;
+  const names = [componentName];
+  let owner = assemblies.get(targetOccurrence.assemblyRef);
+  let source: AssemblyDocument['components'][number]['source'] | undefined;
+  for (const id of targetOccurrence.path) {
+    const inner: AssemblyDocument['components'][number] | undefined = owner?.components.find((component) => component.id === id);
+    if (inner === undefined) return link;
+    names.push(inner.name);
+    source = inner.source;
+    owner = source.kind === 'subAssembly' ? assemblies.get(source.assemblyRef) : undefined;
+  }
+  return { ...link, componentName: names.join(' / '), partRefs: source?.kind === 'part' ? [source.partRef, ...partRefs] : partRefs };
+}
+
+/** 外した結び付けの名。作図面は結び付けが作られた部品(文書の id が同じ物)から、基準点は先の配置の今の部品から引く。 */
 function droppedPlaneLinksOf(links: readonly DetachedPlaneLink[], parts: ReadonlyMap<string, PartDocument>): DroppedPlaneLink[] {
-  return links.map(({ componentName, targetReferenceId, targetPartId, partRefs }) => {
-    const part = partRefs.map((ref) => parts.get(ref)).find((candidate) => candidate?.id === targetPartId);
-    const plane = part?.references.find(({ id }) => id === targetReferenceId);
-    return { componentName, ...(plane === undefined ? {} : { planeName: plane.name }) };
+  return links.map(({ componentName, targetReferenceId, targetPartId, partRefs }): DroppedPlaneLink => {
+    const part = partRefs.map((ref) => parts.get(ref))
+      .find((candidate) => candidate !== undefined && (targetPartId === undefined || candidate.id === targetPartId));
+    const name = part?.references.find(({ id }) => id === targetReferenceId)?.name;
+    if (targetPartId === undefined) return { componentName, pointName: name ?? null };
+    // 先の配置が部品なら、今の部品と、結び付けに残っていた部品の 2 つが並ぶ。
+    const [currentRef, linkedRef] = partRefs;
+    const current = currentRef === undefined || linkedRef === undefined || currentRef === linkedRef ? undefined : parts.get(currentRef);
+    const planeKept = current?.id === targetPartId && current.references.some(({ id }) => id === targetReferenceId);
+    return { componentName, ...(name === undefined ? {} : { planeName: name }), ...(planeKept ? {} : { otherCause: true }) };
   });
 }
 
@@ -1788,7 +1820,8 @@ async function readPcadaEntries(
     return { ok: false, error: collectedAttachments };
   }
   const thumbnail = findEntry(entries, PCAD_THUMBNAIL_ENTRY);
-  const detached = [...parsed.detachedPlaneLinks ?? [], ...collected.detachedPlaneLinks];
+  const detached = [...parsed.detachedPlaneLinks ?? [], ...collected.detachedPlaneLinks]
+    .map((link) => withOccurrenceNames(link, collected.assemblies));
   return {
     ok: true,
     ...(detached.length === 0 ? {} : { droppedPlaneLinks: droppedPlaneLinksOf(detached, collected.parts) }),

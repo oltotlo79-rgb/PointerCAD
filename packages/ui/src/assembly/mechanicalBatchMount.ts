@@ -1,4 +1,4 @@
-import { dotVec3, lengthVec3, subVec3, withinMagnitude, type AssemblyDocument, type MateTarget, type Vec3 } from '@pointercad/model';
+import { dotVec3, lengthVec3, sameMateTargetOccurrence, subVec3, withinMagnitude, type AssemblyDocument, type MateTarget, type Vec3 } from '@pointercad/model';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { mountedMechanicalDocument, type MechanicalMountFixture } from './mechanicalMount.js';
 
@@ -16,7 +16,7 @@ export function hasMechanicalMountSite(sites: readonly MechanicalMountSite[], si
   // These are the assembly fastening tolerances for coincident positions and parallel directions.
   const lengthToleranceMm = 1e-6;
   const directionTolerance = 1e-9;
-  return sites.some((existing) => existing.axis.componentId === site.axis.componentId
+  return sites.some((existing) => sameMateTargetOccurrence(existing.axis, site.axis)
     && withinMagnitude(lengthVec3(subVec3(existing.contact, site.contact)), lengthToleranceMm)
     && withinMagnitude(1 - Math.abs(dotVec3(existing.direction, site.direction)), directionTolerance));
 }

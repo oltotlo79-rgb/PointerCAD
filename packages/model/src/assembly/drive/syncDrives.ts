@@ -4,20 +4,25 @@
  *
  * - 記録ごとに作り直す。合わない記録(軸が平行でない・同じ面に無い・選んだ長さが今の中心距離に合わない・輪や呼びが無い など)は、
  *   部品を消さずに元のまま残す(付属の組 accessorySync.ts と同じ)。理由は `driveChecks` が接合チェックの窓に出す。
- * - 作り直すのは、記録・輪の部品・作った部品のどれかが前の文書と違う記録だけ(前の文書が無い時は全部)。
+ * - 作り直すのは、記録・輪の部品・作った部品のどれかが前の文書と違う記録だけ(前の文書が無い時は全部)。部分組立の中の輪は、根の
+ *   文書を見ても変わったかが分からないので、毎回作り直す。
  * - 部品の数・id・名前・組は変えない。出どころと置き方が今と同じ(許容差の中)部品は元のまま。何も変わらない時は同じ文書を返す。
  * - 計画の知らせ(系列に無い長さ・巻き付け角など)は形を作ったまま知らせる(統括の決定 2026-12-07)。
- * - 記録は書き換えない(保存の形は変えない)。輪の位置は保存の置き方(付属の組と同じ。根の文書では解いた配置と同じ数)。
+ * - 記録は書き換えない(保存の形は変えない)。根の輪の位置は、追従(`syncDrives`)では保存の置き方(付属の組と同じ)、接合チェック
+ *   (`driveChecks`)では解いた組立の配置を読む。根の合致・ジョイントの解は文書へ書き戻さないので、2 つは違い得る。部分組立の中の輪と、
+ *   中の部品へ固定した輪の位置は、解いた組立を渡せば、解いた後の部分組立から見た所を読む。
  */
 
 import { withinMagnitude } from '../../numericTolerance.js';
 import { isSimplifiedRepresentation, withRepresentationValue } from '../catalog/lengthOption.js';
 import { rigidPlacementOf } from '../fastening/frames.js';
+import { settleAttachedPlacements } from '../attachedComponents.js';
 import type { RigidPlacement } from '../placementMath.js';
 import type { AssemblyComponent, AssemblyDocument, Placement } from '../types.js';
 import { driveRequestOfRecord, plannedDriveParts, type DriveCommandFailureCode } from './applyDrive.js';
 import { PRODUCT_DRIVE_CATALOG, type DriveCatalog } from './driveCatalog.js';
 import type { DriveRecord } from './driveRecord.js';
+import { solvedDriveAssembly, type DriveSubAssemblies } from './driveWheels.js';
 import { DRIVE_DIRECTION_TOLERANCE, DRIVE_LENGTH_TOLERANCE_MM, type DriveNotice, type DriveNoticeCode } from './driveTypes.js';
 
 /** 作り直せない理由の符号。命令・計算・形の符号(Q-04)に、追従だけの 2 つを足す。 */
@@ -64,8 +69,18 @@ function componentsOf(document: AssemblyDocument): Components {
   return new Map(document.components.map((component) => [component.id, component] as const));
 }
 
-function placementsOf(document: AssemblyDocument): Placements {
-  return new Map(document.components.map((component) => [component.id, rigidPlacementOf(component.placement)] as const));
+/** 根の部品の配置。中の部品へ固定した部品に保存した配置は相手が動くと古くなるので、解いた組立が在れば相手から見た今の所にする。 */
+function placementsOf(document: AssemblyDocument, assemblies: DriveSubAssemblies | undefined): Placements {
+  const solved = solvedDriveAssembly(assemblies);
+  const { components } = solved === undefined ? document : settleAttachedPlacements(document, solved.placements);
+  return new Map(components.map((component) => [component.id, rigidPlacementOf(component.placement)] as const));
+}
+
+/** 画面に見える根の部品の配置。解いた配置に無い部品と、解いた組立が無い時は、保存の置き方。 */
+function shownPlacementsOf(document: AssemblyDocument, assemblies: DriveSubAssemblies | undefined): Placements {
+  const saved = placementsOf(document, assemblies);
+  const solved = solvedDriveAssembly(assemblies);
+  return solved === undefined ? saved : new Map([...saved, ...solved.placements]);
 }
 
 function samePlacement(left: Placement, right: Placement): boolean {
@@ -96,10 +111,10 @@ function failed(code: DriveSyncIssueCode, detail: Readonly<Record<string, number
 
 /** 記録 1 つの作り直し(直す部品と計画の知らせ)。合わない時は理由。 */
 function syncRecord(document: AssemblyDocument, components: Components, placements: Placements, catalog: DriveCatalog,
-  record: DriveRecord): RecordSync {
+  record: DriveRecord, assemblies: DriveSubAssemblies | undefined): RecordSync {
   const request = driveRequestOfRecord(record);
   if (request === null) return failed('membersNotSupported', { count: record.members.length });
-  const planned = plannedDriveParts(document, placements, catalog, request);
+  const planned = plannedDriveParts(document, placements, catalog, request, assemblies);
   if (!planned.ok) return failed(planned.failure.code, planned.failure.detail);
   const { plan, parts } = planned.value;
   const existing = record.componentIds.flatMap((id) => {
@@ -123,17 +138,17 @@ function syncRecord(document: AssemblyDocument, components: Components, placemen
 
 /** 記録・輪の部品・作った部品が、前の文書と全部同じ物か(同じなら前の文書の追従の結果のままでよい)。 */
 function unchangedSince(record: DriveRecord, components: Components, earlier: Earlier | undefined): boolean {
-  if (earlier === undefined || !earlier.records.has(record)) return false;
+  if (earlier === undefined || !earlier.records.has(record) || record.members.some(({ path }) => path !== undefined)) return false;
   return [...record.members.map((member) => member.componentId), ...record.componentIds]
     .every((id) => components.get(id) === earlier.components.get(id));
 }
 
 /**
  * 掛けたベルト・チェーンを、輪の今の位置と大きさへ作り直した文書。合わない記録は元のまま(理由は `driveChecks`)。何も変わらない時は同じ文書を返す。
- * `previous` は前の文書(店の今の文書)。記録と部品が前と同じ記録は作り直さない。
+ * `previous` は前の文書(店の今の文書)。記録と部品が前と同じ記録は作り直さない。`assemblies` は部分組立の中の輪の引き方。
  */
 export function syncDrives(document: AssemblyDocument, catalog: DriveCatalog = PRODUCT_DRIVE_CATALOG,
-  previous?: AssemblyDocument): AssemblyDocument {
+  previous?: AssemblyDocument, assemblies?: DriveSubAssemblies): AssemblyDocument {
   const records = document.drives ?? [];
   if (records.length === 0) return document;
   const components = componentsOf(document);
@@ -142,8 +157,8 @@ export function syncDrives(document: AssemblyDocument, catalog: DriveCatalog = P
   const changed = new Map<string, AssemblyComponent>();
   for (const record of records) {
     if (unchangedSince(record, components, earlier)) continue;
-    placements ??= placementsOf(document);
-    const synced = syncRecord(document, components, placements, catalog, record);
+    placements ??= placementsOf(document, assemblies);
+    const synced = syncRecord(document, components, placements, catalog, record, assemblies);
     if (!synced.ok) continue;
     for (const [id, component] of synced.components) changed.set(id, component);
   }
@@ -151,16 +166,19 @@ export function syncDrives(document: AssemblyDocument, catalog: DriveCatalog = P
   return { ...document, components: document.components.map((component) => changed.get(component.id) ?? component) };
 }
 
-/** 作り直せない理由と、作り直した記録の計画の知らせ(接合チェックの窓に出す)。記録ごとに確かめる。 */
-export function driveChecks(document: AssemblyDocument, catalog: DriveCatalog = PRODUCT_DRIVE_CATALOG): readonly DriveCheck[] {
+/**
+ * 作り直せない理由と、作り直した記録の計画の知らせ(接合チェックの窓に出す)。記録ごとに、解いた組立が在れば解いた後の輪で確かめる。
+ */
+export function driveChecks(document: AssemblyDocument, catalog: DriveCatalog = PRODUCT_DRIVE_CATALOG,
+  assemblies?: DriveSubAssemblies): readonly DriveCheck[] {
   const records = document.drives ?? [];
   if (records.length === 0) return [];
   const components = componentsOf(document);
-  const placements = placementsOf(document);
+  const placements = shownPlacementsOf(document, assemblies);
   return records.flatMap((record): DriveCheck[] => {
     const recordId = record.id;
     const memberIds = record.members.map((member) => member.componentId);
-    const synced = syncRecord(document, components, placements, catalog, record);
+    const synced = syncRecord(document, components, placements, catalog, record, assemblies);
     if (!synced.ok) return [{ kind: 'issue', recordId, memberIds, code: synced.issue.code, detail: synced.issue.detail }];
     return synced.notices.map((notice): DriveCheck => ({ kind: 'notice', recordId, memberIds, code: notice.code, detail: notice.detail }));
   });

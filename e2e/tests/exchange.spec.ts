@@ -267,10 +267,10 @@ async function exportShape(page: Page, format: string, savePath: string): Promis
  * (**こちらも押す前に待ちを仕掛ける**。P6 タスク45 の担当が見つけた落とし穴 2 つ目)。
  */
 async function importFile(page: Page, path: string): Promise<void> {
-  const chooser = page.waitForEvent('filechooser');
   await chooseFileMenu(page, '読み込む');
-  await page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true }).click();
-  await (await chooser).setFiles(path);
+  const fileButton = page.getByRole('form', { name: '読み込み', exact: true }).getByRole('button', { name: 'ファイルを選ぶ', exact: true });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+  await chooser.setFiles(path);
 }
 
 /** 単位を訊く小窓(STL / OBJ / 単位の無い DXF のときだけ出る)で「ミリメートル」を選ぶ。 */

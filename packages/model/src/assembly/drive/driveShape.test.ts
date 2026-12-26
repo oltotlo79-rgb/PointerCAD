@@ -2,9 +2,9 @@
  * ベルト・チェーンの形(Q-03)の単体。寸法はどれも仮の値で、規格の表から取った値ではない(V ベルト・V リブドベルトの断面は、
  * 知られた断面の呼びと重ならない値にした。規格の値は伝動の部品の規格の読みが揃うまで検査にも入れない)。
  * 期待値は製品の作り方から独立に出した値: ピッチ円の半径 z·p/(2π)、台形の歯先の幅と重心、
- * 凸の閉じた線を e だけ外へずらした長さ L + 2πe、チェーンの継ぎ目のずれ(担当の道具で別に解いた 1.505731250e-4 mm)、
- * 形を作らない時の半径と広がり(担当の道具 tools/l1_check.py で別に出した値)、隣の歯が内で重なる深さの閾値
- * (担当の道具 tools/inner_overlap.py で、式と経路全体の位相をずらした置き方の 2 通りで出した値)。
+ * 凸の閉じた線を e だけ外へずらした長さ L + 2πe、チェーンの継ぎ目のずれ(製品とは別に解いた 1.505731250e-4 mm)、
+ * 形を作らない時の半径と広がり(製品とは別の計算で出した値)、隣の歯が内で重なる深さの閾値
+ * (製品とは別の計算で、式と経路全体の位相をずらした置き方の 2 通りで出した値)。
  */
 import { describe, expect, it } from 'vitest';
 
@@ -275,7 +275,7 @@ describe('形を作らない時の理由', () => {
 
   it('付け根が離れていても、弧の上で内へ入った所で隣の歯と重なる歯は断る(式で出した閾値の両側を見る)', () => {
     // 歯底の最も小さい弧の半径を 10 にし、付け根の幅 2 の歯を置く。弦の中点は中心から √99、隣の歯との中心の角は 5/(50/π) = π/10、
-    // 付け根の隙間は弧の上で 10·(π/10 − 2·asin(0.1)) = 1.138 なので、付け根の比べは通る(tools/inner_overlap.py)。
+    // 付け根の隙間は弧の上で 10·(π/10 − 2·asin(0.1)) = 1.138 なので、付け根の比べは通る(製品とは別の計算で確かめた)。
     const onSmallLand = (tooth: ToothedSpec['tooth']): ToothedSpec => ({ ...TOOTHED, landOffset: PULLEY_RADII[0] - 10, tooth });
     // 長方形: 内側の角が 2 つの歯の間の半径の線へ届くのは、深さ ≥ √99 − cot(π/20) = 3.636122856。
     const rectangle = (height: number): ToothedSpec => onSmallLand({ type: 'trapezoid', baseWidth: 2, height, includedAngleDegrees: 0 });
@@ -318,7 +318,7 @@ describe('形を作らない時の理由', () => {
     const toothedDetail = toothed.ok ? null : toothed.failure.detail;
     expect(Object.keys(toothedDetail ?? {}).sort()).toEqual(['depth', 'halfWidth', 'radius']);
     expect([toothedDetail?.radius, toothedDetail?.depth, toothedDetail?.halfWidth]).toEqual([expect.closeTo(10, 9), 7, 8]);
-    // 半径 6 + 重心の位置(−0.760174655)と、重心から背の角までの距離 6.393648316(tools/l1_check.py)。
+    // 半径 6 + 重心の位置(−0.760174655)と、重心から背の角までの距離 6.393648316(製品とは別の計算の値)。
     const swept = buildDriveShape(smallSheavePlan, V_BELT);
     expect(swept.ok ? null : swept.failure.detail.radius).toBeCloseTo(5.23982534454061, 9);
     expect(swept.ok ? null : swept.failure.detail.extent).toBeCloseTo(6.393648315641059, 9);

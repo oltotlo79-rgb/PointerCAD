@@ -614,10 +614,11 @@ async function runInterference(page: Page): Promise<InterferenceRun> {
 async function cancelDisplayMs(page: Page, path: string, app: ElectronApplication | undefined,
   { openTarget }: HostOperations): Promise<number> {
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : null;
   const token = await beginRecompute(page);
-  await fileAction(page, '開く').click();
-  if (chooser !== null) await (await chooser).setFiles(path);
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileAction(page, '開く').click()]);
+    await chooser.setFiles(path);
+  } else await fileAction(page, '開く').click();
   const cancel = page.locator('.pcad-statusbar__cancel');
   await expect(cancel).toBeVisible({ timeout: 60_000 });
   await cancel.evaluate((element) => {

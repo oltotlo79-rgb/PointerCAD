@@ -1,5 +1,5 @@
 /**
- * 生成物(手で直さない): 資料 2 の可動の部品の行(外形を包む形。統括の指示 2026-11-18 21:31・21:47。動く仕組みは作らない)。担当の道具 make_connector_rows.py が、
+ * 生成物(手で直さない): 資料 2 の可動の部品の行(外形を包む形。動く仕組みは作らない)。
  * 30・31・40 回目の読み 2 本で一致した値から書いた。2 本目の文字は fixture `movablePartBoxOracle.fixture.json`。製造元の名前・型番・品名は書かない。
  */
 import type { PanelPartRecord } from './panelPartCatalog.js';

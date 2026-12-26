@@ -1,5 +1,5 @@
 /**
- * 生成物(手で直さない): 資料 2 のキャップと足の部品の行(外形を包む形。統括の決定 2026-11-18 14:4x の (3)・16:2x)。担当の道具 make_connector_rows.py が、
+ * 生成物(手で直さない): 資料 2 のキャップと足の部品の行(外形を包む形)。
  * 21・40 回目の読み 2 本で一致した値から書いた。2 本目の文字は fixture `capFootBoxOracle.fixture.json`。製造元の名前・型番・品名は書かない。
  */
 import type { PanelPartRecord } from './panelPartCatalog.js';

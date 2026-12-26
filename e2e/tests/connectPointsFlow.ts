@@ -148,9 +148,12 @@ export async function connectedVerticesFlow(page: Page, info: TestInfo, mode: Co
   // Reopen through the actual file UI and native Electron gateway, then observe the new result again.
   const path = info.outputPath(`${mode}-changed.pcad`);
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
-  token = await beginRecompute(page); await page.getByRole('button', { name: '開く', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  token = await beginRecompute(page);
+  const fileButton = page.getByRole('button', { name: '開く', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(path);
+  } else await fileButton.click();
   await waitForRecompute(page, token);
   expect(await savePart(page, info, `${mode}-reopened.pcad`, app)).toEqual(changed);
   await expectLiveLength(page, changedFirst, changedSecond);
@@ -206,9 +209,12 @@ export async function connectPointsFlow(page: Page, info: TestInfo, app?: Electr
   expect(changed.sketches[0].features.find(feature => feature.id === line.id)).toEqual(line);
   const path = info.outputPath('connect-changed.pcad');
   if (app !== undefined) await openTarget(app, path);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
-  token = await beginRecompute(page); await page.getByRole('button', { name: '開く', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(path);
+  token = await beginRecompute(page);
+  const fileButton = page.getByRole('button', { name: '開く', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(path);
+  } else await fileButton.click();
   await waitForRecompute(page, token);
   expect(await savePart(page, info, 'connect-reopened.pcad', app)).toEqual(changed);
 

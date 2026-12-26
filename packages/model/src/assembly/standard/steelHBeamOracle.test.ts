@@ -63,13 +63,13 @@ describe('W7 independent H beam table 15 oracle', () => {
       line.startsWith(`  { key: 'JIS-G-3192:2024:${row.size}',`)));
     expect(added).toHaveLength(46);
     const original = lines.filter(line => !added.includes(line)).join(String.fromCharCode(10));
-    expect(sourceHash(original)).toBe('6f32c0b650f9906e0bc1f112a49eaea2c9e00319e330e7d9e5087ce3bb4205d8');
+    expect(sourceHash(original)).toBe('dcdd0412b7be744b77a762833e0d995bb4e8b36f440a95db76a25590441e2c04');
     expect(H_BEAM_TABLE.filter(row => !row.verified).map(row => row.size)).toEqual(['H 175×175×7.5×11']);
   });
 
   it('preserves the frozen W6d fixture in addition to the old W1/W4b/W5 fixtures', () => {
     const text = readFileSync(new URL('./steelAngleChannelOracle.fixture.ts', import.meta.url), 'utf8');
-    expect(sourceHash(text)).toBe('c4a00d3d59153766a84a6a55a686ffd9fd1ea05e04a8d3015628cdae34f38985');
+    expect(sourceHash(text)).toBe('89e8eb815362a8268f807af3b217b39fb3f8e92871235e9b43c6d61b837f3e29');
   });
 
   it('keeps the standalone fixture independent of application modules and scratchpad at runtime', () => {
@@ -125,8 +125,11 @@ describe('W7 independent H beam table 15 oracle', () => {
       10n ** BigInt(printed.split('.')[1]?.length ?? 0) * 1000n, 3)).toBe(oracle.printedMassKgPerM.value);
     if (oracle.added) {
       expect(row.verified).toBe(true);
-      expect(row.note).toContain('JIS G 3192 原案 2024-07-24 表 15、転記 g3192-tables.json');
-      expect(row.note).toContain(H_BEAM_TRANSCRIPT);
+      const rowId = /T15-\d{2}/u.exec(oracle.printedAreaCm2.citation.locator)?.[0] ?? '';
+      const note = `JIS G 3192 原案 2024-07-24 表 15; ${rowId}; series=${oracle.series.value}`
+        + (oracle.starMark.value ? '; ＊印（汎用品以外）' : '');
+      expect(row.note).toBe(note);
+      expect(row.note).toEqual(note);
       const line = readFileSync(new URL('./sections.ts', import.meta.url), 'utf8')
         .split(String.fromCharCode(10)).find(item => item.startsWith(`  { key: '${row.key}',`));
       expect(line).toContain(`areaCm2: ${oracle.printedAreaCm2.value},`);
@@ -137,7 +140,8 @@ describe('W7 independent H beam table 15 oracle', () => {
       expect(product.profileEvidence).toEqual(STEEL_EVIDENCE.ssHBeamDraft);
       expect(product.profileEvidence?.reference).toBe('JIS G 3192 原案 2024-07-24');
       expect(product.profileEvidence?.locator).toContain('JIS G 3192 原案 2024-07-24 表15');
-      expect(product.profileEvidence?.locator).toContain(H_BEAM_TRANSCRIPT);
+      expect(product.profileEvidence?.locator)
+        .toBe('JIS G 3192 原案 2024-07-24 表15 PDF p21–22。最終規格票・供給長さは未確認');
       expect(product.standardEdition.dimensions.verification).toBe('draft');
       expect(product.standardLengthsMm).toEqual([]);
     }

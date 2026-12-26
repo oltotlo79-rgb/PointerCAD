@@ -4,18 +4,20 @@ import { steelLength } from '../../../standard/steelCatalog.js';
 import { lengthOptionSpec, lengthText } from '../../lengthOption.js';
 import type { CatalogFamily, CatalogItemRow } from '../../types.js';
 import { sectionCatalogRow } from './stockFamilies.js';
-import { KP_REFERENCE, VDP_REFERENCE, QLDP_REFERENCE } from './sourcedDeckProfiles.js';
+import { DECK_25X650_REFERENCE, DECK_50X600_REFERENCE, DECK_50X614_REFERENCE } from './sourcedDeckProfiles.js';
 
-const deckProfiles = { KP: KP_REFERENCE, VDP: VDP_REFERENCE, QLDP: QLDP_REFERENCE };
+/** 山高×働き幅(mm)で引く参照断面。 */
+const deckProfiles = { '25x650': DECK_25X650_REFERENCE, '50x614': DECK_50X614_REFERENCE, '50x600': DECK_50X600_REFERENCE };
 const supplierRows = [
-  { heading: 'QLDP', finish: 'カラー' }, { heading: 'QLDP', finish: 'メッキ' },
-  { heading: 'KP', finish: '黒' }, { heading: 'KP', finish: 'カラー' }, { heading: 'KP', finish: 'メッキ' },
-  { heading: 'VDP', finish: 'カラー' }, { heading: 'VDP', finish: 'メッキ' },
+  { profile: '50x600', finish: 'カラー' }, { profile: '50x600', finish: 'メッキ' },
+  { profile: '25x650', finish: '黒' }, { profile: '25x650', finish: 'カラー' }, { profile: '25x650', finish: 'メッキ' },
+  { profile: '50x614', finish: 'カラー' }, { profile: '50x614', finish: 'メッキ' },
 ] as const;
-const deckRows = new Map(supplierRows.map(({ heading, finish }) => {
-  const shape = deckProfiles[heading];
+const deckRows = new Map(supplierRows.map(({ profile, finish }) => {
+  const shape = deckProfiles[profile];
+  const heading = `デッキプレート ${shape.variant}`;
   const record = {
-    id: `deck-${heading}-${finish}`, heading, page: 'c' as const, locator: `${heading} / ${finish}`,
+    id: `deck-${profile}-${finish}`, heading, page: 'c' as const, locator: `${heading} / ${finish}`,
     callout: `1.2×${shape.workingWidth}×${shape.height}`, finish, grade: null,
     dimensions: { width: shape.outsideWidth, height: shape.height, thickness: 1.2, workingWidth: shape.workingWidth },
   };
@@ -32,8 +34,8 @@ function selectedShape(row: CatalogItemRow, selection: string | undefined) {
   return shape === undefined || shape.variant !== selection ? null : shape;
 }
 
-const partName: CatalogFamily['partName'] = (row, values) =>
-  `${row.size} ${deckRows.get(row.key)?.shape.variant ?? ''} 長さ${lengthText(values)}`;
+/** 参照断面(山高・働き幅)は呼びに入っているので、名前には重ねて書かない。 */
+const partName: CatalogFamily['partName'] = (row, values) => `${row.size} 長さ${lengthText(values)}`;
 
 export const X14_DECK_FAMILY: CatalogFamily = {
   id: 'x14-deck-sections',
@@ -43,7 +45,7 @@ export const X14_DECK_FAMILY: CatalogFamily = {
   generatorRevision: 'x14-deck-profile-1',
   rows: [...deckRows.values()].map(({ row }) => row),
   options: [lengthOptionSpec('1000'), { key: 'profileSelection', kind: 'choice', labelKey: 'catalog.x14.designProfile',
-    defaultValue: '', choices: Object.values(deckProfiles).map(profile => profile.variant),
+    defaultValue: '', choices: Object.values(deckProfiles).map(({ variant }) => variant),
     choicePlaceholderKey: 'catalog.x14.selectReferenceProfile',
     rowChoices: (row) => {
       const shape = referenceShape(row);

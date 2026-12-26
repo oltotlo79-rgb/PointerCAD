@@ -7,6 +7,9 @@
  *
  * 代表は、組の中に固定の部品があればその最初のもの、無ければ並びの最初の部品。組の中に固定が
  * あれば組ごと動かない(全体の固定 `fixed` の意味は変えない)。抑制した部品は組から外して数える。
+ *
+ * 部分組立の中の部品へ固定した部品(`attachedTo`)は、その部分組立と同じ剛体として動く。名前の付いた組(`rigidGroupsOf`)には
+ * 入れず、連立(`collapseRigidGroups`)と一緒に動く部品(`rigidGroupMemberIds`)だけが数える。
  */
 
 import { composePlacement, multiplyQuaternion, normalizeQuaternion, rotateVector, type RigidPlacement } from './placementMath.js';
@@ -14,16 +17,44 @@ import type { AssemblyComponent, AssemblyDocument } from './types.js';
 import { nextSerialId } from '../sketch/createSketchDocument.js';
 import { scaleVec3, subVec3 } from '../sketch/vec3.js';
 
-/** 組の id → 抑制していない部品(文書の並び順)。2 つ以上の部品を持つ組だけを返す。 */
-export function rigidGroupsOf(document: AssemblyDocument): ReadonlyMap<string, readonly AssemblyComponent[]> {
+/** 部品の id → 組の id。組に属さない部品は入らない。 */
+function namedGroupKeys(document: AssemblyDocument): Map<string, string> {
+  return new Map(document.components.flatMap(({ id, rigidGroupId }): (readonly [string, string])[] =>
+    rigidGroupId === undefined || rigidGroupId === '' ? [] : [[id, rigidGroupId]]));
+}
+
+/** 部品の id → 1 つの剛体として動くまとまりの鍵。名前の付いた組に、部分組立の中の部品への固定(`attachedTo`)を足してつなぐ。 */
+function rigidKeys(document: AssemblyDocument): ReadonlyMap<string, string> {
+  const keys = namedGroupKeys(document);
+  for (const { id, attachedTo, suppressed } of document.components) {
+    if (attachedTo === undefined || suppressed) continue;
+    const [hostId] = attachedTo.path;
+    if (!document.components.some((component) => component.id === hostId && !component.suppressed)) continue;
+    const own = keys.get(id);
+    const key = keys.get(hostId) ?? own ?? `attached:${hostId}`;
+    keys.set(hostId, key).set(id, key);
+    if (own === undefined || own === key) continue;
+    for (const [other, value] of keys) if (value === own) keys.set(other, key);
+  }
+  return keys;
+}
+
+/** 鍵 → 抑制していない部品(文書の並び順)。2 つ以上の部品を持つ物だけを返す。 */
+function membersByKey(document: AssemblyDocument, keys: ReadonlyMap<string, string>): ReadonlyMap<string, readonly AssemblyComponent[]> {
   const groups = new Map<string, AssemblyComponent[]>();
   for (const component of document.components) {
-    if (component.suppressed || component.rigidGroupId === undefined || component.rigidGroupId === '') continue;
-    const list = groups.get(component.rigidGroupId) ?? [];
+    const key = component.suppressed ? undefined : keys.get(component.id);
+    if (key === undefined) continue;
+    const list = groups.get(key) ?? [];
     list.push(component);
-    groups.set(component.rigidGroupId, list);
+    groups.set(key, list);
   }
   return new Map([...groups].filter(([, members]) => members.length >= 2));
+}
+
+/** 組の id → 抑制していない部品(文書の並び順)。2 つ以上の部品を持つ組だけを返す。 */
+export function rigidGroupsOf(document: AssemblyDocument): ReadonlyMap<string, readonly AssemblyComponent[]> {
+  return membersByKey(document, namedGroupKeys(document));
 }
 
 /** 組の代表。固定の部品があればその最初、無ければ並びの最初。 */
@@ -64,7 +95,7 @@ export interface RigidGroupCollapse {
 export function collapseRigidGroups(
   document: AssemblyDocument, placements: ReadonlyMap<string, RigidPlacement>,
 ): RigidGroupCollapse | null {
-  const groups = rigidGroupsOf(document);
+  const groups = membersByKey(document, rigidKeys(document));
   if (groups.size === 0) return null;
   const anchorOf = new Map<string, string>();
   const relative = new Map<string, RigidPlacement>();
@@ -164,11 +195,11 @@ export function releaseRigidGroup(document: AssemblyDocument, groupId: string): 
   };
 }
 
-/** 同じ組の部品の id(自分を含む)。組に属さなければ自分だけ。抑制した部品は含めない。 */
+/** 1 つの剛体として動く部品の id(自分を含む)。組にも固定にも関わらなければ自分だけ。抑制した部品は含めない。 */
 export function rigidGroupMemberIds(document: AssemblyDocument, componentId: string): readonly string[] {
-  const component = document.components.find((candidate) => candidate.id === componentId);
-  const group = component?.rigidGroupId;
-  if (component === undefined || group === undefined || group === '') return [componentId];
-  return document.components.filter((candidate) => !candidate.suppressed && candidate.rigidGroupId === group)
+  const keys = rigidKeys(document);
+  const key = keys.get(componentId);
+  if (key === undefined) return [componentId];
+  return document.components.filter((candidate) => !candidate.suppressed && keys.get(candidate.id) === key)
     .map((candidate) => candidate.id);
 }

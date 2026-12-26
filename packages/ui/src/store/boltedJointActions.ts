@@ -7,7 +7,7 @@
  * 確定は全部の組を 1 つの新しい文書にして `applyAssembly` を 1 回だけ呼ぶ(元に戻す 1 回で全部が消える)。
  */
 import {
-  boltedJointRecordForComponent, findBoltedJointRecord, isSameSubShape, occurrenceEditScope, resolveJointOccurrence,
+  boltedJointRecordForComponent, contextLinksLostBy, findBoltedJointRecord, isSameSubShape, occurrenceEditScope, resolveJointOccurrence,
   withKeptFastenerRepresentations, type BoltedJointRecord,
 } from '@pointercad/model';
 
@@ -20,6 +20,7 @@ import { pendingBoltedJointRebuilds, withoutRebuiltRecord } from '../assembly/bo
 import { nestedBoltedJointDisplayPreview, rootBoltedJointPicks } from '../assembly/nestedBoltedJointDisplay.js';
 import { commitNestedBoltedJoint, nestedBoltedJointCommandContext, previewNestedBoltedJoint } from '../assembly/nestedBoltedJointDraft.js';
 import { weldCommitKeepsOtherConstraints } from '../assembly/nestedWeldDraft.js';
+import { lostReferenceMessage, lostReferenceMessageAlong } from '../file/lostReferenceNotice.js';
 import type { AppState } from './appState.js';
 
 type SetState = (patch: Partial<AppState>) => void;
@@ -148,10 +149,13 @@ Pick<AppState, 'pickBoltedJointFace' | 'commitBoltedJoint' | 'beginBoltedJointRe
         const before = local.scope.context.inputs.document;
         const edited = commitBoltedJointDraft(before, local.view, state.assemblyLibrary, draft, preview.result.plan);
         // 前に在った部品は前の表し方を保ち、新しく出来た部品だけ置く時の設定(下書きの representation)のまま(X-15e)。
-        const applied = edited.ok ? local.scope.commit(
-          withKeptFastenerRepresentations(before, local.record.componentIds, edited.document, edited.componentIds)) : null;
-        if (applied === null) { set({ assemblyBoltedJointPreview: boltedJointPreviewFor(state, draft) }); return false; }
+        const next = edited.ok
+          ? withKeptFastenerRepresentations(before, local.record.componentIds, edited.document, edited.componentIds) : null;
+        const applied = next === null ? null : local.scope.commit(next);
+        if (next === null || applied === null) { set({ assemblyBoltedJointPreview: boltedJointPreviewFor(state, draft) }); return false; }
         state.applyAssembly(applied.document, applied.library);
+        set({ fileMessage: lostReferenceMessageAlong({ document: state.assembly, library: state.assemblyLibrary }, applied,
+          draft.editOccurrence.path) });
         return true;
       }
       const editedRecord = draft.editRecordId === undefined ? undefined : findBoltedJointRecord(state.assembly, draft.editRecordId);
@@ -165,6 +169,8 @@ Pick<AppState, 'pickBoltedJointFace' | 'commitBoltedJoint' | 'beginBoltedJointRe
         return false;
       }
       get().applyAssembly(result.document);
+      // 入れ替わったボルトなどの面を元にしていたアセンブリの中の参照は外れるので、名を知らせる。
+      set({ fileMessage: lostReferenceMessage(contextLinksLostBy(state.assembly, result.document, state.assemblyLibrary)) });
       // 作り直しを待っていた締結を直したら、待つ一覧から外す(元に戻しても一覧へは戻さない)。
       const notice = get().assemblyBoltedJointRebuild;
       if (notice !== null && draft.editRecordId !== undefined) set({ assemblyBoltedJointRebuild: withoutRebuiltRecord(notice, draft.editRecordId) });

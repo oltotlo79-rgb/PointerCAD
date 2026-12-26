@@ -1,6 +1,5 @@
 /**
  * Test-only independent transcription. No imports from catalog builders or rule tables.
- * Evidence inventory: cl-v103-gap-ex03-steel/sources.md, sections 2, 3 and 4, rows 20-25.
  * Dimensions are producer facts. Neither printed area/mass nor a verified G 3123 table
  * was obtained for these six bright bars; do not manufacture those values from geometry.
  */
@@ -82,7 +81,7 @@ export const S45C_STRENGTH_REFERENCE_ORACLE = [
 ] as const;
 
 /** Additive saved contract, transcribed independently from G 4051 table 3 and
- * G 3194 tables 1/2 ∩ Nippon Steel 3-52 p2/3. The original 31-row table stays separate.
+ * G 3194 tables 1/2 ∩ the manufacturer's published dimension table. The original 31-row table stays separate.
  * No catalog imports, treatment presets, inferred stock or strength values.
  */
 export const S45C_HOT_SAVED_OPTIONS = [

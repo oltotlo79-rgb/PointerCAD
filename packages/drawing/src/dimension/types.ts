@@ -32,7 +32,7 @@ export type DimensionTarget =
       readonly viewId: string;
       readonly sourceRef: string;
       readonly componentId?: string;
-      /** 外ねじの規格部品を選んだ時の形の表し方。旧い図面では省く。 */
+      /** 形の表し方を切り替えられる規格部品を選んだ時の表し方。ほかの部品と旧い図面では省く。 */
       readonly threadRepresentation?: 'simplified' | 'modeled';
       readonly ref: DrawingSubShapeRef;
     }

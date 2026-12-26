@@ -1,5 +1,5 @@
-import { buildSteelStockList, buildBom, buildStandardPartFromSource, componentRepresentation, createBodyMateTargetResolver, resolveMatePair, drawingSourceCenter, EMPTY_PART_LIBRARY, resolveConstrainedAssembly,
-  type AssemblyDocument, type AssemblyKernelBridge, type BomResolvedData, type DrawingDimensionInstance,
+import { buildSteelStockList, buildBom, buildStandardPartFromSource, canonicalDrawingSourceText, componentRepresentation, createBodyMateTargetResolver, representationChanges, resolveMatePair, drawingSourceCenter, EMPTY_PART_LIBRARY, resolveConstrainedAssembly,
+  type AssemblyComponent, type AssemblyDocument, type AssemblyKernelBridge, type BomResolvedData, type DrawingDimensionInstance,
   type DrawingSourceInput, type DrawingSourceResolution, type ResolvedAssembly, type ResolvedPart,
   type FailureText, type MateResidualTargetPair, type PartDocument, type RigidPlacement, type SolidBody } from '@pointercad/model';
 import { collectLoadedAssemblyPartSources } from '../assembly/attachAssembly.js';
@@ -26,6 +26,41 @@ function bomData(resolved: ResolvedAssembly,
       resolved: bomData(nested.resolved, bodies, documents) });
   }
   return { partKeys: resolved.partKeys, bodies, documents, subAssemblies };
+}
+
+type RepresentationMark = Required<Pick<DrawingDimensionInstance, 'threadRepresentation' | 'representationSwitch'>>;
+type RepresentationSwitch = RepresentationMark['representationSwitch'];
+
+/** 表し方だけを替えた同じ部品の文書を作り、今の文書と比べる。別の表し方で作れない部品は、違う物として扱う(黙って同じ形にしない)。 */
+function compareRepresentations(assembly: AssemblyDocument, component: AssemblyComponent, document: PartDocument,
+  current: RepresentationMark['threadRepresentation']): ReturnType<RepresentationSwitch> {
+  const changes = representationChanges({ ...assembly, components: [component] }, null, current === 'modeled' ? 'simplified' : 'modeled');
+  const other = changes.length === 0 ? null : buildStandardPartFromSource(changes[0].source, () => undefined);
+  // 省いた形が呼び径の円柱だけの外ねじの族が在るので、外ねじの段は両方の表し方で探す。
+  return { differs: other === null || canonicalDrawingSourceText(other) !== canonicalDrawingSourceText(document),
+    externalThread: [document, other].some((part) => part?.solids.some((feature) => feature.kind === 'threadShaft') === true) };
+}
+
+/**
+ * 形の表し方を切り替えられる規格部品の今の表し方を返す(切り替えの出来ない部品は null)。図面の参照は、この表し方を選んだ時の物として
+ * 保存する(X-15h)。別の表し方との比べは、参照の表し方が今と違う時に初めて行い、同じ部品の文書(`ref`)ごとに 1 回だけ求めて控える。
+ */
+function representationMarks(assembly: AssemblyDocument, documents: ReadonlyMap<string, PartDocument>):
+(component: AssemblyComponent, ref: string) => RepresentationMark | null {
+  const known = new Map<string, RepresentationMark>();
+  return (component, ref) => {
+    const current = componentRepresentation(component), document = documents.get(ref);
+    if (current === null || document === undefined) return null;
+    const cached = known.get(ref);
+    if (cached !== undefined) return cached;
+    let compared: ReturnType<RepresentationSwitch> | undefined;
+    const mark: RepresentationMark = { threadRepresentation: current, representationSwitch: () => {
+      compared ??= compareRepresentations(assembly, component, document, current);
+      return compared;
+    } };
+    known.set(ref, mark);
+    return mark;
+  };
 }
 
 /** 組図自身の名前空間で各部品を一度だけ計算し、解決した合致と原本から表を導く。 */
@@ -74,6 +109,7 @@ export async function prepareAssemblyDrawingSource(source: Extract<DrawingSource
     standardPart: buildStandardPartFromSource, subAssemblies: library.assemblies });
   if (!resolved.ok) throw new Error(resolved.messages.length > 0 ? mixedFailureMessages(resolved.messages).join('\n') : t('drawing.error.assemblyConstraints'));
   const solved = resolved.resolved;
+  const representationMarkOf = representationMarks(source.document, documents);
   const toDimensionInstances = (pose: ReadonlyMap<string, RigidPlacement>): readonly DrawingDimensionInstance[] => {
     const flat = flattenAssemblyGeometry(source.document, solved, pose, undefined, true);
     const instances: DrawingDimensionInstance[] = [];
@@ -83,16 +119,11 @@ export async function prepareAssemblyDrawingSource(source: Extract<DrawingSource
       if (ref === undefined || placement === undefined) continue;
       // 行IDが重なった配置も位置は別々に描き、図面の参照には今までと同じ名前を渡す。
       const componentId = flat.exactOccurrencePaths?.get(component.id)?.join('/') ?? component.id;
-      const document = documents.get(ref);
-      const componentMode = componentRepresentation(component);
-      const usesExternalThread = componentMode !== null && document?.solids.some(feature =>
-        feature.kind === 'threadShaft' && feature.modeled === (componentMode === 'modeled')) === true;
-      const representation = usesExternalThread ? componentMode : null;
+      const mark = representationMarkOf(component, ref);
       for (const body of bodies.get(ref) ?? []) {
         const step = resolvedParts.get(ref)?.steps.find((entry) => entry.visible && entry.featureId === body.featureId);
         if (step === undefined) throw new Error(t('drawing.error.viewFailed'));
-        instances.push({ sourceRef, componentId, bodyId: step.key, body, placement,
-          ...(representation === null ? {} : { threadRepresentation: representation }) });
+        instances.push({ sourceRef, componentId, bodyId: step.key, body, placement, ...(mark ?? {}) });
       }
     }
     return instances;

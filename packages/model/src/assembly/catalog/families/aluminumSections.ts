@@ -2,7 +2,7 @@
  * 族: 資料 1(アルミ構造材の総合カタログ)の共通フレームの表(PDF 334〜336 頁)で寸法が確認できるアルミの形材
  * (チャンネル・角パイプ・丸棒〔穴のあいたカラーを含む〕・フラットバー・アングルの 5 族。統括の決定 2026-11-16)。製造元の名前・型番は書かない。
  *
- * 行は、資料の 2 回の独立の読みが一致した物だけ(行の表 `frameCatalogRows.ts` は道具が生成し、検査が 2 回目の読みの fixture と 1 行ずつ照らす)。
+ * 行は、資料の 2 回の独立の読みが一致した物だけ(行の表は `frameCatalogRows.ts`。検査が 2 回目の読みの fixture と 1 行ずつ照らす)。
  * 形は表の寸法で作る実物どおりの断面(角の丸みは表に記入が無く、表の値も角の丸み無しの形と合う。`profiles/aluminumSection.ts`)。
  * 質量は行の単位質量 × 長さ(`nominalMassG`。表の値)。Ix・Iy・Zx・Zy は表の値を持つ(表示と記録用)。
  */
@@ -16,7 +16,7 @@ import { ALUMINUM_SECTION_RECORDS } from './frameCatalogRows.js';
 
 type SectionKind = AluminumSection['kind'];
 
-/** 行の表の 1 行(道具が生成する。数は資料の印字のまま。Ix・Iy は cm⁴、Zx・Zy は cm³)。種類で使う寸法の欄が違う。 */
+/** 行の表の 1 行(数は資料の印字のまま。Ix・Iy は cm⁴、Zx・Zy は cm³)。種類で使う寸法の欄が違う。 */
 export interface AluminumSectionRecord {
   readonly key: string;
   readonly size: string;

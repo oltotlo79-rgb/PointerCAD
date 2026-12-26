@@ -1,12 +1,12 @@
 /**
- * 族: 資料 2(パイプ形のフレームの総合カタログ)で寸法が確認できる、パイプの端のキャップとフット(2 族。統括の決定 2026-11-17 19:1x・19:2x・20:2x)。
+ * 族: 資料 2(パイプ形のフレームの総合カタログ)で寸法が確認できる、パイプの端のキャップとフット(2 族)。
  * 製造元の名前・型番は書かない(呼びは合うパイプの系列・種類の一般の語・段の寸法)。
  *
  * 形は段の並び(`profiles/stackedPart.ts`): 中心の線のまわりに、2 本の独立の読みで形・寸法・高さが一致した段だけを積む(円柱か四角の柱)。
  * 決まらない段(差し込みの寸法の記入が無いなど)から先は作らず、行の簡略の印に「差し込み（寸法の記入が無いため作っていない）」の形で出す。
  * おねじは呼びの径の円柱(ねじの山は入れない)。めねじ・付属品のボルト・頭の球面・面取り・十字の切り欠きは作らず印に出す。
  * 質量は資料の 1 個の値(2 本が一致した物)。密度の表に無い材料(LDPE・導電 PP・PU・NBR・部位ごとに材料の違う物)の行は密度の材質を持たない。
- * 行の表 `pipeFramePartRows.ts` は担当の道具が生成し、検査が照らす側の読み(fixture)と 1 行ずつ照らす。
+ * 行の表 `pipeFramePartRows.ts` は、検査が照らす側の読み(fixture)と 1 行ずつ照らす。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
@@ -14,7 +14,7 @@ import { buildStackedPart, stackedPartHeight, stackedPartVolume, type StackedPar
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 import { PIPE_FRAME_CAP_RECORDS, PIPE_FRAME_FOOT_RECORDS } from './pipeFramePartRows.js';
 
-/** キャップとフットの行(道具が生成する。数は資料の記入のまま。段は 2 本の読みで一致した物だけ)。 */
+/** キャップとフットの行(数は資料の記入のまま。段は 2 本の読みで一致した物だけ)。 */
 export interface PipeFramePartRecord {
   readonly key: string;
   readonly size: string;

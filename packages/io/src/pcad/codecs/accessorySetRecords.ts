@@ -3,7 +3,7 @@ import type { AccessorySetRecord, AssemblyDocument } from '@pointercad/model';
 import { checkRecord, fieldProblem, indexPath, isRecord, isUnknownArray, joinPath, readArray, readLiteral, readString, type Checked } from '../guards.js';
 
 /*
- * 付属の組の記録(設計 wip/auto-accessory-design.md §4。統括の決定 2026-11-19 02:08 の Q1・Q2)。利用者の選んだ値と、本体と付属の部品の id だけを持ち、
+ * 付属の組の記録の読み書き。利用者の選んだ値と、本体と付属の部品の id だけを持ち、
  * 形と位置は今の部品と族の表から作り直す。記録を使ったファイルだけ保存形式の版 23 にし(frameJoints・穴つきの面と同じ V-b)、版 22 までの読み手は
  * 版の数で「新しい版で保存されています」と断る。版 23 より前の版に欄がある時は、読まずに断る(古い読み手が記録を捨てない)。
  * 部品の id が文書に無い記録は、ファイル全体を断らずに読む(作り直しの一覧が理由つきで扱う。frameJointRecords.ts と同じ)。

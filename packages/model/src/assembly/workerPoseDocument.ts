@@ -2,7 +2,7 @@ import { ASSEMBLY_SCHEMA_VERSION } from './createAssemblyDocument.js';
 import { hasRepresentationSource } from './catalog/lengthOption.js';
 import { documentUsesFastenerKinds } from './fastening/fastenerFamilies.js';
 import { MANUAL_ORTHOGONAL_JOINT_SCHEMA } from './frame/manualOrthogonalJoint.js';
-import { usesNestedMateTarget } from './nestedMateTargets.js';
+import { usesNestedMateTarget, usesNestedOccurrence } from './nestedMateTargets.js';
 import {
   ASSEMBLY_BODY_WELD_SCHEMA, ASSEMBLY_EXTENSION_SCHEMAS, ASSEMBLY_FEATURE_SCHEMA, assemblyDimensionRequiredSchema, DRIVE_RECORDS_SCHEMA, ORIENTED_MATE_SCHEMA_VERSION, ORIENTED_PLANE_MATE_SCHEMA_VERSION,
   type AssemblyDocument,
@@ -10,7 +10,8 @@ import {
 
 /** Base schema required by the current assembly contents, excluding authored worker poses. */
 export function assemblySchemaWithoutWorkerPoses(document: AssemblyDocument): number {
-  // 組立の版の中でいちばん新しいので、ほかの欄を見ずに決まる。
+  // 組立の版の中で新しい順に見るので、当たればほかの欄を見ずに決まる。
+  if (usesNestedOccurrence(document)) return ASSEMBLY_EXTENSION_SCHEMAS.nestedOccurrence;
   if (usesNestedMateTarget(document)) return ASSEMBLY_EXTENSION_SCHEMAS.nestedMateTarget;
   if (document.jointOccurrenceConnections?.some(({ bodyWeld }) => bodyWeld !== undefined)) {
     return ASSEMBLY_BODY_WELD_SCHEMA;

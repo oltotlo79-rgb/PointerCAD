@@ -2,14 +2,16 @@ import { evaluateExpression, expressionValueFromNumber, type ExpressionValue } f
 import {
   addComponent, addVec3, applyPlacementToPoint, createComponentFor, crossVec3, dotVec3, exceedsMagnitude, withinMagnitude,
   applyPlacementToDirection, assemblyExpressionContext, composePlacement, findComponent, joinRigidGroup, lengthVec3,
-  placedFrameMembers, quaternionFromBasis, relativePlacement, resolveSubShapeReference, scaleVec3, subVec3,
-  type AssemblyDocument, type MateTarget, type RigidPlacement,
+  mateTargetOccurrencePath, placedFrameMembers, quaternionFromBasis, relativePlacement, resolveSubShapeReference,
+  sameMateTargetOccurrence, scaleVec3, subVec3,
+  type AssemblyDocument, type MateTarget, type Placement, type ResolvedAssembly, type RigidPlacement,
 } from '@pointercad/model';
 
 import { subShapeFrameOrigin } from '../solid/subShapeSelection.js';
 import type { AssemblyView } from '../store/assemblySlice.js';
 import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
 import { commitMate, createMateDraft, resolveCurrentMateTarget } from './mateCommands.js';
+import { assemblyOccurrenceAt } from './mateTargetOccurrence.js';
 
 const TOLERANCE = 1e-6;
 
@@ -44,14 +46,14 @@ export function currentSideSeatFace(document: AssemblyDocument, view: AssemblyVi
 
 export function sideSeatGeometry(document: AssemblyDocument, view: AssemblyView, seat: PickedFace, end: PickedFace,
   distance: number) {
-  if (!Number.isFinite(distance) || distance < 0 || seat.componentId !== end.componentId
+  if (!Number.isFinite(distance) || distance < 0 || !sameMateTargetOccurrence(seat, end)
     || seat.ref.bodyFeatureId !== end.ref.bodyFeatureId) return null;
   const surface = plane(document, view, seat);
   const terminus = plane(document, view, end);
   if (surface === null || terminus === null || exceedsMagnitude(dotVec3(surface.normal, terminus.normal), TOLERANCE)) return null;
 
-  const partKey = view.resolved.partKeys.get(seat.componentId);
-  const host = view.resolved.placements.get(seat.componentId);
+  const occurrence = assemblyOccurrenceAt(document, view.resolved, mateTargetOccurrencePath(seat));
+  const partKey = occurrence?.partKey, host = occurrence?.placement;
   const bodies = partKey === undefined ? [] : view.bodies.get(partKey)?.filter((entry) => entry.featureId === seat.ref.bodyFeatureId) ?? [];
   if (bodies.length !== 1 || !bodies[0].isValid) return null;
   const body = bodies[0];
@@ -89,11 +91,21 @@ export interface SideSeatRequest {
 
 type SideSeatSelection = Pick<SideSeatRequest, 'familyId' | 'itemKey' | 'seat' | 'end' | 'distance'>;
 
+/** 相手の部品がフレームの時の部材。部分組立の中の部品は、その部分組立を解いた結果の世界の配置で作る。 */
+export function sideSeatFrameMember(document: AssemblyDocument, view: AssemblyView, target: MateTarget):
+  ReturnType<typeof placedFrameMembers>[number] | undefined {
+  const path = mateTargetOccurrencePath(target), leafId = path[path.length - 1];
+  let owner: { readonly assembly: AssemblyDocument; readonly resolved: ResolvedAssembly } | undefined = { assembly: document, resolved: view.resolved };
+  for (const id of path.slice(0, -1)) owner = owner?.resolved.subAssemblies?.get(id);
+  return owner === undefined ? undefined
+    : placedFrameMembers(owner.assembly, owner.resolved.placements).find((entry) => entry.componentId === leafId);
+}
+
 export function sideSeatGeometryForChoice(document: AssemblyDocument, view: AssemblyView, selection: SideSeatSelection) {
   const { familyId, itemKey, seat, end, distance } = selection;
   const geometry = sideSeatGeometry(document, view, seat, end, distance);
   if (geometry === null || !supportsFixedSideSeat(familyId, itemKey)) return geometry;
-  const member = placedFrameMembers(document, view.resolved.placements).find((entry) => entry.componentId === seat.componentId);
+  const member = sideSeatFrameMember(document, view, seat);
   if (member === undefined) return null;
   const travel = subVec3(member.end, member.start);
   const length = lengthVec3(travel);
@@ -135,6 +147,31 @@ function fixedSideSeatPlacement(document: AssemblyDocument, view: AssemblyView, 
   return composePlacement(authored, relativePlacement(solved, world));
 }
 
+interface SeatMate {
+  readonly element: 'xy' | 'yz';
+  readonly target: MateTarget;
+  readonly offset: number | null;
+  readonly alignmentSign: 1 | -1;
+}
+
+function savedPlacement({ position: [x, y, z], rotation }: RigidPlacement): Placement {
+  return { position: [expressionValueFromNumber(x), expressionValueFromNumber(y), expressionValueFromNumber(z)], rotation };
+}
+
+/** 部品の原点の平面を、面へ順に合わせる。1 つでも作れなければ null。 */
+function seatedByMates(document: AssemblyDocument, componentId: string, documentId: string,
+  mates: readonly SeatMate[]): AssemblyDocument | null {
+  let next = document;
+  for (const { element, target, offset, alignmentSign } of mates) {
+    const committed = commitMate(next, { ...createMateDraft(documentId, 'coincident'),
+      targets: [{ kind: 'origin', componentId, element }, target], targetKinds: ['plane', 'plane'], alignmentSign,
+      ...(offset === null ? {} : { source: expressionValueFromNumber(offset).source }) });
+    if (!committed.ok) return null;
+    next = committed.document;
+  }
+  return next;
+}
+
 export function mountedSideSeatDocument(document: AssemblyDocument, view: AssemblyView, request: SideSeatRequest):
   AssemblyDocument | null {
   if (!supportsSideSeat(request.familyId, request.itemKey)) return null;
@@ -144,23 +181,17 @@ export function mountedSideSeatDocument(document: AssemblyDocument, view: Assemb
   const { source, name, materialId } = picked.value;
   const fixed = supportsFixedSideSeat(request.familyId, request.itemKey);
   const world = { position: geometry.origin, rotation: geometry.rotation };
+  // 固定の組は根の部品どうしだけを結ぶ。部分組立の中の部品へは、その部品から見た位置を記録して固定する(中の部品が動いても付いて動く)。
+  const path = mateTargetOccurrencePath(request.seat), nested = path.length > 1;
+  const host = fixed && nested ? assemblyOccurrenceAt(document, view.resolved, path)?.placement : undefined;
+  if (fixed && nested && host === undefined) return null;
   const placement = fixed ? fixedSideSeatPlacement(document, view, request.seat.componentId, world) : world;
   if (placement === null) return null;
-  const [x, y, z] = placement.position;
-  const component = createComponentFor(document, source, { partName: name, placement: {
-    position: [expressionValueFromNumber(x), expressionValueFromNumber(y), expressionValueFromNumber(z)],
-    rotation: placement.rotation,
-  } });
+  const component = { ...createComponentFor(document, source, { partName: name, placement: savedPlacement(placement) }),
+    ...(host === undefined ? {} : { attachedTo: { path, placement: savedPlacement(relativePlacement(host, world)) } }) };
   const added = addComponent(document, materialId === undefined ? component : { ...component, materialId });
-  if (fixed) return joinRigidGroup(added, [request.seat.componentId, component.id]);
-  const seated = commitMate(added, { ...createMateDraft(request.documentId, 'coincident'),
-    targets: [{ kind: 'origin', componentId: component.id, element: 'xy' }, request.seat],
-    targetKinds: ['plane', 'plane'], alignmentSign: 1 });
-  if (!seated.ok) return null;
-  const stationed = commitMate(seated.document, { ...createMateDraft(request.documentId, 'coincident'),
-    targets: [{ kind: 'origin', componentId: component.id, element: 'yz' }, request.end],
-    targetKinds: ['plane', 'plane'], source: expressionValueFromNumber(geometry.offset).source,
-    alignmentSign: geometry.endSign });
-  return stationed.ok ? stationed.document : null;
+  if (fixed) return nested ? added : joinRigidGroup(added, [request.seat.componentId, component.id]);
+  return seatedByMates(added, component.id, request.documentId, [
+    { element: 'xy', target: request.seat, offset: null, alignmentSign: 1 },
+    { element: 'yz', target: request.end, offset: geometry.offset, alignmentSign: geometry.endSign }]);
 }
-

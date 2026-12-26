@@ -1,6 +1,7 @@
 import { startRefreshPartSource } from './replaceActions.js';
 import { encodeSaveDocument, readDocumentBundle, writeDocumentBundle } from '@pointercad/io';
-import { createPartDocumentBundle, PRODUCT_CATALOG_REGISTRY, replacePartDocument, type ComponentSource } from '@pointercad/model';
+import { CATALOG_FAMILY_ID, createCatalogItemSource, createPartDocumentBundle, planDriveCommand, PRODUCT_CATALOG_REGISTRY, PRODUCT_DRIVE_CATALOG,
+  replacePartDocument, resolveAssembly, type ComponentSource } from '@pointercad/model';
 import { t } from '../i18n/t.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
@@ -786,6 +787,37 @@ describe('アセンブリの実経路', () => {
       expect(useAppStore.getState().assemblyUndoStack).toBe(before.assemblyUndoStack);
     } finally { detach(); }
   });
+  it('掛けたベルトを端に持つ合致は、解いた後の置き直しで崩さない', async () => {
+    const belt = PRODUCT_DRIVE_CATALOG.profiles.find((profile) => profile.kind === 'vBelt' && profile.row.key === 'A')?.family.id;
+    if (belt === undefined) throw new Error('呼びが必要');
+    await PRODUCT_CATALOG_REGISTRY.ensure([CATALOG_FAMILY_ID.classicalVPulley, belt]);
+    const family = PRODUCT_CATALOG_REGISTRY.loaded(CATALOG_FAMILY_ID.classicalVPulley);
+    const row = family?.rows.find(({ key }) => key === 'A-2');
+    if (family === undefined || row === undefined) throw new Error('輪が必要');
+    const source = createCatalogItemSource(family, row,
+      { datumDiameter: '100', boreDiameter: '20', mouthRadius: '0.3', grooveRootRadius: '1', edgeRadius: '2' });
+    let wheels = createAssemblyDocument('ベルト');
+    for (const x of [0, 300]) wheels = addComponent(wheels, createComponentFor(wheels, source, { placement: { rotation: [0, 0, 0, 1],
+      position: [expressionValueFromNumber(x), expressionValueFromNumber(0), expressionValueFromNumber(0)] } }));
+    const planned = planDriveCommand(wheels, resolveAssembly(wheels).placements, PRODUCT_DRIVE_CATALOG,
+      { kind: 'vBelt', profileKey: 'A', selection: 1016, move: 1, members: [{ componentId: 'component-1' }, { componentId: 'component-2' }] });
+    if (!planned.ok || planned.document === null) throw new Error('ベルトが必要');
+    const [beltId] = planned.componentIds, wheel = planned.document.components[1].placement.position[0].value;
+    // 輪は 2 つとも固定する。動くのはベルトだけで、原点が 2 つ目の輪の原点へ来る。
+    const document: AssemblyDocument = { ...planned.document,
+      components: planned.document.components.map((component) => component.id === beltId ? component : { ...component, fixed: true }),
+      mates: [{ ...originMate(planned.document, 'coincident'), a: { kind: 'origin', componentId: beltId, element: 'origin' } }] };
+    useAppStore.getState().openAssembly(document);
+    const detach = attachAssembly(fakeBridge().bridge);
+    try {
+      await settle();
+      const view = useAppStore.getState().assemblyView;
+      expect(view?.diagnosis?.converged).toBe(true);
+      expect(view?.resolved.placements.get('component-2')?.position[0]).toBeCloseTo(wheel, 9);
+      expect(view?.resolved.placements.get(beltId)?.position[0]).toBeCloseTo(wheel, 6);
+    } finally { detach(); }
+  });
+
   it('原点一致を実solveMatesで解き、解だけをAssemblyViewへ置く', async () => {
     const f = await fixture();
     const moved = moveComponent(f.document, f.document.components[1].id, {

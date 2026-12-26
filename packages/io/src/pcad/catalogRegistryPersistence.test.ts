@@ -101,14 +101,14 @@ const X14_SPECIMENS: Readonly<Partial<Record<string, Readonly<Record<string, Spe
   "steel-stock-column-backing-sets": {"d-column-backing-6-200":{"profileSelection":"FB 6×25","opening":"160","contactRadius":"15","beadSide":"+X / −Y","beadReliefLength":"8","beadReliefDepth":"2","jointGap":"1"}},
   "steel-stock-expanded-sheets": {"expanded-0c9ed2a2a654650f":{"longAxis":"表記の2番目の辺","phaseLong":"0","phaseShort":"0","bondLength":"4","tiltDegrees":"879/60"}},
   "steel-stock-rebars": {"rebar-d10-SD295":{"length":"18","coreDiameter":"9","ribPitch":"6","ribRise":"0.6","ribWidth":"2","ribGap":"2","sideRibRise":"0.4"}},
-  "steel-stock-single-bevel-bars": {"kb6-SS400-9x25":{"length":"12*5","bevelRun":"4","bevelLand":"3"},"kb6-SN490B-9x25":{"length":"12*5","bevelRun":"4","bevelLand":"3"}},
+  "steel-stock-single-bevel-bars": {"single-bevel-SS400-9x25":{"length":"12*5","bevelRun":"4","bevelLand":"3"},"single-bevel-SN490B-9x25":{"length":"12*5","bevelRun":"4","bevelLand":"3"}},
   "steel-stock-small-rect-tubes": {"d-d7abb67f97ea0273":{"length":"20+20","outsideRadius":"1"}},
   "x14-anti-slip-plates": {"x14-e-7701ba385c5dd799":{"measurements":"{\"section\":[[3,1,4],[6,0,2]],\"centers\":[[20,20]]}"}},
   "x14-parallel-channel": {"x14-parallel-channel-ss400-4.9x100x50":{"length":"100","rootRadius":"3","tipRadius":"1"}},
   "x14-rail-50-measured": {"x14-rail-50kg-measured":{"length":"100","profileSelection":"実測した製品","measurements":"[[-20,0],[20,0],[20,4],[4,4],[4,24],[12,24],[12,30],[-12,30],[-12,24],[-4,24],[-4,4],[-20,4]]"}},
   "x14-rail-joints-measured": {"x14-rail-joint-1":{"profileSelection":"実測した製品","measurements":"{\"length\":160,\"left\":[[-20,0],[-10,0],[-10,20],[-20,20]],\"right\":[[10,0],[20,0],[20,20],[10,20]],\"head\":\"round\",\"bolt\":[-20,20,4,50,10,3,8,4],\"holes\":[[20,10,6,8],[60,10,6,8],[100,10,6,8],[140,10,6,8]]}"}},
 };
-const X14_DECK_VARIANTS: Readonly<Partial<Record<string, string>>> = {"deck-KP-黒":"KP 650x25","deck-KP-カラー":"KP 650x25","deck-KP-メッキ":"KP 650x25","deck-VDP-カラー":"VDP 614x50","deck-VDP-メッキ":"VDP 614x50","deck-QLDP-カラー":"QLDP 600x50","deck-QLDP-メッキ":"QLDP 600x50"};
+const X14_DECK_VARIANTS: Readonly<Partial<Record<string, string>>> = {"deck-25x650-黒":"山高25・働き幅650","deck-25x650-カラー":"山高25・働き幅650","deck-25x650-メッキ":"山高25・働き幅650","deck-50x614-カラー":"山高50・働き幅614","deck-50x614-メッキ":"山高50・働き幅614","deck-50x600-カラー":"山高50・働き幅600","deck-50x600-メッキ":"山高50・働き幅600"};
 
 const RETAINING_SHAFT_VALUES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'shaft-ring-groove-001': { shoulderDiameter: '25', seatLength: '20+10', shoulderLength: '25', endDistance: '3' },

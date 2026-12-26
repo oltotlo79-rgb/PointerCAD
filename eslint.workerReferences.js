@@ -26,34 +26,12 @@ export const WORKER_REFERENCE_PATTERNS = [
 /** 適用するファイル（eslint.config.js が files に使う）。 */
 export const WORKER_REFERENCE_FILES = ['packages/**/*.{ts,tsx}', 'apps/**/*.{ts,tsx}', 'e2e/**/*.{ts,tsx}'];
 
-const G3192_TRANSCRIPT = 'scratchpad/claude/agents/cl-v103-ex03-g3192-source/g3192-tables.json';
-
 /**
  * 許可名簿。file はリポジトリの根からの相対パス（/ 区切り）、text は除く文字列、count はそのファイルの
  * コメント・文字列に現れる text の数（ちょうど一致を求める）。
  * @type {ReadonlyArray<{ readonly file: string, readonly text: string, readonly count: number, readonly reason: string }>}
  */
 export const WORKER_REFERENCE_ALLOWLIST = [
-  {
-    file: 'packages/model/src/assembly/standard/sections.ts', text: G3192_TRANSCRIPT, count: 22,
-    reason: '山形鋼 14 行・溝形鋼 8 行の note。steelHBeamOracle.test.ts の「retains pre-W7 sections.ts content」が'
-      + 'H 形鋼の行を除く全文のハッシュで凍結しているため（消すにはハッシュの更新の判断が要る）',
-  },
-  {
-    file: 'packages/model/src/assembly/standard/steelAngleChannelOracle.fixture.ts', text: G3192_TRANSCRIPT, count: 1,
-    reason: 'SECTION_ADDITION_TRANSCRIPT。steelHBeamOracle.test.ts の「preserves the frozen W6d fixture」が'
-      + 'ファイル全体のハッシュで凍結しているため',
-  },
-  {
-    file: 'packages/model/src/assembly/standard/steelCatalog.ts', text: G3192_TRANSCRIPT, count: 2,
-    reason: 'ssAngleDraft・ssChannelDraft の locator。steelAngleChannelOracle.test.ts が凍結された '
-      + 'SECTION_ADDITION_TRANSCRIPT を locator に含むことを求めるため',
-  },
-  {
-    file: 'packages/model/src/assembly/standard/steelS45cOracle.testSupport.ts', text: 'cl-v103-gap-ex03-steel', count: 1,
-    reason: '冒頭のコメント。steelAngleChannelOracle.test.ts の「retains the frozen W1/W4b/W5 bytes」が'
-      + 'ファイル全体のハッシュで凍結しているため',
-  },
   {
     file: 'e2e/tests/memoryHighwaterFlow.ts', text: 'scratchpad/claude/inspections', count: 1,
     reason: '実行時に使う。GPU の使用量の記録を読む検査が、記録のファイルをこのフォルダーの下に限る（動作を変えない）',

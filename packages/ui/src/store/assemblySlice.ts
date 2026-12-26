@@ -65,6 +65,7 @@ import type {
 } from '../assembly/replaceCommands.js';
 import type { AssemblyBoltedJointDraft, BoltedJointDraftPreview, BoltedJointPickTarget } from '../assembly/boltedJointDraft.js';
 import type { BoltedJointRebuildNotice } from '../assembly/boltedJointRebuild.js';
+import type { SubAssemblyRefreshState } from '../assembly/refreshSubAssembly.js';
 import type { NestedBoltedJointDraft, NestedBoltedJointPreview } from '../assembly/nestedBoltedJointDraft.js';
 import type { AssemblyFilletWeldDraft, FilletWeldDraftPreview } from '../assembly/filletWeldDraft.js';
 import type { NestedWeldDraft, NestedWeldPreview } from '../assembly/nestedWeldDraft.js';
@@ -213,6 +214,8 @@ export interface AssemblySlice extends CircularWeldSlice, FrameEdgePickSlice, Fr
   readonly assemblyWeldConstraintChoice: WeldConstraintSuspensionChoice | null;
   readonly assemblyReplacementBusy: boolean;
   readonly assemblyReplacementRequestId: string | null;
+  /** 置いた部分組立の取り込み直しの確認の窓と、入れた後の知らせ(X-17)。保存・Undo へは入れない。 */
+  readonly assemblySubRefresh: SubAssemblyRefreshState | null;
   readonly setAssemblyReplacementRunner: (runner: AssemblyReplacementRunner | null) => void;
   /** 「部品を配置」の一時状態。取消・文書切替・確定編集で必ず消える。 */
   readonly assemblyPlacement: AssemblyPlacementState | null;
@@ -315,7 +318,7 @@ export type AssemblyOwnedInitialState = Pick<AssemblySlice,
   | 'isCheckingAssemblyInterference' | 'assemblyInterferenceError' | 'standardPartPickerOpen'
   | 'assemblyReplacementPreview' | 'assemblyReplacementBusy' | 'assemblyReplacementRequestId' | 'assemblyWeldMeshGuide' | 'assemblyWeldConstraintChoice'
   | 'assemblyBoltedJointDraft' | 'assemblyBoltedJointPreview' | 'assemblyNestedBoltDraft' | 'assemblyNestedBoltPreview'
-  | 'assemblyBoltedJointRebuild'
+  | 'assemblyBoltedJointRebuild' | 'assemblySubRefresh'
   | 'assemblyFilletWeldDraft' | 'assemblyFilletWeldPreview'
   | 'assemblyCircularWeldDraft' | 'assemblyCircularWeldPreview'
   | 'assemblyNestedWeldDraft' | 'assemblyNestedWeldPreview' | 'assemblyChildWeldEdit' | 'assemblyJointDrive'
@@ -456,6 +459,7 @@ export function createAssemblyInitialState(session?: PreparedDocumentSession): A
     assemblyWeldConstraintChoice: null,
     assemblyReplacementBusy: false,
     assemblyReplacementRequestId: null,
+    assemblySubRefresh: null,
     assemblyBoltedJointDraft: null,
     assemblyBoltedJointPreview: null,
     assemblyNestedBoltDraft: null,

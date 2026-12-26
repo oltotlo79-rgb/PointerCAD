@@ -1,7 +1,7 @@
 /**
  * 族: 資料 1(アルミ構造材の総合カタログ)で寸法が確認できるフレームの部品(統括の決定 2026-11-17)。製造元の名前・型番は書かない。
  * T 溝用ナットの素材(棒材。長さを入れる)・T 溝用ナット・丸ナット・端のキャップ・平板のブラケットの 5 族。行は、資料の 2 回の独立の読みで、形を作るのに
- * 要る欄が全部一致した物だけ(行の表 `framePartRows.ts` は道具が生成し、検査が 2 回目の読みの fixture と 1 行ずつ照らす)。
+ * 要る欄が全部一致した物だけ(行の表は `framePartRows.ts`。検査が 2 回目の読みの fixture と 1 行ずつ照らす)。
  * 形は記入のある寸法だけで作る簡略の形で、簡略にした所は行の `simplified` に持つ(頭の斜面・首の長さ・穴の位置・取付けの脚と穴・角の形・
  * 1 個のナットのボールとストッパー〔全高まで包む〕・決まらない止めねじの穴)。
  * **質量は形から計算せず、資料の値**(棒材は単位質量 × 長さ、ほかは 1 個の質量)。形は `profiles/framePartShapes.ts` と
@@ -41,7 +41,7 @@ type DensityMaterial = 'steel' | 'stainless' | 'aluminum' | 'nylon';
  */
 type PartMaterial = DensityMaterial | 'mixed';
 
-/** T 溝用ナットの素材(棒材)の行(道具が生成する。数は資料の記入のまま、単位質量だけ kg/m に直した)。 */
+/** T 溝用ナットの素材(棒材)の行(数は資料の記入のまま、単位質量だけ kg/m に直した)。 */
 export interface TSlotNutBarRecord {
   readonly key: string;
   readonly size: string;
@@ -139,7 +139,7 @@ export interface FrameCapRecord {
 }
 
 /**
- * 平板のブラケット(長方形の板と通し穴の格子)の行。穴の位置は、2 つの読みの書き方を道具が揃えた後(鎖寸法の足し上げ・並べ替え・分解だけ)に
+ * 平板のブラケット(長方形の板と通し穴の格子)の行。穴の位置は、2 つの読みの書き方を揃えた後(鎖寸法の足し上げ・並べ替え・分解だけ)に
  * 一致した物で、板の左の端と下の端からの位置(重なりなし・小さい順)。穴は位置の列の積(格子)。
  */
 export interface FlatPlateRecord {
@@ -163,7 +163,7 @@ export interface FlatPlateRecord {
 
 /**
  * 平板のブラケットの L・T・十字(直角だけの輪の外形と通し穴)。外形の頂点は、2 つ以上の読みが一致した辺の長さの並び(外形の左上の角から時計回り)と
- * 穴の位置から、道具が 1 つに決めた物(足し算と並べ替えだけ。検査が辺の長さと穴で確かめ直す)。原点は外形の左下。
+ * 穴の位置から 1 つに決まる物(足し算と並べ替えだけ。検査が辺の長さと穴で確かめ直す)。原点は外形の左下。
  */
 export interface ShapedPlateRecord {
   readonly key: string;
@@ -609,7 +609,7 @@ export const ANGLE_BRACKET_CATALOG_FAMILY: CatalogFamily = {
   options: [],
   stock: 'count',
   // リブつきの形はリブを省くので、質量は資料の値(形 × 密度より実物に近い)。一定の幅の形は検算と合う時だけ資料の値。
-  // 寝た脚の穴を作らない行は、資料の質量が形 × 密度より軽い時だけ入れてある(道具が確かめた。補強の抜き穴を作らない行の決まり)。
+  // 寝た脚の穴を作らない行は、資料の質量が形 × 密度より軽い時だけ入れてある(補強の抜き穴を作らない行の決まり)。
   rows: ANGLE_RECORDS.map((record) => baseRow(record, { slot: record.slot, legA: record.legA, legB: record.legB, width: record.width,
     thickness: record.thickness, holeDiameter: record.holeDiameter, ...angleMountDims(record), ...(record.massG === null ? {} : { massG: record.massG }) },
   massTextOf(record.massG))),
@@ -628,7 +628,7 @@ export const ANGLE_BRACKET_CATALOG_FAMILY: CatalogFamily = {
 
 /**
  * ベースの板の族の行: 穴の決まった板の後に、ボス付きの板(取付け穴は作らず印。統括の決定 2026-11-18 13:4x の (1))、その後に 39 回目の
- * 2 本の読みで外形・穴の並び・材質・質量が揃った長方形の板(extraFootBaseRows.ts。穴の位置の鎖を道具が読み解いて照らした)。
+ * 2 本の読みで外形・穴の並び・材質・質量が揃った長方形の板(extraFootBaseRows.ts。穴の位置の鎖寸法は読み解いてから照らした)。
  */
 type DocumentedFootBaseCounterbore = NonNullable<FootBaseDimensions['counterbore']>
   & Pick<FootBaseRecord, 'adjusterThreadDiameter'>;

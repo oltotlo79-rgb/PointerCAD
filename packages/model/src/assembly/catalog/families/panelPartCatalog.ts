@@ -1,6 +1,6 @@
 /**
- * 族: 資料 2 のパネル扉の部品とパネル用のフレーム(外形を包む形。統括の決定 2026-11-18 14:1x の (1))。製造元の名前・型番は書かない
- * (呼びは部品の種類の一般の語と外形の寸法)。行の表 `panelPartRows.ts` は担当の道具が、17 回目の読み 2 本で一致した値から生成する。
+ * 族: 資料 2 のパネル扉の部品とパネル用のフレーム(外形を包む形)。製造元の名前・型番は書かない
+ * (呼びは部品の種類の一般の語と外形の寸法)。行の表 `panelPartRows.ts` は、17 回目の読み 2 本で一致した値から作った。
  *
  * - パネル扉の部品: 外形を包む箱(幅 × 奥行 × 高さ)。全体の 3 つの寸法が 2 本で一致した型番だけ。キット・セットは入れない。
  *   質量は資料の 1 個の値(箱の体積 × 密度より軽い向きの時だけ。部位ごとに材料が違う行は密度を持たず、資料の値だけ)。
@@ -14,7 +14,7 @@
  * - アクセサリ: 同じ外形を包む箱(行の表 `accessoryBoxRows.ts`。32 回目の読み 2 本で一致した値)。
  * - 簡略の印は「外形を包む形で、細部は作っていない」(可動の部品は「動く仕組みは作っていない」を続ける)。
  * - 資料 1 の小さい部品(扉の部品・引出の部品・スライダ・配線の部品・キャップの付属・足回りの部品)も、同じ箱の族の作り `boxFamily` を
- *   資料 1 の名前で使う(族の定義は `smallPartBoxCatalog.ts`。統括の決定 2026-11-19 15:5x の 1)。
+ *   資料 1 の名前で使う(族の定義は `smallPartBoxCatalog.ts`)。
  */
 import { CATALOG_EVIDENCE_TITLES } from '../evidenceTitles.js';
 import { withName } from '../../standard/partPrimitives.js';
@@ -35,7 +35,7 @@ type PartMaterial = 'aluminum' | 'stainless' | 'steel' | 'mixed';
 
 /**
  * パネル扉の部品の行(外形を包む箱。数は資料の記入のまま)。選ぶ窓に出さない印・代わりに出す行・前の呼びは、行の型の同じ名前の欄を、持つ行だけが
- * 持つ(行の表の道具が書く)。
+ * 持つ(値は行の表に書く)。
  */
 export interface PanelPartRecord extends Pick<CatalogItemRow, 'listed' | 'listedAs' | 'formerSizes'> {
   readonly key: string;
@@ -149,7 +149,7 @@ export const PANEL_PART_BOX_FAMILY: CatalogFamily = boxFamily('panel-part-box', 
 /**
  * 資料 2 のコネクタ(外形を包む箱)の族(統括の決定 2026-11-18 15:0x の (2))。締結の部品を組み込んだコネクタ 1 点は部品として扱い、
  * キット・セット・組み上がったクランパーは入れない。呼びは一般の語(製造元の品名は書かない)。
- * 行は、はじめの章の表に、系列の章の表(統括の指示 2026-11-18 21:47。同じ鍵の行は道具が除いた)を続ける。
+ * 行は、はじめの章の表に、系列の章の表(同じ鍵の行は入れていない)を続ける。
  */
 export const CONNECTOR_BOX_FAMILY: CatalogFamily = boxFamily('connector-box', 'catalog.frame.kind.connectorBox', 'connectorBox',
   [...CONNECTOR_BOX_RECORDS, ...CONNECTOR_BOX_SERIES_RECORDS]);

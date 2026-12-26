@@ -1,7 +1,7 @@
 import { expressionValueFromNumber } from '@pointercad/expression';
 import {
   CATALOG_FAMILY_ID, STANDARD_CATALOG_ID, addComponent, addVec3, belowMagnitude, applyAccessorySet, LEGACY_DEEP_GROOVE_PICKER_ROWS, PRODUCT_CATALOG_REGISTRY, createComponentFor, crossVec3, dotVec3, lengthVec3, quaternionFromAxisAngle, resolveSubShapeReference, scaleVec3,
-  subVec3, catalogItemRejection, moveComponent, rigidGroupMemberIds, rotateVector, withinMagnitude, type AccessoryChoices, type AccessorySetId,
+  subVec3, catalogItemRejection, moveComponent, rigidGroupMemberIds, rotateVector, sameMateTargetOccurrence, withinMagnitude, type AccessoryChoices, type AccessorySetId,
   type AssemblyComponent, type AssemblyDocument, type MateTarget, type Quaternion, type SolidBody, type SolidEdgeEntry, type SolidFaceEntry, type Vec3,
 } from '@pointercad/model';
 
@@ -9,6 +9,7 @@ import type { AssemblyView } from '../store/assemblySlice.js';
 import { commitCatalogItemChoice } from './catalogFamilyChoices.js';
 import { commitStandardPartChoice } from './standardPartPicker.js';
 import { commitMate, createMateDraft, resolveCurrentMateTarget } from './mateCommands.js';
+import { mateTargetPartKey } from './mateTargetOccurrence.js';
 
 const Z: Vec3 = [0, 0, 1];
 const AXIS_SEAT_ANGULAR_TOLERANCE = 1e-6;
@@ -171,7 +172,7 @@ function rotationToAxis(direction: Vec3): Quaternion {
 
 export function mechanicalContactFor(document: AssemblyDocument, view: AssemblyView, axisRef: MateTarget, seatRef: MateTarget):
 { readonly point: Vec3; readonly axis: Vec3; readonly seatSign: number } | null {
-  if (axisRef.componentId !== seatRef.componentId || axisRef.kind !== 'subShape' || seatRef.kind !== 'subShape') return null;
+  if (!sameMateTargetOccurrence(axisRef, seatRef) || axisRef.kind !== 'subShape' || seatRef.kind !== 'subShape') return null;
   const axis = resolveCurrentMateTarget(document, view, axisRef);
   const seat = resolveCurrentMateTarget(document, view, seatRef);
   if (!axis.ok || axis.target.kind !== 'cylinder' || axis.target.axisOrigin === undefined
@@ -187,7 +188,7 @@ export function mechanicalContactFor(document: AssemblyDocument, view: AssemblyV
 /** A selected adjuster seat must be the face at the mouth of that bore. */
 function isAdjusterBoreSeat(view: AssemblyView, axis: MateTarget, seat: MateTarget): boolean {
   if (axis.kind !== 'subShape' || seat.kind !== 'subShape' || axis.ref.bodyFeatureId !== seat.ref.bodyFeatureId) return false;
-  const partKey = view.resolved.partKeys.get(axis.componentId);
+  const partKey = mateTargetPartKey(view.resolved, axis);
   const bodies = partKey === undefined ? [] : view.bodies.get(partKey)?.filter((body) => body.featureId === axis.ref.bodyFeatureId) ?? [];
   const body = bodies[0];
   if (bodies.length !== 1 || body?.isValid !== true) return false;
@@ -229,7 +230,7 @@ export function fittedSleeveSupportDimensions(familyId: string, itemKey: string)
 
 function currentMountFace(view: AssemblyView, target: MateTarget): { body: SolidBody; face: SolidFaceEntry } | null {
   if (target.kind !== 'subShape') return null;
-  const partKey = view.resolved.partKeys.get(target.componentId);
+  const partKey = mateTargetPartKey(view.resolved, target);
   const bodies = partKey === undefined ? [] : view.bodies.get(partKey)?.filter((body) => body.featureId === target.ref.bodyFeatureId) ?? [];
   const body = bodies[0];
   if (bodies.length !== 1 || body?.isValid !== true || body.bodyKind !== 'solid') return null;
@@ -285,7 +286,7 @@ function fittedAnnularSeat(view: AssemblyView, axis: MateTarget, seat: MateTarge
   sleeve: ShaftSleeveMount, exterior: boolean): boolean {
   const cylinder = fittedCylinder(view, axis, sleeve, exterior);
   const shoulder = currentMountFace(view, seat);
-  if (axis.componentId !== seat.componentId || cylinder === null || shoulder === null || cylinder.body !== shoulder.body
+  if (!sameMateTargetOccurrence(axis, seat) || cylinder === null || shoulder === null || cylinder.body !== shoulder.body
     || shoulder.face.surfaceKind !== 'plane' || shoulder.face.boundaryEdgeIndices?.length !== 2) return false;
   const edges = cylinder.body.edges.filter((edge) => shoulder.face.boundaryEdgeIndices?.includes(edge.index) === true);
   if (edges.length !== 2 || !edges.every(fullShoulderCircle)) return false;

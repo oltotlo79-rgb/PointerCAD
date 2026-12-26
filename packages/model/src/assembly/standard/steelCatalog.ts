@@ -58,17 +58,17 @@ export interface SteelEvidence {
 export const STEEL_EVIDENCE = {
   ssHBeamDraft: {
     title: 'JIS G 3192 改正原案 H形鋼', edition: null,
-    locator: 'JIS G 3192 原案 2024-07-24 表15 PDF p21–22; 転記 g3192-tables.json。最終規格票・供給長さは未確認',
+    locator: 'JIS G 3192 原案 2024-07-24 表15 PDF p21–22。最終規格票・供給長さは未確認',
     reference: 'JIS G 3192 原案 2024-07-24',
   },
   ssAngleDraft: {
     title: 'JIS G 3192 改正原案 等辺山形鋼', edition: null,
-    locator: 'JIS G 3192 原案 2024-07-24 表8 PDF p14; scratchpad/claude/agents/cl-v103-ex03-g3192-source/g3192-tables.json。最終規格票・供給長さは未確認',
+    locator: 'JIS G 3192 原案 2024-07-24 表8 PDF p14。最終規格票・供給長さは未確認',
     reference: 'JIS G 3192 原案 2024-07-24',
   },
   ssChannelDraft: {
     title: 'JIS G 3192 改正原案 溝形鋼', edition: null,
-    locator: 'JIS G 3192 原案 2024-07-24 表12 PDF p18; scratchpad/claude/agents/cl-v103-ex03-g3192-source/g3192-tables.json。最終規格票・供給長さは未確認',
+    locator: 'JIS G 3192 原案 2024-07-24 表12 PDF p18。最終規格票・供給長さは未確認',
     reference: 'JIS G 3192 原案 2024-07-24',
   },
   ssFlatDraft: {
@@ -194,7 +194,7 @@ export const STEEL_PRODUCT_STANDARD_EVIDENCE = {
   },
   rolledSections: {
     title: '形鋼・平鋼・丸鋼 寸法表', edition: null,
-    locator: 'PDF p26（冊子p24）形状・寸法の許容差表：等辺山形鋼 AB・溝形鋼 CB に JIS G 3192',
+    locator: 'PDF p26（冊子p24）形状・寸法の許容差表：等辺山形鋼・溝形鋼に JIS G 3192',
     reference: '形鋼・平鋼・丸鋼 寸法表',
   },
   wideFlangeH: {
@@ -368,7 +368,7 @@ export const STEEL_PRODUCTS: readonly SteelProduct[] = [
   ...[11, 13, 16, 19, 22, 25, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50,
     55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 180, 200]
     .map((diameter) => hotS45c('roundBar', `φ${diameter}`, { diameter })),
-  // G 3194 draft PDF p6 tables 1/2 intersected with Nippon Steel 3-52 PDF p2/3.
+  // G 3194 draft PDF p6 tables 1/2 intersected with the manufacturer's published dimension table.
   // Each thickness has only the widths actually printed in the producer table (116 pairs).
   ...([
     [4.5, [25, 32, 38, 44, 50, 65, 75, 90, 100, 125, 150, 200]],
@@ -404,7 +404,7 @@ export const STEEL_PRODUCTS: readonly SteelProduct[] = [
   ...[5.5, 6, 7, 8, 9, 10, 11, 12, 20, 24, 28, 30, 32, 36, 38, 42, 46, 48, 50,
     55, 56, 60, 64, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 180, 200]
     .map((diameter) => ss400Standard('roundBar', `φ${diameter}`, { diameter })),
-  // JIS G 3192 draft tables 8/12, transcribed g3192-tables.json.
+  // JIS G 3192 draft tables 8/12.
   ...[
     'L 120×120×8',
     'L 130×130×9',
@@ -508,7 +508,6 @@ export const STEEL_PRODUCTS: readonly SteelProduct[] = [
     ['500A', 508.0, 7.9, 'T4-24', true],
   ] as const).flatMap(([size, diameter, thickness, sourceRow, missingBlack]) => {
     const note = `JIS G 3452 2025-12-17原案 表4 PDF p10（印刷p6）${sourceRow}。`
-      + '転記: g3452-tables.json。'
       + '表 4 の単位質量はソケットを含まない参考値。めっき・ねじの分は含まない。'
       + (Number.parseInt(size, 10) <= 300 ? '300A以下はねじ付又はプレンエンド。' : '350A以上はプレンエンド。')
       + '管端・ソケット・ねじ・めっき厚さは形状に反映しない。5500 mmは従来の製造元資料による。最終規格票・供給は未確認。';

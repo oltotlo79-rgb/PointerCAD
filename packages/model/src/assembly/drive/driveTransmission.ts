@@ -6,6 +6,7 @@ import { planRecordedDrive } from './applyDrive.js';
 import { PRODUCT_DRIVE_CATALOG } from './driveCatalog.js';
 import type { DriveRecord } from './driveRecord.js';
 import type { DriveFrame, DrivePlan, DrivePoint, DriveWheel } from './driveTypes.js';
+import type { DriveSubAssemblies } from './driveWheels.js';
 
 type WheelIndex = 0 | 1;
 export interface DriveTransmissionInput {
@@ -85,8 +86,9 @@ export function measureDriveTransmission(plan: DrivePlan, wheels: readonly [Driv
   return { ratio, drivenRpm, speedMps, effectiveTensionN, spans, force: shaftForce(input, effectiveTensionN, spans) };
 }
 
+/** 掛けたベルト・チェーンの伝動の値。`assemblies` は、部分組立の中の輪に掛けた記録で読む。 */
 export function driveTransmission(document: AssemblyDocument, placements: ReadonlyMap<string, RigidPlacement>,
-  record: DriveRecord, input: DriveTransmissionInput) {
-  const recorded = planRecordedDrive(document, placements, PRODUCT_DRIVE_CATALOG, record);
+  record: DriveRecord, input: DriveTransmissionInput, assemblies?: DriveSubAssemblies) {
+  const recorded = planRecordedDrive(document, placements, PRODUCT_DRIVE_CATALOG, record, assemblies);
   return recorded === null ? null : measureDriveTransmission(recorded.plan, recorded.wheels, input);
 }

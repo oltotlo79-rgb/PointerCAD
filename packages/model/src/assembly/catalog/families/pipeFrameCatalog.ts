@@ -2,7 +2,7 @@
  * 族: 資料 2(2 冊目の総合カタログ)のパイプ形のフレーム(外径の呼び 19・28・43・53 の系列)で寸法が確認できる物
  * (1 本・溝つき・2 本つなぎの 3 族。統括の決定 2026-11-17 13:1x・13:4x)。製造元の名前・型番は書かない。
  *
- * 行は、資料の独立の読み(1 回目の 2 本と読み直しの 2 本)のうち 2 つ以上が一致した物だけ(行の表 `pipeFrameRows.ts` は道具が生成し、
+ * 行は、資料の独立の読み(1 回目の 2 本と読み直しの 2 本)のうち 2 つ以上が一致した物だけ(行の表は `pipeFrameRows.ts`。
  * 検査が一致した読みの 2 つ目の文字の fixture と 1 行ずつ照らす)。色だけ違う型番は 1 行にまとめ、色は持たない(1 冊目のフレームと同じ扱い)。
  * 形は記入のある寸法だけで作る包む形(`profiles/pipeFrameSection.ts`)。入れていない所は行の簡略の印に出す。
  * 質量は行の単位質量 × 長さ(`nominalMassG`。資料の値)。Ix・Iy・Zx・Zy は資料の値を行に持つ(形から出す値とは違う)。
@@ -18,7 +18,7 @@ import { PIPE_FRAME_RECORDS } from './pipeFrameRows.js';
 
 type PipeFrameKind = PipeFrameSection['kind'];
 
-/** 行の表の 1 行(道具が生成する。数は資料の記入のまま。Ix・Iy は cm⁴、Zx・Zy は cm³)。記入の無い寸法・形に使わない寸法は null。 */
+/** 行の表の 1 行(数は資料の記入のまま。Ix・Iy は cm⁴、Zx・Zy は cm³)。記入の無い寸法・形に使わない寸法は null。 */
 export interface PipeFrameRecord {
   readonly key: string;
   readonly size: string;
@@ -50,7 +50,7 @@ export interface PipeFrameRecord {
   readonly zyCm3: number | null;
   /** 形に入れていない所(記入の無い所)。 */
   readonly simplified: readonly string[];
-  /** 溝幅の呼び(溝つきで溝を作る行のうち、溝の 4 つの寸法が 1 冊目の標準のフレームの溝と同じ組の行だけ。道具が決める)。 */
+  /** 溝幅の呼び(溝つきで溝を作る行のうち、溝の 4 つの寸法が 1 冊目の標準のフレームの溝と同じ組の行だけ)。 */
   readonly slotWidth?: number;
 }
 

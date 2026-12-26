@@ -1,5 +1,7 @@
-import { driveTransmission } from '@pointercad/model';
+import { driveTransmission, type DriveRecord } from '@pointercad/model';
 import { useState } from 'react';
+import { driveOccurrences } from '../assembly/driveOccurrences.js';
+import { occurrenceComponentName } from '../assembly/mateTargetOccurrence.js';
 import { t } from '../i18n/t.js';
 import { displayNumber } from '../sketch/numericInputPresentation.js';
 import { useAppStore } from '../store/useAppStore.js';
@@ -42,11 +44,12 @@ export function BeamTransmissionLoad({ session }: { readonly session: BeamSessio
   const driverRpm = numeric(rpm);
   const result = snapshot !== null && record !== undefined && driverRpm !== null
     ? driveTransmission(snapshot.document, snapshot.resolved.placements, record,
-      { driver, driverRpm, shaft, powerKw: numeric(power), slackTensionN: numeric(slack), tightSpan }) : null;
+      { driver, driverRpm, shaft, powerKw: numeric(power), slackTensionN: numeric(slack), tightSpan },
+      driveOccurrences(snapshot.resolved, snapshot.library)) : null;
   const member = session.members.find(entry => entry.id === memberId);
   const chain = record?.kind === 'rollerChain';
-  function wheelLabel(componentId: string): string {
-    return document?.components.find(component => component.id === componentId)?.name ?? componentId;
+  function wheelLabel({ componentId, path }: DriveRecord['members'][number]): string {
+    return occurrenceComponentName(document, state.assemblyView?.resolved, [componentId, ...(path ?? [])]);
   }
   function transfer(): void {
     const current = useAppStore.getState();
@@ -64,7 +67,7 @@ export function BeamTransmissionLoad({ session }: { readonly session: BeamSessio
     }}>
       <option value="">{t('beam.transmission.choose')}</option>
       {records.map(entry => <option key={entry.id} value={entry.id}>
-        {entry.members.map(wheel => wheelLabel(wheel.componentId)).join(' / ')} · {entry.designation.profile}
+        {entry.members.map(wheelLabel).join(' / ')} · {entry.designation.profile}
       </option>)}
     </select></label>
     {record === undefined ? null : <>
@@ -72,7 +75,7 @@ export function BeamTransmissionLoad({ session }: { readonly session: BeamSessio
         setDriver(event.target.value === '1' ? 1 : 0);
         setTightSpan(null);
       }}>
-        {record.members.map((wheel, index) => <option key={wheel.componentId} value={index}>{wheelLabel(wheel.componentId)}</option>)}
+        {record.members.map((wheel, index) => <option key={index} value={index}>{wheelLabel(wheel)}</option>)}
       </select></label>
       <label>{t('beam.transmission.rpm')}<input type="number" title={t('beam.transmission.rpm')} step="any" min="0" value={rpm}
         onChange={event => setRpm(event.target.value)} /></label>
@@ -86,7 +89,7 @@ export function BeamTransmissionLoad({ session }: { readonly session: BeamSessio
           setShaft(event.target.value === '1' ? 1 : 0);
           setTightSpan(null);
         }}>
-          {record.members.map((wheel, index) => <option key={wheel.componentId} value={index}>{wheelLabel(wheel.componentId)}</option>)}
+          {record.members.map((wheel, index) => <option key={index} value={index}>{wheelLabel(wheel)}</option>)}
         </select></label>
         <label>{t('beam.transmission.tight')}<select title={t('beam.transmission.tight')} value={tightSpan ?? ''} onChange={event => {
           const value = event.target.value;

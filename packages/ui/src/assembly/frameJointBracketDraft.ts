@@ -1,5 +1,5 @@
 /**
- * 締結部品の自動判別(E-07。設計 wip/e07-e09-design.md §2・§5)の打ちかけの純関数。状態は store の 1 か所(`assemblyJointBracketDraft`)に置き、
+ * 締結部品の自動判別(E-07)の打ちかけの純関数。状態は store の 1 か所(`assemblyJointBracketDraft`)に置き、
  * ここは純関数だけ。
  *
  * - 接続: 今の組立の部材の接続(frameJoints)のうち L・T・突き合わせ。十字は、通す部材と当てる 1 本ずつの T 2 つに分けて扱う。

@@ -729,7 +729,7 @@ export const SS400_EXPANSION_EDITION_ORACLE = SS400_EXPANSION_SAVED_OPTIONS.map(
     productStandard === 'JIS G 3194' ? '2024' : '2022'] as const,
 );
 
-/** W8b: literal printed strings transcribed from g3452-tables.json, not application data.
+/** W8b: literal printed strings transcribed from the draft standard, not application data.
  * JIS G 3452 2025-12-17 amendment draft, table 4, PDF p10 / printed p6.
  * Columns: source row ID, nominal size, outside diameter mm, wall thickness mm, reference kg/m.
  */
@@ -769,7 +769,7 @@ const sgpAddedConditions = (size: string): readonly ('blackPipe-plainEnds' | 'wh
 export const SGP_ADDITION_ORACLE: readonly SteelCatalogOracleRow[] = SGP_TABLE4_PRINTED.flatMap(
   ([id, size, diameter, thickness, mass]) => sgpAddedConditions(size).map((condition): SteelCatalogOracleRow => {
     const citation = { reference: pipeFormulaSource.reference,
-      locator: `2025-12-17原案 表4 PDF p10（印刷p6）${id}; g3452-tables.json。ソケットなしの参考質量。めっき・ねじは含まない` };
+      locator: `2025-12-17原案 表4 PDF p10（印刷p6）${id}。ソケットなしの参考質量。めっき・ねじは含まない` };
     const d = Number(diameter), t = Number(thickness);
     const area = computed(Math.PI / 4 * (d ** 2 - (d - 2 * t) ** 2), 'A = π/4(D²−(D−2t)²)', citation);
     return { key: `SGP:steelPipe:${size}${condition === 'whitePipe-zincCoated' ? ':whitePipe-zincCoated' : ''}`,

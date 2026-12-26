@@ -130,10 +130,12 @@ export async function scriptsFlow(page: Page, info: TestInfo, app?: ElectronAppl
   expect(loaded.ok).toBe(true);
   await writeDraft(page, '変更', 'throw new Error("実行しない");');
   if (app !== undefined) await openTarget(app, scriptPath);
-  const chooser = app === undefined ? page.waitForEvent('filechooser') : undefined;
   const beforeOpen = await readRecomputeStats(page);
-  await panel(page).getByRole('button', { name: '自動作図のファイルを開く', exact: true }).click();
-  if (chooser !== undefined) await (await chooser).setFiles(scriptPath);
+  const fileButton = panel(page).getByRole('button', { name: '自動作図のファイルを開く', exact: true });
+  if (app === undefined) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fileButton.click()]);
+    await chooser.setFiles(scriptPath);
+  } else await fileButton.click();
   await expect(panel(page).getByRole('textbox', { name: '自動作図の名前', exact: true })).toHaveValue('穴あき板');
   expect((await readRecomputeStats(page)).requestedGeneration).toBe(beforeOpen.requestedGeneration);
   await panel(page).getByRole('button', { name: 'ツールバーに登録・更新', exact: true }).click();

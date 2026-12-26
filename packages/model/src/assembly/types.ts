@@ -195,6 +195,11 @@ export interface AssemblyComponent {
    * 省略は組に属さない(旧い文書と同じ)。
    */
   readonly rigidGroupId?: string;
+  /**
+   * 部分組立の中の部品へ固定した時だけ持つ。`path` は根の部分組立からその部品までの id の列、`placement` はその部品の座標での
+   * 自分の配置(相手は部分組立の中で動くので、いまの配置からは導けない)。省略は固定していない(旧い文書と同じ)。
+   */
+  readonly attachedTo?: { readonly path: readonly [string, ...string[]]; readonly placement: Placement };
 }
 
 /**
@@ -214,7 +219,7 @@ export type OriginElement = 'origin' | 'x' | 'y' | 'z' | 'xy' | 'xz' | 'yz';
  *
  * 部分組立の中の部品を指す時は、`componentId` を根の部品(動く主。部分組立は 1 つの剛体として動く)のままにし、
  * その下から部品までの部品の id の列を `path` に持つ(id は '/' を含み得るので、つないだ文字列にしない)。
- * `path` を持てるのは合致と 3D の寸法記入だけで、ジョイントと駆動の軸は持たない(io が断る)。
+ * `path` を持つ合致と 3D の寸法記入は版 35、ジョイントと駆動の軸は版 36 で保存する(`ASSEMBLY_EXTENSION_SCHEMAS`)。
  */
 export type MateTarget =
   | {
@@ -307,6 +312,8 @@ export const ASSEMBLY_EXTENSION_SCHEMAS = Object.freeze({
   helixSplit: 34,
   // 部分組立の中の部品を指す合致・寸法の相手(MateTarget.path)を持つ組立。
   nestedMateTarget: 35,
+  // 合致・寸法のほかで部分組立の中の部品を指す組立(ジョイントの相手・ベルトとチェーンの輪・作業面の結び付け・部品の固定)。
+  nestedOccurrence: 36,
 });
 
 /** 作業員を配置した組立だけが名乗る封筒の版。 */

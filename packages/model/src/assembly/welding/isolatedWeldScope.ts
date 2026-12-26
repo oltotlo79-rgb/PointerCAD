@@ -16,6 +16,15 @@ function localView(resolved: ResolvedAssembly, origin: RigidPlacement): Resolved
   return { ...resolved, placements, subAssemblies };
 }
 
+/**
+ * 解いた時の部分組立の表にだけ在る定義を足した一式。範囲の確定は一式の定義を書き換えるので、足りない定義のままでは中の部品どうしの
+ * 締結・溶接を書けない。足りている一式はそのまま返す。
+ */
+function libraryWithDefinitions({ library, subAssemblies }: JointOccurrenceCommandContext['inputs']): PartLibrary {
+  const missing = [...subAssemblies].filter(([ref]) => library.assemblies?.has(ref) !== true);
+  return missing.length === 0 ? library : { ...library, assemblies: new Map([...library.assemblies ?? [], ...missing]) };
+}
+
 export function occurrenceEditScope(
   context: JointOccurrenceCommandContext, first: readonly string[], second: readonly string[],
 ) {
@@ -50,10 +59,11 @@ function weldScope(context: JointOccurrenceCommandContext, first: readonly strin
     const nested = resolved.subAssemblies?.get(id);
     const rows = document.components.filter(component => component.id === id);
     const component = rows[0];
+    const definition = nested === undefined ? undefined : inputs.library.assemblies?.get(nested.assemblyRef);
     if (rows.length !== 1 || component?.source.kind !== 'subAssembly' || component.suppressed
       || nested?.assemblyRef !== component.source.assemblyRef || resolved.errors.length > 0
       || inputs.subAssemblies.get(nested.assemblyRef) !== nested.assembly
-      || inputs.library.assemblies?.get(nested.assemblyRef) !== nested.assembly) return null;
+      || (definition !== undefined && definition !== nested.assembly)) return null;
     branches.push({ parent: document, componentId: id });
     origin = nested.placement;
     document = nested.assembly;
@@ -68,8 +78,9 @@ function weldScope(context: JointOccurrenceCommandContext, first: readonly strin
     context: { ...context, inputs: localInputs, view: { source: localInputs, resolved: localView(resolved, origin) } },
     commit: (updated: AssemblyDocument): { readonly document: AssemblyDocument; readonly library: PartLibrary } | null => {
       // 1 か所だけから指される階は同じ ref を書き換える(確定をくり返しても使われない写しを library に溜めない)。
-      const { document: next, assemblies } = writeScopedAssembly(inputs.document, inputs.library, branches, updated);
-      return detectSubAssemblyProblem(next, assemblies) === null ? { document: next, library: { ...inputs.library, assemblies } } : null;
+      const library = libraryWithDefinitions(inputs);
+      const { document: next, assemblies } = writeScopedAssembly(inputs.document, library, branches, updated);
+      return detectSubAssemblyProblem(next, assemblies) === null ? { document: next, library: { ...library, assemblies } } : null;
     },
   };
 }

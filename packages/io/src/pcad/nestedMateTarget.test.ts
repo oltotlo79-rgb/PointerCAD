@@ -123,18 +123,24 @@ describe('部分組立の中の部品を指す合致・寸法の保存(組立の
     expectRefusedAt(write({ ...BASE, mates: [width(DIRECT)] }), 'document.mates[0].oppositeB');
   });
 
-  it('ジョイントの相手は中の部品を指せない(書き手は投げ、読み手は断る)', () => {
+  it('ジョイントの相手が中の部品を指す組立は版 36 で書いて同じ相手に戻り、版に満たない文書は断る', () => {
     const joint: Joint = { id: 'joint-1', name: 'ジョイント1', kind: 'revolute', a: DIRECT,
       b: { kind: 'origin', componentId: 'component-2', element: 'z' }, minValue: null, maxValue: null, suppressed: false };
-    expect(() => write({ ...BASE, joints: [{ ...joint, a: NESTED }] })).toThrow(RangeError);
+    const text = write({ ...BASE, joints: [{ ...joint, a: NESTED }] });
+    expect(reopened(text)).toMatchObject({ schemaVersion: 36, joints: [{ ...joint, a: NESTED }] });
+    expect(write(reopened(text))).toBe(text);
     expectRefusedAt(addPath(write({ ...BASE, joints: [joint] }), 'subShape'), 'document.joints[0].a.path');
   });
 
-  it('ベルト・チェーンの軸は中の部品を指せない(書き手は投げ、読み手は断る)', () => {
-    const drive = (axis: MateTarget): DriveRecord => ({ id: 'drive-1', kind: 'timingBelt',
-      members: [{ componentId: 'component-1', axis }, { componentId: 'component-2' }],
+  it('ベルト・チェーンの輪が中の部品の組立は版 36 で書いて同じ記録に戻り、輪と軸の道が違う記録は断る', () => {
+    const drive = (axis: MateTarget, path?: readonly [string, ...string[]]): DriveRecord => ({ id: 'drive-1', kind: 'timingBelt',
+      members: [{ componentId: 'component-1', ...(path === undefined ? {} : { path }), axis }, { componentId: 'component-2' }],
       designation: { profile: 'profile-a', width: 'width-a' }, selection: 100, componentIds: ['belt-1'] });
-    const withDrive = (axis: MateTarget): AssemblyDocument => ({ ...BASE, schemaVersion: 30, drives: [drive(axis)] });
+    const withDrive = (axis: MateTarget, path?: readonly [string, ...string[]]): AssemblyDocument =>
+      ({ ...BASE, schemaVersion: 30, drives: [drive(axis, path)] });
+    const text = write(withDrive(NESTED, ['row/1', 'leaf']));
+    expect(reopened(text)).toMatchObject({ schemaVersion: 36, drives: [drive(NESTED, ['row/1', 'leaf'])] });
+    expect(write(reopened(text))).toBe(text);
     expect(() => write(withDrive(NESTED))).toThrow(RangeError);
     expectRefusedAt(addPath(write(withDrive(DIRECT)), 'subShape'), 'document.drives[0].members[0].axis.path');
   });

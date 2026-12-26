@@ -2,7 +2,7 @@
 import { exactExpressionValueFromNumber } from '@pointercad/expression';
 import { mountReleasedComponent } from './mountReleasedComponent.js';
 import type { AssemblyMateFaceHit } from '../viewport/createAssemblyLayer.js';
-import { moveComponent, normalizeQuaternion, prepareMateDrag, resolveMatePair, solveMateDrag, validDragPlacement,
+import { moveComponent, normalizeQuaternion, prepareMateDrag, resolveMatePair, settleAttachedPlacements, solveMateDrag, validDragPlacement,
   type AssemblyDocument, type RigidPlacement, type PreparedMateDrag, type MateDragOptions,
   type MateDragOutcome, type PartLibrary, type Vec3, type WorkPlane, type MateResidualTargetPair } from '@pointercad/model';
 import { componentDragTarget, finiteComponentDragVector } from '../viewport/dragComponent.js';
@@ -276,11 +276,15 @@ export function finishComponentDrag(pointer: Vec3, options: DragRequestOptions =
 
 export { componentDragPlacements, currentAssemblyDragOverlay, displayedAssemblyPlacements } from './assemblyDisplayPlacements.js';
 
-/** Compare with the displayed start, preserving untouched stored expressions and fields. */
+/**
+ * Compare with the displayed start, preserving untouched stored expressions and fields. A component attached inside a
+ * subassembly is first written back to where it was displayed, because its group moves by the stored placements.
+ */
 export function componentDragDocument(document: AssemblyDocument,
   initial: ReadonlyMap<string, RigidPlacement>, placements: ReadonlyMap<string, RigidPlacement>): AssemblyDocument | null {
-  let result = document;
-  for (const component of document.components) {
+  const settled = settleAttachedPlacements(document, initial);
+  let result = settled;
+  for (const component of settled.components) {
     if (component.suppressed) continue;
     const before = initial.get(component.id), after = placements.get(component.id);
     if (before === undefined || after === undefined || !validDragPlacement(before) || !validDragPlacement(after)) return null;
@@ -294,5 +298,5 @@ export function componentDragDocument(document: AssemblyDocument,
     result = moveComponent(result, component.id, { position: [position(0), position(1), position(2)],
       rotation: sameRotation ? component.placement.rotation : rotation });
   }
-  return result;
+  return result === settled ? document : result;
 }

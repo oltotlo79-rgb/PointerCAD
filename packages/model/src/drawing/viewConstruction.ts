@@ -7,7 +7,7 @@ import { evaluateExpression } from '@pointercad/expression';
 import { analyzeParameters } from '../parameters/parameterTable.js';
 import type { ResolvedPlane } from '../geometry/planeSpec.js';
 import type { FailureText } from '../failureText.js';
-import { drawingShapeInstance, resolveDimensionTarget, type DimensionResolveContext, type DrawingDimensionInstance } from './dimensionTarget.js';
+import { drawingRepresentationDiffers, drawingShapeInstance, resolveDimensionTarget, type DimensionResolveContext, type DrawingDimensionInstance } from './dimensionTarget.js';
 import { resolveDrawingPlane } from './resolveDrawingPlane.js';
 import { auxiliaryDirectionFromPlane } from './viewDirection.js';
 import { sectionBoundaryIssue, type SectionSpec } from './sectionSpec.js';
@@ -28,6 +28,8 @@ export interface ThreadReferenceRepairPlan {
   readonly parentViewIds: readonly string[];
   readonly targetIndices: readonly number[];
   readonly remainingCount: number;
+  /** 選び直す参照の全部が外ねじの部品を指す時だけ在る(知らせの文を選ぶ)。 */
+  readonly externalThread?: true;
 }
 
 export type DrawingConstructionResult = { readonly ok: true; readonly views: ReadonlyMap<string, ConstructedDrawingView> }
@@ -74,8 +76,11 @@ function planeReferences(view: DrawingView): PlaneReferences | null {
 function representationChanged(target: DimensionTarget, document: DrawingDocument, instances: readonly DrawingDimensionInstance[]): boolean | null {
   if (target.kind !== 'subShape' || target.threadRepresentation === undefined) return false;
   if (target.sourceRef !== document.source.sourceRef || target.componentId === undefined) return null;
-  const matches = instances.filter(instance => instance.sourceRef === target.sourceRef
-    && instance.componentId === target.componentId && instance.body.featureId === target.ref.bodyFeatureId);
+  const component = instances.filter(instance => instance.sourceRef === target.sourceRef && instance.componentId === target.componentId);
+  const matches = component.filter(instance => instance.body.featureId === target.ref.bodyFeatureId);
+  // 表し方を替えると立体の段の名も替わる部品が在る(溝を削るねじ軸など)。部品が在って表し方だけが違えば、替わったと数える。
+  if (matches.length === 0 && component.length > 0) return component.every(instance => instance.body.isValid
+    && drawingRepresentationDiffers(target, instance)) ? true : null;
   if (matches.length !== 1 || !matches[0].body.isValid) return null;
   return drawingShapeInstance(target, matches) === null;
 }
@@ -105,12 +110,15 @@ function threadReferenceRepairPlan(document: DrawingDocument, view: DrawingView,
     || (construction.kind === 'auxiliary' && construction.sourceViewId !== parentViewId)) return null;
   const instances = context.viewFrames?.get(parentViewId)?.explosion?.dimensionInstances ?? context.instances;
   const targetIndices: number[] = [];
+  let externalThread = true;
   for (const [index, target] of targets.entries()) {
     const changed = representationChanged(target, document, instances);
     if (changed === null) return null;
     if (changed) {
       if (target.kind !== 'subShape' || target.ref.fingerprint.kind !== (plane.kind === 'face' ? 'face' : 'vertex')) return null;
       targetIndices.push(index);
+      externalThread &&= instances.some(instance => instance.sourceRef === target.sourceRef
+        && instance.componentId === target.componentId && instance.representationSwitch?.().externalThread === true);
       continue;
     }
     if (resolveDimensionTarget(target, document, context)?.kind !== (plane.kind === 'face' ? 'plane' : 'point')) return null;
@@ -119,7 +127,7 @@ function threadReferenceRepairPlan(document: DrawingDocument, view: DrawingView,
   const parentViewIds = parentViewClosure(document, parentViewId, view.id);
   const remainingCount = pendingThreadReferences(document, context.instances);
   return parentViewIds === null || remainingCount < targetIndices.length ? null
-    : { viewId: view.id, parentViewId, parentViewIds, targetIndices, remainingCount };
+    : { viewId: view.id, parentViewId, parentViewIds, targetIndices, remainingCount, ...(externalThread ? { externalThread: true as const } : {}) };
 }
 
 /** 保存した作成条件を親図から順に解く。座標・投影・寸法で同じ結果を共有する。 */

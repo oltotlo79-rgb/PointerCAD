@@ -7,7 +7,7 @@
  * (今の分類の窓は寸法の欄を持たない)。
  */
 import {
-  ALL_STEEL_PRODUCTS, isRepresentationOption, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry, type FastenerDimensionSeries,
+  ALL_STEEL_PRODUCTS, currentCatalogItemKey, isRepresentationOption, PRODUCT_CATALOG_REGISTRY, type CatalogRegistry, type FastenerDimensionSeries,
   type SteelSectionCatalog, type ThreadRepresentation, type ThreadSeries,
 } from '@pointercad/model';
 
@@ -321,8 +321,12 @@ const legacyPlainWasherKeys = new Map(standardPartChoices('plainWasher').map((ch
   `${choice.key}|`, `plain-washer-normal|${choice.size.slice(1)}`,
 ]));
 
+/** 設定に残るお気に入りの鍵を、今の行の鍵に揃える(族へ移した平座金と、族の前の行の鍵)。 */
 export function pickerPreferenceKey(key: string): string {
-  return legacyPlainWasherKeys.get(key) ?? key;
+  const washer = legacyPlainWasherKeys.get(key);
+  if (washer !== undefined) return washer;
+  const bar = key.indexOf('|');
+  return bar < 0 ? key : `${key.slice(0, bar)}|${currentCatalogItemKey(key.slice(0, bar), key.slice(bar + 1))}`;
 }
 
 /** 選び直す先の、検索の並びの中の鍵(検索の行と同じ行なら同じ鍵。長さや指定の値には依らない)。 */

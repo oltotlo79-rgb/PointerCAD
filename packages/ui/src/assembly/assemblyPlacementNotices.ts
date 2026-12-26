@@ -7,6 +7,8 @@ import type { WorkerFigureRefusal } from '../viewport/createWorkerLayer.js';
 import { currentAssemblyDragOverlay, displayedAssemblyPlacements } from './dragComponentActions.js';
 import { currentJointSliderValue, jointSliderBounds, jointSliderCoordinates, jointSliderReference, jointValueKey,
   type JointSliderBounds } from './jointSlider.js';
+import { occurrenceMotionShifted, shownJointFrames } from './shownJointFrames.js';
+import { unfollowedMotionNotices } from './unfollowedMotionNotices.js';
 
 function boundText(value: number | null, coordinate: JointCoordinate, lower: boolean): string {
   if (value === null) return lower ? '−∞' : '+∞';
@@ -99,7 +101,8 @@ function measurements(state: AppState): readonly string[] {
   const presentation = state.assemblyPresentationPose;
   const separated = presentation?.placements === placements ? presentation.separatedIds : undefined;
   const notices: string[] = [];
-  if (view.jointFrames !== undefined) appendPoseNotices(notices, state, { document, placements, frames: view.jointFrames,
+  const frames = shownJointFrames(state);
+  if (frames !== undefined) appendPoseNotices(notices, state, { document, placements, frames,
     values: displayedJointValues(state, placements), path: [], names: [] }, (joint, coordinate) => {
     const endpoints = [joint.a.componentId, joint.b.componentId];
     return view.jointTargetErrors?.has(joint.id) !== true && view.unmeasurableJointIds?.has(joint.id) !== true
@@ -129,6 +132,8 @@ export function assemblyPlacementNotices(state: AppState): string {
   const failed = state.assemblyMotionNotice;
   return [
     ...measurements(state),
+    ...(state.assemblyDrag !== null && occurrenceMotionShifted(state) ? [t('assembly.motion.beforeOccurrenceMotion')] : []),
+    ...unfollowedMotionNotices(state),
     ...(active.length > 0 && !active.some((component) => component.fixed) ? [t('assemblyError.noFixedComponent')] : []),
     ...(failed?.kind === 'failed' && failed.path === undefined && state.assemblyJointDrive === null
       && (failed.jointId === undefined || state.selection.includes(failed.jointId)) ? [t('assembly.motion.failed')] : []),

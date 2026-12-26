@@ -10,7 +10,7 @@ import { isCompositionKey } from '../commands/compositionKey.js';
 import { t, type MessageKey } from '../i18n/t.js';
 import { useAppStore } from '../store/useAppStore.js';
 import {
-  commitComponentPose, componentPoseDraft, previewComponentPose, type ComponentPoseDraft, type ComponentPosePreview,
+  commitComponentPose, componentPoseDraft, poseDocument, previewComponentPose, type ComponentPoseDraft, type ComponentPosePreview,
   type ComponentPoseRejection,
 } from './componentPose.js';
 import { componentRotationBusy } from './componentRotationOpen.js';
@@ -109,7 +109,10 @@ export function ComponentPoseForm(props: PoseProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const summary = useRef<HTMLElement>(null);
   const details = useRef<HTMLDetailsElement>(null);
-  const { document, component } = props;
+  const { document } = props;
+  const view = useAppStore((state) => state.assemblyView);
+  const posed = useMemo(() => poseDocument(document, view), [document, view]);
+  const component = posed.components.find(({ id }) => id === props.component.id) ?? props.component;
   const poseKey = placementKey(component);
   const focusAfterCommit = useRef<{ readonly componentId: string; readonly poseKey: string; readonly fieldName: string | null } | null>(null);
   useLayoutEffect(() => {
@@ -140,7 +143,7 @@ export function ComponentPoseForm(props: PoseProps): React.JSX.Element {
     <details ref={details} className="pcad-coupling-group" open={open} onToggle={(event) => { setOpen(event.currentTarget.open); }}>
       <summary ref={summary} className="pcad-section__title" title={t('propertyPanel.assemblyPose.titleGuide')}>
         {t('propertyPanel.assemblyPose.title')}</summary>
-      {open ? <PoseFields key={poseKey} {...props} onCancel={cancel} onCommit={commit} /> : null}
+      {open ? <PoseFields key={poseKey} document={posed} component={component} onCancel={cancel} onCommit={commit} /> : null}
     </details>
   );
 }

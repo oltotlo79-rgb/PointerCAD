@@ -17,7 +17,7 @@ import { lengthOf, lengthOptionSpec, lengthText } from '../lengthOption.js';
 import { buildSplitPinPart, splitPinVolume, type SplitPinDimensions } from '../profiles/splitPin.js';
 import type { CatalogFamily, CatalogItemRow } from '../types.js';
 
-/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない。担当の資料の記録に置く)。 */
+/** 出どころの欄は資料の番号・頁を持つ(資料の URL と発行元は製品に書かない)。 */
 const SPLIT_PIN_EVIDENCE = {
   title: CATALOG_EVIDENCE_TITLES.splitPin,
   edition: '1987',

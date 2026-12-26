@@ -1,6 +1,6 @@
 import {
-  partKeyOf, planWeldConstraintSuspension, removeFilletWeld, weldSegmentsOf, type AssemblyComponent, type MateTarget, type OccurrenceWeldPick,
-  type PartLibrary, type SolidBody,
+  contextLinksLostBy, partKeyOf, planWeldConstraintSuspension, removeFilletWeld, weldSegmentsOf, type AssemblyComponent, type MateTarget,
+  type OccurrenceWeldPick, type PartLibrary, type SolidBody,
 } from '@pointercad/model';
 import {
   childWeldDefinitionTarget, commitChildWeldDefinitionEdit, type ChildWeldDefinitionScope, type ChildWeldDefinitionTarget,
@@ -15,6 +15,7 @@ import {
   currentNestedEditRequest, nestedWeldChoices, nestedWeldEditDisplayPreview, nestedWeldEditPreviewFor,
   nestedWeldDisplayPreview, nestedWeldPreviewFor, weldCommitKeepsOtherConstraints, type NestedWeldDraft,
 } from '../assembly/nestedWeldDraft.js';
+import { lostReferenceMessage } from '../file/lostReferenceNotice.js';
 import { selectedCircularWeldId } from './circularWeldActions.js';
 import { bodyWeldOccurrenceScope, commitOccurrenceFilletWeldEdit, occurrenceEditScope,
   previewOccurrenceFilletWeldEdit, resolveJointOccurrence, sameWeldOccurrence,
@@ -470,7 +471,10 @@ export function createFilletWeldActions(set: (patch: Partial<AppState>) => void,
       const segments = weldSegmentsOf(state.assembly).get(draft.weldId) ?? [];
       if (segments.length === 0) return false;
       // ビードだけを消す。溶接した部品の組は残す(組を解くのは「締結を外す」)。1 回が Undo の 1 段。
-      get().applyAssembly(removeFilletWeld(state.assembly, segments.map((component) => component.id)));
+      const removed = removeFilletWeld(state.assembly, segments.map((component) => component.id));
+      get().applyAssembly(removed);
+      // ビードの面を元にしていたアセンブリの中の参照は外れるので、名を知らせる。
+      set({ fileMessage: lostReferenceMessage(contextLinksLostBy(state.assembly, removed, state.assemblyLibrary)) });
       return true;
     },
   };

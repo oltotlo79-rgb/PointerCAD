@@ -145,6 +145,22 @@ describe('溶接は Undo 1 段で戻り、Redo で同じ文書に戻る', () => 
     expect(useAppStore.getState().assembly).toBe(withWeld);
   });
 
+  it('消したビードの面を元にしていたアセンブリの中の参照は外れて知らせ、元に戻すと参照も戻る(X-24)', () => {
+    const joined = welded(tee());
+    const beadId = weldSegmentsOf(joined).get('weld-1')?.[0]?.id ?? '';
+    const linked: AssemblyDocument = { ...joined, contextReferences: [{ id: 'context-1', targetComponentId: 'component-1',
+      targetReferenceId: 'point-1', sourceComponentId: beadId, source: face('component-1', 'standing', [0, 0, 0], [0, 0, 1]).face }] };
+    useAppStore.getState().openAssembly(linked);
+    useAppStore.getState().setSelection([beadId]);
+    chooseAssemblyBuild('filletWeld');
+    expect(useAppStore.getState().removeFilletWeldDraft()).toBe(true);
+    expect(useAppStore.getState().assembly?.contextReferences).toEqual([]);
+    expect(useAppStore.getState().fileMessage).toMatchObject({ key: 'file.contextLinksLost', failed: false, parameters: { count: '1' } });
+    useAppStore.getState().undo();
+    expect(useAppStore.getState().assembly).toBe(linked);
+    expect(useAppStore.getState().fileMessage).toBeNull();
+  });
+
   it('ビードを押して選んだ時の動かせない知らせは、直す打ちかけを始めると消え、溶接の案内を隠さない', () => {
     // 画面検査 q5 の実際の失敗: ビードの押下で部品を動かす試みが断られ(状態欄の断り)、その知らせが残ったまま
     // 溶接の打ちかけの案内より先に出続けた。

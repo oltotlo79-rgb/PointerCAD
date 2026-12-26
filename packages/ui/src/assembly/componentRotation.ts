@@ -17,7 +17,7 @@
 import { evaluateExpression, expressionValueFromNumber, isNumericLiteral, type ExpressionValue } from '@pointercad/expression';
 import {
   addVec3, assemblyExpressionContext, componentReferenceCount, multiplyQuaternion, quaternionFromAxisAngle, rigidGroupMemberIds, rotateVector,
-  subVec3, withinMagnitude, type AssemblyComponent, type AssemblyDocument, type Quaternion, type Vec3,
+  settleAttachedPlacements, subVec3, withinMagnitude, type AssemblyComponent, type AssemblyDocument, type Quaternion, type Vec3,
 } from '@pointercad/model';
 
 import type { AssemblyView } from '../store/assemblySlice.js';
@@ -161,10 +161,14 @@ export interface ComponentRotationPreview {
   readonly plan: ComponentRotationPlan | null;
 }
 
-/** 欄の予告。確定はこれと同じ入力で作り直した計画が通る時だけ文書を入れる。 */
-export function previewComponentRotation(document: AssemblyDocument, view: RotationView, componentId: string,
+/**
+ * 欄の予告。確定はこれと同じ入力で作り直した計画が通る時だけ文書を入れる。部分組立の中の部品へ固定した部品は、保存した配置で
+ * なく画面に出ている所から回す。
+ */
+export function previewComponentRotation(saved: AssemblyDocument, view: RotationView, componentId: string,
   draft: ComponentRotationDraft): ComponentRotationPreview {
-  if (view.sourceDocument !== document) return { issue: 'stale', center: null, plan: null };
+  if (view.sourceDocument !== saved) return { issue: 'stale', center: null, plan: null };
+  const document = settleAttachedPlacements(saved, view.resolved.placements);
   const component = document.components.find((candidate) => candidate.id === componentId);
   if (component === undefined) return { issue: null, center: null, plan: refused('unknownComponent') };
   const center = rotationCenter(document, view, component, draft.pivot);

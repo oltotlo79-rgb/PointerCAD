@@ -78,7 +78,7 @@ describe('資料 2 のパネル扉の部品・パネル用のフレーム・コ�
     for (const family of FAMILIES) {
       expect(family.rows.map((row) => [row.key, row.size]), family.id).toEqual(recordsById[family.id].map((record) => [record.key, record.size]));
     }
-    // コネクタの族は 2 つの章の表を合わせた行で、鍵は重ならない(同じ鍵の行は道具が除いた)。行の数は独立の読みとの鍵の照らしが守る。
+    // コネクタの族は 2 つの章の表を合わせた行で、鍵は重ならない(同じ鍵の行は入れていない)。行の数は独立の読みとの鍵の照らしが守る。
     expect(new Set(CONNECTOR_BOX_FAMILY.rows.map((row) => row.key)).size).toBe(CONNECTOR_BOX_FAMILY.rows.length);
   });
 

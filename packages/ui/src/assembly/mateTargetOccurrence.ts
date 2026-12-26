@@ -49,12 +49,26 @@ export function assemblyOccurrenceAt(document: AssemblyDocument, resolved: Resol
     failed: owner?.errors.some((error) => error.componentId === leafId) === true };
 }
 
-/** 相手の部品の名。部分組立の中の部品は「外の部品 / 中の部品」。名を引けない階は id を出す。 */
+/** 相手の部品の形の鍵(部分組立の中の部品なら、その部分組立を解いた結果から読む)。引けない時は無い。 */
+export function mateTargetPartKey(resolved: ResolvedAssembly, target: MateTarget): string | undefined {
+  const path = mateTargetOccurrencePath(target);
+  let owner: ResolvedAssembly | undefined = resolved;
+  for (const id of path.slice(0, -1)) owner = owner?.subAssemblies?.get(id)?.resolved;
+  return owner?.partKeys.get(path[path.length - 1]);
+}
+
+/** 相手の部品の名(occurrenceComponentName)。 */
 export function mateTargetComponentName(document: AssemblyDocument | null, resolved: ResolvedAssembly | undefined, target: MateTarget): string {
+  return occurrenceComponentName(document, resolved, mateTargetOccurrencePath(target));
+}
+
+/** 道の先の部品の名。部分組立の中の部品は「外の部品 / 中の部品」。名を引けない階は id を出す。 */
+export function occurrenceComponentName(document: AssemblyDocument | null, resolved: ResolvedAssembly | undefined,
+  path: JointOccurrencePath): string {
   let components = document?.components;
   let owner = resolved;
   const names: string[] = [];
-  for (const id of mateTargetOccurrencePath(target)) {
+  for (const id of path) {
     names.push(components?.find((item) => item.id === id)?.name ?? id);
     const nested: NestedAssembly = owner?.subAssemblies?.get(id);
     components = nested?.assembly.components;

@@ -1,7 +1,6 @@
 import type { Point2 } from '../types.js';
 
-/** 出典: docs/standards/jis-drawing/general-tolerances-jis-b-0405.json。
- * JIS B 0405:1991の番号・等級表記。注記を置く寸法は慣用値のため要確認。 */
+/** JIS B 0405:1991の番号・等級表記。注記を置く寸法は慣用値のため要確認。 */
 export const GENERAL_TOLERANCE_GRADES = { f: '精級', m: '中級', c: '粗級', v: '極粗級' } as const;
 export type GeneralToleranceGrade = keyof typeof GENERAL_TOLERANCE_GRADES;
 export const DEFAULT_GENERAL_TOLERANCE_GRADE: GeneralToleranceGrade = 'm';
